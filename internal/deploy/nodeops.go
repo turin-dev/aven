@@ -96,7 +96,7 @@ func (m *Manager) drainTargets(ctx context.Context, from string) (map[string]int
 	}
 	load, rank := map[string]int{}, map[string]int{}
 	for _, n := range nodes {
-		if n.ID == from || !n.Schedulable || n.Draining || !m.nodeOnline(n.ID) {
+		if n.ID == from || !n.Deployable() || n.Draining || !m.nodeOnline(n.ID) {
 			continue
 		}
 		load[nodeKey(n.ID)] = 0
@@ -190,13 +190,30 @@ func (m *Manager) DrainNode(ctx context.Context, nodeID, target string) ([]Drain
 
 // NodeStats는 연결된 원격 노드의 사용량이다.
 func (m *Manager) NodeStats(ctx context.Context, nodeID string) (agentprotocol.NodeStats, error) {
+	if d, ok := m.driverForNode(nodeID).(*kubernetesDriver); ok {
+		var stats agentprotocol.NodeStats
+		if err := d.call(ctx, agentprotocol.OpKubernetesNodeStats, struct{}{}, &stats); err != nil {
+			return agentprotocol.NodeStats{}, err
+		}
+		return stats, nil
+	}
 	return (&remoteDriver{hub: m.Agents, node: nodeID}).nodeStats(ctx)
 }
 
 // OnlineRemoteNodeIDs는 연결된 원격 노드 ID들이다.
 func (m *Manager) OnlineRemoteNodeIDs(ctx context.Context) []string {
 	var out []string
-	for _, n := range m.remoteNodes(ctx) {
+	if m.Agents == nil || m.Store == nil {
+		return out
+	}
+	nodes, err := m.Store.ListNodes(ctx)
+	if err != nil {
+		return out
+	}
+	for _, n := range nodes {
+		if isLocal(n.ID) {
+			continue
+		}
 		if m.nodeOnline(n.ID) {
 			out = append(out, n.ID)
 		}

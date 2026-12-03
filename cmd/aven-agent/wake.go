@@ -39,3 +39,17 @@ func startWake(ctx context.Context, h *agent.Handler, docker *node.Docker, caddy
 	go func() { <-ctx.Done(); srv.Close() }()
 	log.Info("wake handler listening", "socket", sock)
 }
+
+// startKubernetesWake serves Caddy's on-demand TLS authorization and sleeping-service wake requests
+// over pod loopback shared with the proxy sidecar.
+func startKubernetesWake(ctx context.Context, h *agent.Handler, log *slog.Logger) {
+	l, err := net.Listen("tcp", "127.0.0.1:5381")
+	if err != nil {
+		log.Warn("Kubernetes proxy wake handler disabled", "err", err)
+		return
+	}
+	srv := &http.Server{Handler: h.WakeHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go srv.Serve(l)
+	go func() { <-ctx.Done(); srv.Close() }()
+	log.Info("Kubernetes proxy wake handler listening", "address", l.Addr())
+}

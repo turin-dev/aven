@@ -507,10 +507,13 @@ func (m *Manager) cfEnsurePools(ctx context.Context, c *cloudflare.Client, accou
 	for _, id := range order {
 		n := need[id]
 		want := cloudflare.Pool{Name: cfPoolName(inst, id), Description: marker + " node " + id, Enabled: true, MinimumOrigins: 1, Monitor: monitorID}
-		if n.IPv4 != "" {
+		if n.Hostname != "" {
+			want.Origins = append(want.Origins, cloudflare.Origin{Name: "hostname", Address: n.Hostname, Enabled: true, Weight: 1})
+		}
+		if len(want.Origins) == 0 && n.IPv4 != "" {
 			want.Origins = append(want.Origins, cloudflare.Origin{Name: "ipv4", Address: n.IPv4, Enabled: true, Weight: 1})
 		}
-		if n.IPv6 != "" {
+		if len(want.Origins) == 0 && n.IPv6 != "" {
 			want.Origins = append(want.Origins, cloudflare.Origin{Name: "ipv6", Address: n.IPv6, Enabled: true, Weight: 1})
 		}
 		if la, lo, ok := parseGeo(n.Labels["geo"]); ok {
@@ -715,9 +718,13 @@ func (m *Manager) cfSyncZone(ctx context.Context, c *cloudflare.Client, cfg stor
 		if p.zone.ID != z.ID || p.mode == "skipped" {
 			continue
 		}
+		wantCNAME := false
+		for _, want := range cfWantRecords(p) {
+			wantCNAME = wantCNAME || want.Type == "CNAME"
+		}
 		var foreign []string
 		for _, r := range recByName[p.host] {
-			if isAddrRecord(r.Type) && r.Comment != marker {
+			if (isAddrRecord(r.Type) || wantCNAME) && r.Comment != marker {
 				foreign = append(foreign, r.Type+" "+r.Content)
 			}
 		}
@@ -727,6 +734,11 @@ func (m *Manager) cfSyncZone(ctx context.Context, c *cloudflare.Client, cfg stor
 		if len(foreign) > 0 {
 			p.mode, p.res.Reason, p.res.Detail = "skipped", "conflict", strings.Join(foreign, ", ")
 			continue // 우리 것이 아닌 레코드가 있다: 이 이름은 건드리지 않는다(남은 우리 레코드도 지우지 않는다)
+		}
+		if p.mode == "dns" && !cfDNSRecordsCompatible(p) {
+			p.mode, p.res.Reason = "skipped", "incompatible_dns_origins"
+			p.res.Detail = "multiple ingress hostnames or mixed hostnames and IP addresses require Cloudflare Load Balancing"
+			continue
 		}
 		desired[p.host] = true
 		var perr error
@@ -782,7 +794,7 @@ func (m *Manager) cfSyncZone(ctx context.Context, c *cloudflare.Client, cfg stor
 	return changes, pending, managed, errors.Join(errs...)
 }
 
-// cfWantRecords는 레코드 모드 호스트의 A/AAAA다: 연결된 노드(없으면 전부)의 주소.
+// cfWantRecords는 연결된 공개 노드(없으면 전부)의 DNS 레코드다.
 func cfWantRecords(p *cfPlan) []cloudflare.DNSRecord {
 	use := []publicNode{}
 	for _, n := range p.nodes {
@@ -796,7 +808,11 @@ func cfWantRecords(p *cfPlan) []cloudflare.DNSRecord {
 	var out []cloudflare.DNSRecord
 	seen := map[string]bool{}
 	for _, n := range use {
-		for _, r := range []cloudflare.DNSRecord{{Type: "A", Content: n.IPv4}, {Type: "AAAA", Content: n.IPv6}} {
+		want := []cloudflare.DNSRecord{{Type: "A", Content: n.IPv4}, {Type: "AAAA", Content: n.IPv6}}
+		if n.Hostname != "" {
+			want = []cloudflare.DNSRecord{{Type: "CNAME", Content: n.Hostname}}
+		}
+		for _, r := range want {
 			if r.Content != "" && !seen[r.Type+r.Content] {
 				seen[r.Type+r.Content] = true
 				r.Name = p.host
@@ -807,15 +823,27 @@ func cfWantRecords(p *cfPlan) []cloudflare.DNSRecord {
 	return out
 }
 
+func cfDNSRecordsCompatible(p *cfPlan) bool {
+	want := cfWantRecords(p)
+	cnameCount, otherCount := 0, 0
+	for _, record := range want {
+		if record.Type == "CNAME" {
+			cnameCount++
+		} else {
+			otherCount++
+		}
+	}
+	return cnameCount == 0 || (cnameCount == 1 && otherCount == 0)
+}
+
 func cfApplyRecords(ctx context.Context, c *cloudflare.Client, z cloudflare.Zone, marker string, proxied bool, ttl int, p *cfPlan, existing []cloudflare.DNSRecord, lb cloudflare.LoadBalancer) (int, error) {
 	changes := 0
 	var errs []error
 	if lb.ID != "" && lb.Description == marker {
 		if err := c.DeleteLoadBalancer(ctx, z.ID, lb.ID); err != nil {
-			errs = append(errs, err)
-		} else {
-			changes++
+			return changes, err
 		}
+		changes++
 	}
 	want := cfWantRecords(p)
 	have := map[string]cloudflare.DNSRecord{}
@@ -823,6 +851,32 @@ func cfApplyRecords(ctx context.Context, c *cloudflare.Client, z cloudflare.Zone
 		if r.Comment == marker {
 			have[r.Type+" "+r.Content] = r
 		}
+	}
+	wantCNAME := false
+	for _, record := range want {
+		wantCNAME = wantCNAME || record.Type == "CNAME"
+	}
+	desired := make(map[string]bool, len(want))
+	for _, record := range want {
+		desired[record.Type+" "+record.Content] = true
+	}
+	// A CNAME cannot coexist with A/AAAA or other records at the same name.
+	// Remove only Aven-owned records that conflict with the desired record type
+	// before creating the replacement, and stop if cleanup fails.
+	for key, record := range have {
+		conflicts := (wantCNAME && (record.Type != "CNAME" || !desired[key])) || (!wantCNAME && record.Type == "CNAME")
+		if !conflicts {
+			continue
+		}
+		if err := c.DeleteDNSRecord(ctx, z.ID, record.ID); err != nil {
+			errs = append(errs, fmt.Errorf("remove conflicting managed %s record for %s: %w", record.Type, p.host, err))
+			continue
+		}
+		changes++
+		delete(have, key)
+	}
+	if len(errs) > 0 {
+		return changes, errors.Join(errs...)
 	}
 	for _, w := range want {
 		w.Proxied, w.TTL, w.Comment = proxied, ttl, marker

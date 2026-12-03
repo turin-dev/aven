@@ -451,11 +451,12 @@ func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env 
 			return err
 		}
 		in := &store.Instance{ServiceID: svc.ID, EnvironmentID: env.ID}
-		var mounts []string
+		var mounts []*store.Volume
 		if orig != nil {
 			vols, _ := s.Store.ListVolumesByInstance(ctx, orig.ID)
 			for _, v := range vols {
-				mounts = append(mounts, v.MountPath)
+				mounts = append(mounts, &store.Volume{MountPath: v.MountPath, SizeLimitMB: v.SizeLimitMB,
+					StorageClass: v.StorageClass, AccessMode: v.AccessMode})
 			}
 		}
 		if src != nil && orig != nil {
@@ -495,7 +496,11 @@ func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env 
 			if svc.DatabaseKind != nil {
 				def, _ := catalog.DatabaseService(*svc.DatabaseKind)
 				def.ApplyToInstance(in)
-				mounts = def.Volumes
+				if len(mounts) == 0 {
+					for _, mp := range def.Volumes {
+						mounts = append(mounts, &store.Volume{MountPath: mp})
+					}
+				}
 			} else {
 				mounts = nil
 			}
@@ -506,8 +511,10 @@ func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env 
 		if err := s.copyFunctionCode(ctx, svc, orig, in); err != nil {
 			return err
 		}
-		for _, mp := range mounts {
-			v := &store.Volume{ProjectID: p.ID, EnvironmentID: env.ID, InstanceID: &in.ID, Name: volumeName(svc.Name, mp), MountPath: mp}
+		for _, mount := range mounts {
+			v := &store.Volume{ProjectID: p.ID, EnvironmentID: env.ID, InstanceID: &in.ID,
+				Name: volumeName(svc.Name, mount.MountPath), MountPath: mount.MountPath, SizeLimitMB: mount.SizeLimitMB,
+				StorageClass: mount.StorageClass, AccessMode: mount.AccessMode}
 			if err := s.Store.CreateVolume(ctx, v); err != nil {
 				return err
 			}
@@ -864,12 +871,15 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 // ---- private registries ----
 
 type registryView struct {
-	Host        string `json:"host"`
-	Username    string `json:"username"`
-	HasPassword bool   `json:"has_password"`
+	Host            string `json:"host"`
+	Username        string `json:"username"`
+	HasPassword     bool   `json:"has_password"`
+	ForBuild        bool   `json:"for_build"`
+	BuildRepository string `json:"build_repository,omitempty"`
 }
 
 var registryHostRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?$`)
+var registryRepositoryRe = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*$`)
 
 func (s *Server) getRegistries(w http.ResponseWriter, r *http.Request) {
 	regs, err := s.Store.GetRegistries(r.Context(), r.PathValue("pid"))
@@ -879,7 +889,7 @@ func (s *Server) getRegistries(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []registryView{}
 	for _, g := range regs {
-		out = append(out, registryView{Host: g.Host, Username: g.Username, HasPassword: g.Password != ""})
+		out = append(out, registryView{Host: g.Host, Username: g.Username, HasPassword: g.Password != "", ForBuild: g.ForBuild, BuildRepository: g.BuildRepository})
 	}
 	writeJSON(w, 200, out)
 }
@@ -893,17 +903,20 @@ func (s *Server) putRegistries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in []struct {
-		Host     string  `json:"host"`
-		Username string  `json:"username"`
-		Password *string `json:"password"`
+		Host            string  `json:"host"`
+		Username        string  `json:"username"`
+		Password        *string `json:"password"`
+		ForBuild        *bool   `json:"for_build"`
+		BuildRepository *string `json:"build_repository"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	seen := map[string]bool{}
 	regs := []store.Registry{}
+	buildRegistrySelected := false
 	for _, g := range in {
-		host := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(g.Host), "https://"), "http://"), "/")
+		host := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(g.Host), "https://"), "http://"), "/"))
 		if !registryHostRe.MatchString(host) {
 			writeErr(w, 400, "invalid registry host: "+g.Host)
 			return
@@ -922,7 +935,7 @@ func (s *Server) putRegistries(w http.ResponseWriter, r *http.Request) {
 			reg.Password = *g.Password
 		} else {
 			for _, o := range old {
-				if o.Host == host {
+				if strings.EqualFold(o.Host, host) {
 					reg.Password = o.Password
 				}
 			}
@@ -931,6 +944,41 @@ func (s *Server) putRegistries(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "password is required for new registry "+host)
 			return
 		}
+		if g.ForBuild != nil {
+			reg.ForBuild = *g.ForBuild
+		} else {
+			for _, o := range old {
+				if strings.EqualFold(o.Host, host) {
+					reg.ForBuild = o.ForBuild
+				}
+			}
+		}
+		repository := ""
+		if g.BuildRepository != nil {
+			repository = strings.TrimSpace(*g.BuildRepository)
+		} else {
+			for _, o := range old {
+				if strings.EqualFold(o.Host, host) {
+					repository = o.BuildRepository
+				}
+			}
+		}
+		if repository != "" && (len(repository) > 180 || !registryRepositoryRe.MatchString(repository)) {
+			writeErr(w, 400, "build repository must be a lowercase repository prefix such as owner/aven")
+			return
+		}
+		if reg.ForBuild {
+			if buildRegistrySelected {
+				writeErr(w, 400, "only one registry can be selected for Aven build images")
+				return
+			}
+			buildRegistrySelected = true
+			if repository == "" {
+				writeErr(w, 400, "build repository must be a lowercase repository prefix such as owner/aven")
+				return
+			}
+		}
+		reg.BuildRepository = repository
 		regs = append(regs, reg)
 	}
 	if err := s.Store.SetRegistries(ctx, pid, regs); err != nil {
@@ -939,7 +987,7 @@ func (s *Server) putRegistries(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []registryView{}
 	for _, g := range regs {
-		out = append(out, registryView{Host: g.Host, Username: g.Username, HasPassword: true})
+		out = append(out, registryView{Host: g.Host, Username: g.Username, HasPassword: true, ForBuild: g.ForBuild, BuildRepository: g.BuildRepository})
 	}
 	writeJSON(w, 200, out)
 }

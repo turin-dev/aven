@@ -1278,6 +1278,8 @@ type Volume struct {
 	InstanceID    *string `json:"service_instance_id"`
 	Name          string  `json:"name"`
 	MountPath     string  `json:"mount_path"`
+	StorageClass  string  `json:"storage_class,omitempty"`
+	AccessMode    string  `json:"access_mode"`
 	SizeBytes     *int64  `json:"size_bytes"`
 	// SizeLimitMB는 크기 상한(MB, 1MB = 1,048,576 bytes)이다. docker local 볼륨은 크기를 강제할 수 없어
 	// 주기적인 크기 측정으로 90%·100% 도달 이벤트만 낸다(soft limit). nil이면 상한 없음.
@@ -1298,14 +1300,14 @@ const (
 	VolumeLimitExceeded = "exceeded"
 )
 
-const volumeCols = `id, project_id, environment_id, instance_id, name, mount_path, docker_name, backup_cron, backup_keep, created_at, size_limit_mb, limit_state`
+const volumeCols = `id, project_id, environment_id, instance_id, name, mount_path, docker_name, backup_cron, backup_keep, created_at, size_limit_mb, limit_state, storage_class, access_mode`
 
 func scanVolume(r scanner) (*Volume, error) {
 	var v Volume
 	var inst, cron sql.NullString
 	var limit sql.NullInt64
 	var created string
-	if err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &inst, &v.Name, &v.MountPath, &v.DockerName, &cron, &v.BackupKeep, &created, &limit, &v.LimitState); err != nil {
+	if err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &inst, &v.Name, &v.MountPath, &v.DockerName, &cron, &v.BackupKeep, &created, &limit, &v.LimitState, &v.StorageClass, &v.AccessMode); err != nil {
 		return nil, notFound(err)
 	}
 	if limit.Valid {
@@ -1352,6 +1354,9 @@ func (s *Store) ListVolumesByProject(ctx context.Context, projectID string) ([]*
 }
 
 func (s *Store) CreateVolume(ctx context.Context, v *Volume) error {
+	if v.AccessMode == "" {
+		v.AccessMode = "ReadWriteOnce"
+	}
 	return s.withResourceCheck(ctx, v.ProjectID, func(tx *Store, l ResourceLimits) error {
 		if v.SizeLimitMB == nil && l.VolumeMB != nil {
 			n := int(min(1024, *l.VolumeMB))
@@ -1368,8 +1373,8 @@ func (s *Store) createVolume(ctx context.Context, v *Volume) error {
 	if v.BackupKeep <= 0 {
 		v.BackupKeep = 7
 	}
-	_, err := s.q.ExecContext(ctx, `INSERT INTO volumes (`+volumeCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		v.ID, v.ProjectID, v.EnvironmentID, v.InstanceID, v.Name, v.MountPath, v.DockerName, v.BackupCron, v.BackupKeep, ts(v.CreatedAt), v.SizeLimitMB, v.LimitState)
+	_, err := s.q.ExecContext(ctx, `INSERT INTO volumes (`+volumeCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		v.ID, v.ProjectID, v.EnvironmentID, v.InstanceID, v.Name, v.MountPath, v.DockerName, v.BackupCron, v.BackupKeep, ts(v.CreatedAt), v.SizeLimitMB, v.LimitState, v.StorageClass, v.AccessMode)
 	return conflict(err)
 }
 
@@ -1738,9 +1743,11 @@ func (s *Store) DeleteSetting(ctx context.Context, key string) error {
 
 // Registry는 private registry 인증 정보다. Password는 API로 내보내지 않는다.
 type Registry struct {
-	Host     string `json:"host"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Host            string `json:"host"`
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	ForBuild        bool   `json:"for_build,omitempty"`
+	BuildRepository string `json:"build_repository,omitempty"`
 }
 
 // SetSecretBox는 저장 시 암호화에 쓸 마스터 키를 지정한다. 지정 전에는 값을 평문으로 둔다.

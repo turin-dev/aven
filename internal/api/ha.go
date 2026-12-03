@@ -251,6 +251,11 @@ func (s *Server) haEligibility(ctx context.Context, r *http.Request, c *instCtx)
 	if c.in.SleepWhenIdle {
 		probs = append(probs, "유휴 시 잠자기(sleep_when_idle)를 끄세요")
 	}
+	if !store.IsLocalNode(c.in.NodeID) {
+		if n, err := s.Store.GetNode(ctx, c.in.NodeID); err == nil && n.Runtime == node.RuntimeKubernetes {
+			probs = append(probs, "Kubernetes 클러스터의 데이터베이스는 아직 HA로 전환할 수 없습니다(구성원 간 복제에 노드 mesh가 필요합니다)")
+		}
+	}
 	if vols, _ := s.Store.ListVolumesByInstance(ctx, c.in.ID); len(vols) == 0 {
 		probs = append(probs, "데이터 볼륨이 붙은 서비스만 전환할 수 있습니다")
 	}
@@ -268,7 +273,8 @@ func (s *Server) haCandidateNodes(ctx context.Context) []string {
 	}
 	var out []string
 	for _, n := range nodes {
-		if !n.Schedulable || n.Draining {
+		// HA members replicate over the node mesh, which Kubernetes clusters do not join.
+		if !n.Deployable() || n.Draining || n.Runtime == node.RuntimeKubernetes {
 			continue
 		}
 		if n.IsLocal {
@@ -897,6 +903,9 @@ func (s *Server) haCreateMember(ctx context.Context, c *instCtx, plan *haPlan, p
 		if lim, ok := d.VolumeLimits[mp]; ok {
 			l := lim
 			v.SizeLimitMB = &l
+		}
+		if options, ok := d.VolumeOptions[mp]; ok {
+			v.StorageClass, v.AccessMode = options.StorageClass, options.AccessMode
 		}
 		if err := s.Store.CreateVolume(ctx, v); err != nil {
 			return nil, nil, err

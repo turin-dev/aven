@@ -1,0 +1,194 @@
+{{- $podLabels := deepCopy .Values.podLabels -}}
+{{- if .Values.ingress.enabled -}}
+{{- $_ := set $podLabels "aven.role" "proxy" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $podLabels | nindent 8 }}
+        {{- include "aven-kubernetes-agent.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "aven-kubernetes-agent.serviceAccountName" . }}
+      automountServiceAccountToken: true
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: controller
+          image: {{ include "aven-kubernetes-agent.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--runtime", "kubernetes"]
+          ports:
+            - name: dns-udp
+              containerPort: 5353
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 5353
+              protocol: TCP
+            {{- if .Values.tcp.enabled }}
+            - name: tcp-bootstrap
+              containerPort: {{ .Values.tcp.service.bootstrapPort }}
+              protocol: TCP
+            {{- end }}
+          env:
+            - name: AVEN_SERVER_URL
+              value: {{ required "serverURL is required" .Values.serverURL | quote }}
+            - name: AVEN_AGENT_RUNTIME
+              value: kubernetes
+            - name: AVEN_AGENT_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: AVEN_AGENT_CREDENTIALS
+              value: /var/lib/aven-agent/credentials.json
+            - name: AVEN_AGENT_DATA
+              value: /var/lib/aven-agent
+            - name: AVEN_K8S_VOLUME_HELPER_IMAGE
+              value: {{ .Values.volumeHelperImage | quote }}
+            - name: AVEN_AGENT_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: AVEN_K8S_DNS_SERVICE_NAME
+              value: {{ include "aven-kubernetes-agent.privateDNSName" . | quote }}
+            {{- if .Values.tcp.enabled }}
+            - name: AVEN_K8S_TCP_PROXY_SERVICE_NAME
+              value: {{ include "aven-kubernetes-agent.tcpServiceName" . | quote }}
+            {{- end }}
+            - name: AVEN_K8S_WORKLOADS_ENABLED
+              value: {{ ternary "true" "false" .Values.workloads.enabled | quote }}
+            - name: AVEN_K8S_EGRESS_POLICY_ENFORCED
+              value: {{ ternary "true" "false" .Values.networkPolicy.confirmEgressEnforcement | quote }}
+            {{- if .Values.ingress.enabled }}
+            - name: AVEN_K8S_INGRESS_ENABLED
+              value: "true"
+            - name: AVEN_K8S_INGRESS_SERVICE_NAME
+              value: {{ include "aven-kubernetes-agent.fullname" . | quote }}
+            - name: AVEN_TLS
+              value: {{ .Values.ingress.tlsMode | quote }}
+            - name: AVEN_ACME_EMAIL
+              value: {{ .Values.ingress.acmeEmail | quote }}
+            - name: AVEN_PROXY_ADMIN_PORT
+              value: "2019"
+            {{- end }}
+            - name: AVEN_JOIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "joinTokenSecretName is required" .Values.joinTokenSecretName | quote }}
+                  key: {{ .Values.joinTokenSecretKey | quote }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/aven-agent
+            - name: tmp
+              mountPath: /tmp
+        {{- if .Values.ingress.enabled }}
+        - name: proxy
+          image: {{ .Values.ingress.proxy.image | quote }}
+          imagePullPolicy: {{ .Values.ingress.proxy.imagePullPolicy }}
+          command: ["caddy"]
+          args: ["run", "--config", "/etc/caddy/bootstrap.json", "--resume"]
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+            - name: https
+              containerPort: 443
+              protocol: TCP
+            - name: https-udp
+              containerPort: 443
+              protocol: UDP
+          env:
+            - name: XDG_DATA_HOME
+              value: /data
+            - name: XDG_CONFIG_HOME
+              value: /config
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_BIND_SERVICE"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.ingress.proxy.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: proxy-data
+              mountPath: /data
+            - name: proxy-config
+              mountPath: /config
+            - name: proxy-bootstrap
+              mountPath: /etc/caddy/bootstrap.json
+              subPath: bootstrap.json
+              readOnly: true
+            - name: proxy-tmp
+              mountPath: /tmp
+        {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "aven-kubernetes-agent.credentialsName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.ingress.enabled }}
+        - name: proxy-data
+          {{- if .Values.ingress.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "aven-kubernetes-agent.proxyDataName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: proxy-config
+          emptyDir: {}
+        - name: proxy-bootstrap
+          configMap:
+            name: {{ include "aven-kubernetes-agent.proxyConfigName" . }}
+        - name: proxy-tmp
+          emptyDir: {}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+

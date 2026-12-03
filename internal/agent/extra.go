@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/config"
+	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/tarx"
@@ -99,6 +101,12 @@ func (h *Handler) tcpEnsure(ctx context.Context, r agentprotocol.TCPProxyRequest
 	if err := ValidateTCPProxy(r); err != nil {
 		return err
 	}
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.tcpProxy == nil {
+			return errors.New("Kubernetes TCP proxy is not configured")
+		}
+		return h.tcpProxy.upsert(ctx, r)
+	}
 	next, prev := tcpName(r.InstanceID)
 	fwd := node.TCPForward{Port: r.ContainerPort, Target: r.Target, Allow: r.AllowCIDRs}
 	sig := fwd.Signature(r.PublicPort)
@@ -139,6 +147,12 @@ func (h *Handler) tcpEnsure(ctx context.Context, r agentprotocol.TCPProxyRequest
 func (h *Handler) tcpRemove(ctx context.Context, r agentprotocol.TCPRemoveRequest) error {
 	if !instanceRe.MatchString(r.InstanceID) {
 		return fmt.Errorf("instance %q is not allowed", r.InstanceID)
+	}
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.tcpProxy == nil {
+			return errors.New("Kubernetes TCP proxy is not configured")
+		}
+		return h.tcpProxy.remove(ctx, r.InstanceID)
 	}
 	next, prev := tcpName(r.InstanceID)
 	states, err := h.Docker.InspectMany(ctx, []string{next, prev})
@@ -246,6 +260,9 @@ func (h *Handler) DropUploads() {
 }
 
 func (h *Handler) uploadBegin(r agentprotocol.UploadBeginRequest) (*agentprotocol.UploadBeginResult, error) {
+	if h.Runtime == node.RuntimeKubernetes && (h.Kubernetes == nil || h.KubernetesNamespace == "" || (r.Kind != agentprotocol.UploadVolume && r.Kind != agentprotocol.UploadDBTool)) {
+		return nil, errors.New("Kubernetes controllers accept only Aven PVC and database restore uploads")
+	}
 	var limit int64
 	switch r.Kind {
 	case agentprotocol.UploadVolume:
@@ -379,6 +396,12 @@ func (h *Handler) uploadFinish(ctx context.Context, r agentprotocol.UploadFinish
 	defer f.Close()
 	switch u.kind {
 	case agentprotocol.UploadVolume:
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				return nil, errors.New("Kubernetes PVC restore configuration is unavailable")
+			}
+			return nil, h.Kubernetes.ImportVolume(ctx, h.KubernetesNamespace, u.volume, f)
+		}
 		if err := h.volumeIdle(ctx, u.volume); err != nil {
 			return nil, err
 		}
@@ -585,6 +608,16 @@ func (h *Handler) WakeHandler() http.Handler {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				http.Error(w, "Kubernetes workload service is unavailable", http.StatusBadGateway)
+				return
+			}
+			// Use the cluster DNS search path so clusters with a non-default DNS suffix work too.
+			service := kubernetes.WorkloadServiceName(res.Container) + "." + h.KubernetesNamespace
+			proxy.WakeReverseProxy(&url.URL{Scheme: "http", Host: net.JoinHostPort(service, strconv.Itoa(res.Port))}).ServeHTTP(w, r)
+			return
+		}
 		states, err := h.Docker.InspectMany(ctx, []string{res.Container})
 		st := states[res.Container]
 		if err != nil || st == nil || st.Labels[node.LabelManaged] != "true" || st.Labels[node.LabelRole] != node.RoleApp || !st.Running {
@@ -674,16 +707,49 @@ const WakeUpstream = proxy.WakeDial
 
 // lineTail은 helper 컨테이너 stderr의 마지막 몇 줄을 모은다(오류 메시지용).
 type lineTail struct {
-	mu    sync.Mutex
-	lines []string
+	mu      sync.Mutex
+	lines   []string
+	pending []byte
 }
 
 func (t *lineTail) add(s string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.addLocked(s)
+}
+
+func (t *lineTail) addLocked(s string) {
 	t.lines = append(t.lines, s)
 	if len(t.lines) > 8 {
 		t.lines = t.lines[1:]
+	}
+}
+
+func (t *lineTail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.pending = append(t.pending, p...)
+	for {
+		index := bytes.IndexByte(t.pending, '\n')
+		if index < 0 {
+			if len(t.pending) > 4096 {
+				t.pending = append([]byte(nil), t.pending[len(t.pending)-4096:]...)
+			}
+			break
+		}
+		line := strings.TrimSuffix(string(t.pending[:index]), "\r")
+		t.addLocked(line)
+		t.pending = append(t.pending[:0], t.pending[index+1:]...)
+	}
+	return len(p), nil
+}
+
+func (t *lineTail) flush() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.pending) > 0 {
+		t.addLocked(strings.TrimSuffix(string(t.pending), "\r"))
+		t.pending = nil
 	}
 }
 
@@ -694,9 +760,18 @@ func (t *lineTail) String() string {
 }
 
 // portFree는 port.free다: 이 노드의 TCP 프록시 bind 주소에서 port를 지금 listen할 수 있는지 본다(바로 닫는다).
-func (h *Handler) portFree(r agentprotocol.PortFreeRequest) (agentprotocol.PortFreeResult, error) {
+func (h *Handler) portFree(ctx context.Context, r agentprotocol.PortFreeRequest) (agentprotocol.PortFreeResult, error) {
 	if r.Port < minTCPPublicPort || r.Port > 65535 {
 		return agentprotocol.PortFreeResult{}, fmt.Errorf("port must be %d..65535", minTCPPublicPort)
+	}
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.Kubernetes == nil || h.KubernetesNamespace == "" || h.tcpProxy == nil {
+			return agentprotocol.PortFreeResult{}, errors.New("Kubernetes TCP proxy is not configured")
+		}
+		free, err := h.Kubernetes.TCPProxyPortFree(ctx, h.KubernetesNamespace, r.Port)
+		if err != nil || !free {
+			return agentprotocol.PortFreeResult{Free: false}, err
+		}
 	}
 	ln, err := net.Listen("tcp", net.JoinHostPort(h.TCPBind, strconv.Itoa(r.Port)))
 	if err != nil {

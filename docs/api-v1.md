@@ -156,7 +156,8 @@ type DNSRecord = { type: "AAAA" | "A" | "CNAME"; name: string; value: string;
   note?: string };
 
 type Volume = { id: ID; project_id: ID; environment_id: ID; service_instance_id: ID | null;
-  name: string; mount_path: string; size_bytes: number | null; created_at: string };
+  name: string; mount_path: string; size_bytes: number | null; size_limit_mb?: number | null;
+  storage_class?: string; access_mode: "ReadWriteOnce" | "ReadOnlyMany" | "ReadWriteMany" | "ReadWriteOncePod"; created_at: string };
 type Backup = { id: ID; volume_id: ID; size_bytes: number; created_at: string; status: "running" | "done" | "failed"; error: string | null };
 
 type DeploymentStatus = "queued" | "initializing" | "building" | "deploying" | "healthchecking" | "pre_deploy"
@@ -316,7 +317,7 @@ DNS and network flow logs. Each node (aven-server for the local node, aven-agent
 - `GET /environments/{eid}/metrics?range=...` → `{ services: { service_id: ID; points: MetricPoint[] }[] }`
 
 ### Volumes / Backups
-- `POST   /environments/{eid}/volumes` `{service_id, mount_path, name?}` → `201 Volume` (takes effect on the next deploy)
+- `POST   /environments/{eid}/volumes` `{service_id, mount_path, name?, size_limit_mb?, storage_class?, access_mode?}` → `201 Volume` (takes effect on the next deploy; Kubernetes PVC provisioning settings are immutable after creation)
 - `PATCH  /volumes/{vid}` `{name?, mount_path?, service_instance_id?: ID | null}` → `Volume`
 - `DELETE /volumes/{vid}` → `204` (409 if attached)
 - `GET    /volumes/{vid}/backups` → `Backup[]`
@@ -324,6 +325,8 @@ DNS and network flow logs. Each node (aven-server for the local node, aven-agent
 - `POST   /backups/{bid}/restore` → `202` (stops the service, restores, redeploys)
 - `DELETE /backups/{bid}` → `204`
 - `PUT    /volumes/{vid}/backup-schedule` `{cron: string | null, keep: number}` → `204`
+
+For Kubernetes volumes, `storage_class` is an optional StorageClass name (empty or omitted uses the cluster default) and `access_mode` defaults to `ReadWriteOnce`; accepted values are `ReadWriteOnce`, `ReadOnlyMany`, `ReadWriteMany`, and `ReadWriteOncePod`. These provisioning options are fixed after creation. `ReadOnlyMany` mounts an app volume read-only and is rejected for database data volumes.
 
 ### Shared variables
 - `GET /environments/{eid}/shared-variables` → `Record<string,string>`
@@ -397,7 +400,8 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
   status: "online" | "offline" | "draining";
   schedulable: boolean;                                         // false: no new deployments go to this node
   address: { ipv4: string | null; ipv6: string | null; private: string | null };  // private: Tailscale/WireGuard address
-  version: string; docker_version: string;
+  version: string; runtime: "docker" | "kubernetes"; runtime_version: string; runtime_capabilities?: string[];
+  docker_version: string;
   cpu_cores: number; memory_bytes: number; disk_free_bytes: number;
   labels: Record<string, string>;
   ingress_mode: "direct" | "cloudflare_tunnel";                 // how public traffic reaches this node
@@ -412,9 +416,22 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
   last_seen_at: string; created_at: string };
 ```
 - `GET    /nodes` → `Node[]`
-- `POST   /nodes/join-tokens` `{name?, ttl_s?: number, traits?: NodeTraits}` → `{ token: string; expires_at: string; command: string }`. `traits` is stored with the token and copied onto the node when it joins.
-  The command is one line to run on the new server. Example: `curl -fsSL <AVEN_PUBLIC_URL>/install-agent.sh | sudo sh -s -- --server <url> --token <token>`.
+- `POST   /nodes/join-tokens` `{name?, ttl_s?: number, runtime?: "docker"|"kubernetes", traits?: NodeTraits}` → `{ token, expires_at, command, runtime, server_url, chart_url }`. `runtime` defaults to Docker; `traits` is stored with the token and copied onto the node when it joins. `chart_url` is the matching release asset for Kubernetes runtime and is empty on development builds. `command` is the one-line installer for Docker and is empty for Kubernetes.
+  For Docker, the command is one line to run on the new server. Example: `curl -fsSL <AVEN_PUBLIC_URL>/install-agent.sh | sudo sh -s -- --server <url> --token <token>`.
   The token is single-use and expires after 1 hour by default.
+- `POST   /nodes/{nid}/kubernetes/apply` `{namespace?, manifest, dry_run?, allow_cluster_scoped?}` → `{objects: [{ref, uid?, generation?, created, dry_run?}], error?}`. Instance admin; audited as `kubernetes.resources_applied`, `kubernetes.resources_apply_partial`, or `kubernetes.resources_apply_failed`. Applies YAML/JSON documents with server-side apply and ownership labels. A later document can fail after earlier documents were applied; that returns HTTP `207` with the successful objects and the error. `allow_cluster_scoped` defaults to false; the cluster agent's ServiceAccount must also have the corresponding Kubernetes RBAC.
+- `POST   /nodes/{nid}/kubernetes/preview` `{stack_id?, namespace?, manifest, allow_cluster_scoped?}` → `{objects, pruned?, dry_run:true}`. Instance admin. Uses Kubernetes server-side dry-run and does not change cluster resources or the saved stack. With `stack_id`, the ID must belong to this node; the response also lists resources the next successful stack reconcile will prune.
+- `DELETE /nodes/{nid}/kubernetes/resources` `{namespace?, api_version, kind, name, allow_cluster_scoped?}` → `204`. Instance admin; audited as `kubernetes.resource_deleted`. Deletes only a resource carrying the Aven owner labels, with a UID precondition.
+- `GET    /nodes/{nid}/kubernetes/stacks` → stack metadata and status (manifest omitted).
+- `POST   /nodes/{nid}/kubernetes/stacks` `{name, namespace?, manifest, allow_cluster_scoped?}` → `201` when applied or `202` while pending/failed. Creates an encrypted desired-state stack; manifests accept YAML/JSON documents and Kubernetes `List` objects, up to 3 MiB.
+- `GET    /nodes/{nid}/kubernetes/stacks/{sid}` → stack metadata, status, and desired manifest. Instance admin; the manifest may contain Secret data.
+- `PUT    /nodes/{nid}/kubernetes/stacks/{sid}` `{namespace?, manifest, allow_cluster_scoped?}` → `200` when applied or `202` while pending/failed. Applies the new desired state, then prunes objects previously owned by the stack. An apply failure does not prune the previous state.
+- `DELETE /nodes/{nid}/kubernetes/stacks/{sid}` → `204` when owned resources are removed, otherwise `202` with deletion status; cleanup retries when the controller is online. When a default namespace is set, namespaced objects are restricted to it. Otherwise each namespaced object must set its namespace, subject to the controller's RBAC.
+- `GET    /nodes/{nid}/kubernetes/helm/releases?namespace=<namespace>` → Aven-owned Helm release summaries. Instance admin.
+- `PUT    /nodes/{nid}/kubernetes/helm/releases/{release}` `{namespace, chart, repository?, repository_username?, repository_password?, version?, values?, timeout_s?, dry_run?}` → Helm release status. Instance admin; audited as `kubernetes.helm_upgraded`. `chart` accepts a chart reference understood by Helm; `repository` is an optional HTTP(S) chart repository URL. HTTPS repositories may include username/password fields; the password is passed to Helm over stdin and stored only in a temporary repository config removed after the operation. OCI registry authentication is not supported. Values are kept in a private temporary file and are not written to Aven logs.
+- `GET    /nodes/{nid}/kubernetes/helm/releases/{release}/history?namespace=<namespace>` → revision numbers and status for an Aven-owned Helm release. Instance admin.
+- `POST  /nodes/{nid}/kubernetes/helm/releases/{release}/rollback` `{namespace, revision, timeout_s?}` → Helm release status. Instance admin; audited as `kubernetes.helm_rolled_back`.
+- `DELETE /nodes/{nid}/kubernetes/helm/releases/{release}` `{namespace, timeout_s?}` → Helm release status. Instance admin; audited as `kubernetes.helm_uninstalled`. Upgrade, rollback, and uninstall verify Helm release storage labels and refuse releases without the matching Aven owner ID.
 - `POST   /nodes/{nid}/hyperv/pair-token` `{vm_name}` → `{token, expires_at, command}`. Instance admin; audited as `hyperv.pair_token`. The 15-minute, single-use token pairs one remote Linux node with a Windows Hyper-V host. `command` downloads `GET /downloads/aven-hyperv-host.ps1` from this server (the script embedded in this build; `GET /downloads/aven-hyperv-host.ps1.sha256` is its SHA-256), compares `Get-FileHash` before running it, and does not fetch `releases/latest`.
 - `POST   /nodes/{nid}/hyperv/power` `{action: "start"|"stop"}` → `202 HyperVCommand`. Instance admin; audited as `hyperv.power`. Queues a VM power action for the paired host. A node has at most one queued or running command. A queued command older than 120 seconds, or a running command that has not finished within 5 minutes, is marked failed when a command is enqueued, listed (`GET /nodes`), or claimed. Claim never runs a command whose `created_at` is already past the 120-second queue limit, so a stale stop cannot run after the host reconnects. A failed command no longer blocks the node.
 - `DELETE /nodes/{nid}/hyperv` → `204`. Instance admin; audited as `hyperv.disconnected`. Revokes the host credential, deletes an unused pairing token, and fails a command that is still queued or running. The Ubuntu VM is not deleted. The host controller stops itself after three `401` responses and unregisters its startup task; on the Windows host, also run `aven-hyperv-host.ps1 -Uninstall -NodeId <nid>` to delete the local credential directory.
@@ -446,7 +463,7 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
   - *Placement of public services.* `GET /nodes` returns `public_rank` per node: `0` fine (or the node uses Cloudflare Tunnel ingress), `1` `dynamic_ip`, `2` `cgnat`. For an instance with at least one domain, `deploy.region` and `deploy.multiRegionConfig` pick the best-ranked connected node within a region, and draining sends it to the best-ranked node before the least-loaded one. A node the service is already on, or a node picked explicitly, is kept. Deploying a public service to a rank 1 or 2 node writes a `WARN` line to the deploy log.
   - *Electricity estimate.* With `idle_watts` and/or `max_watts`, `GET /nodes` returns `power_estimate: {model: "linear"|"flat", avg_cpu_percent, avg_watts, kwh_month, cost_month?, currency?, window_s}`. `linear` interpolates idle→max by the time-weighted average node CPU over the stored metrics (up to 7 days, `window_s`). With only one value it is `flat`. A month is 730 hours. `cost_month` needs `power_price_per_kwh`.
   - *Monthly traffic and data cap.* The local node and agents report the cumulative bytes of physical interfaces (`/proc/net/dev`, excluding `lo`, Docker bridges, veth, WireGuard, Tailscale and similar; Linux only). The server adds the difference of each 10 s sample to the node's calendar month in UTC (a counter that goes down is treated as a reboot). `GET /nodes` returns `traffic: {month, rx_bytes, tx_bytes, total_bytes, cap_bytes?, cap_percent?}`, or `null` before the first sample (old agent, Windows). With `data_cap_gb` (1 GB = 10^9 bytes, received + sent), the server checks once a minute and emits `node.data_cap_warning` at 80% and `node.data_cap_reached` at 100%, each at most once per node per month, to every project with an instance whose primary node is that node.
-- `DELETE /nodes/{nid}` → `204`. Returns 409 if services are still placed on it. With `?force=1` it removes the node anyway, and its instances become `offline`.
+- `DELETE /nodes/{nid}` → `204`. Returns 409 while services are placed on it or Kubernetes resource stacks remain. Kubernetes stacks must finish cleanup before node removal; `?force=1` applies only to placed services, which become `offline`.
 - `GET    /nodes/{nid}/metrics?range=` → `{ points: { t; cpu_percent; memory_bytes; disk_free_bytes }[] }`
 - `ServiceInstance.node_id: ID` is the node the instance runs on. The default is the local node. Changing it applies on the next deploy, and the volumes must be moved or recreated (400 if attached volumes would be orphaned, unless `?move_volumes=1`).
 - `Deployment.node_id: ID` is added.
@@ -463,8 +480,8 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
 - **CSRF.** Cookie-authenticated requests with a method other than GET/HEAD/OPTIONS, and login/logout, are rejected with `403` unless `Sec-Fetch-Site` is `same-origin`/`none`, or (when absent) `Origin` matches the request `Host`; `Origin: null`, other origins and same-site siblings are rejected. Requests with neither header (curl, CLI) are accepted because browsers always send one of them. Requests authenticated with the Bearer API token are not subject to this check.
 
 ### Private registries
-- `GET  /projects/{pid}/registries` → `{ host: string; username: string; has_password: true }[]`
-- `PUT  /projects/{pid}/registries` `{ host, username, password }[]` replaces the whole list. A password of null keeps the existing one. Pulls use a per-deploy DOCKER_CONFIG temp directory; credentials never appear in argv or logs.
+- `GET  /projects/{pid}/registries` → `{ host: string; username: string; has_password: boolean; for_build: boolean; build_repository?: string }[]`
+- `PUT  /projects/{pid}/registries` `{ host, username, password, for_build?, build_repository? }[]` replaces the whole list. A password of null keeps the existing one. At most one registry may set `for_build: true`; it must include a lowercase repository prefix such as `owner/aven` and credentials with push permission. For a deployment with a Kubernetes placement, source builds run on the Aven server's Docker engine and are pushed to `{host}/{build_repository}-{project-id}-{service-id}:{deployment-id}`. Kubernetes receives an image pull Secret for that registry. Externally supplied images are pulled with their matching registry credentials and are not republished. Docker-only source builds keep their existing path. Docker registry push credentials are stored in a short-lived `DOCKER_CONFIG` file; they never appear in argv or logs.
 
 ### Exact-SHA GitHub deploys
 - Push webhooks deploy exactly `after` (the pushed SHA). Implemented as a fetch of that SHA followed by a checkout.
@@ -527,7 +544,7 @@ What is implemented and how it differs from the plan above:
   - **Railpack**: `aven-agent --railpack auto` (default) downloads the pinned official release (v0.42.0, SHA-256 verified, https only) into `<data>/bin/` on first use. Use a path to supply your own, or `off` to refuse railpack builds. The node's docker needs the buildx plugin and access to ghcr.io for the frontend image.
   - **Rollback/redeploy** work when the image is still on the node (same node). After a node change, rebuild from source instead.
 - **Node metrics**: `GET /nodes/{nid}/metrics?range=1h|6h|24h|7d` → `{points:[{t, cpu_percent (whole node, 0..100), memory_bytes (used), disk_free_bytes}], step_s}`. Sampled every 10 s for the local node and for connected remote nodes (`node.stats`), kept like service metrics (10 s for 24 h, then 5 min, 7 days). Unknown node `404`, bad range `400`.
-- **`DELETE /nodes/{nid}[?force=1]`**: `409` if instances are placed on the node (or run on it). `force=1` cancels their deployments, removes their containers if the node is connected, sets them `offline`, clears their current deployment and resets their placement to the local node (volumes' data stays on the removed node). The agent connection is closed and the node's credentials/certificates are revoked. A connected node without instances can be deleted without force.
+- **`DELETE /nodes/{nid}[?force=1]`**: `409` if instances are placed on the node (or run on it), or any Kubernetes stack is still present (including cleanup waiting on a reconnect). `force=1` cancels service deployments, removes their containers if the node is connected, sets them `offline`, clears their current deployment and resets their placement to the local node (volumes' data stays on the removed node). Kubernetes resource stacks must be deleted and fully cleaned first. The agent connection is closed and the node's credentials/certificates are revoked. A connected node without instances or Kubernetes stacks can be deleted without force.
 - **Draining**: `POST /nodes/{nid}/drain` `{target_node_id?}` → `202 {node, moved:[{instance_id, service_id, to, deployment_id?}], skipped:[{instance_id, service_id, reason}]}`. The node becomes `draining` (status shown while connected) and unschedulable; each instance gets a fresh deploy (`trigger=drain`) on the target (or the least-loaded schedulable online node). The old node keeps serving until cutover; volumes are copied as in a move. Stopped/never-deployed instances only change placement. Upload-deployed services are `skipped`. `PATCH {schedulable:true}` clears the draining mark.
 - **Not implemented:** the `variables/resolved` `cross_node` flag (cross-node private networking is not provided). *(v1.5: both are provided; see "Cross-node private networking (mesh)" in the v1.5 additions.)*
 - `Domain.dns` for a custom domain uses the addresses of the node that currently serves the instance. A remote node reports them with `--public-ipv6`/`--public-ipv4`, or they are detected.
@@ -744,9 +761,10 @@ type Volume = { ...existing, size_limit_mb: number | null };   // MiB (1 MiB = 1
 type NotifyEvent = ...existing | "volume.near_limit" | "volume.limit_exceeded";
 ```
 - Settable on `POST /environments/{eid}/volumes` and `PATCH /volumes/{vid}` (`null` removes it); invalid values return `400`. Changing the limit resets the notification state.
-- Enforcement is soft: docker `local` named volumes cannot be capped, so writes are never blocked. The size refresh (every 5 minutes, `docker system df`) compares `size_bytes` with the limit: crossing 90% emits `volume.near_limit`, reaching 100% emits `volume.limit_exceeded`. Each is emitted once per crossing (the state is stored; dropping back below re-arms it).
+- The Aven alert itself is soft and does not block writes. Docker `local` named volumes cannot be capped. The size refresh (every 5 minutes) compares `size_bytes` with the limit: Docker reads `docker system df`, while Kubernetes measures PVC contents in helper Jobs. Crossing 90% emits `volume.near_limit`, reaching 100% emits `volume.limit_exceeded`. Each is emitted once per crossing (the state is stored; dropping back below re-arms it).
+- On Kubernetes, the same limit is also used as the PVC requested capacity (1 GiB when no limit is set). Existing claims may grow when the StorageClass supports expansion, and never shrink when the alert limit is lowered.
 - Both events can be selected in `notify_events` for the project webhook.
-- Volumes on remote nodes have no measured size (same as `size_bytes: null` today), so they get no limit events.
+- Kubernetes PVCs report measured used bytes and participate in limit events. Remote Docker volumes still have no measured size (`size_bytes: null`).
 
 ### Service shell (exec)
 - `GET /services/{sid}/instances/{eid}/exec?replica=<name>&cmd=<string>&cols=<n>&rows=<n>` → WebSocket upgrade (auth required like every API route).
@@ -790,7 +808,7 @@ Bring the changes of one environment into another . Both environments must belon
   - Only services with at least one change are listed. `action` is `create` when the target instance was never configured (no current deployment, no `repo_url`/`image`, no variables) while the source instance is; otherwise `update`.
   - `settings` covers these instance fields (`from` = target's current value, `to` = source value, raw JSON): `repo_url, branch, root_dir, image, builder, dockerfile_path, watch_paths, auto_deploy, start_command, pre_deploy_command, port, healthcheck_type, healthcheck_path, healthcheck_timeout_s, restart_policy, restart_max_retries, replicas, cron_schedule, sleep_when_idle, sleep_after_s, memory_limit_mb, cpu_limit, build_secrets, skip_builds, overlap_seconds, draining_seconds, wait_for_ci`.
   - `variables` / `shared_variables`: `added | changed | removed` per key. Values are shown only when they contain a `${{ }}` reference; anything else is masked as `"•••"`.
-  - `volumes`: mount paths present on the source instance but not on the target (a new, **empty** volume is created; data is never copied). `size_limit_mb` is copied.
+  - `volumes`: mount paths present on the source instance but not on the target (a new, **empty** volume is created; data is never copied). `size_limit_mb`, `storage_class`, and `access_mode` are copied.
   - Never touched: domains, TCP proxy, node placement (`node_id`), deploy keys, compose runtime settings. For database services (`database_kind` set) the generated password variables (`POSTGRES_PASSWORD`/`PGPASSWORD`, `MYSQL_ROOT_PASSWORD`/`MYSQLPASSWORD`, `REDIS_PASSWORD`/`REDISPASSWORD`, `MONGO_INITDB_ROOT_PASSWORD`/`MONGOPASSWORD`) are neither copied nor removed; they are listed in `protected_variables`. This matches how a new environment generates its own database credentials.
 - `POST /environments/{eid}/sync` `{from, services?: [sid], include?: {settings, variables, shared_variables, volumes}, deploy?: bool}` → `200`
   ```json
@@ -978,7 +996,7 @@ Built-in templates are now JSON definitions embedded in the server (`internal/ca
        "ADMIN_EMAIL": "${{ inputs.ADMIN_EMAIL }}",
        "SESSION_SECRET": "${{ secret(32) }}"
      },
-     "volumes": [{"mount_path": "/data", "size_limit_mb": 1024}],
+     "volumes": [{"mount_path": "/data", "size_limit_mb": 1024, "storage_class": "fast-ssd", "access_mode": "ReadWriteMany"}],
      "domains": [{"generate": true, "target_port": 3000}],
      "tcp_proxy": {"container_port": 9229},
      "canvas": {"x": 0, "y": 0},
@@ -1805,6 +1823,7 @@ Settings > Networking provides domain status and ownership checks, per-node ingr
 ### Node ingress
 - `Node.ingress_mode` is `direct` (default) or `cloudflare_tunnel`; `ingress_hostname` is the name custom domains should CNAME to (e.g. `main.edge.keel.example.com`); `tcp_hostname` is the host shown for TCP proxies on that node. Set them with `PATCH /nodes/{nid}`; `""` or `null` clears a value (`ingress_mode` back to `direct`). Hostnames are validated and wildcards are rejected.
 - For the local node the server's environment overrides the stored values when set: `AVEN_INGRESS_MODE`, `AVEN_INGRESS_HOSTNAME`, `AVEN_TCP_PROXY_DOMAIN` (→ `tcp_hostname`).
+- A Kubernetes controller with `kubernetes.ingress` capability reports its chart LoadBalancer address in `Node.address.ipv4` / `Node.address.ipv6`, and a provider hostname as `Node.ingress_hostname` unless an admin-set hostname is already present. Aven refreshes it on connect and asynchronously at most once per minute when node or domain status is requested.
 - New domains on a `cloudflare_tunnel` node are created with `tls: "off", trust_forwarded_proto: true` explicitly (the tunnel terminates TLS; otherwise it loops on 308). Existing domains are not changed.
 
 ### TCP proxy

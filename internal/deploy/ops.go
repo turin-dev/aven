@@ -515,6 +515,11 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 // ReconcileNode는 원격 노드가 (다시) 연결됐을 때 그 노드만 맞추고 그 노드의 라우트를 다시 보낸다.
 // 노드가 연결되면 다른 노드의 mesh 설정(peer, import)도 바뀌므로 mesh는 전체를 다시 맞춘다.
 func (m *Manager) ReconcileNode(ctx context.Context, nodeID string) error {
+	if !isLocal(nodeID) && m.Store != nil {
+		if n, err := m.Store.GetNode(ctx, nodeID); err == nil && !n.SupportsAvenWorkloads() {
+			return fmt.Errorf("node %s does not support Aven workloads", nodeID)
+		}
+	}
 	if err := m.reconcileNode(ctx, nodeID); err != nil {
 		return err
 	}
@@ -666,7 +671,7 @@ func (m *Manager) reconcileInstance(ctx context.Context, t *Target, nodeID strin
 			if err := drv.Run(ctx, m.runSpecNamed(t, d, c, replicaIndex(c))); err != nil {
 				m.log().Error("reconcile: recreate failed", "service", t.Service.Name, "err", err)
 			}
-		case !st.Running && st.Status != "restarting" && in.Status != store.InstCrashed:
+		case !st.Running && !st.Pending() && in.Status != store.InstCrashed:
 			if d.Spec.RestartPolicy == "always" {
 				m.log().Warn("reconcile: container stopped, starting", "container", c, "status", st.Status)
 				drv.Start(ctx, c)
@@ -798,7 +803,7 @@ func (m *Manager) handleDie(ctx context.Context, nodeID string, ev node.Containe
 	if err != nil {
 		return // 지워졌으면 reconcile이 다시 만든다
 	}
-	if st.Running || st.Status == "restarting" {
+	if st.Running || st.Pending() {
 		m.emit(ctx, t, "service.restarted", fmt.Sprintf("%s (%s): 컨테이너 %s가 종료되어 (exit %s) 다시 시작했습니다", t.Service.Name, t.Env.Name, ev.Name, ev.Exit))
 		return
 	}

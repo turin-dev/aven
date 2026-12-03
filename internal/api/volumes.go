@@ -10,6 +10,7 @@ import (
 
 	"github.com/turin-dev/aven/internal/cronx"
 	"github.com/turin-dev/aven/internal/store"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 func validMountPath(p string) bool {
@@ -48,10 +49,12 @@ func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		ServiceID   string  `json:"service_id"`
-		MountPath   string  `json:"mount_path"`
-		Name        *string `json:"name"`
-		SizeLimitMB *int    `json:"size_limit_mb"`
+		ServiceID    string  `json:"service_id"`
+		MountPath    string  `json:"mount_path"`
+		Name         *string `json:"name"`
+		SizeLimitMB  *int    `json:"size_limit_mb"`
+		StorageClass string  `json:"storage_class"`
+		AccessMode   string  `json:"access_mode"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -60,9 +63,24 @@ func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, sizeLimitErr)
 		return
 	}
+	if in.StorageClass != "" && len(validation.IsDNS1123Subdomain(in.StorageClass)) > 0 {
+		writeErr(w, 400, "storage_class must be a DNS subdomain name or empty for the cluster default")
+		return
+	}
+	if in.AccessMode == "" {
+		in.AccessMode = "ReadWriteOnce"
+	}
+	if !validVolumeAccessMode(in.AccessMode) {
+		writeErr(w, 400, "access_mode must be ReadWriteOnce, ReadOnlyMany, ReadWriteMany, or ReadWriteOncePod")
+		return
+	}
 	svc, err := s.Store.GetService(ctx, in.ServiceID)
 	if err != nil || svc.ProjectID != p.ID {
 		writeErr(w, 400, "service_id must be a service of this project")
+		return
+	}
+	if svc.DatabaseKind != nil && in.AccessMode == "ReadOnlyMany" {
+		writeErr(w, 400, "database data volumes cannot use the ReadOnlyMany access mode")
 		return
 	}
 	inst, err := s.Store.GetInstanceFor(ctx, svc.ID, env.ID)
@@ -93,13 +111,23 @@ func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v := &store.Volume{ProjectID: p.ID, EnvironmentID: env.ID, InstanceID: &inst.ID, Name: name, MountPath: in.MountPath, SizeLimitMB: in.SizeLimitMB}
+	v := &store.Volume{ProjectID: p.ID, EnvironmentID: env.ID, InstanceID: &inst.ID, Name: name, MountPath: in.MountPath,
+		SizeLimitMB: in.SizeLimitMB, StorageClass: in.StorageClass, AccessMode: in.AccessMode}
 	if err := s.Store.CreateVolume(ctx, v); err != nil {
 		s.storeErr(w, err)
 		return
 	}
 	s.Events.Emit(ctx, p.ID, &env.ID, &svc.ID, "volume.created", fmt.Sprintf("볼륨 %s를 %s 경로로 %s에 연결했습니다 (다음 배포부터 적용)", v.Name, v.MountPath, svc.Name))
 	writeJSON(w, 201, v)
+}
+
+func validVolumeAccessMode(mode string) bool {
+	switch mode {
+	case "ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Server) loadVolume(w http.ResponseWriter, r *http.Request) (*store.Volume, bool) {
@@ -119,6 +147,14 @@ func (s *Server) updateVolume(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw map[string]json.RawMessage
 	if !decode(w, r, &raw) {
+		return
+	}
+	if _, ok := raw["storage_class"]; ok {
+		writeErr(w, 400, "storage_class cannot be changed after volume creation; create a new volume")
+		return
+	}
+	if _, ok := raw["access_mode"]; ok {
+		writeErr(w, 400, "access_mode cannot be changed after volume creation; create a new volume")
 		return
 	}
 	if b, ok := raw["name"]; ok {

@@ -16,6 +16,8 @@ import { Button, CopyButton, Dialog, EmptyState, ErrorBox, Field, IconButton, In
 import { Gauge } from "./Gauge";
 import { drainNode, invalidatePlacements, useNodePlacements, type DrainResult, type Placement } from "./nodeApi";
 import { draftToTraits, NodeTraitsBadges, NodeTraitsDialog, NodeTraitsFields, NodeUsageLine, traitsToDraft } from "./NodeTraits";
+import { KubernetesStacksDialog } from "./KubernetesStacksDialog";
+import { KubernetesHelmDialog } from "./KubernetesHelmDialog";
 
 const NAME_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
@@ -35,6 +37,7 @@ export function nodeError(e: unknown): unknown {
     [/Hyper-V command is already pending/i, t("이 VM의 전원 명령을 처리 중입니다.")],
     [/local node cannot be (drained|deleted)/i, t("이 서버(로컬 노드)는 비우거나 제거할 수 없습니다.")],
     [/node not found/i, t("노드를 찾을 수 없습니다. 이미 제거되었을 수 있습니다.")],
+    [/node still has Kubernetes stacks/i, t("Kubernetes 리소스 스택을 먼저 삭제하고 정리가 끝날 때까지 기다리세요.")],
   ];
   for (const [re, text] of map) if (re.test(msg)) return new Error(text);
   if (e instanceof ApiError && e.status === 403) return new Error(t("서버 관리자만 노드를 관리할 수 있습니다. 서버 owner가 이 기능을 막아 두었을 수도 있습니다."));
@@ -81,6 +84,10 @@ function addr(n: AvenNode) {
   return n.address.ipv6 ?? n.address.ipv4 ?? n.address.private ?? t("주소 없음");
 }
 
+function runtimeLabel(n: AvenNode) {
+  return n.runtime === "kubernetes" ? "Kubernetes" : "Docker";
+}
+
 /* ── add node ───────────────────────────────────────────────────────── */
 
 function useCountdown(until: string | null) {
@@ -95,10 +102,32 @@ function useCountdown(until: string | null) {
   return { s, text: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` };
 }
 
+function kubernetesInstallCommand(token: JoinToken) {
+  const shQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
+  const chart = token.chart_url || "deploy/charts/aven-kubernetes-agent";
+  const serverURL = token.server_url || "https://aven.example.com";
+  const devImageTag = token.chart_url ? "" : " --set-string image.tag=latest";
+  return [
+    "set -euo pipefail",
+    "printf 'Paste the one-time Aven join token, then press Enter: '",
+    "IFS= read -r -s AVEN_JOIN_TOKEN",
+    "printf '\\n'",
+    "umask 077",
+    "token_file=\"$(mktemp)\"",
+    "trap 'rm -f \"$token_file\"' EXIT",
+    "printf '%s' \"$AVEN_JOIN_TOKEN\" > \"$token_file\"",
+    "unset AVEN_JOIN_TOKEN",
+    "kubectl create namespace aven-system --dry-run=client -o yaml | kubectl apply -f -",
+    "kubectl --namespace aven-system create secret generic aven-kubernetes-agent-join --from-file=token=\"$token_file\" --dry-run=client -o yaml | kubectl apply -f -",
+    `helm upgrade --install aven-kubernetes-agent ${shQuote(chart)} --namespace aven-system --create-namespace --set-string serverURL=${shQuote(serverURL)} --set-string joinTokenSecretName=aven-kubernetes-agent-join${devImageTag}`,
+  ].join("\n");
+}
+
 export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const nodes = useNodes(open);
   const [name, setName] = useState("");
+  const [runtime, setRuntime] = useState<"docker" | "kubernetes">("docker");
   const [traits, setTraits] = useState(() => traitsToDraft());
   const [tok, setTok] = useState<JoinToken | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,12 +137,13 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   const joined = useMemo(() => {
     if (!tok || !known.current) return null;
-    return (nodes.data ?? []).find((n) => !known.current!.has(n.id) && n.status === "online" && (!name.trim() || n.name === name.trim())) ?? null;
-  }, [nodes.data, tok, name]);
+    return (nodes.data ?? []).find((n) => !known.current!.has(n.id) && n.status === "online" && n.runtime === runtime && (!name.trim() || n.name === name.trim())) ?? null;
+  }, [nodes.data, tok, name, runtime]);
 
   const close = () => {
     setTok(null);
     setName("");
+    setRuntime("docker");
     setTraits(traitsToDraft());
     setError(null);
     known.current = null;
@@ -135,7 +165,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
       const snapshot = await api.nodes();
       known.current = new Set(snapshot.map((n) => n.id));
       qc.setQueryData(qk.nodes, snapshot);
-      setTok(await api.createJoinToken({ name: name.trim() || undefined, traits: parsed }));
+      setTok(await api.createJoinToken({ name: name.trim() || undefined, runtime, traits: parsed }));
     } catch (e) {
       setError(e);
     } finally {
@@ -178,10 +208,16 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
       <div className="space-y-5">
         {!tok ? (
           <>
-            <p>
-              {t("다른 서버를 노드로 연결하면 서비스를 그 서버에 배포할 수 있습니다. 새 서버에서 실행할 설치 명령을 만들어 드립니다. Docker와 systemd가 있는 Linux(amd64, arm64)가 필요하고, 그 서버에서 이 Aven 서버로 HTTPS 연결이 되어야 합니다. 노드의 aven-proxy가 그 서버의 80/443 포트를 씁니다.")}
-            </p>
-            <RemoteLimits />
+            <p>{runtime === "docker"
+              ? t("다른 서버를 노드로 연결하면 서비스를 그 서버에 배포할 수 있습니다. 새 서버에서 실행할 설치 명령을 만들어 드립니다. Docker와 systemd가 있는 Linux(amd64, arm64)가 필요하고, 그 서버에서 이 Aven 서버로 HTTPS 연결이 되어야 합니다. 노드의 aven-proxy가 그 서버의 80/443 포트를 씁니다.")
+              : t("Kubernetes 클러스터를 Aven에 추가합니다. 클러스터 안에 Aven controller를 Helm chart로 설치하며, Docker 노드와 함께 사용할 수 있습니다. kubectl과 Helm이 설정된 터미널이 필요하고 controller에서 Aven 서버로 HTTPS 연결이 되어야 합니다.")}</p>
+            {runtime === "docker" ? <RemoteLimits /> : null}
+            <Field label={t("런타임")}>
+              <Select value={runtime} onChange={(e) => setRuntime(e.target.value as "docker" | "kubernetes")}>
+                <option value="docker">{t("Docker 노드")}</option>
+                <option value="kubernetes">{t("Kubernetes 클러스터")}</option>
+              </Select>
+            </Field>
             <Field label={t("노드 이름")} hint={t("비워 두면 서버의 hostname을 씁니다.")}>
               <Input mono autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="hel-2" onKeyDown={(e) => e.key === "Enter" && generate()} />
             </Field>
@@ -200,11 +236,29 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
           <>
             <ol className="space-y-5">
               <li>
-                <StepTitle n={1}>{t("새 서버에서 이 명령을 실행하세요 (sudo 권한 필요)")}</StepTitle>
-                <div className="relative rounded-md border border-gray-200 bg-background">
-                  <pre className="max-h-[120px] overflow-auto whitespace-pre-wrap break-all px-3.5 py-3 pr-12 font-mono text-xs leading-relaxed text-foreground">{tok.command}</pre>
-                  <CopyButton value={tok.command} label={t("설치 명령 복사")} className="absolute right-1.5 top-1.5" />
-                </div>
+                {runtime === "docker" ? (
+                  <>
+                    <StepTitle n={1}>{t("새 서버에서 이 명령을 실행하세요 (sudo 권한 필요)")}</StepTitle>
+                    <div className="relative rounded-md border border-gray-200 bg-background">
+                      <pre className="max-h-[120px] overflow-auto whitespace-pre-wrap break-all px-3.5 py-3 pr-12 font-mono text-xs leading-relaxed text-foreground">{tok.command}</pre>
+                      <CopyButton value={tok.command} label={t("설치 명령 복사")} className="absolute right-1.5 top-1.5" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <StepTitle n={1}>{t("가입 토큰을 Secret으로 저장하고 Helm chart를 설치하세요")}</StepTitle>
+                    <p className="mb-2 text-xs text-gray-500">{t("먼저 토큰을 복사하세요. 아래 명령을 실행하면 토큰 입력을 요청하며, 토큰을 셸 명령 기록이나 프로세스 인자에 넣지 않습니다.")}</p>
+                    <div className="relative rounded-md border border-gray-200 bg-gray-50 px-3.5 py-3 pr-12 font-mono text-xs break-all">
+                      {tok.token}
+                      <CopyButton value={tok.token} label={t("가입 토큰 복사")} className="absolute right-1.5 top-1.5" />
+                    </div>
+                    {!tok.chart_url ? <p className="mt-2 text-xs text-amber-700">{t("개발 버전에서는 Aven 저장소를 checkout한 뒤 chart 경로를 사용합니다.")}</p> : null}
+                    <div className="relative mt-2 rounded-md border border-gray-200 bg-background">
+                      <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-all px-3.5 py-3 pr-12 font-mono text-xs leading-relaxed text-foreground">{kubernetesInstallCommand(tok)}</pre>
+                      <CopyButton value={kubernetesInstallCommand(tok)} label={t("Helm 설치 명령 복사")} className="absolute right-1.5 top-1.5" />
+                    </div>
+                  </>
+                )}
                 <div className={cx("mt-2 text-xs", expired ? "text-danger" : "text-gray-500")}>
                   {expired ? (
                     <>
@@ -218,7 +272,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
                     </>
                   ) : (
                     <>
-                      {tr("명령에 한 번만 쓸 수 있는 가입 토큰이 들어 있습니다. 다른 사람과 공유하지 마세요 · {left} 후 만료 ({time})", {
+                      {tr(runtime === "docker" ? "명령에 한 번만 쓸 수 있는 가입 토큰이 들어 있습니다. 다른 사람과 공유하지 마세요 · {left} 후 만료 ({time})" : "가입 토큰은 한 번만 쓸 수 있습니다. 다른 사람과 공유하지 마세요 · {left} 후 만료 ({time})", {
                         left: <span className="tabular-nums">{left?.text}</span>,
                         time: fmtTime(tok.expires_at),
                       })}
@@ -838,6 +892,8 @@ function NodeRow({
   onLabels,
   onTraits,
   onIngress,
+  onKubernetesStacks,
+  onKubernetesHelm,
   onDrain,
   onRemove,
 }: {
@@ -852,6 +908,8 @@ function NodeRow({
   onLabels: () => void;
   onTraits: () => void;
   onIngress: () => void;
+  onKubernetesStacks: () => void;
+  onKubernetesHelm: () => void;
   onDrain: () => void;
   onRemove: () => void;
 }) {
@@ -934,6 +992,12 @@ function NodeRow({
               {st.label}
             </span>
             {n.hyperv && <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">Hyper-V · {!n.hyperv.host_online ? t("호스트 연결 끊김") : n.hyperv.power_state === "running" ? t("실행 중") : n.hyperv.power_state === "off" ? t("꺼짐") : n.hyperv.power_state === "paused" ? t("일시 중지") : t("상태 확인 중")}</span>}
+            {n.runtime === "kubernetes" && !n.runtime_capabilities?.includes("aven.workloads") && (
+              <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700" title={t("현재 이 노드는 Kubernetes 리소스 관리는 지원하지만 Aven 서비스 배포 기능은 지원하지 않습니다.")}>{t("Kubernetes 리소스 관리")}</span>
+            )}
+            {n.runtime === "kubernetes" && n.runtime_capabilities?.includes("aven.workloads") && (
+              <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700" title={t("서비스를 이 클러스터에 배포할 수 있습니다. 다른 노드와 replica를 나누거나 사설 DNS로 연결할 수는 없습니다.")}>Kubernetes</span>
+            )}
             {!n.schedulable && !draining && <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">{t("새 배포 안 받음")}</span>}
             {n.ingress_mode === "cloudflare_tunnel" && <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">{t("Cloudflare 터널")}</span>}
           </div>
@@ -969,6 +1033,16 @@ function NodeRow({
                 <MenuItem icon={<Globe className="size-3.5" />} disabled={!admin} reason={NO_PERM} onSelect={() => (close(), onIngress())}>
                   {t("공개 진입 설정")}
                 </MenuItem>
+                {n.runtime === "kubernetes" && (
+                  <MenuItem icon={<Box className="size-3.5" />} disabled={!admin} reason={NO_PERM} onSelect={() => (close(), onKubernetesStacks())}>
+                    {t("Kubernetes 리소스")}
+                  </MenuItem>
+                )}
+                {n.runtime === "kubernetes" && (
+                  <MenuItem icon={<Box className="size-3.5" />} disabled={!admin} reason={NO_PERM} onSelect={() => (close(), onKubernetesHelm())}>
+                    {t("Kubernetes Helm 릴리스")}
+                  </MenuItem>
+                )}
                 {!n.is_local && (
                   <>
                     <div className="my-2 h-px w-full bg-gray-100" />
@@ -1086,7 +1160,7 @@ function NodeRow({
             </span>
           ))}
           <span className={cx(labels.length > 0 && "ml-1")}>
-            aven <span className="font-mono">{n.version || "?"}</span> · Docker <span className="font-mono">{n.docker_version || "?"}</span>
+            aven <span className="font-mono">{n.version || "?"}</span> · {runtimeLabel(n)} <span className="font-mono">{n.runtime_version || n.docker_version || "?"}</span>
             {n.status !== "online" && ` · ${t("마지막 응답 {time}", { time: fmtRelative(n.last_seen_at) })}`}
             {usage && n.status === "online" && ` · ${t("지표 {time}", { time: fmtRelative(usage.at) })}`}
           </span>
@@ -1140,6 +1214,8 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
   const [labeling, setLabeling] = useState<AvenNode | null>(null);
   const [traiting, setTraiting] = useState<AvenNode | null>(null);
   const [ingressing, setIngressing] = useState<AvenNode | null>(null);
+  const [kubernetesNode, setKubernetesNode] = useState<AvenNode | null>(null);
+  const [helmNode, setHelmNode] = useState<AvenNode | null>(null);
   const [draining, setDraining] = useState<AvenNode | null>(null);
   const [removing, setRemoving] = useState<AvenNode | null>(null);
   const scope = placedCount ? "project" : "all";
@@ -1185,6 +1261,8 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
               onLabels={() => setLabeling(n)}
               onTraits={() => setTraiting(n)}
               onIngress={() => setIngressing(n)}
+              onKubernetesStacks={() => setKubernetesNode(n)}
+              onKubernetesHelm={() => setHelmNode(n)}
               onDrain={() => setDraining(n)}
               onRemove={() => setRemoving(n)}
             />
@@ -1199,6 +1277,8 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
       <LabelsNode node={labeling} onClose={() => setLabeling(null)} />
       <NodeTraitsDialog node={traiting} onClose={() => setTraiting(null)} />
       <IngressNode node={ingressing} onClose={() => setIngressing(null)} />
+      <KubernetesStacksDialog node={kubernetesNode} onClose={() => setKubernetesNode(null)} />
+      <KubernetesHelmDialog node={helmNode} onClose={() => setHelmNode(null)} />
       <DrainNodeDialog node={draining} placements={draining ? placements.data?.[draining.id] : undefined} onClose={() => setDraining(null)} />
       <RemoveNode node={removing} placed={removing ? placedOf(removing.id) : undefined} onClose={() => setRemoving(null)} onDrain={(n) => setDraining(n)} />
     </section>

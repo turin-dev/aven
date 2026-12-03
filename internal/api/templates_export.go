@@ -168,10 +168,11 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 		}
 		// volumes: DB 데이터 볼륨은 database 소스가 만든다(상한이 있을 때만 적는다).
 		for _, v := range volsByInst[in.ID] {
-			if sv.DatabaseKind != nil && containsString(base.Volumes, v.MountPath) && v.SizeLimitMB == nil {
+			if sv.DatabaseKind != nil && containsString(base.Volumes, v.MountPath) && v.SizeLimitMB == nil && v.StorageClass == "" && (v.AccessMode == "" || v.AccessMode == "ReadWriteOnce") {
 				continue
 			}
-			spec.Volumes = append(spec.Volumes, catalog.VolumeSpec{MountPath: v.MountPath, SizeLimitMB: v.SizeLimitMB})
+			spec.Volumes = append(spec.Volumes, catalog.VolumeSpec{MountPath: v.MountPath, SizeLimitMB: v.SizeLimitMB,
+				StorageClass: v.StorageClass, AccessMode: v.AccessMode})
 		}
 		// domains: generated만, custom domain은 내보내지 않는다.
 		for _, dm := range in.Domains {

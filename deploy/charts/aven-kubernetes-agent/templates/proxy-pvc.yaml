@@ -1,0 +1,18 @@
+{{- if and .Values.ingress.enabled .Values.ingress.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "aven-kubernetes-agent.proxyDataName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml .Values.ingress.persistence.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.ingress.persistence.size }}
+  {{- with .Values.ingress.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

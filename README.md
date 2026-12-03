@@ -15,7 +15,7 @@ Railway, Coolify, and Dokploy are trademarks of their owners. Aven is not affili
 > [!IMPORTANT]
 > Aven is an independent project and this repository contains no Railway source code. The canvas and service workflow follow Railway's, and Aven reads `railway.json` / `railway.toml` and answers Railway-shaped GraphQL queries so a project can move over. See [Relationship to Railway](#relationship-to-railway).
 
-- Run it on your own servers. One `aven-server` process sits next to Docker; more machines join with `aven-agent`. There is no Kubernetes cluster to operate.
+- Run it on your own servers. Docker remains the default runtime; you can also add Kubernetes clusters as Aven targets without replacing Docker.
 - The software in this repository has no usage fees and no paid feature tier. You pay for the machines you run.
 - The license is [AGPL-3.0-only](LICENSE). SAML SSO and passkeys ship in that same core.
 - The canvas, `railway.json`, and a Railway-shaped GraphQL API follow a Railway-style workflow.
@@ -319,13 +319,14 @@ Railway is a trademark of its owner and is used here only to describe compatibil
 - [Aven on Aven](docs/selfhost.md): let Aven manage and upgrade its own server
 - [CLI reference](docs/cli.md)
 - [HTTP API](docs/api-v1.md) and [GraphQL API](docs/graphql.md)
+- [Kubernetes support](docs/kubernetes-support.md): cluster enrollment, manifests, Helm, CRDs, and current workload parity
 - [Permissions and workspaces](docs/permissions.md)
 - [Feature flags SDK](sdk/README.md)
 - [Website](website/README.md): the source of [aven.turin.my](https://aven.turin.my) and the installer host
 
 ## FAQ
 
-**Does it need Kubernetes?** No. Aven runs containers with plain Docker on each server and keeps its own state in SQLite. There is no cluster to install or operate.
+**Does it need Kubernetes?** No. Docker remains the default, and Aven works without a cluster. Kubernetes is an optional target: clusters can run Aven services and databases and also manage cluster resources, Helm releases, and CRDs. A few features, such as cross-node private networking and sandboxes, are not available on clusters yet. See the [Kubernetes support guide](docs/kubernetes-support.md).
 
 **Is it production-ready?** It runs real workloads for its authors, but it is young: expect rough edges and read the release notes before upgrading. Back up the data directory (`/var/lib/aven`, or `/var/lib/keel` on installs that started as Keel), which holds the database and the key that encrypts secrets. See [Feature stability](#feature-stability) for what the tests in this tree cover.
 

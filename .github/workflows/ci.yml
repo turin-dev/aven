@@ -92,3 +92,4 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker build --build-arg VERSION=ci -t aven-server:ci .
       - run: docker run --rm aven-server:ci sh -c 'aven-server selfhost run-args --image aven-server:ci && railpack --version && docker buildx version && aven --version'
+      - run: docker build --build-arg VERSION=ci -f deploy/kubernetes/Dockerfile.agent -t aven-kubernetes-agent:ci .

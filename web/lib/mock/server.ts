@@ -39,6 +39,9 @@ import type {
   ApiToken,
   AuditEntry,
   Invite,
+  KubernetesStack,
+  KubernetesHelmRelease,
+  KubernetesHelmRevision,
   Me,
   Member,
   ProjectRole,
@@ -140,6 +143,8 @@ const NODES: AvenNode[] = [
     address: { ipv4: "192.0.2.10", ipv6: "2001:db8:1::10", private: "100.64.0.3" },
     ipv6_pool: "2001:db8:1:d::/80",
     version: "1.2.0",
+    runtime: "docker",
+    runtime_version: "28.4.0",
     docker_version: "28.4.0",
     cpu_cores: 12,
     memory_bytes: 64e9,
@@ -156,6 +161,8 @@ const NODES: AvenNode[] = [
     schedulable: true,
     address: { ipv4: "192.0.2.11", ipv6: "2001:db8:3::1", private: "100.64.0.7" },
     version: "1.2.0",
+    runtime: "docker",
+    runtime_version: "28.4.0",
     docker_version: "28.4.0",
     cpu_cores: 4,
     memory_bytes: 16e9,
@@ -173,6 +180,8 @@ const NODES: AvenNode[] = [
     schedulable: false,
     address: { ipv4: "192.0.2.12", ipv6: null, private: "100.64.0.9" },
     version: "1.1.3",
+    runtime: "docker",
+    runtime_version: "27.5.1",
     docker_version: "27.5.1",
     cpu_cores: 2,
     memory_bytes: 4e9,
@@ -191,6 +200,8 @@ NODES.push({
   schedulable: true,
   address: { ipv4: null, ipv6: null, private: "100.64.0.1" },
   version: "1.2.0",
+  runtime: "docker",
+  runtime_version: "28.4.0",
   docker_version: "28.4.0",
   cpu_cores: 4,
   memory_bytes: 8e9,
@@ -206,8 +217,10 @@ const NODE_INGRESS: Record<string, { mode: "direct" | "cloudflare_tunnel"; hostn
   node_edge: { mode: "direct", hostname: "node-three.edge.example.com" },
   node_remote: { mode: "cloudflare_tunnel", hostname: "00000000-0000-4000-8000-000000000000.cfargotunnel.com" },
 };
-const registries: Record<string, { host: string; username: string; password: string }[]> = {
-  prj_sample: [{ host: "ghcr.io", username: "demo-user", password: "x" }],
+const KUBERNETES_STACKS: Record<string, KubernetesStack[]> = {};
+const KUBERNETES_HELM: Record<string, KubernetesHelmRelease[]> = {};
+const registries: Record<string, { host: string; username: string; password: string; for_build: boolean; build_repository: string }[]> = {
+  prj_sample: [{ host: "ghcr.io", username: "demo-user", password: "x", for_build: false, build_repository: "" }],
 };
 
 type Listener = (e: AvenEvent) => void;
@@ -337,7 +350,7 @@ function forkMockEnv(pid: string, env: Environment, from: string | undefined, pr
     );
     S.instances.push(inst);
     if (svc.database_kind)
-      S.volumes.push({ id: rid("vol"), project_id: pid, environment_id: env.id, service_instance_id: inst.id, name: `${svc.name}-volume`, mount_path: DB_MOUNT[svc.database_kind], size_bytes: 0, created_at: iso(now()) });
+      S.volumes.push({ id: rid("vol"), project_id: pid, environment_id: env.id, service_instance_id: inst.id, name: `${svc.name}-volume`, mount_path: DB_MOUNT[svc.database_kind], size_bytes: 0, access_mode: "ReadWriteOnce", created_at: iso(now()) });
   }
 }
 
@@ -805,6 +818,7 @@ function seed() {
           size_bytes: def.database_kind === "postgres" ? (isProd ? 1.42e9 : 2.1e8) : 3.4e7,
           // v1.5 soft limit: production postgres sits just over 90% of its limit
           size_limit_mb: def.database_kind === "postgres" && isProd ? 1500 : null,
+          access_mode: "ReadWriteOnce",
           created_at: svc.created_at,
         });
       }
@@ -1416,6 +1430,7 @@ function createService(
         name: `${name}-volume`,
         mount_path: DB_MOUNT[kind],
         size_bytes: 0,
+        access_mode: "ReadWriteOnce",
         created_at: iso(now()),
       });
     if (env.id === input.environment_id && (input.repo_url || input.image || kind)) setTimeout(() => startDeployment(inst, template ? "template" : "manual"), 300);
@@ -2329,7 +2344,7 @@ function syncPlanMock(eid: string, from: string | null): SyncPlan {
     const have = new Set(S.volumes.filter((v) => v.service_instance_id === b.id).map((v) => v.mount_path));
     const volumes = S.volumes
       .filter((v) => v.service_instance_id === a.id && !have.has(v.mount_path))
-      .map((v) => ({ mount_path: v.mount_path, size_limit_mb: v.size_limit_mb ?? null }));
+      .map((v) => ({ mount_path: v.mount_path, size_limit_mb: v.size_limit_mb ?? null, storage_class: v.storage_class, access_mode: v.access_mode }));
     if (!settings.length && !variables.length && !volumes.length) continue;
     const pristine = (i: ServiceInstance) => !i.current_deployment_id && !i.repo_url && !i.image && !Object.keys(i.variables).length;
     services.push({
@@ -2381,7 +2396,7 @@ route("POST", "/environments/{eid}/sync", ([eid], r) => {
       }
     if (inc.volumes)
       for (const v of d.volumes) {
-        S.volumes.push({ id: rid("vol"), project_id: dst.project_id, environment_id: eid, service_instance_id: t.id, name: `${d.service_name}-${v.mount_path.split("/").pop() || "data"}`, mount_path: v.mount_path, size_bytes: 0, size_limit_mb: v.size_limit_mb, created_at: iso(now()) });
+        S.volumes.push({ id: rid("vol"), project_id: dst.project_id, environment_id: eid, service_instance_id: t.id, name: `${d.service_name}-${v.mount_path.split("/").pop() || "data"}`, mount_path: v.mount_path, size_bytes: 0, size_limit_mb: v.size_limit_mb, storage_class: v.storage_class, access_mode: v.access_mode ?? "ReadWriteOnce", created_at: iso(now()) });
         nVols++;
       }
     if (!nSet && !nVars && !nVols) continue;
@@ -3082,12 +3097,14 @@ route("GET", "/environments/{eid}/metrics", ([eid], r) => {
 
 route("POST", "/environments/{eid}/volumes", ([eid], r) => {
   const env = getEnv(eid);
-  const b = r.body as { service_id: string; mount_path: string; name?: string; size_limit_mb?: number | null };
+  const b = r.body as { service_id: string; mount_path: string; name?: string; size_limit_mb?: number | null; storage_class?: string; access_mode?: Volume["access_mode"] };
   checkSizeLimit(b.size_limit_mb);
+  checkVolumeProvisioning(b.storage_class, b.access_mode);
   if (!b.mount_path?.startsWith("/")) throw new HttpError(400, "mount_path must be absolute");
   const inst = getInstance(b.service_id, eid);
+  if (getService(b.service_id).database_kind && b.access_mode === "ReadOnlyMany") throw new HttpError(400, "database data volumes cannot use ReadOnlyMany");
   if (S.volumes.some((v) => v.service_instance_id === inst.id)) throw new HttpError(409, "이 서비스에는 이미 볼륨이 연결되어 있습니다");
-  const v: Volume = { id: rid("vol"), project_id: env.project_id, environment_id: eid, service_instance_id: inst.id, name: b.name || `${getService(b.service_id).name}-volume`, mount_path: b.mount_path, size_bytes: 0, size_limit_mb: b.size_limit_mb ?? null, created_at: iso(now()) };
+  const v: Volume = { id: rid("vol"), project_id: env.project_id, environment_id: eid, service_instance_id: inst.id, name: b.name || `${getService(b.service_id).name}-volume`, mount_path: b.mount_path, size_bytes: 0, size_limit_mb: b.size_limit_mb ?? null, storage_class: b.storage_class, access_mode: b.access_mode ?? "ReadWriteOnce", created_at: iso(now()) };
   S.volumes.push(v);
   emit({ project_id: env.project_id, environment_id: eid, service_id: b.service_id, kind: "volume.created", message: "볼륨 생성" });
   return [201, v];
@@ -3097,9 +3114,19 @@ function checkSizeLimit(n: unknown) {
   if (n === undefined || n === null) return;
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 16777216) throw new HttpError(400, "size_limit_mb must be 1..16777216 or null");
 }
+function checkVolumeProvisioning(storageClass?: string, accessMode?: string) {
+  if (storageClass !== undefined && storageClass !== "") {
+    const labels = storageClass.split(".");
+    if (storageClass.length > 253 || labels.some((label) => label.length > 63 || !/^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/.test(label)))
+      throw new HttpError(400, "storage_class must be a DNS subdomain name or empty for the cluster default");
+  }
+  if (accessMode !== undefined && !["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"].includes(accessMode))
+    throw new HttpError(400, "unsupported PVC access mode");
+}
 route("PATCH", "/volumes/{vid}", ([vid], r) => {
   const b = r.body as Partial<Volume>;
   checkSizeLimit(b.size_limit_mb);
+  if ("storage_class" in b || "access_mode" in b) throw new HttpError(400, "storage_class and access_mode are fixed when a volume is created");
   return Object.assign(getVolume(vid), b);
 });
 route("DELETE", "/volumes/{vid}", ([vid]) => {
@@ -3386,11 +3413,11 @@ route("GET", "/nodes", () => {
       : { enabled: false, listen: null, peers: [], reason: "노드에 사설 주소(--private-address)가 없어 mesh를 쓸 수 없습니다" },
   }));
 });
-let pendingJoin: { name: string; at: number } | null = null;
+let pendingJoin: { name: string; at: number; runtime: "docker" | "kubernetes" } | null = null;
 route("POST", "/nodes/join-tokens", (_, r) => {
-  const b = (r.body ?? {}) as { name?: string; ttl_s?: number };
+  const b = (r.body ?? {}) as { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes" };
   const token = `kjt_${secret(32)}`;
-  pendingJoin = { name: b.name || `node-${NODES.length + 1}`, at: now() };
+  pendingJoin = { name: b.name || `node-${NODES.length + 1}`, at: now(), runtime: b.runtime ?? "docker" };
   // The fake agent "runs" the command a few seconds later.
   setTimeout(() => {
     if (!pendingJoin) return;
@@ -3402,6 +3429,9 @@ route("POST", "/nodes/join-tokens", (_, r) => {
       schedulable: true,
       address: { ipv4: "192.0.2.13", ipv6: "2001:db8:4::1", private: "100.64.0.12" },
       version: "1.2.0",
+      runtime: pendingJoin.runtime,
+      runtime_version: pendingJoin.runtime === "docker" ? "28.4.0" : "v1.34.0",
+      runtime_capabilities: pendingJoin.runtime === "docker" ? ["aven.workloads"] : ["kubernetes.resources", "kubernetes.helm"],
       docker_version: "28.4.0",
       cpu_cores: 8,
       memory_bytes: 32e9,
@@ -3413,7 +3443,117 @@ route("POST", "/nodes/join-tokens", (_, r) => {
     emit({ project_id: "prj_sample", environment_id: null, service_id: null, kind: "node.joined", message: `노드 ${pendingJoin.name} 연결됨` });
     pendingJoin = null;
   }, 9000);
-  return [201, { token, expires_at: iso(now() + (b.ttl_s ?? 3600) * 1000), command: `curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token ${token}` }];
+  return [201, { token, expires_at: iso(now() + (b.ttl_s ?? 3600) * 1000), command: b.runtime === "kubernetes" ? "" : `curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token ${token}`, runtime: b.runtime ?? "docker", server_url: "https://aven.example.com", chart_url: "" }];
+});
+function mockKubernetesNode(nid: string) {
+  const node = NODES.find((n) => n.id === nid);
+  if (!node) throw new HttpError(404, "node not found");
+  if (node.runtime !== "kubernetes") throw new HttpError(409, "node does not provide Kubernetes resource management");
+  return node;
+}
+route("POST", "/nodes/{nid}/kubernetes/preview", ([nid], r) => {
+  mockKubernetesNode(nid);
+  const body = r.body as { stack_id?: string; namespace?: string; manifest: string };
+  if (!body.manifest?.trim()) throw new HttpError(400, "manifest is required");
+  const stack = body.stack_id ? KUBERNETES_STACKS[nid]?.find((item) => item.id === body.stack_id) : undefined;
+  if (body.stack_id && !stack) throw new HttpError(404, "stack not found");
+  const objects = body.manifest.split(/^\s*---\s*$/m).flatMap((document) => {
+    const apiVersion = document.match(/^apiVersion:\s*(\S+)/m)?.[1];
+    const kind = document.match(/^kind:\s*(\S+)/m)?.[1];
+    const metadata = document.match(/^metadata:\s*\r?\n((?:^[ \t]+.*\r?\n?)*)/m)?.[1] ?? "";
+    const name = metadata.match(/^\s+name:\s*(\S+)/m)?.[1];
+    const namespace = metadata.match(/^\s+namespace:\s*(\S+)/m)?.[1] ?? body.namespace ?? "default";
+    if (!apiVersion || !kind || !name) return [];
+    return [{ ref: { api_version: apiVersion, kind, namespace, name }, created: true, dry_run: true }];
+  });
+  return { objects, pruned: stack ? [] : undefined, dry_run: true };
+});
+route("GET", "/nodes/{nid}/kubernetes/stacks", ([nid]) => {
+  mockKubernetesNode(nid);
+  return clone(KUBERNETES_STACKS[nid] ?? []);
+});
+route("POST", "/nodes/{nid}/kubernetes/stacks", ([nid], r) => {
+  mockKubernetesNode(nid);
+  const body = r.body as { name: string; namespace?: string; manifest: string; allow_cluster_scoped: boolean };
+  const list = (KUBERNETES_STACKS[nid] ??= []);
+  if (list.some((stack) => stack.name === body.name)) throw new HttpError(409, `stack "${body.name}" already exists`);
+  const time = iso(now());
+  const stack: KubernetesStack = {
+    id: rid("k8s"), node_id: nid, name: body.name, namespace: body.namespace, manifest: body.manifest,
+    allow_cluster_scoped: body.allow_cluster_scoped, managed_refs: [], status: "ready",
+    created_at: time, updated_at: time, last_applied_at: time,
+  };
+  list.push(stack);
+  return [201, clone(stack)];
+});
+route("GET", "/nodes/{nid}/kubernetes/stacks/{sid}", ([nid, sid]) => {
+  mockKubernetesNode(nid);
+  const stack = KUBERNETES_STACKS[nid]?.find((item) => item.id === sid);
+  if (!stack) throw new HttpError(404, "stack not found");
+  return clone(stack);
+});
+route("PUT", "/nodes/{nid}/kubernetes/stacks/{sid}", ([nid, sid], r) => {
+  mockKubernetesNode(nid);
+  const stack = KUBERNETES_STACKS[nid]?.find((item) => item.id === sid);
+  if (!stack) throw new HttpError(404, "stack not found");
+  const body = r.body as { namespace?: string; manifest: string; allow_cluster_scoped: boolean };
+  Object.assign(stack, body, { status: "ready", updated_at: iso(now()), last_applied_at: iso(now()), last_error: undefined });
+  return clone(stack);
+});
+route("DELETE", "/nodes/{nid}/kubernetes/stacks/{sid}", ([nid, sid]) => {
+  mockKubernetesNode(nid);
+  const list = KUBERNETES_STACKS[nid] ?? [];
+  const before = list.length;
+  KUBERNETES_STACKS[nid] = list.filter((stack) => stack.id !== sid);
+  if (before === KUBERNETES_STACKS[nid].length) throw new HttpError(404, "stack not found");
+  return undefined;
+});
+route("GET", "/nodes/{nid}/kubernetes/helm/releases", ([nid], r) => {
+  mockKubernetesNode(nid);
+  const namespace = r.query.get("namespace") ?? "";
+  if (!namespace) throw new HttpError(400, "namespace is required");
+  return clone((KUBERNETES_HELM[nid] ?? []).filter((release) => release.namespace === namespace));
+});
+route("PUT", "/nodes/{nid}/kubernetes/helm/releases/{release}", ([nid, releaseName], r) => {
+  mockKubernetesNode(nid);
+  const body = r.body as { namespace: string; chart: string; dry_run?: boolean };
+  if (!body.namespace || !body.chart) throw new HttpError(400, "namespace and chart are required");
+  if (body.dry_run) return { namespace: body.namespace, release: releaseName, status: "dry-run", dry_run: true };
+  const list = (KUBERNETES_HELM[nid] ??= []);
+  const existing = list.find((item) => item.namespace === body.namespace && item.release === releaseName);
+  if (existing) {
+    existing.revision = (existing.revision ?? 0) + 1;
+    existing.status = "deployed";
+    return clone(existing);
+  }
+  const result: KubernetesHelmRelease = { namespace: body.namespace, release: releaseName, status: "deployed", revision: 1 };
+  list.push(result);
+  return clone(result);
+});
+route("GET", "/nodes/{nid}/kubernetes/helm/releases/{release}/history", ([nid, releaseName], r) => {
+  mockKubernetesNode(nid);
+  const namespace = r.query.get("namespace") ?? "";
+  const release = KUBERNETES_HELM[nid]?.find((item) => item.namespace === namespace && item.release === releaseName);
+  if (!release) throw new HttpError(404, "Helm release not found");
+  return [{ revision: release.revision ?? 1, status: release.status }] satisfies KubernetesHelmRevision[];
+});
+route("POST", "/nodes/{nid}/kubernetes/helm/releases/{release}/rollback", ([nid, releaseName], r) => {
+  mockKubernetesNode(nid);
+  const body = r.body as { namespace: string; revision: number };
+  const release = KUBERNETES_HELM[nid]?.find((item) => item.namespace === body.namespace && item.release === releaseName);
+  if (!release) throw new HttpError(404, "Helm release not found");
+  release.revision = body.revision;
+  release.status = "deployed";
+  return clone(release);
+});
+route("DELETE", "/nodes/{nid}/kubernetes/helm/releases/{release}", ([nid, releaseName], r) => {
+  mockKubernetesNode(nid);
+  const body = r.body as { namespace: string };
+  const list = KUBERNETES_HELM[nid] ?? [];
+  const release = list.find((item) => item.namespace === body.namespace && item.release === releaseName);
+  if (!release) throw new HttpError(404, "Helm release not found");
+  KUBERNETES_HELM[nid] = list.filter((item) => item !== release);
+  return { ...release, status: "uninstalled" };
 });
 route("PATCH", "/nodes/{nid}", ([nid], r) => {
   const n = NODES.find((x) => x.id === nid);
@@ -3511,19 +3651,30 @@ route("GET", "/nodes/{nid}/metrics", ([nid], r) => {
   }
   return { points };
 });
-route("GET", "/projects/{pid}/registries", ([pid]) => (getProject(pid), (registries[pid] ?? []).map((x) => ({ host: x.host, username: x.username, has_password: !!x.password }))));
+route("GET", "/projects/{pid}/registries", ([pid]) => (getProject(pid), (registries[pid] ?? []).map((x) => ({ host: x.host, username: x.username, has_password: !!x.password, for_build: x.for_build, build_repository: x.build_repository }))));
 route("PUT", "/projects/{pid}/registries", ([pid], r) => {
   getProject(pid);
-  const list = r.body as { host: string; username: string; password: string | null }[];
+  const list = r.body as { host: string; username: string; password: string | null; for_build?: boolean; build_repository?: string }[];
   const old = registries[pid] ?? [];
-  const next = list.map((x) => ({ host: x.host, username: x.username.trim(), password: x.password ?? old.find((o) => o.host === x.host)?.password ?? "" }));
+  const next = list.map((x) => {
+    const previous = old.find((o) => o.host === x.host);
+    return {
+      host: x.host,
+      username: x.username.trim(),
+      password: x.password ?? previous?.password ?? "",
+      for_build: x.for_build ?? previous?.for_build ?? false,
+      build_repository: (x.build_repository ?? previous?.build_repository ?? "").trim(),
+    };
+  });
   if (new Set(next.map((x) => x.host)).size !== next.length) throw new HttpError(400, "duplicate registry host");
+  if (next.filter((x) => x.for_build).length > 1) throw new HttpError(400, "only one registry can be selected for build images");
   for (const x of next) {
     if (!/^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?$/.test(x.host)) throw new HttpError(400, "invalid registry host: " + x.host);
     if (!x.username || !x.password) throw new HttpError(400, "username and password are required for " + x.host);
+    if ((x.for_build && !x.build_repository) || (x.build_repository && (x.build_repository.length > 180 || !/^[a-z0-9]+([._-][a-z0-9]+)*(\/[a-z0-9]+([._-][a-z0-9]+)*)*$/.test(x.build_repository)))) throw new HttpError(400, "invalid build image repository prefix");
   }
   registries[pid] = next;
-  return next.map((x) => ({ host: x.host, username: x.username, has_password: true }));
+  return next.map((x) => ({ host: x.host, username: x.username, has_password: true, for_build: x.for_build, build_repository: x.build_repository }));
 });
 route("GET", "/system/github", () => ({ webhook_url: "https://aven.example.com/api/webhooks/github", secret_configured: true, token_configured: false }));
 route("GET", "/github/connection", () => {

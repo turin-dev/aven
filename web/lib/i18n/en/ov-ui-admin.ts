@@ -38,6 +38,9 @@ const en: Record<string, string> = {
   "오프라인 노드는 비울 수 없습니다. 강제 제거를 쓰세요.": "Offline nodes cannot be drained. Use force remove.",
   "비우는 중입니다. 새 배포를 받지 않고, 배치된 서비스는 다른 노드로 옮겨집니다. 다 옮겨지면 노드를 제거할 수 있습니다.": "Draining. The node accepts no new deployments and its services are moving to other nodes. Once they have moved, you can remove the node.",
   // nodes: row
+  "Kubernetes 리소스 관리": "Kubernetes resource management",
+  "서비스를 이 클러스터에 배포할 수 있습니다. 다른 노드와 replica를 나누거나 사설 DNS로 연결할 수는 없습니다.": "Services can be deployed to this cluster. Replicas cannot be shared with other nodes, and private DNS names do not reach other nodes.",
+  "현재 이 노드는 Kubernetes 리소스 관리는 지원하지만 Aven 서비스 배포 기능은 지원하지 않습니다.": "This node supports Kubernetes resource management, but Aven service deployments are not available yet.",
   "이 노드에 배치된 서비스가 없습니다.": "No services are placed on this node.",
   "{cores}코어": "{cores} cores",
   "{name} CPU 1시간": "{name} CPU, last hour",

@@ -1,0 +1,12 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "aven-kubernetes-agent.proxyConfigName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+data:
+  bootstrap.json: |
+    {"admin":{"listen":"127.0.0.1:2019"}}
+{{- end }}

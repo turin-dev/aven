@@ -631,7 +631,7 @@ func ImageHost(image string) string {
 func MatchAuth(image string, auths []RegistryAuth) *RegistryAuth {
 	host := ImageHost(image)
 	for i := range auths {
-		h := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(auths[i].Host, "https://"), "http://"), "/")
+		h := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(auths[i].Host, "https://"), "http://"), "/"))
 		if h == host || (host == "docker.io" && (h == "index.docker.io" || h == "registry-1.docker.io")) {
 			return &auths[i]
 		}
@@ -660,6 +660,35 @@ func (d *Docker) Pull(ctx context.Context, image string, auth *RegistryAuth, out
 		env = append(os.Environ(), "DOCKER_CONFIG="+dir)
 	}
 	_, err := run(ctx, env, out, d.bin(), "pull", image)
+	return err
+}
+
+// Push publishes an already built image using a short-lived Docker config file.
+// The registry secret is never placed in argv or emitted to logs.
+func (d *Docker) Push(ctx context.Context, image string, auth *RegistryAuth, out func(string)) error {
+	if auth == nil || MatchAuth(image, []RegistryAuth{*auth}) == nil {
+		return errors.New("matching registry credentials are required to push an image")
+	}
+	dir, err := os.MkdirTemp("", "aven-docker-config-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	key := ImageHost(image)
+	if key == "docker.io" {
+		key = "https://index.docker.io/v1/"
+	}
+	cfg, err := json.Marshal(map[string]any{"auths": map[string]any{key: map[string]string{
+		"auth": base64.StdEncoding.EncodeToString([]byte(auth.Username + ":" + auth.Password)),
+	}}})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dir+"/config.json", cfg, 0o600); err != nil {
+		return err
+	}
+	env := append(os.Environ(), "DOCKER_CONFIG="+dir)
+	_, err = run(ctx, env, out, d.bin(), "push", image)
 	return err
 }
 
@@ -747,23 +776,26 @@ type Mount struct {
 }
 
 type RunSpec struct {
-	Name       string
-	Image      string
-	Env        map[string]string
-	Labels     map[string]string
-	Network    string
-	Aliases    []string
-	ExtraHosts []string
-	Mounts     []Mount
-	Restart    string   // docker --restart 값. 비우면 no
-	Entrypoint *string  // nil이면 이미지 기본값
-	Cmd        []string // 이미지 CMD를 대신한다
-	Publish    []string // -p 인자
-	Hostname   string
-	User       string // docker --user
-	WorkDir    string // docker --workdir
-	MemoryMB   int    // docker --memory (MiB). 0이면 제한 없음
-	CPUs       string // docker --cpus (예: "0.5"). 비면 제한 없음
+	Name                  string
+	Image                 string
+	Env                   map[string]string
+	Labels                map[string]string
+	Network               string
+	Aliases               []string
+	ExtraHosts            []string
+	Mounts                []Mount
+	Ports                 []int    // container ports used by Kubernetes Services; Docker does not publish them automatically
+	Restart               string   // docker --restart 값. 비우면 no
+	Entrypoint            *string  // nil이면 이미지 기본값
+	Cmd                   []string // 이미지 CMD를 대신한다
+	Publish               []string // -p 인자
+	Hostname              string
+	User                  string // docker --user
+	WorkDir               string // docker --workdir
+	MemoryMB              int    // docker --memory (MiB). 0이면 제한 없음
+	CPUs                  string // docker --cpus (예: "0.5"). 비면 제한 없음
+	NodeName              string // Kubernetes helper placement for shared RWO PVCs; ignored by Docker
+	ActiveDeadlineSeconds int64  // Kubernetes Job deadline; ignored by Docker
 }
 
 func (s RunSpec) args(detach bool) ([]string, []string) {
@@ -882,15 +914,24 @@ func (d *Docker) Wait(ctx context.Context, name string) (int, error) {
 }
 
 type ContainerState struct {
-	Name         string
-	Running      bool
-	Status       string // created | running | restarting | exited | paused | dead
+	Name    string
+	Running bool
+	Status  string // created | starting | running | restarting | exited | paused | dead
+	// Reason explains a container that is not running when the runtime reports one
+	// (Kubernetes waiting reasons such as ImagePullBackOff). Docker leaves it empty.
+	Reason       string
 	ExitCode     int
 	RestartCount int
 	StartedAt    time.Time
 	IPs          map[string][]string // network → IPs (IPv6 먼저)
 	Labels       map[string]string
 	Volumes      []string // 마운트된 named volume 이름
+}
+
+// Pending reports a container that is restarting or still being created by its runtime
+// (Kubernetes Pods pulling images or attaching volumes). Callers wait instead of treating it as stopped.
+func (c *ContainerState) Pending() bool {
+	return c != nil && (c.Status == "restarting" || c.Status == "starting")
 }
 
 // IP는 network에서 컨테이너 주소를 돌려준다(IPv6 우선).

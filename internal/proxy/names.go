@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/turin-dev/aven/internal/compat"
@@ -115,4 +116,9 @@ func (c *Caddy) resolveNetwork(ctx context.Context, name string) string {
 	return name
 }
 
-func (c *Caddy) adminListenPath() string { return "unix/" + c.socketDir() + "/caddy-admin.sock|0600" }
+func (c *Caddy) adminListenPath() string {
+	if c.cfg.AdminPort != 0 {
+		return "127.0.0.1:" + strconv.Itoa(c.cfg.AdminPort)
+	}
+	return "unix/" + c.socketDir() + "/caddy-admin.sock|0600"
+}

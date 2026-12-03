@@ -1,0 +1,95 @@
+{{- if .Values.rbac.create }}
+{{- $namespaces := .Values.rbac.managedNamespaces | default (list .Release.Namespace) }}
+{{- range $namespace := $namespaces }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" $ }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" $ }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" $ | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "aven-kubernetes-agent.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "aven-kubernetes-agent.fullname" $ }}
+---
+{{- end }}
+{{- if .Values.rbac.clusterScoped }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "aven-kubernetes-agent.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+---
+{{- end }}
+{{- if .Values.rbac.nodeCapacity }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "aven-kubernetes-agent.capacityName" . }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "aven-kubernetes-agent.capacityName" . }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "aven-kubernetes-agent.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "aven-kubernetes-agent.capacityName" . }}
+{{- end }}
+{{- end }}
+

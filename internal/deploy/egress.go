@@ -30,6 +30,7 @@ type egressDriver interface {
 
 var _ egressDriver = (*node.Docker)(nil)
 var _ egressDriver = (*remoteDriver)(nil)
+var _ egressDriver = (*kubernetesDriver)(nil)
 
 // EgressStatus는 agent의 egress.status다. 옛 agent는 ErrEgressAgentUnsupported다.
 func (r *remoteDriver) EgressStatus(ctx context.Context, envID string) (*node.EgressStatus, error) {

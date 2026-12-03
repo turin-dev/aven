@@ -240,6 +240,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 		"name": "t", "key": "postgres", "cid": "nch_x", "arid": "alr_x"}
 	vals["gid"], vals["dbid"] = "grp_x", "dsh_x" // 캔버스 그룹, 관측 대시보드
 	vals["wsid"] = store.DefaultWorkspaceID
+	vals["release"] = "rel-x"         // Kubernetes Helm release
 	vals["scope"] = store.HoldProject // 서버 owner 정지(owner/holds)
 	vals["appid"], vals["secretid"], vals["grantid"], vals["requestid"] = "oapp_x", "osec_x", "ogrt_x", "keel_req_x"
 	sbx := &store.Sandbox{ID: "sbx_rbac", ProjectID: f.p.ID, EnvironmentID: f.prod.ID, NodeID: store.LocalNodeID,

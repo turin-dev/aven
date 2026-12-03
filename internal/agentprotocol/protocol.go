@@ -60,39 +60,60 @@ type Message struct {
 
 // agent가 받아들이는 작업 전체 목록(allowlist). 여기에 없는 작업은 agent가 거부한다.
 const (
-	OpPing            = "ping"
-	OpCancel          = "cancel"
-	OpImagePull       = "image.pull"
-	OpImageExists     = "image.exists"
-	OpImagePorts      = "image.exposed_ports"
-	OpImageDigest     = "image.digest"
-	OpImageList       = "image.list_repo"
-	OpImageRemove     = "image.remove"
-	OpNetworkEnsure   = "network.ensure"
-	OpNetworkRemove   = "network.remove"
-	OpVolumeEnsure    = "volume.ensure"
-	OpVolumeRemove    = "volume.remove"
-	OpContainerRun    = "container.run"
-	OpContainerRunFg  = "container.run_to_completion"
-	OpContainerStart  = "container.start"
-	OpContainerStop   = "container.stop"
-	OpContainerRestrt = "container.restart"
-	OpContainerRemove = "container.remove"
-	OpContainerInspct = "container.inspect"
-	OpContainerList   = "container.list_managed"
-	OpContainerLogs   = "container.logs"
-	OpContainerStats  = "container.stats"
-	OpContainerProbe  = "container.probe"
-	OpSandboxCommit   = "sandbox.commit"
-	OpSourceFetch     = "source.fetch"
-	OpSourceCleanup   = "source.cleanup"
-	OpImageBuild      = "image.build"
-	OpProxyApply      = "proxy.apply"
-	OpTCPEnsure       = "tcpproxy.ensure"
-	OpTCPRemove       = "tcpproxy.remove"
-	OpAccessLogs      = "proxy.accesslog_follow" // 오래 걸리는 stream: keel-proxy access log
-	OpEvents          = "events.follow"          // 오래 걸리는 stream: aven 컨테이너 die/start 이벤트
-	OpVolumeExport    = "volume.export"          // stream: 볼륨 tar 스트림을 chunk로
+	OpPing                      = "ping"
+	OpKubernetesApply           = "kubernetes.apply"
+	OpKubernetesDelete          = "kubernetes.delete"
+	OpKubernetesReconcile       = "kubernetes.stack.reconcile"
+	OpKubernetesWorkloadApply   = "kubernetes.workload.apply"
+	OpKubernetesWorkloadRun     = "kubernetes.workload.run"
+	OpKubernetesWorkloadDelete  = "kubernetes.workload.delete"
+	OpKubernetesWorkloadInspect = "kubernetes.workload.inspect"
+	OpKubernetesWorkloadList    = "kubernetes.workload.list"
+	OpKubernetesWorkloadAction  = "kubernetes.workload.action"
+	OpKubernetesWorkloadLogs    = "kubernetes.workload.logs"
+	OpKubernetesWorkloadProbe   = "kubernetes.workload.probe"
+	OpKubernetesWorkloadStats   = "kubernetes.workload.stats"
+	OpKubernetesNodeStats       = "kubernetes.node.stats"
+	OpKubernetesImagePull       = "kubernetes.image.pull"
+	OpKubernetesHelmUpgrade     = "kubernetes.helm.upgrade"
+	OpKubernetesHelmUninstall   = "kubernetes.helm.uninstall"
+	OpKubernetesHelmList        = "kubernetes.helm.list"
+	OpKubernetesHelmHistory     = "kubernetes.helm.history"
+	OpKubernetesHelmRollback    = "kubernetes.helm.rollback"
+	OpCancel                    = "cancel"
+	OpImagePull                 = "image.pull"
+	OpImageExists               = "image.exists"
+	OpImagePorts                = "image.exposed_ports"
+	OpImageDigest               = "image.digest"
+	OpImageList                 = "image.list_repo"
+	OpImageRemove               = "image.remove"
+	OpNetworkEnsure             = "network.ensure"
+	OpNetworkRemove             = "network.remove"
+	OpVolumeEnsure              = "volume.ensure"
+	OpVolumeRemove              = "volume.remove"
+	OpContainerRun              = "container.run"
+	OpContainerRunFg            = "container.run_to_completion"
+	OpContainerStart            = "container.start"
+	OpContainerStop             = "container.stop"
+	OpContainerRestrt           = "container.restart"
+	OpContainerRemove           = "container.remove"
+	OpContainerInspct           = "container.inspect"
+	OpContainerList             = "container.list_managed"
+	OpContainerLogs             = "container.logs"
+	OpContainerStats            = "container.stats"
+	OpContainerProbe            = "container.probe"
+	OpSandboxCommit             = "sandbox.commit"
+	OpSourceFetch               = "source.fetch"
+	OpSourceCleanup             = "source.cleanup"
+	OpImageBuild                = "image.build"
+	OpProxyApply                = "proxy.apply"
+	OpTCPEnsure                 = "tcpproxy.ensure"
+	OpTCPRemove                 = "tcpproxy.remove"
+	OpTCPReconcile              = "tcpproxy.reconcile"
+	OpTCPStatus                 = "tcpproxy.status"
+	OpAccessLogs                = "proxy.accesslog_follow" // 오래 걸리는 stream: keel-proxy access log
+	OpEvents                    = "events.follow"          // 오래 걸리는 stream: aven 컨테이너 die/start 이벤트
+	OpVolumeExport              = "volume.export"          // stream: 볼륨 tar 스트림을 chunk로
 	// db.backup(stream): 이 노드의 aven DB 컨테이너를 덤프해 chunk로 보낸다(DBToolRequest, 스크립트는 agent에 고정; dbtool.go).
 	// 복원은 upload.begin{kind:"db.restore"}. 이 작업을 모르는 옛 agent는 거부한다(서버는 agent 업그레이드가 필요하다고 알린다).
 	OpDBBackup = "db.backup"
@@ -119,9 +140,8 @@ const (
 	// ports.listening: 인스턴스의 app 컨테이너가 listen 중인 TCP 포트(호스트에서 /proc/<pid>/net/tcp{,6}를 읽는다, exec 없음).
 	// 이 작업을 모르는 옛 agent는 거부한다(서버는 감지 결과 없이 "unavailable"로 보여 준다).
 	OpPortsListening = "ports.listening"
-	// egress.status: 환경 네트워크 컨테이너의 IPv6 egress 상태(읽기 전용, 경로/NAT66 규칙을 읽는다)와 차단 가능 여부.
-	// egress.ensure: outbound_ipv6=false인 인스턴스 컨테이너의 IPv6 egress를 DOCKER-USER ip6tables 규칙(keel:egress6:<id>)으로 막고
-	// 오래된 aven 규칙을 지운다. 이 작업을 모르는 옛 agent는 거부한다(서버는 상태를 "모름"으로 보이고 차단 토글을 거부한다).
+	// egress.status: 환경의 IPv6 egress 상태와 차단 가능 여부. Docker는 경로/NAT66을 읽고 Kubernetes는 API에서 도달성을 확인할 수 없어 모름을 반환한다.
+	// egress.ensure: outbound_ipv6=false인 인스턴스를 Docker DOCKER-USER 규칙 또는 확인된 Kubernetes NetworkPolicy allowlist로 제한한다.
 	OpEgressStatus = "egress.status"
 	OpEgressEnsure = "egress.ensure"
 	// ipv6.addrs: 노드 인터페이스의 전역 IPv6 주소(읽기 전용, ip -j -6 addr). 서버가 IPv6 풀을 정하기 전에 겹치는 주소가 없는지 본다.
@@ -189,19 +209,177 @@ const MaxExecInputBytes = 64 << 10
 const OpWake = "wake"
 
 type PingResult struct {
-	AgentVersion  string `json:"agent_version"`
-	DockerVersion string `json:"docker_version"`
-	CPUCores      int    `json:"cpu_cores"`
-	MemoryBytes   uint64 `json:"memory_bytes"`
-	DiskFreeBytes uint64 `json:"disk_free_bytes"`
-	IPv4          string `json:"ipv4,omitempty"`
-	IPv6          string `json:"ipv6,omitempty"`
-	Private       string `json:"private,omitempty"`
-	Railpack      bool   `json:"railpack"`
+	AgentVersion     string           `json:"agent_version"`
+	Runtime          node.RuntimeKind `json:"runtime,omitempty"`
+	RuntimeVersion   string           `json:"runtime_version,omitempty"`
+	RuntimeNamespace string           `json:"runtime_namespace,omitempty"`
+	Capabilities     []string         `json:"runtime_capabilities,omitempty"`
+	DockerVersion    string           `json:"docker_version"`
+	CPUCores         int              `json:"cpu_cores"`
+	MemoryBytes      uint64           `json:"memory_bytes"`
+	DiskFreeBytes    uint64           `json:"disk_free_bytes"`
+	IPv4             string           `json:"ipv4,omitempty"`
+	IPv6             string           `json:"ipv6,omitempty"`
+	IngressHostname  string           `json:"ingress_hostname,omitempty"`
+	TCPProxyHostname string           `json:"tcp_proxy_hostname,omitempty"`
+	Private          string           `json:"private,omitempty"`
+	Railpack         bool             `json:"railpack"`
 	// MeshPort는 mesh gateway가 켜져 있으면 그 포트다(사설 주소에서 listen). 0이면 mesh를 쓸 수 없다(옛 agent 포함).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 이 노드의 keel-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 KEEL_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string `json:"external_upstreams,omitempty"`
+}
+
+type KubernetesObjectRef struct {
+	APIVersion string `json:"api_version"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name"`
+}
+
+type KubernetesApplyRequest struct {
+	Namespace          string `json:"namespace,omitempty"`
+	OwnerID            string `json:"owner_id"`
+	Manifest           string `json:"manifest"`
+	DryRun             bool   `json:"dry_run,omitempty"`
+	AllowClusterScoped bool   `json:"allow_cluster_scoped,omitempty"`
+}
+
+type KubernetesApplyResult struct {
+	Ref        KubernetesObjectRef `json:"ref"`
+	UID        string              `json:"uid,omitempty"`
+	Generation int64               `json:"generation,omitempty"`
+	Created    bool                `json:"created"`
+	DryRun     bool                `json:"dry_run,omitempty"`
+}
+
+type KubernetesApplyResponse struct {
+	Objects []KubernetesApplyResult `json:"objects"`
+	Error   string                  `json:"error,omitempty"`
+}
+
+type KubernetesDeleteRequest struct {
+	Namespace          string              `json:"namespace,omitempty"`
+	OwnerID            string              `json:"owner_id"`
+	Ref                KubernetesObjectRef `json:"ref"`
+	AllowClusterScoped bool                `json:"allow_cluster_scoped,omitempty"`
+}
+
+type KubernetesStackReconcileRequest struct {
+	Namespace          string                `json:"namespace,omitempty"`
+	OwnerID            string                `json:"owner_id"`
+	Manifest           string                `json:"manifest,omitempty"`
+	Previous           []KubernetesObjectRef `json:"previous,omitempty"`
+	AllowClusterScoped bool                  `json:"allow_cluster_scoped,omitempty"`
+}
+
+type KubernetesStackReconcileResponse struct {
+	ManagedRefs []KubernetesObjectRef `json:"managed_refs"`
+	Error       string                `json:"error,omitempty"`
+}
+
+type KubernetesWorkloadRequest struct {
+	Namespace string       `json:"namespace"`
+	OwnerID   string       `json:"owner_id"`
+	Spec      node.RunSpec `json:"spec"`
+}
+
+type KubernetesWorkloadRunRequest struct {
+	Namespace string       `json:"namespace"`
+	OwnerID   string       `json:"owner_id"`
+	Spec      node.RunSpec `json:"spec"`
+}
+
+type KubernetesWorkloadDeleteRequest struct {
+	Namespace string `json:"namespace"`
+	OwnerID   string `json:"owner_id"`
+	Name      string `json:"name"`
+}
+
+type KubernetesWorkloadNamesRequest struct {
+	Namespace string   `json:"namespace"`
+	Names     []string `json:"names"`
+}
+
+type KubernetesWorkloadActionRequest struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Action    string `json:"action"`
+}
+
+type KubernetesWorkloadLogsRequest struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Tail      string `json:"tail"`
+	Since     string `json:"since,omitempty"`
+	Follow    bool   `json:"follow,omitempty"`
+}
+
+type KubernetesWorkloadProbeRequest struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Network   string `json:"network"`
+	Kind      string `json:"kind"`
+	Port      int    `json:"port"`
+	Path      string `json:"path,omitempty"`
+}
+
+type KubernetesImagePullRequest struct {
+	Namespace string             `json:"namespace"`
+	Image     string             `json:"image"`
+	Auth      *node.RegistryAuth `json:"auth,omitempty"`
+}
+
+type KubernetesHelmUpgradeRequest struct {
+	Namespace          string `json:"namespace"`
+	OwnerID            string `json:"owner_id"`
+	Release            string `json:"release"`
+	Chart              string `json:"chart"`
+	Repository         string `json:"repository,omitempty"`
+	RepositoryUsername string `json:"repository_username,omitempty"`
+	RepositoryPassword string `json:"repository_password,omitempty"`
+	Version            string `json:"version,omitempty"`
+	Values             string `json:"values,omitempty"`
+	TimeoutS           int    `json:"timeout_s,omitempty"`
+	DryRun             bool   `json:"dry_run,omitempty"`
+}
+
+type KubernetesHelmUninstallRequest struct {
+	Namespace string `json:"namespace"`
+	OwnerID   string `json:"owner_id"`
+	Release   string `json:"release"`
+	TimeoutS  int    `json:"timeout_s,omitempty"`
+}
+
+type KubernetesHelmListRequest struct {
+	Namespace string `json:"namespace"`
+}
+
+type KubernetesHelmHistoryRequest struct {
+	Namespace string `json:"namespace"`
+	OwnerID   string `json:"owner_id"`
+	Release   string `json:"release"`
+}
+
+type KubernetesHelmRollbackRequest struct {
+	Namespace string `json:"namespace"`
+	OwnerID   string `json:"owner_id"`
+	Release   string `json:"release"`
+	Revision  int    `json:"revision"`
+	TimeoutS  int    `json:"timeout_s,omitempty"`
+}
+
+type KubernetesHelmReleaseResult struct {
+	Namespace string `json:"namespace"`
+	Release   string `json:"release"`
+	Status    string `json:"status"`
+	Revision  int    `json:"revision,omitempty"`
+	DryRun    bool   `json:"dry_run,omitempty"`
+}
+
+type KubernetesHelmRevisionResult struct {
+	Revision int    `json:"revision"`
+	Status   string `json:"status"`
 }
 
 type CancelRequest struct {
@@ -227,8 +405,10 @@ type NetworkRequest struct {
 }
 
 type VolumeRequest struct {
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
+	Name         string            `json:"name"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	StorageClass string            `json:"storage_class,omitempty"`
+	AccessMode   string            `json:"access_mode,omitempty"`
 }
 
 type RunRequest struct {
@@ -374,6 +554,15 @@ type TCPRemoveRequest struct {
 	InstanceID string `json:"instance_id"`
 }
 
+type TCPProxyReconcileRequest struct {
+	Routes []TCPProxyRequest `json:"routes"`
+}
+
+type TCPProxyStatusResult struct {
+	Hostname  string `json:"hostname,omitempty"`
+	Available bool   `json:"available"`
+}
+
 // EventChunk는 events.follow의 이벤트 하나다. Labels는 aven.* 라벨만 담는다.
 type EventChunk struct {
 	Action string            `json:"action"`
@@ -471,9 +660,10 @@ type PortsListeningRequest struct {
 // PortsListeningResult는 ports.listening의 결과다(replica 전체의 합집합).
 type PortsListeningResult = node.ListeningPorts
 
-// EgressStatusRequest는 egress.status 요청이다(환경 ID만, 네트워크와 컨테이너는 agent가 고른다).
+// EgressStatusRequest는 egress.status 요청이다. Namespace는 Kubernetes runtime에서만 사용한다.
 type EgressStatusRequest struct {
-	EnvID string `json:"env_id"`
+	Namespace string `json:"namespace,omitempty"`
+	EnvID     string `json:"env_id"`
 }
 
 // EgressStatusResult는 egress.status의 결과다.
@@ -481,7 +671,8 @@ type EgressStatusResult = node.EgressStatus
 
 // EgressEnsureRequest는 egress.ensure 요청이다. Blocked는 아웃바운드 IPv6를 막을 instance ID 전체다(노드에 없는 인스턴스는 무시된다).
 type EgressEnsureRequest struct {
-	Blocked []string `json:"blocked"`
+	Namespace string   `json:"namespace,omitempty"`
+	Blocked   []string `json:"blocked"`
 }
 
 // EgressEnsureResult는 egress.ensure의 결과다.

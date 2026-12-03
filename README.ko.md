@@ -15,7 +15,7 @@ Railway, Coolify, Dokploy는 각 권리자의 상표입니다. Aven은 그 주�
 > [!IMPORTANT]
 > Aven은 독립 프로젝트이고, 이 저장소에는 Railway 소스 코드가 없습니다. 캔버스와 서비스 작업 흐름은 Railway를 따르며, 프로젝트를 옮겨 오기 쉽도록 `railway.json` / `railway.toml`을 읽고 Railway 형태의 GraphQL 질의에 답합니다. [Railway와의 관계](#railway와의-관계)를 보세요.
 
-- 내 서버에서 돌립니다. `aven-server` 프로세스 하나가 Docker 옆에서 동작하고, 머신을 더 붙일 때는 `aven-agent`를 씁니다. 운영할 Kubernetes 클러스터는 없습니다.
+- 내 서버에서 돌립니다. Docker가 기본 런타임이며, Docker를 대체하지 않고 Kubernetes 클러스터를 Aven 대상으로 추가할 수도 있습니다.
 - 이 저장소의 소프트웨어에는 사용량 요금도, 유료로 잠긴 기능도 없습니다. 내는 돈은 직접 돌리는 머신 비용입니다.
 - 라이선스는 [AGPL-3.0-only](LICENSE)입니다. SAML SSO와 패스키는 그 코어에 들어 있습니다.
 - 캔버스, `railway.json`, Railway 형태의 GraphQL API는 Railway 스타일의 작업 흐름을 따릅니다.
@@ -319,13 +319,14 @@ Railway는 그 권리자의 상표이며, 여기서는 호환성을 설명하는
 - [Aven on Aven](docs/selfhost.ko.md): Aven이 자기 서버를 관리하고 업그레이드하기
 - [CLI 안내](docs/cli.md)
 - [HTTP API](docs/api-v1.md)와 [GraphQL API](docs/graphql.md)
+- [Kubernetes 지원 안내](docs/kubernetes-support.md): 클러스터 연결, 매니페스트, Helm, CRD, 현재 워크로드 지원 범위
 - [권한과 작업 공간](docs/permissions.md)
 - [Feature flags SDK](sdk/README.md)
 - [웹사이트](website/README.md): [aven.turin.my](https://aven.turin.my)와 설치 스크립트 호스트의 소스
 
 ## 자주 묻는 질문
 
-**Kubernetes가 필요한가요?** 아니요. Aven은 각 서버의 Docker로 컨테이너를 돌리고 자기 상태는 SQLite에 둡니다. 설치하거나 운영할 클러스터가 없습니다.
+**Kubernetes가 필요한가요?** 아니요. Docker가 기본이며 클러스터 없이도 Aven을 쓸 수 있습니다. Kubernetes는 선택적으로 연결하는 대상입니다. 클러스터에 Aven 서비스와 데이터베이스를 배포할 수 있고, 클러스터 리소스, Helm 릴리스, CRD도 관리할 수 있습니다. 노드 간 사설 네트워크와 샌드박스 같은 일부 기능은 아직 클러스터에서 쓸 수 없습니다. 자세한 내용은 [Kubernetes 지원 안내](docs/kubernetes-support.md)를 보세요.
 
 **운영 환경에 써도 되나요?** 만든 사람들이 실제 서비스에 쓰고 있지만 아직 젊은 프로젝트입니다. 부족한 부분이 있을 수 있으니 업그레이드 전에 릴리스 노트를 읽어 주세요. DB와 비밀값 암호화 키가 있는 데이터 디렉터리(`/var/lib/aven`, Keel로 시작한 설치는 `/var/lib/keel`)는 꼭 백업하세요. 이 트리의 테스트가 덮는 범위는 [기능 안정성](#기능-안정성)을 보세요.
 

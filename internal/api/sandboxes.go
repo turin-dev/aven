@@ -169,7 +169,7 @@ func (s *Server) sandboxNode(ctx context.Context, id string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if !n.Schedulable {
+		if !n.Deployable() {
 			return "", deploy.ErrNodeUnavailable
 		}
 		return store.LocalNodeID, nil
@@ -178,7 +178,10 @@ func (s *Server) sandboxNode(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !n.Schedulable || n.Draining || s.Agents == nil || !s.Agents.Online(n.ID) {
+	if n.Runtime == node.RuntimeKubernetes {
+		return "", fmt.Errorf("%w: sandboxes are not available on Kubernetes cluster %s (snapshots need a Docker node)", deploy.ErrNodeUnavailable, n.Name)
+	}
+	if !n.Deployable() || n.Draining || s.Agents == nil || !s.Agents.Online(n.ID) {
 		return "", deploy.ErrNodeUnavailable
 	}
 	return n.ID, nil

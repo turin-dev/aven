@@ -49,6 +49,17 @@ type Driver interface {
 
 var _ Driver = (*node.Docker)(nil)
 
+type volumeProvisioningDriver interface {
+	EnsureVolumeWithOptions(ctx context.Context, name string, labels map[string]string, storageClass, accessMode string) error
+}
+
+func ensureVolume(ctx context.Context, driver Driver, volume *store.Volume, labels map[string]string) error {
+	if configured, ok := driver.(volumeProvisioningDriver); ok {
+		return configured.EnsureVolumeWithOptions(ctx, volume.DockerName, labels, volume.StorageClass, volume.AccessMode)
+	}
+	return driver.EnsureVolume(ctx, volume.DockerName, labels)
+}
+
 // AgentCaller는 원격 노드에 요청을 보내는 hub다(agentprotocol.Hub).
 type AgentCaller interface {
 	Online(nodeID string) bool
@@ -70,6 +81,11 @@ func (m *Manager) driverForNode(nodeID string) Driver {
 			return m.localDrv
 		}
 		return m.Docker
+	}
+	if m.Store != nil {
+		if n, err := m.Store.GetNode(context.Background(), nodeID); err == nil && n.Runtime == node.RuntimeKubernetes {
+			return &kubernetesDriver{hub: m.Agents, nodeID: nodeID, namespace: n.RuntimeNamespace}
+		}
 	}
 	return &remoteDriver{hub: m.Agents, node: nodeID}
 }
@@ -396,6 +412,11 @@ func (r *remoteDriver) upload(ctx context.Context, begin agentprotocol.UploadBeg
 
 func (r *remoteDriver) ImportVolume(ctx context.Context, volume, _ string, src io.Reader) error {
 	return r.upload(ctx, agentprotocol.UploadBeginRequest{Kind: agentprotocol.UploadVolume, Volume: volume}, src, "", nil)
+}
+
+// importImage receives a compressed docker-save archive from the build node and loads it on this Docker worker.
+func (r *remoteDriver) importImage(ctx context.Context, image string, archive io.Reader) error {
+	return r.upload(ctx, agentprotocol.UploadBeginRequest{Kind: agentprotocol.UploadImage, Image: image}, archive, "", nil)
 }
 
 // uploadSource는 CLI 업로드 tar.gz를 노드에 올려 작업 디렉터리로 푼다.

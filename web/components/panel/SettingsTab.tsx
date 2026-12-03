@@ -404,6 +404,9 @@ function VolumeCard({ vol, env }: { vol: Volume; env: Environment }) {
           <div className="text-xs tabular-nums text-gray-500">
             {vol.size_bytes !== null ? t("{size} 사용", { size: fmtBytes(vol.size_bytes) }) : t("크기 측정 전 (5분마다 갱신)")} · {t("{time} 생성", { time: fmtRelative(vol.created_at) })}
           </div>
+          <div className="truncate text-xs text-gray-500">
+            {vol.storage_class || t("기본 StorageClass")} · {vol.access_mode}
+          </div>
         </div>
         <Button
           size="sm"
@@ -454,7 +457,7 @@ function VolumeCard({ vol, env }: { vol: Volume; env: Environment }) {
         <Button type="submit" disabled={!limitChanged} loading={busy === "limit"}>
           {t("저장")}
         </Button>
-        <Hint className="!mt-0 basis-full">{t("알림용 상한입니다. 90%와 100%를 넘으면 이벤트를 남기지만, 쓰기를 막지는 않습니다.")}</Hint>
+        <Hint className="!mt-0 basis-full">{t("Aven 알림은 쓰기를 막지 않습니다. Kubernetes에서는 이 값이 PVC 요청 용량에도 쓰이므로 실제 용량이 차면 스토리지가 쓰기를 거부할 수 있습니다.")}</Hint>
       </form>
       {error ? <ErrorBox className="mx-4 mb-3" error={error} /> : null}
       <Backups vol={vol} />
@@ -525,6 +528,8 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
   const qc = useQueryClient();
   const [path, setPath] = useState("/data");
   const [name, setName] = useState("");
+  const [storageClass, setStorageClass] = useState("");
+  const [accessMode, setAccessMode] = useState<Volume["access_mode"]>("ReadWriteOnce");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   return (
@@ -545,7 +550,13 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
               setBusy(true);
               setError(null);
               try {
-                await api.createVolume(env.id, { service_id: svc.id, mount_path: path, name: name.trim() || undefined });
+                await api.createVolume(env.id, {
+                  service_id: svc.id,
+                  mount_path: path,
+                  name: name.trim() || undefined,
+                  storage_class: storageClass.trim() || undefined,
+                  access_mode: accessMode,
+                });
                 await qc.invalidateQueries({ queryKey: qk.canvas(env.id) });
               } catch (err) {
                 setError(err);
@@ -562,10 +573,24 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
               <span className={LABEL_CLS}>{t("이름 (선택)")}</span>
               <Input size="sm" className={FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder={`${svc.name}-volume`} />
             </label>
+            <label className="min-w-[180px] flex-1">
+              <span className={LABEL_CLS}>{t("StorageClass (선택)")}</span>
+              <Input size="sm" className={FIELD} value={storageClass} onChange={(e) => setStorageClass(e.target.value)} placeholder={t("클러스터 기본값 사용")} />
+            </label>
+            <label className="min-w-[180px]">
+              <span className={LABEL_CLS}>{t("PVC 접근 모드")}</span>
+              <select className={FIELD} value={accessMode} onChange={(e) => setAccessMode(e.target.value as Volume["access_mode"])}>
+                <option value="ReadWriteOnce">ReadWriteOnce</option>
+                <option value="ReadOnlyMany">ReadOnlyMany</option>
+                <option value="ReadWriteMany">ReadWriteMany</option>
+                <option value="ReadWriteOncePod">ReadWriteOncePod</option>
+              </select>
+            </label>
             <Button type="submit" variant="primary" loading={busy} disabled={!path.trim()}>
               <Plus /> {t("볼륨 추가")}
             </Button>
           </form>
+          <Hint className="mt-2">{t("선택한 StorageClass가 접근 모드를 지원해야 합니다. 이 설정은 Kubernetes PVC에만 적용되며, 볼륨 생성 후에는 바꿀 수 없습니다.")}</Hint>
           {error ? <ErrorBox className="mt-2" error={error} /> : null}
         </Item>
       )}

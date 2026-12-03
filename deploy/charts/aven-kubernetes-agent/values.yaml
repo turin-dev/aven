@@ -1,0 +1,88 @@
+image:
+  repository: ghcr.io/turin-dev/aven-kubernetes-agent
+  tag: ""
+  pullPolicy: IfNotPresent
+
+serverURL: ""
+joinTokenSecretName: ""
+joinTokenSecretKey: token
+volumeHelperImage: busybox:1.36.1
+
+# Let Aven schedule services, databases, cron jobs and functions on this cluster.
+# Set false to register the cluster only for manifests, stacks and Helm releases.
+workloads:
+  enabled: true
+
+# Set true only after confirming that the cluster's CNI enforces NetworkPolicy
+# and no other policy grants broader egress to Aven-managed Pods.
+networkPolicy:
+  confirmEgressEnforcement: false
+
+ingress:
+  enabled: true
+  tlsMode: auto
+  acmeEmail: ""
+  proxy:
+    image: caddy:2-alpine
+    imagePullPolicy: IfNotPresent
+    resources: {}
+    service:
+      type: LoadBalancer
+      annotations: {}
+      externalTrafficPolicy: Cluster
+      loadBalancerIP: ""
+      loadBalancerClass: ""
+  persistence:
+    enabled: true
+    accessModes:
+      - ReadWriteOnce
+    size: 1Gi
+    storageClassName: ""
+
+# TCP proxy uses a dedicated LoadBalancer Service so its source IP can be preserved
+# for Aven's client CIDR allowlists. Enable only when cluster TCP exposure is needed.
+tcp:
+  enabled: false
+  service:
+    annotations: {}
+    loadBalancerIP: ""
+    loadBalancerClass: ""
+    bootstrapPort: 30000
+
+serviceAccount:
+  create: true
+  name: ""
+
+rbac:
+  create: true
+  managedNamespaces: []
+  clusterScoped: false
+  nodeCapacity: true
+
+persistence:
+  enabled: true
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+  storageClassName: ""
+
+podAnnotations: {}
+podLabels: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

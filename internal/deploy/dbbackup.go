@@ -748,6 +748,13 @@ func (m *Manager) streamOut(ctx context.Context, dt *dbTarget, job string, tool 
 		}
 		return 0, rd.dbBackup(ctx, req, w)
 	}
+	if kd, ok := dt.drv.(*kubernetesDriver); ok {
+		req, err := dt.toolRequest(job, nil)
+		if err != nil {
+			return 0, err
+		}
+		return 0, kd.dbBackup(ctx, req, w)
+	}
 	return m.Docker.RunStream(ctx, m.toolSpec(dt, "keel-dbb-"+job, tool), nil, w, stderr)
 }
 
@@ -760,6 +767,13 @@ func (m *Manager) streamIn(ctx context.Context, dt *dbTarget, job string, tool *
 			return 0, err
 		}
 		return 0, rd.dbRestore(ctx, req, in)
+	}
+	if kd, ok := dt.drv.(*kubernetesDriver); ok {
+		req, err := dt.toolRequest(job, vol)
+		if err != nil {
+			return 0, err
+		}
+		return 0, kd.dbRestore(ctx, req, in)
 	}
 	spec := m.toolSpec(dt, "keel-dbr-"+job, tool)
 	if vol != nil {

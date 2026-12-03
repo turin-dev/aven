@@ -130,7 +130,7 @@ type Config struct {
 	// MetricsHosts가 있으면 :80에서 Host가 이 값(노드의 사설 주소)이고 경로가 /metrics인 요청에 Prometheus 지표를 준다
 	// (사설·tailnet 출발지만). Traefik이 같은 방식으로 지표를 냈으므로 기존 수집 대상(<사설 IP>:80)을 그대로 쓸 수 있다.
 	MetricsHosts    []string
-	AdminPort       int    // 테스트용: 0이 아니면 관리 API를 unix socket 대신 127.0.0.1:AdminPort(TCP)로 부른다
+	AdminPort       int    // 0이면 unix socket, 아니면 관리 API를 127.0.0.1:AdminPort(TCP)로 연다
 	DockerExecAdmin bool   // Windows host: keep the admin API private and reload through docker exec
 	WakeAddr        string // Windows host: Caddy reaches the wake handler through this host TCP address
 	WakeSecret      string // authenticate Caddy requests when WakeAddr is TCP
@@ -146,6 +146,8 @@ type Config struct {
 	// TrustedProxies는 keel-proxy 앞단 proxy의 IP/CIDR이다(이 주소에서 온 X-Forwarded-For만 믿는다). nil이면
 	// AVEN_PROXY_TRUSTED_PROXIES를 읽는다(예전 이름 KEEL_도 읽는다). Cloudflare 공개 대역은 항상 믿는다(forwarded.go).
 	TrustedProxies []string
+	// AccessLogFollower tails a non-Docker Caddy process, such as the Kubernetes chart sidecar.
+	AccessLogFollower func(context.Context, func(AccessLog))
 }
 
 // Route는 호스트(들)의 규칙 하나다. 같은 호스트에 경로가 다른 Route가 여러 개 있을 수 있다.
@@ -1056,6 +1058,10 @@ func eachLine(r io.Reader, max int, fn func(string)) {
 
 // FollowAccessLogs는 keel-proxy 컨테이너 stdout을 따라가며 access log를 넘긴다. ctx가 끝날 때까지 재시도한다.
 func (c *Caddy) FollowAccessLogs(ctx context.Context, out func(AccessLog)) {
+	if c.cfg.AccessLogFollower != nil {
+		c.cfg.AccessLogFollower(ctx, out)
+		return
+	}
 	for ctx.Err() == nil {
 		cctx, cancel := context.WithCancel(ctx)
 		cmd := exec.CommandContext(cctx, c.cfg.DockerBin, "logs", "-f", "--since", "1s", c.Resolve(ctx).Container)

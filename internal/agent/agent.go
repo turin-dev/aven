@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/netlog"
 	"github.com/turin-dev/aven/internal/node"
@@ -77,13 +79,21 @@ type Proxy interface {
 }
 
 type Handler struct {
-	Docker           Docker
-	Proxy            Proxy
-	WorkDir          string // 소스 clone/빌드 작업 디렉터리
-	Railpack         string // railpack 바이너리(없으면 railpack 빌드 거부)
-	RailpackFrontend string
-	Version          string
-	IPv4, IPv6       string
+	Docker                    Docker
+	Kubernetes                *kubernetes.Client
+	KubernetesNamespace       string
+	KubernetesIngressService  string
+	KubernetesTCPProxyService string
+	Proxy                     Proxy
+	Runtime                   node.RuntimeKind
+	RuntimeVersion            string
+	RuntimeCapabilities       []string
+	tcpProxy                  *kubernetesTCPProxy
+	WorkDir                   string // 소스 clone/빌드 작업 디렉터리
+	Railpack                  string // railpack 바이너리(없으면 railpack 빌드 거부)
+	RailpackFrontend          string
+	Version                   string
+	IPv4, IPv6                string
 	// IPv6Iface는 도메인별 IPv6 주소를 붙일 인터페이스다(KEEL_IPV6_IFACE, 비우면 공인 IPv6/기본 경로의 인터페이스).
 	IPv6Iface string
 	Private   string
@@ -322,12 +332,322 @@ func (h *Handler) handleRecovering(ctx context.Context, op string, payload []byt
 }
 
 func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream func(any)) (any, error) {
+	if h.Runtime == node.RuntimeKubernetes && !kubernetesOperationAllowed(op) {
+		return nil, errors.New("operation is not available on a Kubernetes resource controller")
+	}
 	if len(payload) == 0 {
 		payload = []byte("{}")
 	}
 	switch op {
 	case agentprotocol.OpPing:
 		return h.ping(ctx), nil
+
+	case agentprotocol.OpKubernetesApply:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes resource controller is unavailable")
+		}
+		var r agentprotocol.KubernetesApplyRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if len(r.Manifest) == 0 || len(r.Manifest) > 10<<20 {
+			return nil, errors.New("manifest must be between 1 byte and 10 MiB")
+		}
+		results, err := h.Kubernetes.ApplyManifest(ctx, []byte(r.Manifest), kubernetes.ApplyOptions{
+			Namespace: r.Namespace, OwnerID: r.OwnerID, FieldManager: "aven", DryRun: r.DryRun,
+			AllowClusterScoped: r.AllowClusterScoped,
+		})
+		response := agentprotocol.KubernetesApplyResponse{Objects: make([]agentprotocol.KubernetesApplyResult, 0, len(results))}
+		for _, result := range results {
+			response.Objects = append(response.Objects, agentprotocol.KubernetesApplyResult{
+				Ref: agentprotocol.KubernetesObjectRef{APIVersion: result.Ref.APIVersion, Kind: result.Ref.Kind,
+					Namespace: result.Ref.Namespace, Name: result.Ref.Name},
+				UID: result.UID, Generation: result.Generation, Created: result.Created, DryRun: result.DryRun,
+			})
+		}
+		if err != nil {
+			response.Error = err.Error()
+		}
+		return response, nil
+
+	case agentprotocol.OpKubernetesReconcile:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes resource controller is unavailable")
+		}
+		var r agentprotocol.KubernetesStackReconcileRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if len(r.Manifest) > 3<<20 {
+			return nil, errors.New("manifest exceeds 3 MiB")
+		}
+		previous := make([]kubernetes.ObjectRef, 0, len(r.Previous))
+		for _, ref := range r.Previous {
+			previous = append(previous, kubernetes.ObjectRef{APIVersion: ref.APIVersion, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name})
+		}
+		result := h.Kubernetes.ReconcileManifest(ctx, r.Manifest, previous, kubernetes.ApplyOptions{
+			Namespace: r.Namespace, OwnerID: r.OwnerID, FieldManager: "aven", AllowClusterScoped: r.AllowClusterScoped,
+		})
+		response := agentprotocol.KubernetesStackReconcileResponse{ManagedRefs: make([]agentprotocol.KubernetesObjectRef, 0, len(result.ManagedRefs)), Error: result.Error}
+		for _, ref := range result.ManagedRefs {
+			response.ManagedRefs = append(response.ManagedRefs, agentprotocol.KubernetesObjectRef{APIVersion: ref.APIVersion, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name})
+		}
+		return response, nil
+
+	case agentprotocol.OpKubernetesWorkloadApply:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return nil, h.Kubernetes.ApplyWorkload(ctx, r.Namespace, r.OwnerID, r.Spec)
+
+	case agentprotocol.OpKubernetesWorkloadRun:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadRunRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if h.KubernetesNamespace == "" || r.Namespace != h.KubernetesNamespace {
+			return nil, errors.New("Kubernetes run namespace is not managed by this controller")
+		}
+		code, err := h.Kubernetes.RunWorkloadToCompletion(ctx, r.Namespace, r.OwnerID, r.Spec, func(streamName, line string) {
+			stream(agentprotocol.RunChunk{Stream: streamName, Line: line})
+		})
+		return agentprotocol.RunResult{ExitCode: code}, err
+
+	case agentprotocol.OpKubernetesWorkloadDelete:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadDeleteRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return nil, h.Kubernetes.DeleteWorkload(ctx, r.Namespace, r.OwnerID, r.Name)
+
+	case agentprotocol.OpKubernetesWorkloadInspect:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadNamesRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if len(r.Names) > 256 {
+			return nil, errors.New("at most 256 workload names may be inspected")
+		}
+		return h.Kubernetes.InspectWorkloads(ctx, r.Namespace, r.Names)
+
+	case agentprotocol.OpKubernetesWorkloadList:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesHelmListRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return h.Kubernetes.ListWorkloads(ctx, r.Namespace)
+
+	case agentprotocol.OpKubernetesWorkloadAction:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadActionRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if !containerRe.MatchString(r.Name) {
+			return nil, errors.New("invalid Kubernetes workload name")
+		}
+		return nil, h.Kubernetes.WorkloadAction(ctx, r.Namespace, r.Name, r.Action)
+
+	case agentprotocol.OpKubernetesWorkloadLogs:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadLogsRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if !containerRe.MatchString(r.Name) || len(r.Tail) > 0 && r.Tail != "all" && (func() bool { n, err := strconv.Atoi(r.Tail); return err != nil || n < 0 || n > 100000 })() {
+			return nil, errors.New("invalid Kubernetes workload log request")
+		}
+		if r.Since != "" {
+			if _, err := time.Parse(time.RFC3339Nano, r.Since); err != nil {
+				return nil, errors.New("invalid since")
+			}
+		}
+		return nil, h.Kubernetes.WorkloadLogs(ctx, r.Namespace, r.Name, r.Tail, r.Since, r.Follow, func(line node.LogLine) { stream(line) })
+
+	case agentprotocol.OpKubernetesWorkloadProbe:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload controller is unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadProbeRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if !containerRe.MatchString(r.Name) || !networkRe.MatchString(r.Network) || r.Port < 1 || r.Port > 65535 || (r.Kind != "http" && r.Kind != "tcp") || len(r.Path) > 1024 {
+			return nil, errors.New("invalid Kubernetes workload probe")
+		}
+		ok, detail := h.Kubernetes.ProbeWorkload(ctx, r.Namespace, r.Name, r.Network, r.Kind, r.Port, r.Path)
+		return agentprotocol.ProbeResult{OK: ok, Detail: detail}, nil
+
+	case agentprotocol.OpKubernetesWorkloadStats:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes workload metrics are unavailable")
+		}
+		var r agentprotocol.KubernetesWorkloadNamesRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if h.KubernetesNamespace == "" || r.Namespace != h.KubernetesNamespace {
+			return nil, errors.New("Kubernetes metrics namespace is not managed by this controller")
+		}
+		if len(r.Names) > 256 {
+			return nil, errors.New("at most 256 workload names may be measured")
+		}
+		return h.Kubernetes.WorkloadStats(ctx, r.Namespace, r.Names)
+
+	case agentprotocol.OpKubernetesNodeStats:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes node metrics are unavailable")
+		}
+		usage, err := h.Kubernetes.NodeUsage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return agentprotocol.NodeStats{CPUPercent: usage.CPUPercent, MemoryBytes: usage.MemoryBytes}, nil
+
+	case agentprotocol.OpKubernetesDelete:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil {
+			return nil, errors.New("Kubernetes resource controller is unavailable")
+		}
+		var r agentprotocol.KubernetesDeleteRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		return nil, h.Kubernetes.Delete(ctx, kubernetes.ObjectRef{
+			APIVersion: r.Ref.APIVersion, Kind: r.Ref.Kind, Namespace: r.Ref.Namespace, Name: r.Ref.Name,
+		}, r.OwnerID, r.Namespace, r.AllowClusterScoped)
+
+	case agentprotocol.OpKubernetesHelmUpgrade:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || !h.Kubernetes.HelmAvailable() {
+			return nil, errors.New("Helm release management is unavailable on this Kubernetes controller")
+		}
+		var r agentprotocol.KubernetesHelmUpgradeRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if len(r.Values) > 3<<20 {
+			return nil, errors.New("Helm values exceed 3 MiB")
+		}
+		timeout := r.TimeoutS
+		if timeout == 0 {
+			timeout = 300
+		}
+		if timeout < 1 || timeout > 1800 {
+			return nil, errors.New("Helm timeout must be between 1 and 1800 seconds")
+		}
+		result, err := h.Kubernetes.UpgradeHelmRelease(ctx, kubernetes.HelmUpgradeOptions{
+			Namespace: r.Namespace, OwnerID: r.OwnerID, Release: r.Release, Chart: r.Chart,
+			Repository: r.Repository, RepositoryUsername: r.RepositoryUsername, RepositoryPassword: r.RepositoryPassword,
+			Version: r.Version, Values: []byte(r.Values), Timeout: time.Duration(timeout) * time.Second, DryRun: r.DryRun,
+		})
+		return agentprotocol.KubernetesHelmReleaseResult{Namespace: result.Namespace, Release: result.Release, Status: result.Status, Revision: result.Revision, DryRun: result.DryRun}, err
+
+	case agentprotocol.OpKubernetesHelmUninstall:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || !h.Kubernetes.HelmAvailable() {
+			return nil, errors.New("Helm release management is unavailable on this Kubernetes controller")
+		}
+		var r agentprotocol.KubernetesHelmUninstallRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		timeout := r.TimeoutS
+		if timeout == 0 {
+			timeout = 120
+		}
+		if timeout < 1 || timeout > 1800 {
+			return nil, errors.New("Helm timeout must be between 1 and 1800 seconds")
+		}
+		result, err := h.Kubernetes.UninstallHelmRelease(ctx, r.Namespace, r.Release, r.OwnerID, time.Duration(timeout)*time.Second)
+		return agentprotocol.KubernetesHelmReleaseResult{Namespace: result.Namespace, Release: result.Release, Status: result.Status, Revision: result.Revision, DryRun: result.DryRun}, err
+
+	case agentprotocol.OpKubernetesHelmList:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || !h.Kubernetes.HelmAvailable() {
+			return nil, errors.New("Helm release management is unavailable on this Kubernetes controller")
+		}
+		var r agentprotocol.KubernetesHelmListRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		status, err := h.Kubernetes.ListHelmReleases(ctx, r.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]agentprotocol.KubernetesHelmReleaseResult, 0, len(status))
+		for _, release := range status {
+			result = append(result, agentprotocol.KubernetesHelmReleaseResult{Namespace: release.Namespace, Release: release.Release, Status: release.Status, Revision: release.Revision})
+		}
+		return result, nil
+
+	case agentprotocol.OpKubernetesHelmHistory:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || !h.Kubernetes.HelmAvailable() {
+			return nil, errors.New("Helm release management is unavailable on this Kubernetes controller")
+		}
+		var r agentprotocol.KubernetesHelmHistoryRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		revisions, err := h.Kubernetes.HelmReleaseHistory(ctx, r.Namespace, r.Release, r.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]agentprotocol.KubernetesHelmRevisionResult, 0, len(revisions))
+		for _, revision := range revisions {
+			result = append(result, agentprotocol.KubernetesHelmRevisionResult{Revision: revision.Revision, Status: revision.Status})
+		}
+		return result, nil
+
+	case agentprotocol.OpKubernetesHelmRollback:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || !h.Kubernetes.HelmAvailable() {
+			return nil, errors.New("Helm release management is unavailable on this Kubernetes controller")
+		}
+		var r agentprotocol.KubernetesHelmRollbackRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		timeout := r.TimeoutS
+		if timeout == 0 {
+			timeout = 300
+		}
+		if timeout < 1 || timeout > 1800 {
+			return nil, errors.New("Helm timeout must be between 1 and 1800 seconds")
+		}
+		result, err := h.Kubernetes.RollbackHelmRelease(ctx, r.Namespace, r.Release, r.OwnerID, r.Revision, time.Duration(timeout)*time.Second)
+		return agentprotocol.KubernetesHelmReleaseResult{Namespace: result.Namespace, Release: result.Release, Status: result.Status, Revision: result.Revision}, err
+
+	case agentprotocol.OpKubernetesImagePull:
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || h.KubernetesNamespace == "" {
+			return nil, errors.New("Kubernetes image pull configuration is unavailable")
+		}
+		var r agentprotocol.KubernetesImagePullRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if err := checkImageRef(r.Image); err != nil {
+			return nil, err
+		}
+		if r.Auth != nil && (len(r.Auth.Host) > 253 || len(r.Auth.Username) > 256 || len(r.Auth.Password) > 4096) {
+			return nil, errors.New("registry credentials exceed supported length")
+		}
+		return nil, h.Kubernetes.EnsureImagePullSecret(ctx, r.Namespace, r.Image, r.Auth)
 
 	case agentprotocol.OpImagePull:
 		var r agentprotocol.PullRequest
@@ -387,6 +707,12 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := checkLabels(r.Labels); err != nil {
 			return nil, err
 		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				return nil, errors.New("Kubernetes workload namespace is not configured")
+			}
+			return nil, h.Kubernetes.EnsureEnvironmentNetwork(ctx, h.KubernetesNamespace, r.Name, r.Labels)
+		}
 		slug := strings.ReplaceAll(r.Labels[node.LabelSandbox], "_", "-")
 		if id := r.Labels[node.LabelSandbox]; id != "" || strings.HasPrefix(r.Name, "aven-sbx-") || strings.HasPrefix(r.Name, "keel-sbx-") {
 			if strings.HasPrefix(r.Name, "keel-sbx-") {
@@ -413,6 +739,12 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if !networkRe.MatchString(r.Name) {
 			return nil, fmt.Errorf("network %q is not allowed", r.Name)
 		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				return nil, errors.New("Kubernetes workload namespace is not configured")
+			}
+			return nil, h.Kubernetes.DeleteEnvironmentNetwork(ctx, h.KubernetesNamespace, r.Name)
+		}
 		return nil, h.Docker.RemoveNetwork(ctx, r.Name, proxy.ContainerName, proxy.LegacyContainerName)
 
 	case agentprotocol.OpVolumeEnsure, agentprotocol.OpVolumeRemove:
@@ -424,10 +756,22 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 			return nil, fmt.Errorf("volume %q is not allowed", r.Name)
 		}
 		if op == agentprotocol.OpVolumeRemove {
+			if h.Runtime == node.RuntimeKubernetes {
+				if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+					return nil, errors.New("Kubernetes workload namespace is not configured")
+				}
+				return nil, h.Kubernetes.RemoveVolume(ctx, h.KubernetesNamespace, r.Name)
+			}
 			return nil, h.Docker.RemoveVolume(ctx, r.Name)
 		}
 		if err := checkLabels(r.Labels); err != nil {
 			return nil, err
+		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				return nil, errors.New("Kubernetes workload namespace is not configured")
+			}
+			return nil, h.Kubernetes.EnsureVolumeWithOptions(ctx, h.KubernetesNamespace, r.Name, r.Labels, r.StorageClass, r.AccessMode)
 		}
 		return nil, h.Docker.EnsureVolume(ctx, r.Name, r.Labels)
 
@@ -636,6 +980,9 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		return nil, os.RemoveAll(dir)
 
 	case agentprotocol.OpProxyApply:
+		if h.Proxy == nil {
+			return nil, errors.New("node proxy is not configured")
+		}
 		var r agentprotocol.ProxyRequest
 		if err := decodeStrict(payload, &r); err != nil {
 			return nil, err
@@ -643,7 +990,15 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := ValidateRoutesWith(r.Routes, h.ExternalUpstreams); err != nil {
 			return nil, err
 		}
-		if err := h.Proxy.Apply(ctx, r.Routes); err != nil {
+		routes := r.Routes
+		if h.Runtime == node.RuntimeKubernetes {
+			var err error
+			routes, err = h.kubernetesProxyRoutes(routes)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := h.Proxy.Apply(ctx, routes); err != nil {
 			return nil, err
 		}
 		h.setRouteHosts(r.Routes)
@@ -655,6 +1010,33 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 			return nil, err
 		}
 		return nil, h.tcpEnsure(ctx, r)
+
+	case agentprotocol.OpTCPReconcile:
+		var r agentprotocol.TCPProxyReconcileRequest
+		if err := decodeStrict(payload, &r); err != nil {
+			return nil, err
+		}
+		if h.Runtime != node.RuntimeKubernetes || h.tcpProxy == nil {
+			return nil, errors.New("Kubernetes TCP proxy is not configured")
+		}
+		routes := make([]kubernetes.TCPProxyRoute, 0, len(r.Routes))
+		for _, request := range r.Routes {
+			if err := ValidateTCPProxy(request); err != nil {
+				return nil, err
+			}
+			routes = append(routes, tcpRouteFromRequest(request))
+		}
+		return nil, h.tcpProxy.replace(ctx, routes)
+
+	case agentprotocol.OpTCPStatus:
+		if err := decodeStrict(payload, &struct{}{}); err != nil {
+			return nil, err
+		}
+		if h.Runtime != node.RuntimeKubernetes || h.Kubernetes == nil || h.KubernetesTCPProxyService == "" {
+			return nil, errors.New("Kubernetes TCP proxy is not configured")
+		}
+		host, available, err := h.Kubernetes.TCPProxyServiceAddress(ctx, h.KubernetesNamespace)
+		return agentprotocol.TCPProxyStatusResult{Hostname: host, Available: available}, err
 
 	case agentprotocol.OpTCPRemove:
 		var r agentprotocol.TCPRemoveRequest
@@ -668,9 +1050,12 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := decodeStrict(payload, &r); err != nil {
 			return nil, err
 		}
-		return h.portFree(r)
+		return h.portFree(ctx, r)
 
 	case agentprotocol.OpAccessLogs:
+		if h.Proxy == nil {
+			return nil, errors.New("node proxy is not configured")
+		}
 		if err := decodeStrict(payload, &struct{}{}); err != nil {
 			return nil, err
 		}
@@ -681,12 +1066,23 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := decodeStrict(payload, &struct{}{}); err != nil {
 			return nil, err
 		}
-		err := h.Docker.Events(ctx, func(ev node.ContainerEvent) {
+		onEvent := func(ev node.ContainerEvent) {
 			if ev.Labels[node.LabelManaged] != "true" || !containerRe.MatchString(ev.Name) {
 				return
 			}
 			stream(agentprotocol.EventChunk{Action: ev.Action, Name: ev.Name, Labels: keelLabels(ev.Labels), Exit: ev.Exit})
-		})
+		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				return nil, errors.New("Kubernetes workload events are unavailable")
+			}
+			err := h.Kubernetes.FollowWorkloadEvents(ctx, h.KubernetesNamespace, onEvent)
+			if err == nil {
+				err = errors.New("Kubernetes workload Pod watch ended")
+			}
+			return nil, err
+		}
+		err := h.Docker.Events(ctx, onEvent)
 		if err == nil {
 			err = errors.New("docker events ended")
 		}
@@ -705,8 +1101,17 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 			return nil, err
 		}
 		w := &chunkWriter{ctx: ctx, stream: stream}
-		if err := h.Docker.ExportVolume(ctx, r.Name, "keel-export-"+id[:12], w); err != nil {
-			return nil, err
+		if h.Runtime == node.RuntimeKubernetes {
+			if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+				return nil, errors.New("Kubernetes workload namespace is not configured")
+			}
+			if err := h.Kubernetes.ExportVolume(ctx, h.KubernetesNamespace, r.Name, w); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := h.Docker.ExportVolume(ctx, r.Name, "keel-export-"+id[:12], w); err != nil {
+				return nil, err
+			}
 		}
 		return agentprotocol.VolumeExportResult{Bytes: w.n}, nil
 
@@ -727,6 +1132,9 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		var r agentprotocol.UploadBeginRequest
 		if err := decodeStrict(payload, &r); err != nil {
 			return nil, err
+		}
+		if h.Runtime == node.RuntimeKubernetes && (h.Kubernetes == nil || h.KubernetesNamespace == "" || (r.Kind != agentprotocol.UploadVolume && r.Kind != agentprotocol.UploadDBTool)) {
+			return nil, errors.New("Kubernetes controllers accept only Aven PVC and database restore uploads")
 		}
 		return h.uploadBegin(r)
 
@@ -832,6 +1240,31 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 	return nil, fmt.Errorf("operation %q is not allowed", op)
 }
 
+func kubernetesOperationAllowed(op string) bool {
+	switch op {
+	case agentprotocol.OpPing,
+		agentprotocol.OpEvents,
+		agentprotocol.OpKubernetesApply, agentprotocol.OpKubernetesDelete, agentprotocol.OpKubernetesReconcile,
+		agentprotocol.OpKubernetesWorkloadApply, agentprotocol.OpKubernetesWorkloadRun, agentprotocol.OpKubernetesWorkloadDelete,
+		agentprotocol.OpKubernetesWorkloadInspect, agentprotocol.OpKubernetesWorkloadList, agentprotocol.OpKubernetesWorkloadAction,
+		agentprotocol.OpKubernetesWorkloadLogs, agentprotocol.OpKubernetesWorkloadProbe, agentprotocol.OpKubernetesWorkloadStats,
+		agentprotocol.OpKubernetesNodeStats, agentprotocol.OpKubernetesImagePull,
+		agentprotocol.OpTCPEnsure, agentprotocol.OpTCPRemove, agentprotocol.OpTCPReconcile, agentprotocol.OpTCPStatus, agentprotocol.OpPortFree,
+		agentprotocol.OpNetworkEnsure, agentprotocol.OpNetworkRemove, agentprotocol.OpVolumeEnsure, agentprotocol.OpVolumeRemove,
+		agentprotocol.OpEgressStatus, agentprotocol.OpEgressEnsure,
+		agentprotocol.OpVolumeExport, agentprotocol.OpVolumeSizes, agentprotocol.OpDBBackup, agentprotocol.OpUploadBegin, agentprotocol.OpUploadChunk, agentprotocol.OpUploadFinish,
+		agentprotocol.OpUploadAbort, agentprotocol.OpKubernetesHelmUpgrade, agentprotocol.OpKubernetesHelmUninstall,
+		agentprotocol.OpKubernetesHelmList, agentprotocol.OpKubernetesHelmHistory, agentprotocol.OpKubernetesHelmRollback,
+		agentprotocol.OpExecStart, agentprotocol.OpExecInput, agentprotocol.OpExecResize, agentprotocol.OpExecClose,
+		agentprotocol.OpExecRun:
+		return true
+	case agentprotocol.OpProxyApply, agentprotocol.OpAccessLogs:
+		return true
+	default:
+		return false
+	}
+}
+
 func checkNames(names []string) ([]string, error) {
 	if len(names) > 500 {
 		return nil, errors.New("too many containers")
@@ -895,15 +1328,92 @@ func ValidateRoutesWith(routes []proxy.Route, external []string) error {
 	return nil
 }
 
+// kubernetesProxyRoutes maps Docker-style Aven workload names to their ClusterIP Services.
+// The incoming routes are validated before conversion, so a server cannot choose an arbitrary cluster address.
+func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, error) {
+	if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+		return nil, errors.New("Kubernetes proxy namespace is not configured")
+	}
+	out := make([]proxy.Route, len(routes))
+	for i, route := range routes {
+		route.Upstreams = append([]string(nil), route.Upstreams...)
+		for j, upstream := range route.Upstreams {
+			if upstream == WakeUpstream {
+				route.Upstreams[j] = "127.0.0.1:5381"
+				continue
+			}
+			if slices.Contains(h.ExternalUpstreams, upstream) {
+				continue
+			}
+			workload, port, err := net.SplitHostPort(upstream)
+			if err != nil || !containerRe.MatchString(workload) {
+				return nil, fmt.Errorf("Kubernetes proxy upstream %q is not an Aven workload", upstream)
+			}
+			portNum, err := strconv.Atoi(port)
+			if err != nil || portNum < 1 || portNum > 65535 {
+				return nil, fmt.Errorf("Kubernetes proxy upstream %q has an invalid port", upstream)
+			}
+			// Use the cluster DNS search path so clusters with a non-default DNS suffix work too.
+			service := kubernetes.WorkloadServiceName(workload) + "." + h.KubernetesNamespace
+			route.Upstreams[j] = net.JoinHostPort(service, port)
+		}
+		out[i] = route
+	}
+	return out, nil
+}
+
 func (h *Handler) ping(ctx context.Context) agentprotocol.PingResult {
-	r := agentprotocol.PingResult{AgentVersion: h.Version, DockerVersion: h.Docker.Version(ctx), CPUCores: runtime.NumCPU(),
+	dockerVersion := ""
+	if h.Docker != nil {
+		dockerVersion = h.Docker.Version(ctx)
+	}
+	runtimeKind := h.Runtime
+	if runtimeKind == "" {
+		runtimeKind = node.RuntimeDocker
+	}
+	runtimeVersion := h.RuntimeVersion
+	if runtimeVersion == "" && runtimeKind == node.RuntimeDocker {
+		runtimeVersion = dockerVersion
+	}
+	capabilities := append([]string(nil), h.RuntimeCapabilities...)
+	if len(capabilities) == 0 {
+		if runtimeKind == node.RuntimeKubernetes {
+			capabilities = []string{node.RuntimeCapabilityKubernetesObjects}
+		} else {
+			capabilities = []string{node.RuntimeCapabilityAvenWorkloads}
+		}
+	}
+	r := agentprotocol.PingResult{AgentVersion: h.Version, Runtime: runtimeKind, RuntimeVersion: runtimeVersion, RuntimeNamespace: h.KubernetesNamespace, Capabilities: capabilities, DockerVersion: dockerVersion,
 		IPv4: h.IPv4, IPv6: h.IPv6, Private: h.Private, Railpack: h.Railpack != "" && h.Railpack != "off", ExternalUpstreams: h.ExternalUpstreams}
+	if h.Kubernetes != nil {
+		if r.RuntimeVersion == "" {
+			if version, err := h.Kubernetes.ServerVersion(); err == nil {
+				r.RuntimeVersion = version
+			}
+		}
+		if capacity, err := h.Kubernetes.Capacity(ctx); err == nil {
+			r.CPUCores = capacity.CPUCores
+			r.MemoryBytes = capacity.MemoryBytes
+		}
+		if h.KubernetesIngressService != "" && h.KubernetesNamespace != "" {
+			if ingress, err := h.Kubernetes.ServiceIngressAddress(ctx, h.KubernetesNamespace, h.KubernetesIngressService); err == nil {
+				r.IPv4, r.IPv6, r.IngressHostname = ingress.IPv4, ingress.IPv6, ingress.Hostname
+			}
+		}
+		if h.KubernetesTCPProxyService != "" && h.KubernetesNamespace != "" {
+			if host, available, err := h.Kubernetes.TCPProxyServiceAddress(ctx, h.KubernetesNamespace); err == nil && available {
+				r.TCPProxyHostname = host
+			}
+		}
+	} else {
+		r.CPUCores = runtime.NumCPU()
+		s := h.sampler.Sample(h.DataDir)
+		r.DiskFreeBytes = s.DiskFreeBytes
+		r.MemoryBytes = s.MemoryTotal
+	}
 	if h.meshReady() {
 		r.MeshPort = h.MeshPort
 	}
-	s := h.sampler.Sample(h.DataDir)
-	r.DiskFreeBytes = s.DiskFreeBytes
-	r.MemoryBytes = s.MemoryTotal
 	return r
 }
 
@@ -1135,6 +1645,8 @@ func opTimeout(op string) time.Duration {
 	case agentprotocol.OpImagePull, agentprotocol.OpSourceFetch:
 		return 1 * time.Hour
 	case agentprotocol.OpContainerRunFg, agentprotocol.OpContainerLogs, agentprotocol.OpAccessLogs, agentprotocol.OpEvents, agentprotocol.OpNetLogFollow:
+		return 25 * time.Hour
+	case agentprotocol.OpKubernetesWorkloadRun:
 		return 25 * time.Hour
 	case agentprotocol.OpVolumeExport, agentprotocol.OpUploadFinish, agentprotocol.OpDBBackup:
 		return 6 * time.Hour

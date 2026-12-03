@@ -333,7 +333,7 @@ func (s *Server) loadCompose(ctx context.Context, p *store.Project, env *store.E
 			l.cleanup()
 			return nil, failf(400, "node %s does not exist", req.NodeID)
 		}
-		if !n.Schedulable {
+		if !n.Deployable() {
 			l.cleanup()
 			return nil, failf(400, "node %s is not schedulable", n.Name)
 		}

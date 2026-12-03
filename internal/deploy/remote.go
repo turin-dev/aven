@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -65,7 +66,7 @@ func (m *Manager) instanceNodes(ctx context.Context, in *store.Instance) []strin
 	return out
 }
 
-// remoteNodes는 등록된 원격 노드 목록이다.
+// remoteNodes는 기존 Aven workload 경로가 사용할 수 있는 원격 노드 목록이다.
 func (m *Manager) remoteNodes(ctx context.Context) []*store.Node {
 	if m.Agents == nil {
 		return nil
@@ -76,7 +77,7 @@ func (m *Manager) remoteNodes(ctx context.Context) []*store.Node {
 	}
 	var out []*store.Node
 	for _, n := range nodes {
-		if !isLocal(n.ID) {
+		if !isLocal(n.ID) && n.SupportsAvenWorkloads() {
 			out = append(out, n)
 		}
 	}
@@ -191,7 +192,7 @@ var errMoved = errors.New("moved to another node by deploy.region")
 func RegionNodes(nodes []*store.Node, region string) []*store.Node {
 	var out []*store.Node
 	for _, n := range nodes {
-		if !n.Schedulable {
+		if !n.Deployable() {
 			continue
 		}
 		if strings.EqualFold(n.Name, region) || n.Labels["region"] == region {
@@ -265,8 +266,18 @@ func (m *Manager) applyRegion(ctx context.Context, t *Target, d *store.Deploymen
 	return errMoved
 }
 
+// sourceBuildAgent is the remote build boundary shared by runtimes that can build on a worker.
+type sourceBuildAgent interface {
+	fetchSource(ctx context.Context, req agentprotocol.FetchRequest, out func(string)) (*agentprotocol.FetchResult, error)
+	uploadSource(ctx context.Context, src io.Reader, rootDir string) (*agentprotocol.FetchResult, error)
+	buildImage(ctx context.Context, req agentprotocol.BuildRequest, out func(string)) (string, error)
+	cleanupSource(ctx context.Context, workspace string)
+}
+
+var _ sourceBuildAgent = (*remoteDriver)(nil)
+
 // remoteBuild는 대상 노드에서 소스를 받고 이미지를 만든다(레지스트리 불필요).
-func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver) error {
+func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent) error {
 	if d.Spec.RepoURL == nil || *d.Spec.RepoURL == "" {
 		return errors.New("repo_url이 설정되지 않았습니다")
 	}
@@ -304,7 +315,7 @@ func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deploymen
 }
 
 // remoteUploadBuild는 CLI 업로드(tar.gz)를 대상 노드로 보내 풀고 그 노드에서 빌드한다.
-func (m *Manager) remoteUploadBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, path string) error {
+func (m *Manager) remoteUploadBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open upload: %w", err)
@@ -331,7 +342,7 @@ func (m *Manager) remoteUploadBuild(ctx context.Context, t *Target, d *store.Dep
 }
 
 // remoteBuildWorkspace는 노드에 풀린 소스(workspace)에서 config-as-code를 적용하고 이미지를 만든다.
-func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, res *agentprotocol.FetchResult) error {
+func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, res *agentprotocol.FetchResult) error {
 	if res.ConfigName != "" {
 		cfg, err := config.Parse(res.ConfigName, res.Config)
 		if err != nil {
@@ -360,7 +371,7 @@ func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.
 }
 
 // remoteBuildImage는 노드에 풀린 workspace를 builder로 빌드해 image를 만든다. d는 읽기만 한다. agent가 실제로 쓴 builder를 돌려준다.
-func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, workspace, builder, image string) (string, error) {
+func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, workspace, builder, image string) (string, error) {
 	vars, err := m.Resolve(ctx, t.Instance, &Override{InstanceID: t.Instance.ID, Vars: d.VarsRaw, Spec: &d.Spec, Deployment: d})
 	if err != nil {
 		return "", err

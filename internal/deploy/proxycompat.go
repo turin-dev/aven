@@ -2,10 +2,12 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/store"
 )
@@ -69,6 +71,14 @@ func withoutDomainCheck(routes []proxy.Route) []proxy.Route {
 
 // applyRemoteProxy는 원격 노드에 라우트를 보낸다. 옛 agent가 모르는 필드(도메인 확인, ACME relay)를 거부하면 그 필드를 빼고 다시 보낸다.
 func (m *Manager) applyRemoteProxy(ctx context.Context, nodeID string, routes []proxy.Route) error {
+	if m.Store != nil {
+		if n, err := m.Store.GetNode(ctx, nodeID); err == nil && n.Runtime == node.RuntimeKubernetes && !node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress) {
+			if len(routes) == 0 {
+				return nil
+			}
+			return errors.New("Kubernetes ingress proxy is not enabled for this node")
+		}
+	}
 	pc := &m.proxyCompat
 	drv := &remoteDriver{hub: m.Agents, node: nodeID}
 	for attempt := 0; ; attempt++ {

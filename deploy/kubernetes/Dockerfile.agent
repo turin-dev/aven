@@ -1,0 +1,34 @@
+ARG GO_VERSION=1.26.11
+
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/aven-agent ./cmd/aven-agent
+
+FROM --platform=$BUILDPLATFORM alpine:3.22 AS helm
+ARG TARGETARCH
+ARG HELM_VERSION=v4.3.2
+RUN set -eu; \
+    apk add --no-cache ca-certificates curl tar; \
+    case "$TARGETARCH" in \
+      amd64) helm_arch=amd64; checksum=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 ;; \
+      arm64) helm_arch=arm64; checksum=df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0 ;; \
+      *) echo "unsupported Helm architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    archive="helm-${HELM_VERSION}-linux-${helm_arch}.tar.gz"; \
+    curl --proto =https --tlsv1.2 -fsSL --retry 3 -o "/tmp/$archive" "https://get.helm.sh/$archive"; \
+    printf '%s  %s\n' "$checksum" "/tmp/$archive" | sha256sum -c -; \
+    mkdir -p /out; \
+    tar -xzf "/tmp/$archive" -C /out --strip-components=1 "linux-${helm_arch}/helm"; \
+    chmod 0755 /out/helm; \
+    rm -f "/tmp/$archive"
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build --chown=65532:65532 /out/aven-agent /aven-agent
+COPY --from=helm --chown=65532:65532 /out/helm /usr/local/bin/helm
+ENTRYPOINT ["/aven-agent"]

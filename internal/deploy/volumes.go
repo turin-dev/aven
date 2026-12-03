@@ -117,7 +117,7 @@ func (m *Manager) writeBackup(ctx context.Context, v *store.Volume, b *store.Bac
 	if err != nil {
 		return err
 	}
-	if err := drv.EnsureVolume(ctx, v.DockerName, m.volumeLabels(v)); err != nil {
+	if err := ensureVolume(ctx, drv, v, m.volumeLabels(v)); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(b.Path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
@@ -232,15 +232,25 @@ func (m *Manager) restore(ctx context.Context, v *store.Volume, b *store.Backup)
 			cur, _ = m.Store.GetDeployment(ctx, *t.Instance.CurrentDeploymentID)
 		}
 		if cur != nil {
-			for _, c := range cur.Containers {
-				m.markDrain(c)
-				drv.Stop(ctx, c, 30)
-			}
 			defer func() {
 				for _, c := range cur.Containers {
 					m.undrain(c)
 				}
 			}()
+			var stopped []string
+			for _, c := range cur.Containers {
+				m.markDrain(c)
+				if err := drv.Stop(ctx, c, 30); err != nil {
+					if strings.Contains(err.Error(), "No such container") {
+						continue
+					}
+					for _, stoppedContainer := range stopped {
+						drv.Start(context.WithoutCancel(ctx), stoppedContainer)
+					}
+					return fmt.Errorf("stop %s before volume restore: %w", c, err)
+				}
+				stopped = append(stopped, c)
+			}
 		}
 	}
 	f, err := os.Open(b.Path)

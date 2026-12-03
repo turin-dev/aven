@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
 	"net"
 	"strings"
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
+	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 )
@@ -22,10 +22,9 @@ func legacyTCPName(instanceID string) string {
 	return "keel-tcp-" + strings.TrimPrefix(instanceID, "ins_")
 }
 
-// syncTCPProxy는 인스턴스의 TCP 포워더 컨테이너를 원하는 상태로 맞춘다.
-// 포워더는 인스턴스가 도는 노드에서 서버가 고른 공개 포트를 publish하고, 환경 네트워크의 서비스 alias로 넘긴다(배포가 바뀌어도 포트 유지).
-// 원격 노드에서는 agent가 같은 포워더를 자기 노드에서 만든다(agent는 포트를 직접 받지 않고 검증된 필드로 스스로 만든다).
-// 인스턴스가 다른 노드로 옮겨졌다면 이전 노드의 포워더는 지운다.
+// syncTCPProxy reconciles the per-instance public TCP proxy on the current home node and removes it from old nodes.
+// Docker agents publish the port with a socat container; Kubernetes agents publish a LoadBalancer Service port and
+// forward it in-process to the instance's stable private Service.
 func (m *Manager) syncTCPProxy(ctx context.Context, t *Target) error {
 	in, err := m.Store.GetInstance(ctx, t.Instance.ID)
 	if err != nil {
@@ -55,6 +54,29 @@ func (m *Manager) syncTCPProxy(ctx context.Context, t *Target) error {
 }
 
 func (m *Manager) syncTCPOn(ctx context.Context, t *Target, in *store.Instance, nodeID string, want bool) error {
+	if drv, ok := m.driverForNode(nodeID).(*kubernetesDriver); ok {
+		n, err := m.Store.GetNode(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		if !node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesTCPProxy) {
+			if want {
+				return errors.New("Kubernetes TCP proxy is not enabled for this node; enable tcp.enabled in its Helm release")
+			}
+			return nil
+		}
+		if !want {
+			return drv.call(ctx, agentprotocol.OpTCPRemove, agentprotocol.TCPRemoveRequest{InstanceID: in.ID}, nil)
+		}
+		request := agentprotocol.TCPProxyRequest{InstanceID: in.ID, ProjectID: t.Project.ID, EnvID: t.Env.ID,
+			Network: EnvNetwork(t.Env.ID), Target: PrivateDomain(t.Service.Name, t.Env.Name),
+			PublicPort: in.TCPProxy.PublicPort, ContainerPort: in.TCPProxy.ContainerPort,
+			AllowCIDRs: m.TCPAllowFor(in.TCPProxy)}
+		if len(request.AllowCIDRs) == 1 && request.AllowCIDRs[0] == node.TCPAllowAll {
+			request.AllowCIDRs = nil
+		}
+		return drv.call(ctx, agentprotocol.OpTCPEnsure, request, nil)
+	}
 	name := tcpName(in.ID)
 	drv := m.driverForNode(nodeID)
 	st, ierr := drv.Inspect(ctx, name)
@@ -217,9 +239,9 @@ func (m *Manager) remotePortFree(ctx context.Context, nodeID string, port int) (
 	return res.Free, nil
 }
 
-// TCPProxyEndpoint는 인스턴스의 TCP 프록시 접속 호스트와, 그 노드가 TCP 프록시를 열 수 있는지다.
-//   - 로컬 노드: KEEL_TCP_PROXY_DOMAIN → 노드 tcp_hostname → 기존 방식(TCPProxyHost). 터널 모드면 열 수 없다.
-//   - 원격 노드: 노드 tcp_hostname → 공인 주소(IPv6 우선). 터널 모드이거나 공인 주소가 없으면 열 수 없다.
+// TCPProxyEndpoint returns the public host and whether the instance's home node can accept TCP proxies.
+// Kubernetes nodes use the configured TCP hostname or the address assigned to their TCP LoadBalancer Service.
+// Docker nodes retain the existing local-domain, configured-hostname, and public-address behavior.
 func (m *Manager) TCPProxyEndpoint(ctx context.Context, in *store.Instance) (host string, available bool) {
 	if in == nil {
 		h := m.TCPProxyHost()
@@ -249,7 +271,26 @@ func (m *Manager) tcpEndpointOn(ctx context.Context, nodeID string) (string, boo
 		return h, h != ""
 	}
 	n, err := m.Store.GetNode(ctx, nodeID)
-	if err != nil || n.Tunnel() {
+	if err != nil {
+		return "", false
+	}
+	if n.Runtime == node.RuntimeKubernetes {
+		if !node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesTCPProxy) {
+			return "", false
+		}
+		if host := strings.TrimSpace(n.TCPHostname); host != "" {
+			return host, true
+		}
+		if drv, ok := m.driverForNode(nodeID).(*kubernetesDriver); ok {
+			var status agentprotocol.TCPProxyStatusResult
+			if err := drv.call(ctx, agentprotocol.OpTCPStatus, struct{}{}, &status); err == nil {
+				return strings.TrimSpace(status.Hostname), status.Available
+			}
+		}
+		host := strings.TrimSpace(n.RuntimeTCPProxyHostname)
+		return host, host != ""
+	}
+	if n.Tunnel() {
 		return "", false
 	}
 	var v6, v4 string
@@ -296,4 +337,45 @@ func (m *Manager) SyncTCP(ctx context.Context, instanceID string) error {
 		return err
 	}
 	return m.syncTCPProxy(ctx, t)
+}
+
+// ReconcileTCPNode replaces a Kubernetes controller's local route inventory with current Aven state.
+func (m *Manager) ReconcileTCPNode(ctx context.Context, nodeID string) error {
+	n, err := m.Store.GetNode(ctx, nodeID)
+	if err != nil {
+		return err
+	}
+	if n.Runtime != node.RuntimeKubernetes || !node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesTCPProxy) {
+		return nil
+	}
+	drv, ok := m.driverForNode(nodeID).(*kubernetesDriver)
+	if !ok {
+		return errors.New("Kubernetes TCP proxy driver is unavailable")
+	}
+	instances, err := m.Store.ListInstances(ctx)
+	if err != nil {
+		return err
+	}
+	routes := make([]agentprotocol.TCPProxyRequest, 0)
+	for _, instance := range instances {
+		if nodeKey(m.homeNode(ctx, instance)) != nodeKey(nodeID) || instance.TCPProxy == nil ||
+			instance.CurrentDeploymentID == nil || !liveStatus(instance.Status) || instance.CronSchedule != nil {
+			continue
+		}
+		target, err := m.Load(ctx, instance.ID)
+		if err != nil {
+			return err
+		}
+		request := agentprotocol.TCPProxyRequest{
+			InstanceID: instance.ID, ProjectID: target.Project.ID, EnvID: target.Env.ID,
+			Network: EnvNetwork(target.Env.ID), Target: PrivateDomain(target.Service.Name, target.Env.Name),
+			PublicPort: instance.TCPProxy.PublicPort, ContainerPort: instance.TCPProxy.ContainerPort,
+			AllowCIDRs: m.TCPAllowFor(instance.TCPProxy),
+		}
+		if len(request.AllowCIDRs) == 1 && request.AllowCIDRs[0] == node.TCPAllowAll {
+			request.AllowCIDRs = nil
+		}
+		routes = append(routes, request)
+	}
+	return drv.call(ctx, agentprotocol.OpTCPReconcile, agentprotocol.TCPProxyReconcileRequest{Routes: routes}, nil)
 }

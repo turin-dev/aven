@@ -19,6 +19,7 @@ import (
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/guardrails"
 	"github.com/turin-dev/aven/internal/imageupdate"
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/vars"
 )
@@ -382,6 +383,9 @@ func (s *Server) createServiceFromDef(ctx context.Context, p *store.Project, def
 			if lim, ok := def.VolumeLimits[mp]; ok {
 				l := lim
 				v.SizeLimitMB = &l
+			}
+			if options, ok := def.VolumeOptions[mp]; ok {
+				v.StorageClass, v.AccessMode = options.StorageClass, options.AccessMode
 			}
 			if err := s.Store.CreateVolume(ctx, v); err != nil {
 				return nil, err
@@ -1017,8 +1021,12 @@ func (s *Server) validatePlacement(ctx context.Context, in *store.Instance, sp *
 		}
 		seen[id] = true
 		if !store.IsLocalNode(id) {
-			if _, err := s.Store.GetNode(ctx, id); err != nil {
+			n, err := s.Store.GetNode(ctx, id)
+			if err != nil {
 				return "", fmt.Errorf("node %s does not exist", id)
+			}
+			if n.Runtime == node.RuntimeKubernetes && len(sp.Placement) > 1 {
+				return "", fmt.Errorf("Kubernetes cluster %s cannot share a service's replicas with other nodes; place the service only on the cluster and set replicas there", n.Name)
 			}
 		}
 		if p.Replicas < 1 || p.Replicas > deploy.MaxReplicas {

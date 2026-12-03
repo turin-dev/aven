@@ -24,6 +24,19 @@ func (m *Manager) StartNodeStreams(nodeID string) {
 	if isLocal(nodeID) || m.streamCtx == nil {
 		return
 	}
+	workloadStreams, accessLogStream, networkLogs := true, true, true
+	if m.Store != nil {
+		if n, err := m.Store.GetNode(m.streamCtx, nodeID); err == nil {
+			workloadStreams = n.SupportsAvenWorkloads()
+			networkLogs = n.Runtime != node.RuntimeKubernetes
+			accessLogStream = workloadStreams || (n.Runtime == node.RuntimeKubernetes &&
+				node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress))
+			if !accessLogStream {
+				m.StopNodeStreams(nodeID)
+				return
+			}
+		}
+	}
 	m.mu.Lock()
 	if cancel := m.streams[nodeID]; cancel != nil {
 		cancel()
@@ -32,14 +45,19 @@ func (m *Manager) StartNodeStreams(nodeID string) {
 	m.streams[nodeID] = cancel
 	m.mu.Unlock()
 	rd := &remoteDriver{hub: m.Agents, node: nodeID}
-	go m.followLoop(ctx, nodeID, "access log", func(ctx context.Context) error {
-		return rd.stream(ctx, agentprotocol.OpAccessLogs, struct{}{}, nil, func(b json.RawMessage) {
-			var l proxy.AccessLog
-			if json.Unmarshal(b, &l) == nil {
-				m.HTTPLogs.Add(l)
-			}
+	if accessLogStream {
+		go m.followLoop(ctx, nodeID, "access log", func(ctx context.Context) error {
+			return rd.stream(ctx, agentprotocol.OpAccessLogs, struct{}{}, nil, func(b json.RawMessage) {
+				var l proxy.AccessLog
+				if json.Unmarshal(b, &l) == nil {
+					m.HTTPLogs.Add(l)
+				}
+			})
 		})
-	})
+	}
+	if !workloadStreams {
+		return
+	}
 	go m.followLoop(ctx, nodeID, "events", func(ctx context.Context) error {
 		return rd.stream(ctx, agentprotocol.OpEvents, struct{}{}, nil, func(b json.RawMessage) {
 			var c agentprotocol.EventChunk
@@ -48,6 +66,11 @@ func (m *Manager) StartNodeStreams(nodeID string) {
 			}
 		})
 	})
+	if !networkLogs {
+		// Kubernetes clusters have no host-level DNS/flow collector; report that instead of retrying.
+		m.NetworkLogs.Add(nodeID, netlog.Event{Kind: "status", Status: &netlog.Status{Node: nodeID, Error: "network logs are not available on Kubernetes clusters"}})
+		return
+	}
 	go m.followLoop(ctx, nodeID, "network logs", func(ctx context.Context) error {
 		err := rd.stream(ctx, agentprotocol.OpNetLogFollow, struct{}{}, nil, func(b json.RawMessage) {
 			var e netlog.Event

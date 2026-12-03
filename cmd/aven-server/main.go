@@ -51,6 +51,13 @@ var version = "dev"
 // env reads AVEN_<suffix>, then KEEL_<suffix>. The old name logs one deprecation warning.
 func env(suffix, def string) string { return compat.EnvDefault(suffix, def) }
 
+func nonEmptyString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 func envInt(suffix string, def int) int {
 	if v := compat.Env(suffix); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -404,10 +411,58 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	// 원격 노드가 (다시) 연결되면 그 노드의 reconcile과 라우트 동기화를 바로 이어서 한다.
 	hub.OnRequest = mgr.HandleAgentRequest
 	hub.OnConnect = func(nodeID string) {
-		mgr.StartNodeStreams(nodeID) // access log + docker 이벤트 스트림
 		rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		time.Sleep(time.Second) // 연결 직후 status 기록과 ping이 먼저 끝나게
+		var ping agentprotocol.PingResult
+		pctx, pcancel := context.WithTimeout(rctx, 15*time.Second)
+		err := hub.Call(pctx, nodeID, agentprotocol.OpPing, struct{}{}, &ping)
+		pcancel()
+		if err != nil {
+			mgr.StopNodeStreams(nodeID)
+			log.Warn("agent runtime check on connect", "node", nodeID, "err", err)
+			return
+		}
+		if ping.Runtime == "" { // Older agents only report DockerVersion.
+			ping.Runtime = node.RuntimeDocker
+		}
+		if err := mgr.Store.SetNodeInfo(rctx, nodeID, store.NodeAddress{
+			IPv4: nonEmptyString(ping.IPv4), IPv6: nonEmptyString(ping.IPv6), Private: nonEmptyString(ping.Private),
+		}, store.NodeInfo{
+			Version: ping.AgentVersion, Runtime: ping.Runtime, RuntimeVersion: ping.RuntimeVersion, RuntimeNamespace: ping.RuntimeNamespace,
+			RuntimeCapabilities: ping.Capabilities, IngressHostname: ping.IngressHostname, TCPProxyHostname: ping.TCPProxyHostname, DockerVersion: ping.DockerVersion,
+			CPUCores: ping.CPUCores, MemoryBytes: ping.MemoryBytes, DiskFreeBytes: ping.DiskFreeBytes,
+			MeshPort: ping.MeshPort, ExternalUpstreams: ping.ExternalUpstreams,
+		}); err != nil {
+			log.Warn("save agent runtime on connect", "node", nodeID, "err", err)
+		}
+		if ping.Runtime == node.RuntimeKubernetes {
+			mgr.StopNodeStreams(nodeID)
+			if node.HasRuntimeCapability(ping.Capabilities, node.RuntimeCapabilityKubernetesObjects) {
+				if err := mgr.ReconcileKubernetesStacks(rctx, nodeID); err != nil && rctx.Err() == nil {
+					log.Warn("reconcile Kubernetes stacks on agent connect", "node", nodeID, "err", err)
+				}
+			}
+			if node.HasRuntimeCapability(ping.Capabilities, node.RuntimeCapabilityKubernetesIngress) {
+				if err := mgr.SyncProxy(rctx); err != nil && rctx.Err() == nil {
+					log.Warn("sync Kubernetes ingress proxy on agent connect", "node", nodeID, "err", err)
+				}
+				mgr.StartNodeStreams(nodeID)
+			}
+			if node.HasRuntimeCapability(ping.Capabilities, node.RuntimeCapabilityKubernetesTCPProxy) {
+				if err := mgr.ReconcileTCPNode(rctx, nodeID); err != nil && rctx.Err() == nil {
+					log.Warn("reconcile Kubernetes TCP proxy routes on agent connect", "node", nodeID, "err", err)
+				}
+			}
+			log.Info("connected Kubernetes resource controller", "node", nodeID)
+			return
+		}
+		if ping.Runtime != node.RuntimeDocker || (len(ping.Capabilities) != 0 && !node.HasRuntimeCapability(ping.Capabilities, node.RuntimeCapabilityAvenWorkloads)) {
+			mgr.StopNodeStreams(nodeID)
+			log.Info("connected node does not use the Docker workload controller", "node", nodeID, "runtime", ping.Runtime)
+			return
+		}
+		mgr.StartNodeStreams(nodeID) // access log + Docker event stream
 		if err := mgr.ReconcileNode(rctx, nodeID); err != nil && rctx.Err() == nil {
 			log.Warn("reconcile on agent connect", "node", nodeID, "err", err)
 		}
@@ -425,6 +480,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		log.Info("mesh gateway enabled", "listen", mgr.LocalMesh.Listen)
 	}
 	goLoop(&bg, ctx, log, "reconcile", func() { mgr.ReconcileLoop(ctx, 30*time.Second) })
+	goLoop(&bg, ctx, log, "kubernetes-stacks", func() { mgr.KubernetesStackLoop(ctx, time.Minute) })
 	goLoop(&bg, ctx, log, "egress", func() { mgr.EgressLoop(ctx, 30*time.Second) })       // 아웃바운드 IPv6 차단 규칙(outbound_ipv6=false)을 컨테이너 주소에 맞춘다
 	goLoop(&bg, ctx, log, "domain-ipv6", func() { mgr.DomainIPv6Loop(ctx, time.Minute) }) // 도메인별 공개 IPv6(노드 풀이 있을 때만): 시작할 때, 도메인 변경 때, 60초마다
 	goLoop(&bg, ctx, log, "cloudflare", func() { mgr.CloudflareLoop(ctx, time.Minute) })  // Cloudflare 연동(어드민 → Owner · Cloudflare): 노드 상태 변화도 따라간다

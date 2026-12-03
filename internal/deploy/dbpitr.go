@@ -685,6 +685,9 @@ func (m *Manager) pitrRunOut(ctx context.Context, pt *pitrTarget, req agentproto
 	if rd, ok := pt.drv.(*remoteDriver); ok {
 		return rd.dbBackup(ctx, req, w)
 	}
+	if kd, ok := pt.drv.(*kubernetesDriver); ok {
+		return kd.dbBackup(ctx, req, w)
+	}
 	spec := m.toolSpec(pt.dbTarget, "keel-dbb-"+req.Job, tool)
 	if req.Volume != "" {
 		spec.Env["DATADIR"] = req.MountPath
@@ -701,6 +704,9 @@ func (m *Manager) pitrRunOut(ctx context.Context, pt *pitrTarget, req agentproto
 func (m *Manager) pitrRunIn(ctx context.Context, pt *pitrTarget, req agentprotocol.DBToolRequest, tool *dbTool, in io.Reader) error {
 	if rd, ok := pt.drv.(*remoteDriver); ok {
 		return rd.dbRestore(ctx, req, in)
+	}
+	if kd, ok := pt.drv.(*kubernetesDriver); ok {
+		return kd.dbRestore(ctx, req, in)
 	}
 	tail := &tailBuf{}
 	spec := m.toolSpec(pt.dbTarget, "keel-dbr-"+req.Job, tool)

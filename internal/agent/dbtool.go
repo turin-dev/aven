@@ -11,13 +11,14 @@ import (
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/node"
 )
 
 // DB 논리 백업/복원(db.backup, upload kind db.restore). 서버가 정할 수 있는 것은 DBToolRequest의 필드뿐이다:
-// 스크립트는 agentprotocol의 고정 표에서 고르고, 접속 주소는 agent가 DB 컨테이너를 조회해 정한다.
-// 대상은 이 노드의 aven 앱 컨테이너(keel.role=app)여야 하고, helper 컨테이너는 그 컨테이너의 project/env/service 라벨과
-// 환경 네트워크를 그대로 쓴다(다른 환경 네트워크에 helper를 붙이지 못한다).
+// 스크립트는 agentprotocol의 고정 표에서 고르고, 접속 주소는 agent가 Aven DB workload를 검증해 정한다.
+// Docker에서는 helper 컨테이너를 같은 환경 네트워크에 붙이고, Kubernetes에서는 같은 namespace에 Aven Job을 만들어
+// 서비스 DNS와 소유권 검증한 PVC만 사용한다.
 
 var dbJobRe = regexp.MustCompile(`^[a-z0-9]{6,40}$`)
 
@@ -94,13 +95,25 @@ func (h *Handler) dbToolSpec(ctx context.Context, r agentprotocol.DBToolRequest,
 	if err := validateDBTool(r, restore); err != nil {
 		return node.RunSpec{}, err
 	}
-	states, err := h.Docker.InspectMany(ctx, []string{r.Container})
-	if err != nil {
-		return node.RunSpec{}, err
+	var st *node.ContainerState
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+			return node.RunSpec{}, errors.New("Kubernetes database tools are unavailable")
+		}
+		states, err := h.Kubernetes.InspectWorkloads(ctx, h.KubernetesNamespace, []string{r.Container})
+		if err != nil {
+			return node.RunSpec{}, err
+		}
+		st = states[r.Container]
+	} else {
+		states, err := h.Docker.InspectMany(ctx, []string{r.Container})
+		if err != nil {
+			return node.RunSpec{}, err
+		}
+		st = states[r.Container]
 	}
-	st := states[r.Container]
 	if st == nil {
-		return node.RunSpec{}, fmt.Errorf("database container %s does not exist on this node", r.Container)
+		return node.RunSpec{}, fmt.Errorf("database workload %s does not exist on this node", r.Container)
 	}
 	l := st.Labels
 	if l[node.LabelManaged] != "true" || l[node.LabelRole] != node.RoleApp || l[node.LabelEnv] == "" || l[node.LabelService] == "" || l[node.LabelProject] == "" {
@@ -113,6 +126,9 @@ func (h *Handler) dbToolSpec(ctx context.Context, r agentprotocol.DBToolRequest,
 	}
 	if r.Network == legacyNet {
 		compat.NoteLegacyResource("network:"+legacyNet, "docker network "+legacyNet, "docker network "+wantNet)
+	}
+	if h.Runtime == node.RuntimeKubernetes && st.Labels["aven.dev/network"] != r.Network {
+		return node.RunSpec{}, fmt.Errorf("database workload %s is not attached to environment network %s", r.Container, r.Network)
 	}
 	if r.Action != "" {
 		return h.pitrToolSpec(ctx, r, restore, st)
@@ -132,15 +148,26 @@ func (h *Handler) dbToolSpec(ctx context.Context, r agentprotocol.DBToolRequest,
 		if !mounted {
 			return node.RunSpec{}, fmt.Errorf("volume %s is not mounted by %s", r.Volume, r.Container)
 		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if err := h.Kubernetes.CheckOwnedVolume(ctx, h.KubernetesNamespace, r.Volume); err != nil {
+				return node.RunSpec{}, err
+			}
+		}
 	} else {
 		if !st.Running {
 			return node.RunSpec{}, fmt.Errorf("database container %s is not running", r.Container)
 		}
-		if host = dbHost(st.IP(r.Network)); host == "" {
+		if h.Runtime == node.RuntimeKubernetes {
+			host = kubernetes.WorkloadServiceName(r.Container)
+		} else {
+			host = dbHost(st.IP(r.Network))
+		}
+		if host == "" {
 			return node.RunSpec{}, fmt.Errorf("database container %s has no address in %s", r.Container, r.Network)
 		}
 	}
 	var tool *agentprotocol.DBTool
+	var err error
 	prefix := "aven-dbb-"
 	if restore {
 		tool, err = agentprotocol.DBRestoreTool(r.Kind, host, r.Port, creds)
@@ -157,6 +184,9 @@ func (h *Handler) dbToolSpec(ctx context.Context, r agentprotocol.DBToolRequest,
 		Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleHelper, node.LabelProject: l[node.LabelProject],
 			node.LabelEnv: l[node.LabelEnv], node.LabelService: l[node.LabelService]},
 		Entrypoint: &sh, Cmd: []string{"-c", tool.Script},
+	}
+	if h.Runtime == node.RuntimeKubernetes {
+		spec.ActiveDeadlineSeconds = 6 * 60 * 60
 	}
 	if redis {
 		spec.Env["DATADIR"] = r.MountPath
@@ -177,7 +207,13 @@ func (h *Handler) dbBackup(ctx context.Context, r agentprotocol.DBToolRequest, s
 	}
 	w := &chunkWriter{ctx: ctx, stream: stream}
 	tail := &lineTail{}
-	code, err := h.Docker.RunStream(ctx, spec, nil, w, tail.add)
+	var code int
+	if h.Runtime == node.RuntimeKubernetes {
+		code, err = h.Kubernetes.RunWorkloadStream(ctx, h.KubernetesNamespace, spec, nil, w, tail)
+		tail.flush()
+	} else {
+		code, err = h.Docker.RunStream(ctx, spec, nil, w, tail.add)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +230,13 @@ func (h *Handler) dbRestore(ctx context.Context, r agentprotocol.DBToolRequest, 
 		return err
 	}
 	tail := &lineTail{}
-	code, err := h.Docker.RunStream(ctx, spec, in, nil, tail.add)
+	var code int
+	if h.Runtime == node.RuntimeKubernetes {
+		code, err = h.Kubernetes.RunWorkloadStream(ctx, h.KubernetesNamespace, spec, in, io.Discard, tail)
+		tail.flush()
+	} else {
+		code, err = h.Docker.RunStream(ctx, spec, in, nil, tail.add)
+	}
 	if err != nil {
 		return err
 	}
@@ -209,15 +251,28 @@ const maxVolumeSizes = 10000
 
 // volumeSizes는 이 노드의 aven 볼륨 크기다(docker system df -v; 느리므로 서버가 5분마다만 부른다).
 func (h *Handler) volumeSizes(ctx context.Context) (agentprotocol.VolumeSizesResult, error) {
-	vs, ok := h.Docker.(interface {
-		VolumeSizes(ctx context.Context) (map[string]int64, error)
-	})
-	if !ok {
-		return agentprotocol.VolumeSizesResult{}, errors.New("volume sizes are not available on this node")
+	var sizes map[string]int64
+	var err error
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+			return agentprotocol.VolumeSizesResult{}, errors.New("Kubernetes workload namespace is not configured")
+		}
+		sizes, err = h.Kubernetes.VolumeSizes(ctx, h.KubernetesNamespace)
+	} else {
+		vs, ok := h.Docker.(interface {
+			VolumeSizes(ctx context.Context) (map[string]int64, error)
+		})
+		if !ok {
+			return agentprotocol.VolumeSizesResult{}, errors.New("volume sizes are not available on this node")
+		}
+		sizes, err = vs.VolumeSizes(ctx)
 	}
-	sizes, err := vs.VolumeSizes(ctx)
 	if err != nil {
-		return agentprotocol.VolumeSizesResult{}, err
+		// Keep successful measurements when only some PVC helpers failed. The
+		// metrics collector retains the last known values for missing PVCs.
+		if len(sizes) == 0 {
+			return agentprotocol.VolumeSizesResult{}, err
+		}
 	}
 	out := map[string]int64{}
 	for name, n := range sizes {

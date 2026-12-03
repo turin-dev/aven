@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/node"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -336,6 +337,12 @@ func (s *Server) nodeIngress(ctx context.Context, id string) store.NodeIngress {
 		applyLocalIngressEnv(&ing, s.localTCPProxyDomain())
 	} else if n, err := s.Store.GetNode(ctx, id); err == nil {
 		ing = n.NodeIngress
+		if ing.IngressHostname == "" {
+			ing.IngressHostname = n.RuntimeIngressHostname
+		}
+		if n.Runtime == node.RuntimeKubernetes && n.RuntimeIngressHostname == "" && s.Agents != nil && s.Agents.Online(id) {
+			s.refreshNodeInfoAsync(ctx, id)
+		}
 	}
 	if ing.IngressMode == "" {
 		ing.IngressMode = store.IngressDirect

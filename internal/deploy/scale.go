@@ -300,12 +300,15 @@ func (m *Manager) prepareExtraImages(ctx context.Context, t *Target, d *store.De
 func (m *Manager) prepareImageOn(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, nodeID, upload string) error {
 	drv := m.driverForNode(nodeID)
 	img := *d.Image
+	if m.isKubernetesNode(ctx, nodeID) {
+		return m.prepareKubernetesImage(ctx, b, t, nodeID, img)
+	}
 	if drv.ImageExists(ctx, img) {
 		b.Printf("노드 %s: 이미지 %s가 이미 있습니다", nodeID, img)
 		return nil
 	}
 	// build_node=local: 로컬에 빌드 이미지가 있으면 그 노드에서 다시 빌드하지 않고 보낸다.
-	if d.Spec.BuildNode == store.BuildNodeLocal && !isLocal(nodeID) && m.driverForNode(store.LocalNodeID).ImageExists(ctx, img) {
+	if (d.Spec.BuildNode == store.BuildNodeLocal || m.hasKubernetesPlacement(ctx, d)) && !isLocal(nodeID) && m.driverForNode(store.LocalNodeID).ImageExists(ctx, img) {
 		return m.shipImage(ctx, b, img, nodeID)
 	}
 	used := ""
