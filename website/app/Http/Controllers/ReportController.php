@@ -17,8 +17,6 @@ class ReportController extends Controller
 {
     public const MAX_BYTES = 65536;
 
-    private const MAGIC = "aven install report\n";
-
     public function store(Request $request): Response
     {
         $body = $request->getContent();
@@ -26,14 +24,16 @@ class ReportController extends Controller
         if (strlen($body) > self::MAX_BYTES) {
             return $this->text('report too large (64 KiB at most)', 413);
         }
-        if (! str_starts_with($body, self::MAGIC) || ! mb_check_encoding($body, 'UTF-8')) {
+        $meta = self::meta($body);
+        if ($meta === []) {
             return $this->text('not an aven install report', 422);
         }
 
         $id = strtolower((string) Str::ulid());
-        Storage::disk('local')->put("install-reports/{$id}.txt", $body);
+        if (! Storage::disk('local')->put("install-reports/{$id}.txt", $body)) {
+            return $this->text('could not save the install report', 503);
+        }
 
-        $meta = self::meta($body);
         Log::info('install report received', ['id' => $id] + $meta);
         $this->notify($id, $meta);
 
@@ -48,17 +48,22 @@ class ReportController extends Controller
         );
     }
 
-    /** Header fields from the first lines of a report. */
+    /** Accept only the installer's fixed summary schema, not arbitrary log or header text. */
     public static function meta(string $body): array
     {
-        $meta = [];
-        foreach (array_slice(explode("\n", $body), 1, 15) as $line) {
-            if (preg_match('/^(version|role|step|error|os|docker):\s*(.*)$/', $line, $m)) {
-                $meta[$m[1]] = Str::limit(trim($m[2]), 200);
-            }
+        $version = '(?:unknown|v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3})';
+        $pattern = '/\Aaven install report\n'.
+            'version: (?P<version>'.$version.')\n'.
+            'role: (?P<role>main|region|unknown)\n'.
+            'step: (?P<step>uninstall|docker-install|agent-download|agent-install|release-download|backup|files|railpack-install|config|server-start|unknown)\n'.
+            'arch: (?P<arch>amd64|arm64|unknown)\n'.
+            'docker: (?P<docker>'.$version.')\n\z/';
+
+        if (! preg_match($pattern, $body, $fields)) {
+            return [];
         }
 
-        return $meta;
+        return array_intersect_key($fields, array_flip(['version', 'role', 'step', 'arch', 'docker']));
     }
 
     /** Discord/Slack webhook ping, if AVEN_REPORT_WEBHOOK is set. */
@@ -70,7 +75,7 @@ class ReportController extends Controller
         }
 
         $text = "Install report `{$id}`";
-        foreach (['version', 'role', 'step', 'error'] as $k) {
+        foreach (['version', 'role', 'step'] as $k) {
             if (isset($meta[$k])) {
                 $text .= "\n**{$k}**: ".str_replace(['`', '@'], ["'", '(at)'], $meta[$k]);
             }

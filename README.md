@@ -58,7 +58,7 @@ On a terminal it asks for the language first (`--lang en|ko` skips that). When i
 
 The [self-hosting guide](docs/self-hosting.md) has the long version: every file and service the installer creates, how to check that it started, troubleshooting, a manual install, backups and restore, upgrades and uninstall.
 
-If a step fails, the installer says what most likely went wrong and asks before sending a redacted report to `report.aven.turin.my`. `sh install-server.sh --uninstall` removes it again; `--purge` also deletes the data.
+If a step fails, the installer checks local logs for common causes and asks before sending a private diagnostic summary, without logs or machine-specific details, to `report.aven.turin.my`. `sh install-server.sh --uninstall` keeps the data; `--purge` removes verified default or legacy Aven data, not custom data paths.
 
 ## Screenshots
 

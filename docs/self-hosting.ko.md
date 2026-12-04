@@ -289,7 +289,7 @@ curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.
 
 ## 제거와 되돌리기
 
-`sh install-server.sh --uninstall`이 아래 절차를 대신하고 데이터는 남깁니다. `--uninstall --purge`는 터미널에서 `delete`를 입력하면 `/etc/aven`, `/var/lib/aven`, 프록시 볼륨, `aven` 네트워크까지 지웁니다. 직접 하려면 아래가 설치 스크립트가 만든 메인 서버를 걷어 내는 절차입니다. 앱 볼륨은 지우지 않습니다. 데이터를 지울 생각일 때만 따로 지우세요.
+`sh install-server.sh --uninstall`이 아래 절차를 대신하고 데이터는 남깁니다. `--uninstall --purge`는 터미널에서 `delete`를 입력하면 Aven 설정, 검증된 기본 또는 이전 경로의 데이터, 프록시 볼륨, `aven` 네트워크까지 지웁니다. 사용자 지정 데이터 경로는 남기고, 사용자 지정 다운로드 디렉터리에서는 Aven 바이너리만 지웁니다. 직접 하려면 아래가 설치 스크립트가 만든 메인 서버를 걷어 내는 절차입니다. 앱 볼륨은 지우지 않습니다. 데이터를 지울 생각일 때만 따로 지우세요.
 
 ```sh
 sudo systemctl disable --now aven-server
@@ -329,6 +329,8 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 여러 노드가 서비스하는 호스트는 노드끼리 80번 포트가 열려 있어야 합니다. 각 노드가 자기가 시작하지 않은 Let's Encrypt HTTP-01 확인 요청을 그 호스트를 서비스하는 다음 노드로 넘겨서, 노드마다 인증서를 받기 때문입니다.
 
 ## 문제 해결
+
+확인한 설치 단계가 실패하면 로컬 로그에서 알려진 원인을 확인합니다. 저장하거나 선택적으로 보내는 비공개 보고서에는 표준 버전 번호, 서버 역할, 실패 단계, CPU 아키텍처만 들어가며 원본 로그나 서버 식별 정보는 포함하지 않습니다.
 
 - **80 또는 443 포트를 쓰는 중.** 설치 스크립트 점검이 포트를 잡은 프로그램(`Port 80/tcp is used by nginx`)을 알려 주고 멈춥니다. `--skip-checks`로 진행하면 그다음 `aven-server`가 종료됩니다. `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 있습니다. `ss -Htlpn 'sport = :80'`과 443에 대한 같은 명령으로 리스너를 봅니다. 포트를 비우거나, 호스트의 다른 프록시가 80/443을 쓰면 `AVEN_HTTP_PORT`와 `AVEN_HTTPS_PORT`를 빈 포트로 두고 `AVEN_PROXY_BIND=127.0.0.1`로 하세요. 그 프록시가 TLS를 끝내면 `AVEN_TLS=off`로 두고 고른 포트로 전달하세요. `aven-server`를 재시작합니다.
 - **DNS가 퍼지지 않았거나 인증서가 안 나옴.** 설치는 인증서를 요청하지 않습니다. `getent`가 대시보드 호스트를 해석하지 못하면 설치 스크립트가 `<호스트> does not resolve yet`라고 경고합니다. DNS가 이 서버를 가리킨 뒤, 구체적 이름에 대한 첫 HTTPS 요청이 발급을 시작합니다. ACME 오류는 `docker logs aven-proxy`에 있습니다. `keel-proxy`가 실제로 돌 때만 `docker logs keel-proxy`를 보세요. 80과 443은 호스트 안에서만이 아니라 인터넷에서 닿아야 합니다. 이름이 다른 주소로 해석되거나, 이 호스트가 응답하지 않는 AAAA이면 그 주소를 쓰는 클라이언트의 챌린지가 실패합니다. `*.example.com` 자체에 대한 와일드카드 인증서는 없습니다.

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\ReportController;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -18,8 +19,7 @@ class ReportTest extends TestCase
 
     private function report(): string
     {
-        return "aven install report\ntime:      2026-12-04T00:00:00Z\nrole:      main  mode: first-install\n".
-            "version:   v0.2.0\nstep:      starting aven-server\nerror:     aven-server did not come up\n\n--- checks\n";
+        return "aven install report\nversion: v0.2.0\nrole: main\nstep: server-start\narch: amd64\ndocker: 27.5.1\n";
     }
 
     public function test_stores_a_report_and_answers_with_its_id(): void
@@ -40,6 +40,8 @@ class ReportTest extends TestCase
         Storage::fake('local');
 
         $this->postReport('hello')->assertStatus(422);
+        $this->postReport($this->report()."extra: unsupported detail\n")->assertStatus(422);
+        $this->postReport(str_replace('server-start', 'arbitrary log text', $this->report()))->assertStatus(422);
         $this->postReport("aven install report\n\xff\xfe")->assertStatus(422);
         $this->postReport("aven install report\n".str_repeat('x', ReportController::MAX_BYTES))->assertStatus(413);
 
@@ -55,8 +57,25 @@ class ReportTest extends TestCase
         $this->postReport($this->report())->assertStatus(201);
 
         Http::assertSent(fn ($req) => $req->url() === 'https://hooks.example.test/x'
-            && str_contains($req['content'], 'starting aven-server')
+            && str_contains($req['content'], 'server-start')
             && $req['allowed_mentions'] === ['parse' => []]);
+    }
+
+    public function test_failed_storage_write_does_not_return_an_id_or_notify(): void
+    {
+        $disk = \Mockery::mock(\Illuminate\Filesystem\FilesystemAdapter::class);
+        $disk->shouldReceive('put')->once()->withArgs(
+            fn ($path, $body) => str_starts_with($path, 'install-reports/') && $body === $this->report()
+        )->andReturnFalse();
+        Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+        Http::fake();
+        Log::spy();
+        config(['site.report_webhook' => 'https://hooks.example.test/x']);
+
+        $this->postReport($this->report())->assertStatus(503)->assertSee('could not save');
+
+        Log::shouldNotHaveReceived('info');
+        Http::assertNothingSent();
     }
 
     public function test_meta_reads_the_header_lines(): void
@@ -64,8 +83,9 @@ class ReportTest extends TestCase
         $meta = ReportController::meta($this->report());
 
         $this->assertSame('v0.2.0', $meta['version']);
-        $this->assertSame('starting aven-server', $meta['step']);
-        $this->assertSame('aven-server did not come up', $meta['error']);
+        $this->assertSame('server-start', $meta['step']);
+        $this->assertSame('amd64', $meta['arch']);
+        $this->assertSame('27.5.1', $meta['docker']);
     }
 
     public function test_get_explains_the_address(): void

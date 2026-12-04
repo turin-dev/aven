@@ -58,7 +58,7 @@ sh install-server.sh
 
 자세한 내용은 [셀프 호스팅 가이드](docs/self-hosting.ko.md)에 있습니다. 설치 스크립트가 만드는 파일과 서비스, 켜졌는지 확인하는 법, 문제 해결, 직접 설치, 백업과 복원, 업그레이드, 제거를 다룹니다.
 
-단계가 실패하면 설치 스크립트가 가장 그럴듯한 원인을 알려 주고, 개인 정보를 지운 보고서를 `report.aven.turin.my`로 보낼지 묻습니다. `sh install-server.sh --uninstall`로 다시 지울 수 있고, `--purge`를 더하면 데이터까지 지웁니다.
+단계가 실패하면 로컬 로그에서 알려진 원인을 확인하고, 로그나 서버별 정보가 없는 비공개 진단 요약을 `report.aven.turin.my`로 보낼지 묻습니다. `sh install-server.sh --uninstall`은 데이터를 남기며, `--purge`를 붙이면 검증된 기본 또는 이전 경로의 Aven 데이터만 지웁니다. 사용자 지정 데이터 경로는 남습니다.
 
 ## 화면
 

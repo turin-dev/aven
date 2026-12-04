@@ -41,14 +41,15 @@
 #   --report               on failure, send the error report to report.aven.turin.my without asking
 #   --no-report            on failure, never send the error report (the default without a terminal)
 #   --uninstall            remove aven-server (or aven-agent on a region server). Data is kept
-#   --purge                with --uninstall: also delete the settings, the data directory (database,
-#                          master.key, backups) and the proxy's certificate volumes. Cannot be undone
+#   --purge                with --uninstall: also delete Aven settings, data in its default or legacy
+#                          directory, and proxy certificate volumes. Custom data paths are preserved
 #   --lang en|ko           language of the messages (or env AVEN_INSTALL_LANG). Default: Korean for a ko_*
 #                          locale, else English; on a terminal the installer asks first
 #   -y, --yes              never prompt
 #
-# If a step fails, the log goes to /var/log/aven-install-*.log and you're asked whether to send a redacted
-# copy (no passwords, tokens, keys, emails, IPs or host names) to report.aven.turin.my (AVEN_REPORT_URL).
+# If a step fails, a summary of standard versions, the role and the failed step is saved to
+# /var/log/aven-install-*.log. Logs and machine-specific details are not included. The installer asks
+# before sending the summary to report.aven.turin.my (AVEN_REPORT_URL).
 #
 # On a terminal the script asks for every first-install setting it was not given, shows a summary and
 # asks before changing anything. Upgrades ask once for confirmation. With -y or without a terminal it
@@ -962,33 +963,39 @@ diagnose() {
 	[ -n "$DIAG" ] || DIAG="$(m "No known cause was found in the logs." "로그에서 알려진 원인을 찾지 못했습니다.")$NL  -> journalctl -u $DIAG_UNIT -n 100 --no-pager$NL"
 }
 
-# redact FILE (in place)
-redact() {
-	_rh=${PUBLIC_URL#*://}; _rh=${_rh%%/*}; _rh=${_rh%%:*}
-	case "$_rh" in localhost|127.0.0.1) _rh="" ;; esac
-	_rs=${SERVER#*://}; _rs=${_rs%%/*}; _rs=${_rs%%:*}
-	sed -E \
-		-e 's/((PASSWORD|SECRET|TOKEN|KEY|CREDENTIAL)[A-Za-z0-9_]*["]?[=:][ ]*["]?)[^ ,"}]+/\1<redacted>/g' \
-		-e 's/((password|secret|token|api_?key|credential)[A-Za-z0-9_]*["]?[=:][ ]*["]?)[^ ,"}]+/\1<redacted>/g' \
-		-e 's/(Bearer |Basic )[A-Za-z0-9._~+\/=-]+/\1<redacted>/g' \
-		-e 's/127\.0\.0\.1/LOOPBACK4/g' \
-		-e 's/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g' \
-		-e 's/LOOPBACK4/127.0.0.1/g' \
-		-e 's/([0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}/<ip6>/g' \
-		-e 's/[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4})*::[0-9a-fA-F:]*/<ip6>/g' \
-		-e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' \
-		"$1" | awk -v a="${ADMIN_PASSWORD:-}" -v b="${JOIN_TOKEN:-}" -v c="${GITHUB_TOKEN:-}" \
-			-v d="$_rh" -v e="${BASE_DOMAIN:-}" -v f="$_rs" -v g="$(uname -n)" '
-		function rep(s, lit, by,   i, out) {
-			if (length(lit) < 3) return s
-			out = ""
-			while ((i = index(s, lit)) > 0) { out = out substr(s, 1, i - 1) by; s = substr(s, i + length(lit)) }
-			return out s
-		}
-		{ $0 = rep($0, a, "<redacted>"); $0 = rep($0, b, "<redacted>"); $0 = rep($0, c, "<redacted>")
-		  $0 = rep($0, d, "<dashboard-host>"); $0 = rep($0, e, "<base-domain>"); $0 = rep($0, f, "<main-server>")
-		  $0 = rep($0, g, "<hostname>"); print }' >"$1.r"
-	mv -f "$1.r" "$1"
+# Build the portable report from fixed fields, never from command output or logs.
+# Use only a standard numeric version or an explicit placeholder.
+report_version() {
+	case "$1" in
+		''|*[!v0-9.]*) printf unknown; return ;;
+	esac
+	if [ "${#1}" -le 32 ] && printf '%s\n' "$1" | LC_ALL=C grep -xEq 'v?[0-9]{1,6}(\.[0-9]{1,6}){1,3}'; then
+		printf '%s' "$1"
+	else
+		printf unknown
+	fi
+}
+
+write_report() {
+	case "${ROLE:-}" in main|region) _rr=$ROLE ;; *) _rr=unknown ;; esac
+	case "${STAGE:-}" in
+		'uninstalling') _rs=uninstall ;;
+		'installing Docker') _rs=docker-install ;;
+		'downloading install-agent.sh from the main server') _rs=agent-download ;;
+		'installing aven-agent') _rs=agent-install ;;
+		'downloading '*) _rs=release-download ;;
+		'stopping aven-server and backing up the database') _rs=backup ;;
+		'installing files') _rs=files ;;
+		'installing Railpack') _rs=railpack-install ;;
+		'writing '*) _rs=config ;;
+		'starting aven-server') _rs=server-start ;;
+		*) _rs=unknown ;;
+	esac
+	case "${ARCH:-}" in amd64|arm64) _ra=$ARCH ;; *) _ra=unknown ;; esac
+	_rv=$(report_version "${VERSION:-}") || return 1
+	_rd=$(report_version "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)") || return 1
+	(umask 077 && printf 'aven install report\nversion: %s\nrole: %s\nstep: %s\narch: %s\ndocker: %s\n' \
+		"$_rv" "$_rr" "$_rs" "$_ra" "$_rd" >"$1")
 }
 
 send_report() {
@@ -1015,42 +1022,23 @@ on_failure() {
 	[ "$FANCY" -ne 1 ] || echo
 
 	_rf=$TMP/report.txt
-	{
-		echo "aven install report"
-		echo "time:      $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-		if [ -f "$0" ] && head -n1 "$0" | grep -q '^#!'; then echo "installer: sha256 $(sha256 "$0" 2>/dev/null || echo ?)"
-		else echo "installer: piped"; fi
-		echo "role:      ${ROLE:-?}  mode: $(if [ "${UNINSTALL:-0}" -eq 1 ]; then echo uninstall; elif [ "${UPGRADE:-0}" -eq 1 ]; then echo upgrade; else echo first-install; fi)"
-		echo "version:   ${VERSION:-?}"
-		echo "step:      ${STAGE:-?}"
-		echo "error:     $1"
-		echo "os:        $(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-?}") / kernel $(uname -r) / ${ARCH:-$(uname -m)}"
-		echo "docker:    $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo none)"
-		echo "memory:    $(awk '/^MemTotal:/ { printf "%.1f GiB", $2 / 1048576 }' /proc/meminfo 2>/dev/null)"
-		echo "disk:      $(df -Pk /var/lib 2>/dev/null | awk 'NR == 2 { printf "%.1f GiB free", $4 / 1048576 }')"
-		echo
-		echo "--- checks"
-		cat "$TMP/checks.txt" 2>/dev/null || true
-		echo "--- diagnosis"
-		printf '%s' "$DIAG"
-		echo "--- output of the failed step (last 60 lines)"
-		tail -n 60 "$TMP/step.log" 2>/dev/null || true
-		echo "--- journalctl -u $DIAG_UNIT (last 80 lines)"
-		journalctl -u "$DIAG_UNIT" -n 80 --no-pager 2>/dev/null || true
-		echo "--- docker logs aven-proxy (last 40 lines)"
-		docker logs --tail 40 aven-proxy 2>&1 || true
-	} >"$_rf" 2>&1
-	redact "$_rf"
-	_saved=/var/log/aven-install-$(date +%Y%m%d-%H%M%S).log
-	(umask 077 && cp "$_rf" "$_saved") 2>/dev/null || _saved=""
+	if ! write_report "$_rf"; then
+		warn "$(m "The diagnostic summary could not be prepared; nothing was saved or sent." "진단 요약을 만들지 못했습니다. 저장하거나 보내지 않았습니다.")"
+		return 1
+	fi
+	_saved=$(mktemp /var/log/aven-install-XXXXXXXX.log 2>/dev/null) || _saved=""
+	if [ -n "$_saved" ] && ! cat "$_rf" >"$_saved"; then
+		rm -f -- "$_saved"
+		_saved=""
+	fi
 
 	_send=$REPORT
 	if [ "$_send" = ask ]; then
 		if tty_ok; then
-			_hint=$(m "It has the OS, versions, the failed step and logs. Passwords, tokens, keys, e-mail and IP addresses and this server's names are removed." "OS, 버전, 실패한 단계, 로그가 들어갑니다. 비밀번호, 토큰, 키, 이메일과 IP 주소, 서버 이름은 지워집니다.")
+			_hint=$(m "It has standard version numbers, the role, the failed step and CPU architecture. No logs or server-specific details are included." "표준 버전 번호, 역할, 실패 단계와 CPU 아키텍처가 들어갑니다. 로그나 서버별 정보는 포함하지 않습니다.")
 			[ -z "$_saved" ] || _hint="$_hint $(m "Saved copy:" "저장된 사본:") $_saved"
 			while :; do
-				ui_select "$(m "Send this error report to the Aven developers?" "이 오류 보고서를 Aven 개발자에게 보낼까요?")" "$_hint" 1 \
+				ui_select "$(m "Send this error report to the Aven developers?" "이 오류 보고서를 Aven 개발자에게 보낼까요?")" "$_hint" 2 \
 					"$(m "Yes, send it" "네, 보내기")" "$(m "No, don't send it" "아니요, 보내지 않기")" "$(m "Show the report first" "보고서 먼저 보기")"
 				[ "$SEL" -eq 3 ] || break
 				{ echo; cat "$_rf"; echo; } >/dev/tty
@@ -1066,8 +1054,8 @@ on_failure() {
 			say "$(m "Report sent. ID: $_id" "보고서를 보냈습니다. ID: $_id")"
 			detail "$(m "Mention this ID if you open an issue: https://github.com/$REPO/issues/new" "이슈를 열 때 이 ID를 적어 주세요: https://github.com/$REPO/issues/new")"
 		else
-			warn "$(m "The report could not be sent" "보고서를 보내지 못했습니다") ($(head -n1 "$TMP/report.err" 2>/dev/null))."
-			[ -z "$_saved" ] || detail "$(m "Attach $_saved to an issue instead: https://github.com/$REPO/issues/new" "대신 $_saved 파일을 이슈에 첨부해 주세요: https://github.com/$REPO/issues/new")"
+			warn "$(m "The report could not be sent" "보고서를 보내지 못했습니다")."
+			[ -z "$_saved" ] || detail "$(m "The summary is saved at $_saved. Keep it private unless you choose to share it with the maintainers." "요약은 $_saved 에 저장했습니다. 관리자와 공유하기로 결정하기 전에는 비공개로 보관하세요.")"
 		fi
 	elif [ -n "$_saved" ]; then
 		detail "$(m "Report saved to $_saved (not sent). Run with --report to send one." "보고서를 ${_saved}에 저장했습니다 (보내지 않음). 보내려면 --report로 실행하세요.")"
@@ -1088,13 +1076,43 @@ fi
 # ---- uninstall ----
 
 [ "$PURGE" -eq 0 ] || [ "$UNINSTALL" -eq 1 ] || die "$(m "--purge only goes with --uninstall" "--purge는 --uninstall과 함께만 씁니다")"
-# rm -rf, refusing system dirs
-rm_dir() {
+# Never traverse aliases or parent symlinks when deleting installer-owned files.
+physical_dir() (
+	case "$1" in /*) ;; *) return 1 ;; esac
+	[ -d "$1" ] && cd -P -- "$1" && [ "$(pwd -P)" = "$1" ]
+)
+
+remove_owned_files() {
+	_owned_dir=$1
+	shift
+	physical_dir "$_owned_dir" || return 0
+	for _owned_name do
+		_owned_file=$_owned_dir/$_owned_name
+		[ -f "$_owned_file" ] || [ -L "$_owned_file" ] || continue
+		rm -f -- "$_owned_file"
+	done
+}
+
+remove_downloads() {
+	remove_owned_files "$1" \
+		aven-agent-linux-amd64 aven-agent-linux-arm64 \
+		aven-linux-amd64 aven-linux-arm64 aven-darwin-amd64 aven-darwin-arm64 \
+		aven-windows-amd64.exe aven-windows-arm64.exe
+	# Only the installer default can be removed; a custom directory might belong to another service.
+	[ "$1" != /usr/local/lib/aven ] || ! physical_dir "$1" || rmdir -- "$1" 2>/dev/null || true
+}
+
+purge_data() {
+	# Only dedicated, canonical Aven data paths with an Aven database are eligible.
 	case "$1" in
-		/|/etc|/etc/|/var|/var/|/var/lib|/var/lib/|/usr|/usr/*bin*|/home|/home/|/root|/root/|"") warn "$(m "not deleting $1" "$1 경로는 지우지 않습니다")"; return 0 ;;
-		/*/*) [ ! -e "$1" ] || rm -rf -- "$1" ;;
-		*) warn "$(m "not deleting $1 (not an absolute path)" "$1 경로는 지우지 않습니다 (절대 경로가 아님)")" ;;
+		/var/lib/aven|/var/lib/keel)
+			[ -e "$1" ] || return 0
+			if physical_dir "$1" && { { [ -f "$1/aven.db" ] && [ ! -L "$1/aven.db" ]; } || { [ -f "$1/keel.db" ] && [ ! -L "$1/keel.db" ]; }; }; then
+				rm -rf --one-file-system -- "$1"
+				return
+			fi ;;
 	esac
+	warn "$(m "Leaving $1 in place: it is not a verified default Aven data directory." "검증된 Aven 기본 데이터 경로가 아니므로 $1 을 남겨 둡니다.")"
 }
 if [ "$UNINSTALL" -eq 1 ]; then
 	HAVE_SERVER=0 HAVE_AGENT=0
@@ -1126,7 +1144,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
 			fi
 			[ "$HAVE_AGENT" -eq 1 ] && printf '%s%s%s\n' "$_kr" "$TAB" "$(m "aven-agent, its credentials (the node must join again)" "aven-agent와 인증 정보 (노드는 다시 조인해야 함)")"
 			if [ "$PURGE" -eq 1 ]; then
-				[ "$HAVE_SERVER" -eq 1 ] && printf '%s%s%s\n' "$_kd" "$TAB" "$(m "$CONF_DIR and $DATA (database, master.key, backups)" "$CONF_DIR, $DATA (데이터베이스, master.key, 백업)")"
+				[ "$HAVE_SERVER" -eq 1 ] && printf '%s%s%s\n' "$_kd" "$TAB" "$(m "Aven settings in $CONF_DIR and verified default data (custom data is kept)" "$CONF_DIR 의 Aven 설정과 검증된 기본 데이터 (사용자 지정 데이터는 유지)")"
 				[ "$HAVE_SERVER" -eq 1 ] && printf '%s%s%s\n' "$_kd" "$TAB" "$(m "proxy volumes (certificates) and the aven network" "프록시 볼륨(인증서)과 aven 네트워크")"
 			elif [ "$HAVE_SERVER" -eq 1 ]; then
 				printf '%s%s%s\n' "$_kk" "$TAB" "$(m "$CONF_DIR and $DATA (--purge deletes them)" "$CONF_DIR, $DATA (--purge면 삭제)")"
@@ -1140,7 +1158,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
 		if [ "$SEL" -ne 1 ]; then say "$(m "Nothing was changed." "아무것도 바꾸지 않았습니다.")"; exit 0; fi
 		if [ "$PURGE" -eq 1 ] && [ "$HAVE_SERVER" -eq 1 ]; then
 			UI_ERR=""
-			ui_input _confirm "$(m "Type delete to also delete the data" "데이터까지 지우려면 delete를 입력하세요")" "$(m "$DATA holds the database and master.key. Without a copy they cannot be restored." "${DATA}에는 데이터베이스와 master.key가 있습니다. 사본이 없으면 되살릴 수 없습니다.")" "" "$(m "Enter alone cancels" "그냥 Enter면 취소")"
+			ui_input _confirm "$(m "Type delete to also purge Aven settings and eligible data" "Aven 설정과 삭제 가능한 데이터도 지우려면 delete를 입력하세요")" "$(m "$DATA holds the database and master.key. Without a copy they cannot be restored." "${DATA}에는 데이터베이스와 master.key가 있습니다. 사본이 없으면 되살릴 수 없습니다.")" "" "$(m "Enter alone cancels" "그냥 Enter면 취소")"
 			if [ "$_confirm" != delete ]; then say "$(m "Nothing was changed." "아무것도 바꾸지 않았습니다.")"; exit 0; fi
 			ui_done "$(m Data 데이터)" "$(m "will be deleted" "삭제 예정")"
 		fi
@@ -1153,7 +1171,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
 			docker rm -f aven-proxy >/dev/null 2>&1 || true
 		fi
 		rm -f "$UNIT" "$BIN_DIR/aven-server" "$BIN_DIR/aven-server.prev" "$BIN_DIR/aven-server.new" "$BIN_DIR/aven" "$BIN_DIR/aven.new"
-		rm_dir "$LIB_DIR"
+		remove_downloads "$LIB_DIR"
 		say "$(m "Removed aven-server" "aven-server를 제거했습니다")"
 		detail "$(m "unit, $BIN_DIR/aven-server, $BIN_DIR/aven, $LIB_DIR, the aven-proxy container" "unit, $BIN_DIR/aven-server, $BIN_DIR/aven, $LIB_DIR, aven-proxy 컨테이너")"
 	fi
@@ -1163,20 +1181,24 @@ if [ "$UNINSTALL" -eq 1 ]; then
 			docker rm -f aven-proxy >/dev/null 2>&1 || true
 		fi
 		rm -f /etc/systemd/system/keel-agent.service "$BIN_DIR/aven-agent"
-		rm_dir /etc/keel-agent
-		rm_dir /var/lib/keel-agent
+		remove_owned_files /etc/keel-agent agent.env ca.pem
+		remove_owned_files /var/lib/keel-agent credentials.json
+		for _agent_dir in /etc/keel-agent /var/lib/keel-agent; do
+			! physical_dir "$_agent_dir" || rmdir -- "$_agent_dir" 2>/dev/null || true
+		done
 		say "$(m "Removed aven-agent" "aven-agent를 제거했습니다")"
 		detail "keel-agent.service, $BIN_DIR/aven-agent, /etc/keel-agent, /var/lib/keel-agent"
 	fi
 	systemctl daemon-reload
 	if [ "$PURGE" -eq 1 ] && [ "$HAVE_SERVER" -eq 1 ]; then
-		rm_dir "$CONF_DIR"
-		rm_dir "$DATA"
+		remove_owned_files "$CONF_DIR" "${ENV_FILE##*/}" aven.env.example
+		! physical_dir "$CONF_DIR" || rmdir -- "$CONF_DIR" 2>/dev/null || true
+		purge_data "$DATA"
 		if command -v docker >/dev/null 2>&1; then
 			docker volume rm aven-caddy-data aven-caddy-config aven-proxy-wake >/dev/null 2>&1 || true
 			docker network rm aven >/dev/null 2>&1 || true
 		fi
-		say "$(m "Deleted $CONF_DIR, $DATA and the proxy volumes" "$CONF_DIR, $DATA, 프록시 볼륨을 삭제했습니다")"
+		say "$(m "Purged eligible Aven settings, data and proxy volumes" "삭제 가능한 Aven 설정, 데이터와 프록시 볼륨을 지웠습니다")"
 	elif [ "$HAVE_SERVER" -eq 1 ]; then
 		detail "$(m "Kept $CONF_DIR and $DATA. Running the installer again picks them up." "${CONF_DIR}와 ${DATA}는 남겼습니다. 다시 설치하면 그대로 이어서 씁니다.")"
 	fi
@@ -1725,17 +1747,38 @@ STAGE="" # nothing below can fail the install
 
 # Wait up to 90s for a valid cert on HOST (the first request triggers Let's Encrypt).
 # curl's last exit code ends up in $TMP/tls.rc.
+# Linux uptime is monotonic, so certificate retries are unaffected by clock corrections.
+tls_clock() {
+	IFS=' ' read -r _uptime _idle </proc/uptime || return 1
+	case "$_uptime" in ''|*[!0-9.]*) return 1 ;; esac
+	# Prefix the two fractional digits before arithmetic to avoid octal parsing in sh.
+	_sec=${_uptime%%.*} _frac=${_uptime#*.}
+	case "$_sec:$_frac" in [0-9]*:[0-9][0-9]) ;; *) return 1 ;; esac
+	printf '%s' "$((_sec * 100 + 1$_frac - 100))"
+}
+
 tls_wait() {
-	_tw=0
+	_tnow=$(tls_clock) || return 1
+	_tend=$((_tnow + 9000))
 	while :; do
+		_tnow=$(tls_clock) || return 1
+		_tleft=$((_tend - _tnow))
+		[ "$_tleft" -gt 0 ] || return 1
+		_tlim=1000
+		[ "$_tleft" -ge 1000 ] || _tlim=$_tleft
+		_tseconds=$(printf '%d.%02d' "$((_tlim / 100))" "$((_tlim % 100))")
 		_trc=0
-		curl --proto =https --tlsv1.2 -fsS -o /dev/null --max-time 10 "https://$1/api/cli/downloads" || _trc=$?
+		curl --proto =https --tlsv1.2 -fsS -o /dev/null --max-time "$_tseconds" "https://$1/api/cli/downloads" || _trc=$?
 		echo "$_trc" >"$TMP/tls.rc"
 		[ "$_trc" -ne 0 ] || return 0
 		case "$_trc" in 6) return 1 ;; esac # no DNS, no point waiting
-		_tw=$((_tw + 1))
-		[ "$_tw" -lt 9 ] || return 1
-		sleep 10
+		_tnow=$(tls_clock) || return 1
+		_tleft=$((_tend - _tnow))
+		[ "$_tleft" -gt 0 ] || return 1
+		_tlim=1000
+		[ "$_tleft" -ge 1000 ] || _tlim=$_tleft
+		_tseconds=$(printf '%d.%02d' "$((_tlim / 100))" "$((_tlim % 100))")
+		sleep "$_tseconds"
 	done
 }
 # verify_public HOST BASE_DOMAIN

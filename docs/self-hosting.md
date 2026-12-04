@@ -283,7 +283,7 @@ If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE
 
 ## Uninstall and roll back
 
-`sh install-server.sh --uninstall` does the steps below for you and keeps the data; `--uninstall --purge` also deletes `/etc/aven`, `/var/lib/aven`, the proxy volumes and the `aven` network, after you type `delete` on a terminal. By hand, this removes a main server the installer created. It does not delete volumes that belong to your apps. Do that only when you mean to delete their data.
+`sh install-server.sh --uninstall` does the steps below for you and keeps the data; `--uninstall --purge` also removes Aven settings, verified default or legacy data, the proxy volumes and the `aven` network, after you type `delete` on a terminal. It preserves custom data paths and removes only Aven binaries from custom download directories. By hand, this removes a main server the installer created. It does not delete volumes that belong to your apps. Do that only when you mean to delete their data.
 
 ```sh
 sudo systemctl disable --now aven-server
@@ -323,6 +323,8 @@ If your domains are on Cloudflare, Aven can keep their DNS pointed at the nodes 
 Hosts served by several nodes also need port 80 open between the nodes: each node passes Let's Encrypt HTTP-01 challenges it did not start to the next node that serves the host, so every node can get its certificate.
 
 ## Troubleshooting
+
+After a confirmed installation step fails, local logs are checked for common causes. The saved or optionally sent report is a private summary with only standard version numbers, role, failed step and CPU architecture; it contains no raw logs or machine-specific identifiers.
 
 - **Port 80 or 443 is in use.** The installer's check names the program on the port (`Port 80/tcp is used by nginx`) and stops. With `--skip-checks` it continues, and `aven-server` then exits. `journalctl -u aven-server` shows `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. `ss -Htlpn 'sport = :80'` and the same for 443 show the listener. Free the ports, or set `AVEN_HTTP_PORT` and `AVEN_HTTPS_PORT` to a free pair and `AVEN_PROXY_BIND=127.0.0.1` when another proxy on the host owns 80/443. If that other proxy terminates TLS, set `AVEN_TLS=off` and forward to the ports you chose. Restart `aven-server`.
 - **DNS has not propagated, or a certificate is not issued.** After a first install the installer resolves the dashboard host and a random name under the base domain, then requests `https://<host>/` for up to 90 seconds, which starts issuance. It reports which part failed and never fails the install for it. A check from the server itself can fail behind NAT without hairpin routing; try the URL in a browser. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Use `docker logs keel-proxy` only when that container is the one running. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
