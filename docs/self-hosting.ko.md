@@ -10,7 +10,7 @@ Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합�
 
 ## 1. 준비물
 
-설치 스크립트가 볼 수 있는 것만 확인합니다. 메모리, 디스크, Docker 버전 번호는 재지 않습니다.
+설치 스크립트는 볼 수 있는 것을 확인하고, 80/443 포트, 메모리, 남은 디스크, Docker 버전도 점검합니다. 포트를 누가 쓰거나, 메모리가 512 MiB 미만이거나, 남은 디스크가 2 GiB 미만이면 `--skip-checks` 없이는 멈춥니다.
 
 - Linux, amd64(`x86_64`) 또는 arm64(`aarch64`), systemd(`systemctl`과 `/run/systemd/system`). `curl`, `tar`, 그리고 `sha256sum` 또는 `openssl`.
 - Docker: `docker` 명령이 있고, root로 `docker info`가 성공해야 합니다. `deploy/aven-server.service`에 `User=`가 없어서 `aven-server`는 root로 돕니다. 프록시 이미지는 `caddy:2-alpine`입니다. Docker가 없으면 설치 스크립트가 get.docker.com을 실행할 수 있습니다(`--install-docker`, 또는 물어볼 때 확인).
@@ -22,7 +22,7 @@ Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합�
 
 ## 2. DNS
 
-인증서가 필요한 첫 요청 전에 레코드를 만드세요. 설치 스크립트는 인증서를 기다리지 않습니다.
+인증서가 필요한 첫 요청 전에 레코드를 만드세요. 첫 설치 뒤 설치 스크립트가 이름 해석과 HTTPS 응답을 최대 90초 확인하고 결과를 알려 줍니다. 이 확인 때문에 설치가 실패하지는 않습니다.
 
 | 이름 | 종류 | 값 |
 | --- | --- | --- |
@@ -289,7 +289,7 @@ curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.
 
 ## 제거와 되돌리기
 
-제거 명령은 없습니다. 아래는 설치 스크립트가 만든 메인 서버를 걷어 내는 절차입니다. 앱 볼륨은 지우지 않습니다. 데이터를 지울 생각일 때만 따로 지우세요.
+`sh install-server.sh --uninstall`이 아래 절차를 대신하고 데이터는 남깁니다. `--uninstall --purge`는 터미널에서 `delete`를 입력하면 Aven 설정, 검증된 기본 또는 이전 경로의 데이터, 프록시 볼륨, `aven` 네트워크까지 지웁니다. 사용자 지정 데이터 경로는 남기고, 사용자 지정 다운로드 디렉터리에서는 Aven 바이너리만 지웁니다. 직접 하려면 아래가 설치 스크립트가 만든 메인 서버를 걷어 내는 절차입니다. 앱 볼륨은 지우지 않습니다. 데이터를 지울 생각일 때만 따로 지우세요.
 
 ```sh
 sudo systemctl disable --now aven-server
@@ -330,7 +330,9 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 
 ## 문제 해결
 
-- **80 또는 443 포트를 쓰는 중.** 설치 스크립트는 `Port 80 is in use` 또는 `Port 443 is in use`(또는 둘 다)를 출력하고 계속합니다. 그다음 `aven-server`가 종료됩니다. `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 있습니다. `ss -Htlpn 'sport = :80'`과 443에 대한 같은 명령으로 리스너를 봅니다. 포트를 비우거나, 호스트의 다른 프록시가 80/443을 쓰면 `AVEN_HTTP_PORT`와 `AVEN_HTTPS_PORT`를 빈 포트로 두고 `AVEN_PROXY_BIND=127.0.0.1`로 하세요. 그 프록시가 TLS를 끝내면 `AVEN_TLS=off`로 두고 고른 포트로 전달하세요. `aven-server`를 재시작합니다.
+확인한 설치 단계가 실패하면 로컬 로그에서 알려진 원인을 확인합니다. 저장하거나 선택적으로 보내는 비공개 보고서에는 표준 버전 번호, 서버 역할, 실패 단계, CPU 아키텍처만 들어가며 원본 로그나 서버 식별 정보는 포함하지 않습니다.
+
+- **80 또는 443 포트를 쓰는 중.** 설치 스크립트 점검이 포트를 잡은 프로그램(`Port 80/tcp is used by nginx`)을 알려 주고 멈춥니다. `--skip-checks`로 진행하면 그다음 `aven-server`가 종료됩니다. `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 있습니다. `ss -Htlpn 'sport = :80'`과 443에 대한 같은 명령으로 리스너를 봅니다. 포트를 비우거나, 호스트의 다른 프록시가 80/443을 쓰면 `AVEN_HTTP_PORT`와 `AVEN_HTTPS_PORT`를 빈 포트로 두고 `AVEN_PROXY_BIND=127.0.0.1`로 하세요. 그 프록시가 TLS를 끝내면 `AVEN_TLS=off`로 두고 고른 포트로 전달하세요. `aven-server`를 재시작합니다.
 - **DNS가 퍼지지 않았거나 인증서가 안 나옴.** 설치는 인증서를 요청하지 않습니다. `getent`가 대시보드 호스트를 해석하지 못하면 설치 스크립트가 `<호스트> does not resolve yet`라고 경고합니다. DNS가 이 서버를 가리킨 뒤, 구체적 이름에 대한 첫 HTTPS 요청이 발급을 시작합니다. ACME 오류는 `docker logs aven-proxy`에 있습니다. `keel-proxy`가 실제로 돌 때만 `docker logs keel-proxy`를 보세요. 80과 443은 호스트 안에서만이 아니라 인터넷에서 닿아야 합니다. 이름이 다른 주소로 해석되거나, 이 호스트가 응답하지 않는 AAAA이면 그 주소를 쓰는 클라이언트의 챌린지가 실패합니다. `*.example.com` 자체에 대한 와일드카드 인증서는 없습니다.
 - **Docker 권한, 또는 데몬이 멈춤.** 설치 스크립트는 root로 `docker info`를 실행합니다. 권한 실패는 `cannot use its socket`이라고 하고 `docker info` 출력을 붙입니다. 데몬이 멈춘 경우는 `not running`이라고 하고 같은 출력을 붙입니다. `systemctl status docker`로 "inactive"와 소켓 오류를 구분합니다. unit은 `aven-server`를 root로 실행합니다. 다른 사용자로 바이너리를 직접 시작하면, 그 사용자가 Docker 소켓을 열 수 없을 때 `docker is not reachable`과 `may this user use its socket?`으로 실패합니다. unit 파일이 구성하는 방식은 rootless Docker가 아닙니다.
 - **방화벽 또는 IPv6.** Docker로 포트를 publish해도 ufw의 INPUT 체인을 타지 않습니다. env 예시도 TCP 프록시 포트에 대해 같은 말을 합니다. 호스트 방화벽이 보게 하려면 `DOCKER-USER` 체인에 규칙을 넣어야 합니다. 머신 앞의 클라우드 보안 그룹은 별개이고 80/443을 막을 수 있습니다. 기본 publish는 `80:80`, `443:443`, `443/udp`이고 Docker가 바인드하는 모든 인터페이스입니다. 호스트에 동작하는 공인 IPv6가 없으면 그 주소의 AAAA를 알리지 마세요. 도메인별 IPv6 주소(`AVEN_IPV6_POOL`)는 선택이고, 첫 인증서에 필요하지 않습니다.
@@ -348,6 +350,6 @@ README의 [기능 안정성](../README.ko.md#기능-안정성) 표와 코드에 
 - 앱 sleep, cron 일정, 웹 대시보드, Cloudflare Tunnel 진입, AI 어시스턴트는 실험적입니다. 이유는 그 표에 있습니다. 대시보드는 설치하면 쓰는 UI입니다. `web/`에는 컴포넌트 테스트나 종단간 테스트가 없습니다.
 - 논리 백업과 PITR은 켜기 전에는 돌지 않습니다. 여기서 PITR은 Postgres WAL과 MySQL binlog이며, 모든 데이터베이스가 아닙니다.
 - 새 설치에서도 agent unit과 디렉터리 이름은 `keel-agent`입니다(`/etc/keel-agent`, `/var/lib/keel-agent`). env 파일 안의 설정 이름은 `AVEN_*`입니다.
-- 설치 스크립트는 메모리, 디스크, Docker 버전, DNS 이름이 이 머신을 가리키는지를 확인하지 않습니다. 이름이 아예 해석되지 않을 때만 경고합니다.
-- 새 설치는 설치 중에 인증서를 발급하지 않습니다. TLS는 호스트 이름마다 첫 핸드셰이크 때 일어나고, 80과 443이 닿을 때만 됩니다.
+- 설치 스크립트는 DNS 이름이 해석되는 주소가 이 서버의 네트워크 인터페이스에 있는지만 봅니다. NAT나 클라우드 공인 IP 뒤에서는 확인할 수 없어서 안내만 합니다.
+- 인증서는 호스트 이름마다 첫 핸드셰이크 때 발급되고, 80과 443이 닿을 때만 됩니다. 설치 스크립트는 대시보드 이름에 대해서만 첫 요청을 보냅니다.
 - Aven 위의 `aven-server`(자기 업그레이드 컨테이너)는 특권 컨테이너이고 Docker 소켓을 마운트합니다. 그 경로는 [Aven on Aven](aven-on-aven.ko.md)에 있고, 선택입니다.

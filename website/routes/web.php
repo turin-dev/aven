@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\InstallController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SiteController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -21,6 +22,12 @@ Route::withoutMiddleware([
     Route::domain(config('site.install_host'))->group(function () {
         Route::get('/', InstallController::class)->name('install');
         Route::get('/install-server.sh', InstallController::class);
+    });
+
+    // report.aven.turin.my: failed-install reports.
+    Route::domain(config('site.report_host'))->group(function () {
+        Route::get('/', [ReportController::class, 'info'])->name('report.info');
+        Route::post('/', [ReportController::class, 'store'])->middleware('throttle:10,60')->name('report.store');
     });
 
     Route::get('/', [SiteController::class, 'home'])->name('home');

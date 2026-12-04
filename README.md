@@ -40,6 +40,8 @@ To use Windows Server as a region host, run an Ubuntu VM under Hyper-V and follo
 - Ports 80/tcp, 443/tcp and 443/udp free on the host.
 - For automatic TLS: a dashboard name such as `aven.example.com` and a wildcard such as `*.apps.example.com`, both pointing (A and/or AAAA) at the server. Without a domain the dashboard is served only at `http://localhost:7070`.
 
+Before it changes anything, the installer checks those ports, memory, free disk and the Docker version, and stops if one would make the first start fail (`--skip-checks` goes on anyway).
+
 ### Install
 
 Read the script, then run it as a normal user (it re-runs itself with `sudo`):
@@ -52,9 +54,11 @@ sh install-server.sh
 
 It asks whether this is the main server or a region server, then for the dashboard URL, base domain, Let's Encrypt email and the `admin@local` password, and changes nothing until you confirm. `--yes` with `--public-url`, `--base-domain` and `--acme-email` installs unattended.
 
-When it finishes it prints the dashboard URL. Sign in as `admin@local`, open a project, press **Add** on the canvas and deploy a service.
+On a terminal it asks for the language first (`--lang en|ko` skips that). When it finishes it prints the dashboard URL. Sign in as `admin@local`, open a project, press **Add** on the canvas and deploy a service.
 
 The [self-hosting guide](docs/self-hosting.md) has the long version: every file and service the installer creates, how to check that it started, troubleshooting, a manual install, backups and restore, upgrades and uninstall.
+
+If a step fails, the installer checks local logs for common causes and asks before sending a private diagnostic summary, without logs or machine-specific details, to `report.aven.turin.my`. `sh install-server.sh --uninstall` keeps the data; `--purge` removes verified default or legacy Aven data, not custom data paths.
 
 ## Screenshots
 
