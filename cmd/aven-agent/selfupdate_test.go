@@ -154,3 +154,79 @@ func TestSelfUpdateUnconfirmedUpdateFails(t *testing.T) {
 	u.watchConfirm(context.Background(), time.Millisecond, func() { t.Error("fail called without a pending update") })
 	time.Sleep(20 * time.Millisecond)
 }
+
+func TestSelfUpdateSkipsWhileConfirmationPending(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "aven-agent")
+	good, trial := []byte("last known good"), []byte("unconfirmed build")
+	for path, content := range map[string][]byte{
+		exe: trial, exe + ".prev": good,
+		exe + ".update-pending": []byte("1\n" + hexSum(trial) + "\n"),
+	} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits := make(chan struct{}, 1)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case hits <- struct{}{}:
+		default:
+		}
+		http.Error(w, "unexpected update probe while pending", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	u := &selfUpdater{client: srv.Client(), server: srv.URL, exe: exe, running: hexSum(trial), enabled: true}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if updated, err := u.check(context.Background(), log); err != nil || updated {
+		t.Fatalf("check = %v, %v; want no update while pending", updated, err)
+	}
+	select {
+	case <-hits:
+		t.Fatal("update endpoint called while confirmation was pending")
+	default:
+	}
+	if got, err := os.ReadFile(exe + ".prev"); err != nil || string(got) != string(good) {
+		t.Fatalf("last known-good backup = %q, %v", got, err)
+	}
+}
+
+func TestSelfUpdateSkipsRolledBackDigestButAcceptsAnother(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "aven-agent")
+	good, bad, next := []byte("restored build"), []byte("rolled-back build"), []byte("next build")
+	if err := os.WriteFile(exe, good, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe+".update-rejected", []byte(hexSum(bad)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	name := "/downloads/aven-agent-linux-" + runtime.GOARCH
+	badSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != name+".sha256" {
+			http.Error(w, "must not fetch rejected binary", http.StatusInternalServerError)
+			return
+		}
+		io.WriteString(w, hexSum(bad)+"  aven-agent\n")
+	}))
+	defer badSrv.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// Model two independent starts of the restored agent while the release is unchanged.
+	for range 2 {
+		u := &selfUpdater{client: badSrv.Client(), server: badSrv.URL, exe: exe, running: hexSum(good), enabled: true}
+		if updated, err := u.check(context.Background(), log); err != nil || updated {
+			t.Fatalf("check = %v, %v; want no retry of rejected digest", updated, err)
+		}
+	}
+	if got, err := os.ReadFile(exe); err != nil || string(got) != string(good) {
+		t.Fatalf("restored binary = %q, %v", got, err)
+	}
+	nextSrv := testUpdateServer(t, next, hexSum(next))
+	u := &selfUpdater{client: nextSrv.Client(), server: nextSrv.URL, exe: exe, running: hexSum(good), enabled: true}
+	if updated, err := u.check(context.Background(), log); err != nil || !updated {
+		t.Fatalf("check = %v, %v; want update after digest changed", updated, err)
+	}
+	if got, err := os.ReadFile(exe + ".update-pending"); err != nil || string(got) != "0\n"+hexSum(next)+"\n" {
+		t.Fatalf("pending state = %q, %v; want attempt counter and candidate digest", got, err)
+	}
+}

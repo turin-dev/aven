@@ -102,7 +102,8 @@ func fileSum(p string) (string, error) {
 // check는 서버의 agent 바이너리가 실행 중인 것과 다르면 바꾼다. 바꿨으면(재시작해야 하면) true다.
 // 실패는 연결을 막지 않는다: 호출한 쪽은 오류를 기록하고 그대로 연결한다.
 func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error) {
-	if u == nil {
+	if u == nil || u.pendingConfirm() {
+		// A trial boot must connect or roll back before another update can replace its backup.
 		return false, nil
 	}
 	url := u.server + "/downloads/aven-agent-linux-" + runtime.GOARCH
@@ -132,6 +133,18 @@ func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error)
 		if u.warned != want {
 			u.warned = want
 			log.Warn("a newer aven-agent is available but this agent is not run by systemd; re-run install-agent.sh to update", "server_sha256", want[:12])
+		}
+		return false, nil
+	}
+	// The unit records the failed artifact before restoring the previous executable.
+	rejected, err := os.ReadFile(u.exe + ".update-rejected")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("read rejected agent update: %w", err)
+	}
+	if strings.TrimSpace(string(rejected)) == want {
+		if u.warned != want {
+			u.warned = want
+			log.Warn("skipping the rolled-back aven-agent binary", "server_sha256", want[:12])
 		}
 		return false, nil
 	}
@@ -174,7 +187,7 @@ func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error)
 	if err := os.Link(u.exe, prev); err != nil {
 		return false, fmt.Errorf("keep the current agent for rollback: %w", err)
 	}
-	if err := os.WriteFile(pending, []byte("0\n"), 0o600); err != nil {
+	if err := os.WriteFile(pending, []byte("0\n"+want+"\n"), 0o600); err != nil {
 		os.Remove(prev)
 		return false, err
 	}

@@ -181,8 +181,8 @@ Wants=network-online.target docker.service
 Type=simple
 EnvironmentFile=/etc/keel-agent/agent.env
 # Auto-update rollback: aven-agent leaves aven-agent.prev and aven-agent.update-pending when it replaces itself and
-# removes both once the new binary connects. If the new binary keeps failing, restore the previous one on the 4th start.
-ExecStartPre=-/bin/sh -c 'f=/usr/local/bin/aven-agent; m=$$f.update-pending; [ -f "$$m" ] || exit 0; n=$$(( $$(cat "$$m" 2>/dev/null || echo 0) + 1 )); if [ "$$n" -gt 3 ] && [ -f "$$f.prev" ]; then mv -f "$$f.prev" "$$f" && rm -f "$$m" && echo "aven-agent: the updated binary did not come up; restored the previous one" >&2; else echo "$$n" > "$$m"; fi'
+# removes both once the new binary connects. On the fourth start, record the failed digest before restoring the old binary.
+ExecStartPre=-/bin/sh -c 'umask 077; f=/usr/local/bin/aven-agent; m=$$f.update-pending; [ -f "$$m" ] || exit 0; { read -r n; read -r digest || :; } < "$$m"; case "$$n" in ""|*[!0-9]*) n=0;; esac; n=$$((n + 1)); if [ "$$n" -gt 3 ] && [ -f "$$f.prev" ]; then printf "%%s\n" "$$digest" > "$$f.update-rejected" && mv -f "$$f.prev" "$$f" && rm -f "$$m" && echo "aven-agent: the updated binary did not come up; restored the previous one" >&2; else printf "%%s\n%%s\n" "$$n" "$$digest" > "$$m"; fi'
 ExecStart=/usr/local/bin/aven-agent
 Restart=always
 RestartSec=5
