@@ -16,6 +16,8 @@ Name the branch for a pull request `dev/YYYY-MM-feature-name`: the year and mont
 git switch -c dev/2026-12-agent-self-update origin/main
 ```
 
+Large pieces of work that land over several pull requests can use an epic branch, `epic/YYYY-MM-name` (the month may be left out). Only the repository owner and maintainers open epic branches; feature branches then target the epic, and the epic merges into `main` through its own pull request.
+
 CI checks the name on every pull request (Dependabot's branches are exempt). To fix a branch that is already pushed, rename it with `git branch -m dev/YYYY-MM-feature-name`, push it and open the pull request from the new branch.
 
 ## Development

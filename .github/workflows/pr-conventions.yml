@@ -1,6 +1,7 @@
 name: PR conventions
 
 # Branch names: dev/YYYY-MM-feature-name, for example dev/2026-11-node-traits (Dependabot's branches are exempt).
+# epic/YYYY[-MM]-name is also accepted when the pull request author is the owner or a maintainer (admin or maintain role).
 # Titles: Conventional Commits, for example "feat(nodes): record node machine traits".
 # Pull requests are squash-merged with the title as the commit subject, so the title is what lands on main.
 on:
@@ -13,14 +14,38 @@ jobs:
   branch-name:
     runs-on: ubuntu-latest
     if: ${{ !startsWith(github.head_ref, 'dependabot/') }}
+    permissions:
+      contents: read # read the pull request author's permission on this repository
     steps:
-      - name: Check dev/YYYY-MM-feature-name
+      - name: Check dev/YYYY-MM-feature-name (epic/YYYY-MM-name for maintainers)
         env:
           BRANCH: ${{ github.head_ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if printf '%s' "$BRANCH" | grep -Eq '^dev/20[0-9]{2}-(0[1-9]|1[0-2])-[a-z0-9]+(-[a-z0-9]+)*$'; then
+          name='[a-z0-9]+(-[a-z0-9]+)*'
+          month='(0[1-9]|1[0-2])'
+          if printf '%s' "$BRANCH" | grep -Eq "^dev/20[0-9]{2}-$month-$name$"; then
             echo "ok: $BRANCH"
             exit 0
+          fi
+          if printf '%s' "$BRANCH" | grep -Eq "^epic/20[0-9]{2}(-$month)?-[a-z][a-z0-9]*(-[a-z0-9]+)*$"; then
+            # Epic branches collect a large piece of work over several pull requests; only the owner and maintainers open them.
+            role=
+            if [ "$ASSOCIATION" = OWNER ]; then
+              role=owner
+            else
+              role=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .role_name 2>/dev/null || true)
+            fi
+            case "$role" in
+              owner|admin|maintain)
+                echo "ok: $BRANCH (epic, $AUTHOR is $role)"
+                exit 0 ;;
+            esac
+            echo "::error::Epic branches are for the repository owner and maintainers; $AUTHOR is '${role:-not a maintainer}'. Use dev/YYYY-MM-feature-name."
+            exit 1
           fi
           echo "::error::Branch '$BRANCH' does not match dev/YYYY-MM-feature-name (lowercase, hyphens), e.g. dev/$(date -u +%Y-%m)-node-traits."
           echo "Rename it: git branch -m dev/$(date -u +%Y-%m)-<feature> && git push -u origin HEAD, then open the pull request from the new branch."
