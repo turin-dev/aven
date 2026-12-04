@@ -8,7 +8,8 @@
 
 ## Checklist
 
-- [ ] `go test ./...` and, for UI changes, `cd web && npm run typecheck && npm run i18n:check`
+- [ ] Branch is `dev/YYYY-MM-feature-name` and the title is a Conventional Commits subject (`feat(scope): ...`), see CONTRIBUTING.md
+- [ ] `gofmt`, `go vet ./...` and `go test ./...` pass; for UI changes, `cd web && npm run typecheck && npm run i18n:check && npm test`
 - [ ] Tests for behavior changes; docs updated
 - [ ] Breaking API, database migration, deployment or configuration changes are called out
 - [ ] No real credentials, private hostnames or user data
