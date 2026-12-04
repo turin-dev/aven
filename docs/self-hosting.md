@@ -253,7 +253,7 @@ Copy `keel.db` the same way when that is the file in use. Copy the `-wal` and `-
 
 **Roll an upgrade back.** Stop `aven-server`. Copy `/usr/local/bin/aven-server.prev` back to `/usr/local/bin/aven-server`. Restore the database files from the `pre-upgrade` copy, and remove any `-wal` / `-shm` that were not part of that copy. Start the server. The old binary may refuse a database a newer migration already rewrote, so restore the database together with the binary.
 
-If `aven-server` is the Docker container from [Aven on Aven](selfhost.md) (label `aven.self=server`), the installer refuses to continue. Upgrade that container by deploying the `aven-server` service. Do not run the systemd unit and that container against the same data directory.
+If `aven-server` is the Docker container from [Aven on Aven](aven-on-aven.md) (label `aven.self=server`), the installer refuses to continue. Upgrade that container by deploying the `aven-server` service. Do not run the systemd unit and that container against the same data directory.
 
 ## 9. Adding servers
 
@@ -344,4 +344,4 @@ These match the code and the [feature stability](../README.md#feature-stability)
 - The agent unit and directories are still named `keel-agent` (`/etc/keel-agent`, `/var/lib/keel-agent`) on a new install. The settings inside the env file are `AVEN_*`.
 - The installer does not check memory, disk, Docker's version, or that the DNS name points at this machine. It warns when the name does not resolve at all.
 - A fresh install does not issue a certificate during install. TLS happens on the first handshake for each hostname, and only if 80 and 443 are reachable.
-- `aven-server` on Aven (the self-upgrade container) is privileged and mounts the Docker socket. That path is documented in [Aven on Aven](selfhost.md), and it is optional.
+- `aven-server` on Aven (the self-upgrade container) is privileged and mounts the Docker socket. That path is documented in [Aven on Aven](aven-on-aven.md), and it is optional.

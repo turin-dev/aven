@@ -259,7 +259,7 @@ sudo systemctl start aven-server
 
 **업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌립니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요.
 
-`aven-server`가 [Aven on Aven](selfhost.ko.md)의 Docker 컨테이너이면(라벨 `aven.self=server`) 설치 스크립트는 진행을 거부합니다. `aven-server` 서비스를 배포해서 그 컨테이너를 올리세요. systemd unit과 그 컨테이너를 같은 데이터 디렉터리로 같이 돌리지 마세요.
+`aven-server`가 [Aven on Aven](aven-on-aven.ko.md)의 Docker 컨테이너이면(라벨 `aven.self=server`) 설치 스크립트는 진행을 거부합니다. `aven-server` 서비스를 배포해서 그 컨테이너를 올리세요. systemd unit과 그 컨테이너를 같은 데이터 디렉터리로 같이 돌리지 마세요.
 
 ## 9. 서버 추가
 
@@ -350,4 +350,4 @@ README의 [기능 안정성](../README.ko.md#기능-안정성) 표와 코드에 
 - 새 설치에서도 agent unit과 디렉터리 이름은 `keel-agent`입니다(`/etc/keel-agent`, `/var/lib/keel-agent`). env 파일 안의 설정 이름은 `AVEN_*`입니다.
 - 설치 스크립트는 메모리, 디스크, Docker 버전, DNS 이름이 이 머신을 가리키는지를 확인하지 않습니다. 이름이 아예 해석되지 않을 때만 경고합니다.
 - 새 설치는 설치 중에 인증서를 발급하지 않습니다. TLS는 호스트 이름마다 첫 핸드셰이크 때 일어나고, 80과 443이 닿을 때만 됩니다.
-- Aven 위의 `aven-server`(자기 업그레이드 컨테이너)는 특권 컨테이너이고 Docker 소켓을 마운트합니다. 그 경로는 [Aven on Aven](selfhost.ko.md)에 있고, 선택입니다.
+- Aven 위의 `aven-server`(자기 업그레이드 컨테이너)는 특권 컨테이너이고 Docker 소켓을 마운트합니다. 그 경로는 [Aven on Aven](aven-on-aven.ko.md)에 있고, 선택입니다.
