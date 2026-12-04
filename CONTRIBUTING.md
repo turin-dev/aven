@@ -8,6 +8,16 @@ Bug reports, documentation fixes and code contributions are welcome.
 - For a substantial change, open an issue first to agree on its scope.
 - Keep pull requests focused and describe the user-visible behavior, implementation and any migration or security impact.
 
+## Branch names
+
+Name the branch for a pull request `dev/YYYY-MM-feature-name`: the year and month the work starts, then a short name in lowercase words joined by hyphens.
+
+```sh
+git switch -c dev/2026-12-agent-self-update origin/main
+```
+
+CI checks the name on every pull request (Dependabot's branches are exempt). To fix a branch that is already pushed, rename it with `git branch -m dev/YYYY-MM-feature-name`, push it and open the pull request from the new branch.
+
 ## Development
 
 The project uses Go for the server, agents and CLI, and Next.js with TypeScript for the web UI. See the root README for build requirements.
@@ -38,6 +48,21 @@ t("다음|shortcut")                          // same Korean, different English 
 Keep the Korean key exactly as it appears in the UI, translate whole sentences rather than fragments, and keep the same `{placeholders}` in both languages. `npm run i18n:check` reports keys missing from the dictionaries, placeholder mismatches, conflicting translations, and Korean text that is not wrapped yet.
 
 ## Pull requests
+
+Every change to `main` goes through a pull request, and CI has to pass before it merges. Pull requests are squash-merged: the pull request title becomes the commit subject on `main` and the description becomes its body. Commits inside the branch can be whatever helps you work; merge `main` into the branch or rebase it as you like.
+
+The title follows [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`, for example `feat(nodes): record node machine traits` or `fix(proxy): keep HTTP/3 on reload`. CI checks it.
+
+| Type | For |
+| --- | --- |
+| `feat` | a new user-visible capability |
+| `fix` | a bug fix |
+| `docs` | documentation only |
+| `refactor`, `perf`, `test` | code changes that do not change behavior, speed-ups, tests |
+| `build`, `ci`, `chore` | dependencies and build, CI, other maintenance |
+| `revert` | reverting an earlier change |
+
+The scope is optional and names the area, such as `api`, `web`, `agent`, `nodes`, `proxy`, `cli`, `website` or `deps`. Write the summary in the imperative and lowercase, without a trailing period. Mark a breaking change with `!` (`feat(api)!: ...`) and describe the upgrade in the description.
 
 - Explain the problem and the change in the pull request description.
 - Include tests for behavior changes and update the relevant documentation.

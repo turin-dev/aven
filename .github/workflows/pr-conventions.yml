@@ -1,0 +1,43 @@
+name: PR conventions
+
+# Branch names: dev/YYYY-MM-feature-name, for example dev/2026-11-node-traits (Dependabot's branches are exempt).
+# Titles: Conventional Commits, for example "feat(nodes): record node machine traits".
+# Pull requests are squash-merged with the title as the commit subject, so the title is what lands on main.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  branch-name:
+    runs-on: ubuntu-latest
+    if: ${{ !startsWith(github.head_ref, 'dependabot/') }}
+    steps:
+      - name: Check dev/YYYY-MM-feature-name
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if printf '%s' "$BRANCH" | grep -Eq '^dev/20[0-9]{2}-(0[1-9]|1[0-2])-[a-z0-9]+(-[a-z0-9]+)*$'; then
+            echo "ok: $BRANCH"
+            exit 0
+          fi
+          echo "::error::Branch '$BRANCH' does not match dev/YYYY-MM-feature-name (lowercase, hyphens), e.g. dev/$(date -u +%Y-%m)-node-traits."
+          echo "Rename it: git branch -m dev/$(date -u +%Y-%m)-<feature> && git push -u origin HEAD, then open the pull request from the new branch."
+          exit 1
+
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Conventional Commits title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|refactor|perf|test|build|ci|chore|revert'
+          if printf '%s' "$TITLE" | grep -Eq "^($types)(\([a-z0-9][a-z0-9/._-]*\))?!?: [^ ].{0,99}$"; then
+            echo "ok: $TITLE"
+            exit 0
+          fi
+          echo "::error::Title '$TITLE' is not a Conventional Commits subject: <type>(<optional scope>): <summary>, at most about 100 characters."
+          echo "Types: ${types//|/, }. Mark a breaking change with '!' (feat(api)!: ...). Example: feat(nodes): record node machine traits"
+          exit 1
