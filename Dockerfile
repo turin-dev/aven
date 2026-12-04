@@ -1,4 +1,4 @@
-# aven-server image for running Aven on Aven (docs/selfhost.md).
+# aven-server image for running Aven on Aven (docs/aven-on-aven.md).
 # Aven builds this image itself when the repository is deployed as the self service (AVEN_SELF_SERVICE).
 # A plain `docker build -t aven-server .` works too (bootstrap).
 

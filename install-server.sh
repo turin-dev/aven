@@ -535,7 +535,7 @@ if systemctl is-active --quiet keel-server 2>/dev/null; then
 fi
 if command -v docker >/dev/null 2>&1 &&
 	[ -n "$(docker ps -q --filter label=aven.self=server 2>/dev/null)$(docker ps -q --filter label=keel.self=server 2>/dev/null)" ]; then
-	die "$(m "aven-server runs as a Docker container here (Aven on Aven). Upgrade it by deploying the aven-server service from the dashboard; to go back to the systemd unit see docs/selfhost.md. Do not run both on the same data directory" "여기서는 aven-server가 Docker 컨테이너로 실행 중입니다 (Aven on Aven). 대시보드에서 aven-server 서비스를 배포해 업그레이드하세요. systemd unit으로 돌아가려면 docs/selfhost.md를 보세요. 같은 데이터 디렉터리로 둘을 함께 실행하지 마세요")"
+	die "$(m "aven-server runs as a Docker container here (Aven on Aven). Upgrade it by deploying the aven-server service from the dashboard; to go back to the systemd unit see docs/aven-on-aven.md. Do not run both on the same data directory" "여기서는 aven-server가 Docker 컨테이너로 실행 중입니다 (Aven on Aven). 대시보드에서 aven-server 서비스를 배포해 업그레이드하세요. systemd unit으로 돌아가려면 docs/aven-on-aven.ko.md를 보세요. 같은 데이터 디렉터리로 둘을 함께 실행하지 마세요")"
 fi
 
 bg_tty && BG=1

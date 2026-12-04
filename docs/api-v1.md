@@ -1,6 +1,6 @@
 # Aven HTTP API v1
 
-This document replaces `docs/api.md` (v0). The `/api/apps*` endpoints are removed.
+This is the current HTTP API. It replaced the v0 API, whose `/api/apps*` endpoints were removed.
 All paths start with `/api`. Request and response bodies are JSON. Time values are RFC3339 UTC strings.
 Errors use the shape `{"error": string}`.
 Auth is unchanged from v0: the `keel_session` cookie or `Authorization: Bearer`. `/api/auth/*` is the same as v0.
