@@ -11,7 +11,7 @@ class ReportTest extends TestCase
 {
     private const URL = 'https://report.aven.turin.my/';
 
-    private function post(string $body)
+    private function postReport(string $body)
     {
         return $this->call('POST', self::URL, [], [], [], ['CONTENT_TYPE' => 'text/plain; charset=utf-8'], $body);
     }
@@ -26,7 +26,7 @@ class ReportTest extends TestCase
     {
         Storage::fake('local');
 
-        $res = $this->post($this->report());
+        $res = $this->postReport($this->report());
 
         $res->assertStatus(201);
         $id = trim($res->getContent());
@@ -39,9 +39,9 @@ class ReportTest extends TestCase
     {
         Storage::fake('local');
 
-        $this->post('hello')->assertStatus(422);
-        $this->post("aven install report\n\xff\xfe")->assertStatus(422);
-        $this->post("aven install report\n".str_repeat('x', ReportController::MAX_BYTES))->assertStatus(413);
+        $this->postReport('hello')->assertStatus(422);
+        $this->postReport("aven install report\n\xff\xfe")->assertStatus(422);
+        $this->postReport("aven install report\n".str_repeat('x', ReportController::MAX_BYTES))->assertStatus(413);
 
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
@@ -52,7 +52,7 @@ class ReportTest extends TestCase
         Http::fake();
         config(['site.report_webhook' => 'https://hooks.example.test/x']);
 
-        $this->post($this->report())->assertStatus(201);
+        $this->postReport($this->report())->assertStatus(201);
 
         Http::assertSent(fn ($req) => $req->url() === 'https://hooks.example.test/x'
             && str_contains($req['content'], 'starting aven-server')
