@@ -160,9 +160,19 @@ func main() {
 	}
 	startWake(ctx, h, docker, caddy, log)
 	log.Info("aven-agent starting", "node", cred.NodeID, "server", *server, "version", version)
+	updater := newSelfUpdater(client, *server, log)
 	var retry backoff
 	for ctx.Err() == nil {
 		started := time.Now()
+		// 메인 서버가 업데이트되면 재시작하면서 연결이 끊긴다. 다시 연결하기 전에 서버의 agent 바이너리로 맞춘다(selfupdate.go).
+		if updated, uerr := updater.check(ctx, log); uerr != nil {
+			if ctx.Err() == nil {
+				log.Warn("agent auto-update check failed; connecting with the current binary", "err", uerr)
+			}
+		} else if updated {
+			log.Info("aven-agent updated to the server's version; exiting so systemd restarts it", "binary", updater.exe)
+			os.Exit(exitRestartForUpdate)
+		}
 		if cred.Key == "" {
 			// 옛 Bearer 비밀키만 있으면 키쌍을 만들어 인증서로 업그레이드한다(서버가 지원하지 않으면 옛 방식 유지).
 			if up, uerr := upgrade(ctx, client, *server, cred); uerr == nil {
