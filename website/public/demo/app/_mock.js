@@ -18,9 +18,16 @@ function createAvenMock(opts) {
     const ago = (ms) => new Date(Date.now() - ms).toISOString();
     const iso = (ms) => new Date(ms).toISOString();
     const series = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-    const sleep = (ms, signal) => new Promise((resolve) => {
-        const t = setTimeout(resolve, ms);
-        if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+    const sleep = (ms, signal, onWait) => new Promise((resolve) => {
+        if (signal?.aborted) { resolve(); return; }
+        const finish = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', finish);
+            resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        signal?.addEventListener('abort', finish, { once: true });
+        onWait?.(finish);
     });
     const hhmmss = (ms) => new Date(ms).toISOString().slice(11, 19);
     let seq = 1000;
@@ -517,7 +524,7 @@ function createAvenMock(opts) {
             while (!signal.aborted) {
                 tick();
                 while (queue.length) yield { event: 'event', data: JSON.stringify(queue.shift()) };
-                await new Promise((r) => { wake = r; setTimeout(r, 400); signal.addEventListener('abort', r, { once: true }); });
+                await sleep(400, signal, (finish) => { wake = finish; });
                 wake = null;
             }
         } finally { listeners.delete(fn); }

@@ -21,9 +21,11 @@ When the dashboard calls an endpoint `mock.cjs` does not know, it gets an empty 
 
 ## Feature screenshots
 
-The screens next to each feature (`public/img/features/`) come from the same example server over HTTP:
+The screens next to each feature (`public/img/features/`) come from the same example server over HTTP. From the repository root, install the locked tooling dependency and the dashboard dependencies first. Use Node.js 24 and set `CHROME` to a compatible installed Chromium or Chrome executable:
 
 ```sh
+npm ci --prefix website/tools/canvas-demo
+npm ci --prefix web
 node website/tools/canvas-demo/mock-api.mjs &
 (cd web && AVEN_DEV_API_URL=http://127.0.0.1:7171 npx next dev -p 3990 -H 127.0.0.1) &
 CHROME=/path/to/chrome node website/tools/canvas-demo/features.mjs

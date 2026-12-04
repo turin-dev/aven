@@ -22,11 +22,21 @@ http.createServer(async (req, res) => {
     try { body = raw ? JSON.parse(raw) : undefined; } catch { body = undefined; }
     const out = await mock.handle(req.method, req.url, body);
     if (out.stream) {
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        if (res.destroyed) return;
         const ctl = new AbortController();
-        req.on('close', () => ctl.abort());
-        for await (const ev of out.stream(ctl.signal)) res.write(`event: ${ev.event}\ndata: ${ev.data}\n\n`);
-        res.end();
+        const onClose = () => ctl.abort();
+        res.once('close', onClose);
+        try {
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+            res.flushHeaders();
+            for await (const ev of out.stream(ctl.signal)) {
+                if (ctl.signal.aborted) break;
+                res.write(`event: ${ev.event}\ndata: ${ev.data}\n\n`);
+            }
+        } finally {
+            res.removeListener('close', onClose);
+            if (!res.destroyed) res.end();
+        }
         return;
     }
     if (out.json === undefined) { res.writeHead(out.status === 200 ? 204 : out.status).end(); return; }
