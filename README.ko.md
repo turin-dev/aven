@@ -36,7 +36,7 @@ Windows Server를 리전 호스트로 쓰려면 Hyper-V Ubuntu VM을 만들고 [
 
 ### 필요한 것
 
-설치 스크립트가 확인하는 것은 첫 목록입니다. 메모리, 디스크, Docker 버전 번호는 재지 않습니다.
+설치 스크립트는 첫 목록을 확인하고, 무엇이든 바꾸기 전에 이 서버를 점검합니다: 80/tcp, 443/tcp, 443/udp 포트, 메모리, `/var/lib`와 Docker 데이터 디렉터리의 남은 디스크, Docker 버전. 점검이 실패하면(포트를 누가 쓰는 중, 메모리 512 MiB 미만, 남은 디스크 2 GiB 미만) 설치를 멈춥니다. 터미널에서는 먼저 묻고, `--skip-checks`를 주면 그대로 진행합니다.
 
 - **머신.** Linux, amd64(`x86_64`) 또는 arm64(`aarch64`), systemd(`systemctl`과 `/run/systemd/system`). `curl`, `tar`, 그리고 `sha256sum` 또는 `openssl`.
 - **Docker.** `docker` 명령이 있고, root로 `docker info`가 응답해야 합니다. unit 파일에 `User=`가 없으므로 `aven-server`는 root로 돕니다. Docker가 없으면 확인을 받거나 `--install-docker`를 주면 get.docker.com으로 설치할 수 있습니다. 스크립트가 띄우는 프록시 이미지는 `caddy:2-alpine`입니다.
@@ -65,7 +65,7 @@ sh install-server.sh
 
 일반 사용자로 실행합니다. 스크립트가 `sudo`로 스스로를 다시 실행합니다. `sudo sh`로 파이프하면 sudo-rs(Ubuntu 25.10부터 기본 sudo)가 스크립트를 터미널의 백그라운드에 두어 질문을 할 수 없으므로, `--yes`가 없으면 멈추고 그 이유를 출력합니다.
 
-터미널에서는 먼저 이 머신의 역할을 묻습니다. 메인 서버(대시보드와 API)인지, 이미 있는 메인 서버에 붙는 리전 서버인지입니다. 메인 서버는 이어서 대시보드 주소, 기본 도메인, Let's Encrypt 이메일(선택), `admin@local` 비밀번호를 묻습니다. 요약을 보여 주고, 확인하기 전에는 아무것도 바꾸지 않습니다. 릴리스 체크섬을 확인한 뒤 아래 파일을 설치하고 `/etc/aven/aven.env`를 쓴 다음 서비스를 시작하고, 로그인 정보와 DNS 이름을 출력합니다.
+터미널에서는 먼저 언어(English 또는 한국어)를 묻습니다. `--lang en|ko`나 `AVEN_INSTALL_LANG`을 주면 묻지 않고, 로캘이 `ko_*`이면 한국어가 기본값입니다. 다음으로 이 머신의 역할을 묻습니다. 메인 서버(대시보드와 API)인지, 이미 있는 메인 서버에 붙는 리전 서버인지입니다. 메인 서버는 이어서 대시보드 주소, 기본 도메인, Let's Encrypt 이메일(선택), `admin@local` 비밀번호를 묻습니다. 요약을 보여 주고, 확인하기 전에는 아무것도 바꾸지 않습니다. 릴리스 체크섬을 확인한 뒤 아래 파일을 설치하고 `/etc/aven/aven.env`를 쓴 다음 서비스를 시작하고, 로그인 정보와 DNS 이름을 출력합니다.
 
 스크립트를 읽은 뒤 무인으로 실행하려면:
 
@@ -103,17 +103,19 @@ docker ps --filter name=aven-proxy --format '{{.Names}} {{.Status}}'
 
 ### 안 올라오면
 
-- **80 또는 443 포트를 누군가 쓰는 중.** 설치 스크립트는 경고만 하고 계속합니다. 그다음 `aven-server`가 종료됩니다. `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 있습니다. `ss -Htlpn 'sport = :80'`으로 누가 듣는지 봅니다.
-- **DNS가 아직 퍼지지 않았거나 TLS가 발급되지 않음.** 설치는 인증서를 기다리지 않습니다. 대시보드 이름이 해석되지 않으면 설치 스크립트가 경고합니다. 인증서는 첫 HTTPS 요청 때 요청됩니다. ACME 오류는 `docker logs aven-proxy`에 있습니다. 아직 `keel-proxy`가 도는 설치는 그 컨테이너 로그를 봅니다.
+- **80 또는 443 포트를 누군가 쓰는 중.** 설치 전 점검이 포트를 잡은 프로그램 이름을 알려 주고 멈춥니다. `--skip-checks`로 진행하면 그다음 `aven-server`가 종료됩니다. `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 있습니다. `ss -Htlpn 'sport = :80'`으로 누가 듣는지 봅니다.
+- **DNS가 아직 퍼지지 않았거나 TLS가 발급되지 않음.** 첫 설치 뒤 설치 스크립트가 대시보드 이름과 `*.<기본 도메인>`이 해석되는지 보고, `https://<대시보드>`가 유효한 인증서로 응답할 때까지 최대 90초 기다린 뒤 무엇이 문제인지(이름, 연결/방화벽, 인증서) 알려 줍니다. 이 확인 때문에 설치가 실패하지는 않습니다. 인증서는 첫 HTTPS 요청 때 요청됩니다. ACME 오류는 `docker logs aven-proxy`에 있습니다. 아직 `keel-proxy`가 도는 설치는 그 컨테이너 로그를 봅니다.
 - **Docker.** root로 `docker info`가 되어야 합니다. "not running"과 "cannot use its socket"은 다른 오류입니다. 뒤의 것은 권한 문제입니다.
 - **방화벽 또는 IPv6.** Docker가 publish한 포트는 ufw의 INPUT 체인을 타지 않습니다. 호스트 앞의 클라우드 방화벽은 그대로 적용됩니다. 이 호스트가 응답하지 않는 주소로 AAAA를 만들면 IPv6를 선호하는 클라이언트만 실패하고 IPv4는 됩니다.
 - **agent가 붙지 않음.** `journalctl -u keel-agent`. 참여 토큰은 한 번만 쓸 수 있습니다. 기본 수명은 1시간입니다(API는 60초에서 24시간까지 받습니다). 메인 서버의 `AVEN_PUBLIC_URL`은 `https://` 주소여야 합니다.
 
 고치는 명령은 [문제 해결](docs/self-hosting.ko.md#troubleshooting)에 있습니다.
 
+확인한 뒤의 단계가 실패하면 설치 스크립트가 로그에서 알려진 원인을 찾아 다음에 할 일을 출력합니다. 보고서를 `/var/log/aven-install-*.log`에 저장하고 `report.aven.turin.my`로 보낼지 묻습니다. 보고서에는 OS, 버전, 실패한 단계, 로그가 들어가고 비밀번호, 토큰, 키, 이메일과 IP 주소, 서버 이름은 지워집니다. 고르기 전에 내용을 볼 수 있습니다. 동의하지 않으면 보내지 않고, 터미널이 없으면 `--report`를 주지 않는 한 보내지 않습니다.
+
 ### 직접 설치하거나 제거
 
-직접 설치는 [셀프 호스팅 가이드 3–6단계](docs/self-hosting.ko.md#3-build)입니다. 제거 스크립트는 없습니다. [제거와 되돌리기](docs/self-hosting.ko.md#uninstall-and-roll-back)에 멈출 unit, 컨테이너, 지울 파일과, `/var/lib/aven/backups/`의 업그레이드 복사본과 `/usr/local/bin/aven-server.prev`를 되돌리는 방법이 있습니다.
+직접 설치는 [셀프 호스팅 가이드 3–6단계](docs/self-hosting.ko.md#3-build)입니다. `sh install-server.sh --uninstall`은 aven-server(리전 서버에서는 aven-agent)를 지우고 `/etc/aven`과 `/var/lib/aven`은 남깁니다. `--purge`를 더하면 그 둘과 프록시 인증서 볼륨까지 지웁니다. 앱 컨테이너와 볼륨은 지우지 않습니다. [제거와 되돌리기](docs/self-hosting.ko.md#uninstall-and-roll-back)에 멈출 unit, 컨테이너, 지울 파일과, `/var/lib/aven/backups/`의 업그레이드 복사본과 `/usr/local/bin/aven-server.prev`를 되돌리는 방법이 있습니다.
 
 ## 화면
 

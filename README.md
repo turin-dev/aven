@@ -36,11 +36,11 @@ To use Windows Server as a region host, run an Ubuntu VM under Hyper-V and follo
 
 ### What you need
 
-The installer checks the first list. It does not measure memory, disk, or a Docker version.
+The installer checks the first list, then checks this server before it changes anything: ports 80/tcp, 443/tcp and 443/udp, memory, free disk under `/var/lib` and Docker's data directory, and the Docker version. A failed check (a port in use, less than 512 MiB of memory, less than 2 GiB of free disk) stops the install; on a terminal it asks first, and `--skip-checks` continues anyway.
 
 - **Machine.** Linux, amd64 (`x86_64`) or arm64 (`aarch64`), with systemd (`systemctl`, and `/run/systemd/system`). `curl`, `tar`, and `sha256sum` or `openssl`.
 - **Docker.** The `docker` command, and a daemon that answers `docker info` for root. The unit file does not set `User=`, so `aven-server` runs as root. If Docker is missing, the script can install it from get.docker.com when you confirm or pass `--install-docker`. The proxy image it starts is `caddy:2-alpine`.
-- **Memory and disk.** Not checked. `aven-server` is one process. The proxy is one container. Each app and database is another container and, for databases, a volume. The control-plane files (`aven.db`, `master.key`) live under `/var/lib/aven`. Leave disk for the images and volumes you are going to run.
+- **Memory and disk.** Less than 1 GiB of memory or 10 GiB of free disk gets a warning. `aven-server` is one process. The proxy is one container. Each app and database is another container and, for databases, a volume. The control-plane files (`aven.db`, `master.key`) live under `/var/lib/aven`. Leave disk for the images and volumes you are going to run.
 - **Ports on this host.** 80/tcp, 443/tcp, and 443/udp free. The proxy publishes all three (443/udp is HTTP/3). The dashboard API listens on `127.0.0.1:7070` and is not published. With more than one server, the mesh listens only on that node's private address, port 7443, when the address is a private IP.
 - **A name and DNS, for automatic TLS.** An `https://` name for the dashboard, for example `aven.example.com`. For generated service hostnames, a base domain such as `apps.example.com`. Point them at this server before the first request that needs a certificate:
 
@@ -65,7 +65,7 @@ sh install-server.sh
 
 Run that as a normal user. The script starts itself again with `sudo`. Piped into `sudo sh`, sudo-rs (the default sudo since Ubuntu 25.10) keeps the script in the background of the terminal, where it cannot ask questions, and it stops unless `--yes` is set.
 
-On a terminal the first question is the role: main server (dashboard and API) or region server (joins an existing main server). A main server then asks for the dashboard URL, the base domain, an optional Let's Encrypt email, and the `admin@local` password. It shows a summary and changes nothing until you confirm. It checks the release checksum, installs the files below, writes `/etc/aven/aven.env`, starts the service, and prints the sign-in details and the DNS names.
+On a terminal the installer first asks for the language (English or Korean; `--lang en|ko` or `AVEN_INSTALL_LANG` skips the question, and a `ko_*` locale makes Korean the default). The next question is the role: main server (dashboard and API) or region server (joins an existing main server). A main server then asks for the dashboard URL, the base domain, an optional Let's Encrypt email, and the `admin@local` password. It shows a summary and changes nothing until you confirm. It checks the release checksum, installs the files below, writes `/etc/aven/aven.env`, starts the service, and prints the sign-in details and the DNS names.
 
 Unattended, after you have read the script:
 
@@ -103,17 +103,19 @@ Open a project, press **Add** on the canvas, and deploy a service. The [self-hos
 
 ### If it does not come up
 
-- **Port 80 or 443 is taken.** The installer warns and continues. `aven-server` then exits. `journalctl -u aven-server` contains `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. `ss -Htlpn 'sport = :80'` shows the listener.
-- **DNS has not propagated, or TLS is not issued.** The install does not wait for a certificate. If the dashboard name does not resolve, the installer warns. Certificates are requested on the first HTTPS request. `docker logs aven-proxy` shows ACME errors. On an install that still runs `keel-proxy`, read that container instead.
+- **Port 80 or 443 is taken.** The check before the install names the program that holds the port and stops. With `--skip-checks` it continues, and `aven-server` then exits. `journalctl -u aven-server` contains `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. `ss -Htlpn 'sport = :80'` shows the listener.
+- **DNS has not propagated, or TLS is not issued.** After a first install the installer checks that the dashboard name and `*.<base domain>` resolve, then waits up to 90 seconds for `https://<dashboard>` to answer with a valid certificate, and says what failed: the name, the connection (firewall), or the certificate. The install itself does not fail on these. Certificates are requested on the first HTTPS request. `docker logs aven-proxy` shows ACME errors. On an install that still runs `keel-proxy`, read that container instead.
 - **Docker.** `docker info` has to succeed as root. "not running" and "cannot use its socket" are different errors. The second one is a permissions failure.
 - **Firewall or IPv6.** Docker-published ports are not filtered by ufw's INPUT chain. A cloud firewall in front of the host still is. An AAAA record for an address this host does not answer on makes clients that prefer IPv6 fail while IPv4 works.
 - **The agent does not join.** `journalctl -u keel-agent`. The join token is single-use. The default lifetime is 1 hour (the API accepts 60 seconds to 24 hours). `AVEN_PUBLIC_URL` on the main server has to be an `https://` URL.
+
+When a step fails after you confirmed, the installer looks through the logs for known causes and prints the next step. It saves a report to `/var/log/aven-install-*.log` and asks whether to send it to `report.aven.turin.my`. The report has the OS, versions, the failed step and logs; passwords, tokens, keys, e-mail and IP addresses and the server's names are removed, and you can read it before you choose. Nothing is sent without a yes; without a terminal nothing is sent unless you pass `--report`.
 
 Commands and what to change are in [Troubleshooting](docs/self-hosting.md#troubleshooting).
 
 ### Install by hand, or remove it
 
-Hand install is [steps 3–6 of the self-hosting guide](docs/self-hosting.md#3-build). There is no uninstall script. [Uninstall and roll back](docs/self-hosting.md#uninstall-and-roll-back) lists the units, containers, and files to stop and delete, and how an upgrade copy under `/var/lib/aven/backups/` plus `/usr/local/bin/aven-server.prev` is put back.
+Hand install is [steps 3–6 of the self-hosting guide](docs/self-hosting.md#3-build). `sh install-server.sh --uninstall` removes aven-server (or aven-agent on a region server) and keeps `/etc/aven` and `/var/lib/aven`; add `--purge` to delete those and the proxy's certificate volumes too. Your apps' containers and volumes are never removed. [Uninstall and roll back](docs/self-hosting.md#uninstall-and-roll-back) lists the units, containers, and files to stop and delete, and how an upgrade copy under `/var/lib/aven/backups/` plus `/usr/local/bin/aven-server.prev` is put back.
 
 ## Screenshots
 
