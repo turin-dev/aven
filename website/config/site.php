@@ -3,6 +3,10 @@
 return [
     'install_host' => env('AVEN_INSTALL_HOST', 'install.aven.turin.my'),
 
+    // Install reports land in storage/app/private/install-reports, so mount a volume there.
+    'report_host' => env('AVEN_REPORT_HOST', 'report.aven.turin.my'),
+    'report_webhook' => env('AVEN_REPORT_WEBHOOK'),
+
     'fallback_release' => env('AVEN_FALLBACK_RELEASE', 'v0.1.2'),
 
     // Trimmed output of the `aven up` that deployed this site.
