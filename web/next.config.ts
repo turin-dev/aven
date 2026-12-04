@@ -21,7 +21,11 @@ const nextConfig: NextConfig = {
           ];
         },
       }
-    : { output: "export" as const }),
+    : {
+        output: "export" as const,
+        // The website's live demo (website/tools/canvas-demo) serves a build of this app under a sub-path.
+        ...(process.env.AVEN_WEB_BASE_PATH ? { basePath: process.env.AVEN_WEB_BASE_PATH } : {}),
+      }),
 };
 
 export default nextConfig;
