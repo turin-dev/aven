@@ -4,7 +4,7 @@ Bug reports, documentation fixes and code contributions are welcome.
 
 ## Before making a change
 
-- Search existing issues and discussions for related work.
+- Search existing [issues](https://github.com/turin-dev/aven/issues) and [discussions](https://github.com/turin-dev/aven/discussions) for related work. Questions and ideas go to Discussions; bugs and agreed work go to issues.
 - For a substantial change, open an issue first to agree on its scope.
 - Keep pull requests focused and describe the user-visible behavior, implementation and any migration or security impact.
 
@@ -69,4 +69,12 @@ The scope is optional and names the area, such as `api`, `web`, `agent`, `nodes`
 - Explain the problem and the change in the pull request description.
 - Include tests for behavior changes and update the relevant documentation.
 - Call out breaking API, database migration, deployment or configuration changes.
+- Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for any change a user or operator would notice (Added, Changed, Fixed, Removed, Security, and Upgrade notes for anything they have to do). Internal refactors, tests and CI changes do not need one.
 - Do not include real credentials, customer data, private hostnames or generated build artifacts.
+
+## Releases
+
+Maintainers release from `main`:
+
+1. In `CHANGELOG.md`, rename **Unreleased** to `[X.Y.Z] - YYYY-MM-DD`, add a new empty **Unreleased** section and update the compare links at the bottom. Merge that as `chore(release): vX.Y.Z`.
+2. Tag the merge commit `vX.Y.Z` and push the tag. The release workflow builds the bundles and publishes the release with that changelog section as its notes; it fails if the section is missing.

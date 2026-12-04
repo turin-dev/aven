@@ -351,7 +351,7 @@ if systemctl is-active --quiet keel-server 2>/dev/null; then
 fi
 if command -v docker >/dev/null 2>&1 &&
 	[ -n "$(docker ps -q --filter label=aven.self=server 2>/dev/null)$(docker ps -q --filter label=keel.self=server 2>/dev/null)" ]; then
-	die "aven-server runs as a Docker container here (Aven on Aven). Upgrade it by deploying the aven-server service from the dashboard; to go back to the systemd unit see docs/selfhost.md. Do not run both on the same data directory"
+	die "aven-server runs as a Docker container here (Aven on Aven). Upgrade it by deploying the aven-server service from the dashboard; to go back to the systemd unit see docs/aven-on-aven.md. Do not run both on the same data directory"
 fi
 
 bg_tty && BG=1
