@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func testUpdateServer(t *testing.T, bin []byte, sum string) *httptest.Server {
@@ -55,9 +56,23 @@ func TestSelfUpdateReplacesBinary(t *testing.T) {
 	if st, _ := os.Stat(exe); st.Mode().Perm() != 0o755 {
 		t.Fatalf("mode = %v", st.Mode())
 	}
+	// 롤백용으로 이전 바이너리와 확인 대기 표시가 남고, 임시 파일은 남지 않는다.
+	if prev, _ := os.ReadFile(exe + ".prev"); string(prev) != string(old) {
+		t.Fatalf(".prev = %q, want the old binary", prev)
+	}
+	if _, err := os.Stat(exe + ".update-pending"); err != nil {
+		t.Fatalf("update-pending marker: %v", err)
+	}
 	entries, _ := os.ReadDir(filepath.Dir(exe))
-	if len(entries) != 1 {
-		t.Fatalf("leftover files: %v", entries)
+	if len(entries) != 3 {
+		t.Fatalf("files = %v, want the binary, .prev and .update-pending", entries)
+	}
+	if !u.pendingConfirm() {
+		t.Fatal("pendingConfirm = false after an update")
+	}
+	u.confirm(log)
+	if entries, _ := os.ReadDir(filepath.Dir(exe)); len(entries) != 1 || u.pendingConfirm() {
+		t.Fatalf("after confirm: files = %v", entries)
 	}
 
 	// 새 바이너리로 다시 시작한 뒤에는 아무것도 하지 않는다.
@@ -119,4 +134,23 @@ func TestSelfUpdateServerWithoutAgentBinary(t *testing.T) {
 	if !u.noAgent {
 		t.Fatal("noAgent not recorded")
 	}
+}
+
+func TestSelfUpdateUnconfirmedUpdateFails(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "aven-agent")
+	os.WriteFile(exe, []byte("new"), 0o755)
+	os.WriteFile(exe+".update-pending", []byte("0\n"), 0o600)
+	u := &selfUpdater{exe: exe}
+	failed := make(chan struct{})
+	u.watchConfirm(context.Background(), 10*time.Millisecond, func() { close(failed) })
+	select {
+	case <-failed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("watchConfirm did not fail an unconfirmed update")
+	}
+
+	// 확인된 업데이트(표시 없음)에는 감시를 걸지 않는다.
+	os.Remove(exe + ".update-pending")
+	u.watchConfirm(context.Background(), time.Millisecond, func() { t.Error("fail called without a pending update") })
+	time.Sleep(20 * time.Millisecond)
 }

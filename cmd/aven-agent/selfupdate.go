@@ -24,10 +24,24 @@ import (
 // 서버의 .sha256과 지금 실행 중인 바이너리를 비교하고, 다르면 새 바이너리를 받아 확인한 뒤 자기 파일을 바꾸고 종료한다.
 // systemd(Restart=always)가 새 바이너리로 다시 띄운다. 끊긴 상태에서만 바꾸므로 진행 중인 작업을 끊지 않는다.
 //
+// 다시 연결하기 전에 하는 일이므로 시간을 짧게 잡는다: 체크섬은 15초, 바이너리는 3분 안에 받지 못하면 지금 바이너리로
+// 연결하고 다음 재연결 때 다시 시도한다.
+//
+// 롤백: 바꾸기 전에 지금 바이너리를 <exe>.prev로 남기고 <exe>.update-pending 표시를 쓴다. 새 바이너리가 서버에 연결되면
+// 둘 다 지운다. 연결하지 못하고 updateConfirmTimeout이 지나면 새 바이너리는 오류로 끝난다. 시작하자마자 죽는 바이너리는
+// 이 확인조차 못 하므로, install-agent.sh의 unit이 ExecStartPre에서(새 바이너리와 무관하게) 시작 횟수를 세고
+// 세 번을 넘으면 .prev를 되돌려 놓는다.
+//
 // AVEN_AGENT_AUTO_UPDATE=off로 끈다. systemd 밖(INVOCATION_ID 없음, 예: 컨테이너나 수동 실행)에서는 다시 띄워 줄
 // 감독자가 없으므로 바꾸지 않고 새 버전이 있다고만 남긴다.
 
 const maxAgentBinaryBytes = 256 << 20
+
+const (
+	checksumTimeout      = 15 * time.Second
+	downloadTimeout      = 3 * time.Minute
+	updateConfirmTimeout = 5 * time.Minute
+)
 
 // exitRestartForUpdate는 바이너리를 바꾼 뒤의 종료 코드다. 0이 아니어야 Restart=on-failure 유닛도 다시 띄운다.
 const exitRestartForUpdate = 75
@@ -91,10 +105,10 @@ func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error)
 	if u == nil {
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
 	url := u.server + "/downloads/aven-agent-linux-" + runtime.GOARCH
-	b, err := u.get(ctx, url+".sha256", 4096)
+	pctx, pcancel := context.WithTimeout(ctx, checksumTimeout)
+	b, err := u.get(pctx, url+".sha256", 4096)
+	pcancel()
 	if errors.Is(err, errNotServed) {
 		// 재연결마다 같은 경고를 남기지 않는다. 서버가 나중에 바이너리를 내주면 다시 업데이트한다.
 		if !u.noAgent {
@@ -132,7 +146,10 @@ func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error)
 	}
 	defer os.Remove(tmp.Name()) // rename에 성공하면 이미 없다
 	defer tmp.Close()
-	if err := u.download(ctx, url, tmp); err != nil {
+	dctx, dcancel := context.WithTimeout(ctx, downloadTimeout)
+	err = u.download(dctx, url, tmp)
+	dcancel()
+	if err != nil {
 		return false, err
 	}
 	if err := tmp.Sync(); err != nil {
@@ -151,10 +168,58 @@ func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error)
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
+	// 되돌릴 수 있게 지금 바이너리를 남긴다(같은 디렉터리라 hard link면 복사가 필요 없다).
+	prev, pending := u.exe+".prev", u.exe+".update-pending"
+	os.Remove(prev)
+	if err := os.Link(u.exe, prev); err != nil {
+		return false, fmt.Errorf("keep the current agent for rollback: %w", err)
+	}
+	if err := os.WriteFile(pending, []byte("0\n"), 0o600); err != nil {
+		os.Remove(prev)
+		return false, err
+	}
 	if err := os.Rename(tmp.Name(), u.exe); err != nil {
+		os.Remove(pending)
+		os.Remove(prev)
 		return false, err
 	}
 	return true, nil
+}
+
+// pendingConfirm은 이 바이너리가 방금 업데이트로 들어와 아직 서버에 연결하지 못했는지다.
+func (u *selfUpdater) pendingConfirm() bool {
+	if u == nil {
+		return false
+	}
+	_, err := os.Stat(u.exe + ".update-pending")
+	return err == nil
+}
+
+// watchConfirm은 업데이트로 들어온 바이너리가 timeout 안에 서버에 연결하지 못하면 fail을 부른다(main은 종료한다).
+// 그러면 systemd가 다시 띄우고, unit의 ExecStartPre가 시작 횟수를 세다가 이전 바이너리를 되돌린다.
+func (u *selfUpdater) watchConfirm(ctx context.Context, timeout time.Duration, fail func()) {
+	if !u.pendingConfirm() {
+		return
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(timeout):
+			if u.pendingConfirm() {
+				fail()
+			}
+		}
+	}()
+}
+
+// confirm은 서버에 연결된 뒤 부른다: 업데이트가 성공했으니 롤백용 파일을 지운다.
+func (u *selfUpdater) confirm(log *slog.Logger) {
+	if !u.pendingConfirm() {
+		return
+	}
+	os.Remove(u.exe + ".update-pending")
+	os.Remove(u.exe + ".prev")
+	log.Info("aven-agent update confirmed: connected with the new binary", "version", version)
 }
 
 func (u *selfUpdater) get(ctx context.Context, url string, limit int64) ([]byte, error) {

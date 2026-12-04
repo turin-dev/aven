@@ -161,6 +161,11 @@ func main() {
 	startWake(ctx, h, docker, caddy, log)
 	log.Info("aven-agent starting", "node", cred.NodeID, "server", *server, "version", version)
 	updater := newSelfUpdater(client, *server, log)
+	updater.watchConfirm(ctx, updateConfirmTimeout, func() {
+		log.Error("updated aven-agent did not connect to the server; exiting so systemd can roll back", "timeout", updateConfirmTimeout)
+		os.Exit(1)
+	})
+	onConnected = func() { updater.confirm(log) }
 	var retry backoff
 	for ctx.Err() == nil {
 		started := time.Now()
@@ -380,6 +385,9 @@ func acceptRenewal(cred *credentials, path string, certPEM string) error {
 	return nil
 }
 
+// onConnected는 서버와 연결이 맺어질 때마다 불린다(자동 업데이트 확인).
+var onConnected func()
+
 func connect(ctx context.Context, client *http.Client, server string, cred *credentials, credPath string, h *agent.Handler, log *slog.Logger) error {
 	wsURL := "wss://" + strings.TrimPrefix(strings.TrimRight(server, "/"), "https://") + "/api/agent/connect"
 	opts := &websocket.DialOptions{HTTPClient: client}
@@ -404,6 +412,9 @@ func connect(ctx context.Context, client *http.Client, server string, cred *cred
 		}
 	}
 	log.Info("connected to server", "node", cred.NodeID, "auth", map[bool]string{true: "certificate", false: "legacy-bearer"}[cred.Key != ""])
+	if onConnected != nil {
+		onConnected()
+	}
 	peer := &agentprotocol.Peer{Conn: conn}
 	cctx, stop := context.WithCancel(ctx)
 	defer stop()

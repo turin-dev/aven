@@ -180,6 +180,9 @@ Wants=network-online.target docker.service
 [Service]
 Type=simple
 EnvironmentFile=/etc/keel-agent/agent.env
+# Auto-update rollback: aven-agent leaves aven-agent.prev and aven-agent.update-pending when it replaces itself and
+# removes both once the new binary connects. If the new binary keeps failing, restore the previous one on the 4th start.
+ExecStartPre=-/bin/sh -c 'f=/usr/local/bin/aven-agent; m=$$f.update-pending; [ -f "$$m" ] || exit 0; n=$$(( $$(cat "$$m" 2>/dev/null || echo 0) + 1 )); if [ "$$n" -gt 3 ] && [ -f "$$f.prev" ]; then mv -f "$$f.prev" "$$f" && rm -f "$$m" && echo "aven-agent: the updated binary did not come up; restored the previous one" >&2; else echo "$$n" > "$$m"; fi'
 ExecStart=/usr/local/bin/aven-agent
 Restart=always
 RestartSec=5
