@@ -64,7 +64,9 @@ jobs:
             on && /^## \[/ { exit }
             on && /^\[[^]]+\]: / { exit }
             on { print }
-          ' CHANGELOG.md > notes.md
+          ' CHANGELOG.md |
+            # A release body has no file context: point repository-relative links at this tag.
+            sed -E "s#\]\((\./)?([^)#:][^):]*)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$VERSION/\2)#g" > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::CHANGELOG.md has no section for ${VERSION#v}. Rename Unreleased to [${VERSION#v}] - <date> before tagging."
             exit 1
