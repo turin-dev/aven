@@ -10,7 +10,7 @@ Aven runs as one server process (`aven-server`) next to Docker. It starts its ow
 
 ## 1. Requirements
 
-The installer checks the items it can see. It does not measure memory, disk, or a Docker version number.
+The installer checks the items it can see, then ports 80/443, memory, free disk and the Docker version. A port in use, less than 512 MiB of memory or less than 2 GiB of free disk stops it unless you pass `--skip-checks`.
 
 - Linux, amd64 (`x86_64`) or arm64 (`aarch64`), with systemd (`systemctl` and `/run/systemd/system`). `curl`, `tar`, and `sha256sum` or `openssl`.
 - Docker: the `docker` command, and `docker info` succeeding for root. `aven-server` runs as root because `deploy/aven-server.service` sets no `User=`. The proxy image is `caddy:2-alpine`. If Docker is missing, the installer can run get.docker.com (`--install-docker`, or confirm when it asks).
@@ -253,7 +253,7 @@ Copy `keel.db` the same way when that is the file in use. Copy the `-wal` and `-
 
 **Roll an upgrade back.** Stop `aven-server`. Copy `/usr/local/bin/aven-server.prev` back to `/usr/local/bin/aven-server`. Restore the database files from the `pre-upgrade` copy, and remove any `-wal` / `-shm` that were not part of that copy. Start the server. The old binary may refuse a database a newer migration already rewrote, so restore the database together with the binary.
 
-If `aven-server` is the Docker container from [Aven on Aven](selfhost.md) (label `aven.self=server`), the installer refuses to continue. Upgrade that container by deploying the `aven-server` service. Do not run the systemd unit and that container against the same data directory.
+If `aven-server` is the Docker container from [Aven on Aven](aven-on-aven.md) (label `aven.self=server`), the installer refuses to continue. Upgrade that container by deploying the `aven-server` service. Do not run the systemd unit and that container against the same data directory.
 
 ## 9. Adding servers
 
@@ -283,7 +283,7 @@ If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE
 
 ## Uninstall and roll back
 
-There is no uninstall command. This removes a main server the installer created. It does not delete volumes that belong to your apps. Do that only when you mean to delete their data.
+`sh install-server.sh --uninstall` does the steps below for you and keeps the data; `--uninstall --purge` also removes Aven settings, verified default or legacy data, the proxy volumes and the `aven` network, after you type `delete` on a terminal. It preserves custom data paths and removes only Aven binaries from custom download directories. By hand, this removes a main server the installer created. It does not delete volumes that belong to your apps. Do that only when you mean to delete their data.
 
 ```sh
 sudo systemctl disable --now aven-server
@@ -324,8 +324,10 @@ Hosts served by several nodes also need port 80 open between the nodes: each nod
 
 ## Troubleshooting
 
-- **Port 80 or 443 is in use.** The installer prints `Port 80 is in use` or `Port 443 is in use` (or both) and continues. `aven-server` then exits. `journalctl -u aven-server` shows `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. `ss -Htlpn 'sport = :80'` and the same for 443 show the listener. Free the ports, or set `AVEN_HTTP_PORT` and `AVEN_HTTPS_PORT` to a free pair and `AVEN_PROXY_BIND=127.0.0.1` when another proxy on the host owns 80/443. If that other proxy terminates TLS, set `AVEN_TLS=off` and forward to the ports you chose. Restart `aven-server`.
-- **DNS has not propagated, or a certificate is not issued.** Install does not request a certificate. If `getent` cannot resolve the dashboard host, the installer warns: `<host> does not resolve yet`. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Use `docker logs keel-proxy` only when that container is the one running. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
+After a confirmed installation step fails, local logs are checked for common causes. The saved or optionally sent report is a private summary with only standard version numbers, role, failed step and CPU architecture; it contains no raw logs or machine-specific identifiers.
+
+- **Port 80 or 443 is in use.** The installer's check names the program on the port (`Port 80/tcp is used by nginx`) and stops. With `--skip-checks` it continues, and `aven-server` then exits. `journalctl -u aven-server` shows `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. `ss -Htlpn 'sport = :80'` and the same for 443 show the listener. Free the ports, or set `AVEN_HTTP_PORT` and `AVEN_HTTPS_PORT` to a free pair and `AVEN_PROXY_BIND=127.0.0.1` when another proxy on the host owns 80/443. If that other proxy terminates TLS, set `AVEN_TLS=off` and forward to the ports you chose. Restart `aven-server`.
+- **DNS has not propagated, or a certificate is not issued.** After a first install the installer resolves the dashboard host and a random name under the base domain, then requests `https://<host>/` for up to 90 seconds, which starts issuance. It reports which part failed and never fails the install for it. A check from the server itself can fail behind NAT without hairpin routing; try the URL in a browser. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Use `docker logs keel-proxy` only when that container is the one running. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
 - **Docker permission or a stopped daemon.** The installer runs `docker info` as root. A permission failure says `cannot use its socket` and includes the `docker info` text. A stopped daemon says `not running` and the same text. `systemctl status docker` distinguishes "inactive" from a socket error. The unit runs `aven-server` as root. Starting the binary yourself as another user fails with `docker is not reachable` and `may this user use its socket?` unless that user can open the Docker socket. Rootless Docker is not what the unit file sets up.
 - **Firewall or IPv6.** Publishing a port with Docker does not pass through ufw's INPUT chain. The env example says the same about TCP-proxy ports: a rule has to go in the `DOCKER-USER` chain if you want the host firewall to see it. A cloud security group in front of the machine is separate and does block 80/443. The default publish is `80:80` and `443:443` plus `443/udp`, on every interface Docker binds. If the host has no working public IPv6, do not advertise an AAAA for it. Per-domain IPv6 addresses are optional (`AVEN_IPV6_POOL`) and are not required for the first certificate.
 - **The agent does not connect.** On the new machine, `systemctl status keel-agent` and `journalctl -u keel-agent`. The installer exits with `the agent did not join within 60s` when `/var/lib/keel-agent/credentials.json` never appears, and says the token may be invalid or expired. The agent log shows `enrollment HTTP 401`. The API body for that status is `invalid join token` (the token is not 64 characters) or `invalid or expired join token`. The agent records the status code, not that body. Create a new token. The main server must be reachable from the agent at the `https://` URL you passed (`curl -fsSI https://aven.example.com/install-agent.sh` from that machine). A redirect is not followed. Docker on the agent machine has to answer `docker info`. After enrollment, a later disconnect is logged as `disconnected from server; containers keep running` and the agent retries. The node is shown offline until that WebSocket is back. No inbound port is required on the agent machine for this connection.
@@ -342,6 +344,6 @@ These match the code and the [feature stability](../README.md#feature-stability)
 - App sleeping, cron schedules, the web dashboard, Cloudflare Tunnel ingress, and the AI assistant are experimental. The table says why. The dashboard is the UI you install. It has no component or end-to-end tests under `web/`.
 - Logical backups and PITR do not run until you turn them on. PITR here is Postgres WAL and MySQL binlog, not every database.
 - The agent unit and directories are still named `keel-agent` (`/etc/keel-agent`, `/var/lib/keel-agent`) on a new install. The settings inside the env file are `AVEN_*`.
-- The installer does not check memory, disk, Docker's version, or that the DNS name points at this machine. It warns when the name does not resolve at all.
-- A fresh install does not issue a certificate during install. TLS happens on the first handshake for each hostname, and only if 80 and 443 are reachable.
-- `aven-server` on Aven (the self-upgrade container) is privileged and mounts the Docker socket. That path is documented in [Aven on Aven](selfhost.md), and it is optional.
+- The installer can only tell whether a DNS name resolves to an address on this server's own network interfaces. Behind NAT or a cloud public IP it cannot confirm it and only says so.
+- Certificates are issued on the first handshake for each hostname, and only if 80 and 443 are reachable. The installer sends that first request for the dashboard name only.
+- `aven-server` on Aven (the self-upgrade container) is privileged and mounts the Docker socket. That path is documented in [Aven on Aven](aven-on-aven.md), and it is optional.

@@ -13,3 +13,6 @@ database/*.sqlite
 tests
 .keel
 .aven
+
+# Tooling that regenerates public/demo; not needed at runtime
+tools/

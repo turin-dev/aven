@@ -48,116 +48,63 @@
             <a class="hide-sm" href="#compare">{{ __('site.nav.compare') }}</a>
             <a class="hide-sm" href="#install">{{ __('site.nav.install') }}</a>
             <a class="hide-sm" href="{{ $docs }}">{{ __('site.nav.docs') }}</a>
-            <a href="{{ $ko ? route('home') : route('home.ko') }}" hreflang="{{ $ko ? 'en' : 'ko' }}">{{ __('site.nav.switch') }}</a>
-            <a class="btn btn-dark btn-sm" href="{{ $repo }}">{{ __('site.nav.github') }}</a>
+            <a href="{{ $ko ? route('home') : route('home.ko') }}" hreflang="{{ $ko ? 'en' : 'ko' }}" lang="{{ $ko ? 'en' : 'ko' }}">{{ __('site.nav.switch') }}</a>
+            <a class="btn btn-ink btn-sm" href="{{ $repo }}">{{ __('site.nav.github') }}</a>
         </nav>
     </div>
 </header>
 
 <main>
-    {{-- Hero: the first screen is a canvas; the pitch is the main service card --}}
-    @php
-        $sats = [
-            ['id' => 'storefront', 'ico' => 'S', 'sub' => 'shop.example.com', 'x' => 13, 'y' => 20, 'm' => [16, 9]],
-            ['id' => 'api', 'ico' => 'A', 'sub' => 'api.example.com', 'x' => 87, 'y' => 18, 'm' => [84, 9]],
-            ['id' => 'worker', 'ico' => 'W', 'sub' => 'cron */5 * * * *', 'x' => 10, 'y' => 74, 'm' => [14, 91]],
-            ['id' => 'postgres', 'ico' => 'PG', 'sub' => 'pg-data 4.2 GB', 'x' => 89, 'y' => 66, 'm' => [50, 92]],
-            ['id' => 'redis', 'ico' => 'RD', 'sub' => 'cache', 'x' => 76, 'y' => 92, 'm' => [86, 91]],
-        ];
-    @endphp
-    <section class="stage" data-stage aria-label="{{ __('site.canvas.label') }}">
-        <svg class="links" aria-hidden="true"></svg>
-        @foreach ($sats as $i => $n)
-            <div class="sat" style="left: {{ $n['x'] }}%; top: {{ $n['y'] }}%; --i: {{ $i }};" data-sat="{{ $n['id'] }}" data-mid="{{ $n['m'][0] }},{{ $n['m'][1] }}" data-state="building" aria-hidden="true">
-                <span class="sat-top"><span class="ico">{{ $n['ico'] }}</span><b>{{ $n['id'] }}</b></span>
-                <small>{{ $n['sub'] }}</small>
-                <span class="state">
-                    <i></i>
-                    <span data-l="building">{{ __('site.canvas.building') }}</span>
-                    <span data-l="deploying">{{ __('site.canvas.deploying') }}</span>
-                    <span data-l="online">{{ __('site.canvas.online') }}</span>
-                </span>
+    {{-- Hero: the pitch, then the real dashboard (public/demo/app: a build of web/ talking to an in-browser example server, see tools/canvas-demo) --}}
+    <section class="hero">
+        <div class="wrap hero-copy">
+            <div>
+                <a class="release" href="{{ $repo }}/releases/latest">{{ __('site.hero.release', ['version' => $release]) }}</a>
+                <h1>{{ __('site.hero.title') }}</h1>
             </div>
-        @endforeach
-
-        <div class="core" data-core>
-            <div class="core-head">
-                <img class="core-icon" src="{{ asset('img/icon-48.png') }}" alt="" width="48" height="48">
-                <b>aven</b>
-                <span class="state"><i></i>{{ __('site.canvas.online') }}</span>
-                <a class="core-ver" href="{{ $repo }}/releases/latest">{{ $release }}</a>
-            </div>
-            <h1>{{ __('site.hero.title') }}</h1>
-            <p class="lead">{{ __('site.hero.lead') }}</p>
-            <div class="cmd">
-                <span class="ps" aria-hidden="true">$</span>
-                <code>{{ $install }}</code>
-                <button type="button" data-copy="{{ $install }}" data-done="{{ __('site.hero.copied') }}">{{ __('site.hero.copy') }}</button>
-            </div>
-            <div class="actions">
-                <a class="btn btn-accent" href="#install">{{ __('site.hero.primary') }}</a>
-                <a class="btn" href="{{ $repo }}">{{ __('site.hero.secondary') }}</a>
+            <div>
+                <p class="lead">{{ __('site.hero.lead') }}</p>
+                <div class="cmd">
+                    <span class="ps" aria-hidden="true">$</span>
+                    <code>{{ $install }}</code>
+                    <button type="button" data-copy="{{ $install }}" data-done="{{ __('site.hero.copied') }}">{{ __('site.hero.copy') }}</button>
+                </div>
+                <div class="actions">
+                    <a class="btn btn-blue" href="#install">{{ __('site.hero.primary') }}</a>
+                    <a class="btn" href="{{ $repo }}">{{ __('site.hero.secondary') }}</a>
+                </div>
             </div>
         </div>
-        <p class="drag-hint" aria-hidden="true">{{ __('site.canvas.hint') }}</p>
+
+        <div class="wrap">
+            <div class="demo" data-demo-frame>
+                <iframe src="{{ asset('demo/app') }}/?project=prj_demo&amp;env=env_prod&amp;lang={{ $locale }}" title="{{ __('site.canvas.label') }}" allow="clipboard-write"></iframe>
+            </div>
+            <p class="demo-hint">{{ __('site.canvas.hint') }}</p>
+        </div>
     </section>
 
-    {{-- Features --}}
+    {{-- Features: one row each, copy next to the matching dashboard screen (public/img/features, captured by tools/canvas-demo) --}}
     <section id="features" class="features wrap">
         @foreach (__('site.features') as $f)
-            <div class="feature" data-reveal>
+            <article class="feature">
                 <div class="feature-copy">
                     <h2>{{ $f['title'] }}</h2>
                     <p>{{ $f['text'] }}</p>
-                    <ul>
+                    <ul class="ticks">
                         @foreach ($f['points'] as $point)
                             <li>{{ $point }}</li>
                         @endforeach
                     </ul>
                 </div>
-                <div class="viz viz-{{ $f['key'] }}" aria-hidden="true">
-                    @switch($f['key'])
-                        @case('deploy')
-                            <div class="v-commit"><span class="v-avatar"></span><span><b>{{ __('site.canvas.commit') }}</b><small>main 3f9c2e1</small></span></div>
-                            <ol class="v-steps">
-                                <li style="--d: 0">Initializing</li>
-                                <li style="--d: 1">Building <small>Dockerfile</small></li>
-                                <li style="--d: 2">Deploying <small>replica 1/2</small></li>
-                                <li style="--d: 3">Health check <small>GET / → 200</small></li>
-                            </ol>
-                            <div class="v-bar"><span></span></div>
-                            <div class="v-live"><i></i>Active <small>api.example.com</small></div>
-                            @break
-                        @case('data')
-                            @foreach ([['PG', 'postgres', 'PostgreSQL 17', 'pg'], ['MY', 'mysql', 'MySQL 8.4', 'my'], ['RD', 'redis', 'Redis 7', 'rd'], ['MG', 'mongo', 'MongoDB 8', 'mg']] as $j => [$ico, $name, $engine, $cls])
-                                <div class="v-db" style="--d: {{ $j }}"><span class="v-dbico {{ $cls }}">{{ $ico }}</span><b>{{ $name }}</b><small>{{ $engine }}</small><i></i></div>
-                            @endforeach
-                            <div class="v-wal"><span>WAL → s3://backups</span><div class="v-ticks">@for ($t = 0; $t < 24; $t++)<i style="--t: {{ $t }}"></i>@endfor</div></div>
-                            @break
-                        @case('network')
-                            <div class="v-domain"><span class="v-lock"></span><span class="v-type">shop.example.com</span></div>
-                            <ul class="v-checks">
-                                <li style="--d: 0"><b>DNS</b><small>AAAA 2001:db8:1943::15</small></li>
-                                <li style="--d: 1"><b>Certificate</b><small>Let's Encrypt</small></li>
-                                <li style="--d: 2"><b>IPv6</b><small>dedicated address</small></li>
-                                <li style="--d: 3"><b>Private</b><small>api.production.aven.internal</small></li>
-                            </ul>
-                            @break
-                        @case('servers')
-                            <svg class="v-mesh" viewBox="0 0 300 180" preserveAspectRatio="none">
-                                <path d="M75 45 L225 45 M75 45 L150 135 M225 45 L150 135"/>
-                            </svg>
-                            @foreach ([['eu-1', 25, 25], ['us-1', 75, 25], ['ap-1', 50, 75]] as [$name, $x, $y])
-                                <div class="v-server" style="left: {{ $x }}%; top: {{ $y }}%;"><b>{{ $name }}</b><small>aven-agent</small></div>
-                            @endforeach
-                            <span class="v-move">api + volume</span>
-                            @break
-                    @endswitch
-                </div>
-            </div>
+                @php($size = ['deploy' => [1370, 1120], 'data' => [838, 500], 'network' => [1280, 940], 'servers' => [1644, 940]][$f['key']])
+                <figure class="shot shot-{{ $f['key'] }}">
+                    <img src="{{ asset('img/features/'.$f['key'].'-'.$locale.'.webp') }}" alt="{{ $f['alt'] }}" width="{{ $size[0] / 2 }}" height="{{ $size[1] / 2 }}" loading="lazy" decoding="async">
+                </figure>
+            </article>
         @endforeach
 
-        <div class="also" data-reveal>
+        <div class="also">
             <h3>{{ __('site.also.title') }}</h3>
             <ul>
                 @foreach (__('site.also.items') as $item)
@@ -168,9 +115,11 @@
     </section>
 
     {{-- Comparison --}}
-    <section id="compare" class="compare wrap" data-reveal>
-        <h2>{{ __('site.compare.title') }}</h2>
-        <p class="sub">{{ __('site.compare.lead') }}</p>
+    <section id="compare" class="section compare wrap">
+        <div class="section-head">
+            <h2>{{ __('site.compare.title') }}</h2>
+            <p class="sub">{{ __('site.compare.lead') }}</p>
+        </div>
         <div class="table-scroll">
             <table>
                 <thead>
@@ -182,8 +131,8 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach ($compare['rows'] as $r => $row)
-                        <tr style="--r: {{ $r }}">
+                    @foreach ($compare['rows'] as $row)
+                        <tr>
                             <th scope="row">{{ $row['label'][$ko ? 1 : 0] }}</th>
                             @foreach ($row['cells'] as $c => $cell)
                                 <td class="{{ $c === 0 ? 'us' : '' }}">
@@ -204,28 +153,12 @@
         <p class="note">{!! __('site.compare.note', ['date' => $compare['checked'], 'readme' => e($compare['readme'])]) !!}</p>
     </section>
 
-    {{-- Screenshots --}}
-    <section class="shots wrap" data-reveal>
-        <h2>{{ __('site.shots.title') }}</h2>
-        <p class="sub">{{ __('site.shots.note') }}</p>
-        <div class="tabs" role="tablist" aria-label="{{ __('site.shots.title') }}">
-            @foreach (__('site.shots.items') as $i => $shot)
-                <button type="button" role="tab" id="tab-{{ $shot['img'] }}" aria-controls="panel-{{ $shot['img'] }}" aria-selected="{{ $i === 0 ? 'true' : 'false' }}" tabindex="{{ $i === 0 ? 0 : -1 }}">{{ $shot['name'] }}</button>
-            @endforeach
-        </div>
-        <div class="frame">
-            @foreach (__('site.shots.items') as $i => $shot)
-                <div role="tabpanel" id="panel-{{ $shot['img'] }}" aria-labelledby="tab-{{ $shot['img'] }}" @if ($i !== 0) hidden @endif>
-                    <img src="{{ asset('img/'.$shot['img'].'-'.$locale.'.png') }}" alt="{{ $shot['alt'] }}" width="1440" height="860" loading="lazy">
-                </div>
-            @endforeach
-        </div>
-    </section>
-
     {{-- Install --}}
-    <section id="install" class="install wrap" data-reveal>
-        <h2>{{ __('site.install.title') }}</h2>
-        <p class="sub">{{ __('site.install.lead') }}</p>
+    <section id="install" class="section install wrap">
+        <div class="section-head">
+            <h2>{{ __('site.install.title') }}</h2>
+            <p class="sub">{{ __('site.install.lead') }}</p>
+        </div>
         <ol class="steps">
             @foreach (__('site.install.steps') as $step)
                 <li>
@@ -239,16 +172,18 @@
             <code>{{ $install }}</code>
             <button type="button" data-copy="{{ $install }}" data-done="{{ __('site.hero.copied') }}">{{ __('site.hero.copy') }}</button>
         </div>
-        <p class="sub small">{{ __('site.install.transcript') }}</p>
-        <pre class="term" data-term><code>@foreach (config('site.transcript') as [$kind, $line])<span class="t-{{ $kind }}">@if ($kind === 'cmd')<span class="t-ps">~/aven-site $ </span>@endif{{ $line }}
+        <div class="term-wrap">
+            <p class="term-label">{{ __('site.install.transcript') }}</p>
+            <pre class="term" data-term><code>@foreach (config('site.transcript') as [$kind, $line])<span class="t-{{ $kind }}">@if ($kind === 'cmd')<span class="t-ps">~/aven-site $ </span>@endif{{ $line }}
 </span>@endforeach</code></pre>
-        <p class="sub small"><a href="{{ $docs }}">{{ __('site.install.guide') }}</a></p>
+        </div>
+        <p class="guide"><a href="{{ $docs }}">{{ __('site.install.guide') }}</a></p>
     </section>
 
     {{-- FAQ --}}
-    <section class="faq wrap" data-reveal>
+    <section class="section faq wrap">
         <h2>{{ __('site.faq.title') }}</h2>
-        <div>
+        <div class="faq-list">
             @foreach (__('site.faq.items') as $item)
                 <details>
                     <summary>{{ $item['q'] }}</summary>
@@ -258,11 +193,12 @@
         </div>
     </section>
 
-    <section class="cta" data-reveal>
-        <div class="wrap">
-            <img class="cta-mark" src="{{ asset('img/mark-dark.webp') }}" alt="" width="157" height="112" loading="lazy">
-            <h2>{{ __('site.cta.title') }}</h2>
-            <p>{{ __('site.cta.text') }}</p>
+    <section class="cta">
+        <div class="wrap cta-in">
+            <div>
+                <h2>{{ __('site.cta.title') }}</h2>
+                <p>{{ __('site.cta.text') }}</p>
+            </div>
             <div class="cmd">
                 <span class="ps" aria-hidden="true">$</span>
                 <code>{{ $install }}</code>
@@ -281,6 +217,7 @@
         <nav aria-label="Footer">
             <a href="{{ $repo }}">{{ __('site.footer.source') }}</a>
             <a href="{{ $repo }}/releases">{{ __('site.footer.releases') }}</a>
+            <a href="{{ $docs }}">{{ __('site.nav.docs') }}</a>
             <a href="{{ $repo }}/blob/main/SECURITY.md">{{ __('site.footer.security') }}</a>
         </nav>
     </div>

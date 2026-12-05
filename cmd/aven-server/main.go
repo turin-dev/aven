@@ -539,7 +539,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			log.Info("superadmin", "email", e)
 		}
 	}
-	// 새로 설치한 서버면 aven-server 자신을 캔버스에서 다룰 Aven 프로젝트를 만들어 둔다(docs/selfhost.md).
+	// 새로 설치한 서버면 aven-server 자신을 캔버스에서 다룰 Aven 프로젝트를 만들어 둔다(docs/aven-on-aven.md).
 	if runtime.GOOS != "windows" {
 		if err := srv.EnsureSelfProjectOnFirstRun(ctx); err != nil {
 			log.Warn("self project", "err", err)

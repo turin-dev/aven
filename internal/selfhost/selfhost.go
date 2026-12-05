@@ -1,4 +1,4 @@
-// Package selfhost는 aven-server를 Aven이 배포하는 컨테이너로 돌린다(Aven on Aven, docs/selfhost.md).
+// Package selfhost는 aven-server를 Aven이 배포하는 컨테이너로 돌린다(Aven on Aven, docs/aven-on-aven.md).
 //
 // aven-server 컨테이너("aven-server")는 호스트 네트워크·PID 네임스페이스와 docker.sock을 쓰는 특권 컨테이너다.
 // 이 스펙은 코드에 고정되어 있고 사용자 서비스의 RunSpec으로는 표현할 수 없다(agent도 거부한다).

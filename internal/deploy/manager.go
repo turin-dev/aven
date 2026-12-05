@@ -86,7 +86,7 @@ type Config struct {
 	// IPv6Iface는 도메인 주소를 붙일 로컬 인터페이스(KEEL_IPV6_IFACE)다. 비우면 PublicIPv6를 가진 인터페이스나 IPv6 기본 경로의 인터페이스.
 	IPv6Iface    string
 	OTLPEndpoint string // KEEL_OTLP_ENDPOINT: 컨테이너가 span을 보낼 OTLP/HTTP 주소(기본 DefaultOTLPEndpoint)
-	// SelfServiceID는 aven-server 자신을 빌드·배포하는 서비스(KEEL_SELF_SERVICE)다. 비우면 self 배포를 쓰지 않는다(docs/selfhost.md).
+	// SelfServiceID는 aven-server 자신을 빌드·배포하는 서비스(KEEL_SELF_SERVICE)다. 비우면 self 배포를 쓰지 않는다(docs/aven-on-aven.md).
 	SelfServiceID string
 	// SelfEnvFile은 aven-server 컨테이너에 넘길 env 파일(AVEN_SELF_ENV_FILE, 기본 compat.DefaultEnvFile: 예전 설치는 /etc/keel)이다.
 	SelfEnvFile string
