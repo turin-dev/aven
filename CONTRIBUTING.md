@@ -22,7 +22,7 @@ CI checks the name on every pull request (Dependabot's branches are exempt). To 
 
 ## Development
 
-The project uses Go for the server, agents and CLI, and Next.js with TypeScript for the web UI. See the root README for build requirements.
+The project uses Go for the server, agents and CLI, and Next.js with TypeScript for the web UI. See the [build guide](docs/build-from-source.md) for requirements.
 
 Useful checks before opening a pull request:
 

@@ -3,8 +3,8 @@
 [Documentation index](overview.md) · [한국어](architecture.ko.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-  <img alt="Aven architecture: the Internet reaches aven-proxy on each server; aven-server on the first server configures the proxy and runs services through the Docker API; aven-agent on extra servers connects back over mTLS, and services talk over a private mesh" src="docs/assets/architecture-light.svg" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
+  <img alt="Aven architecture: the Internet reaches aven-proxy on each server; aven-server on the first server configures the proxy and runs services through the Docker API; aven-agent on extra servers connects back over mTLS, and services talk over a private mesh" src="assets/architecture-light.svg" width="900">
 </picture>
 
 - `aven-server` is a single Go binary with the dashboard embedded. It keeps its state in SQLite (`/var/lib/aven`), builds images with Docker and Railpack, and runs containers through the Docker API.
@@ -17,7 +17,7 @@
 - Services from GitHub repositories (Dockerfile or [Railpack](https://github.com/railwayapp/railpack), no Dockerfile needed), Docker images, Docker Compose files, templates, single-file functions or a local directory (`aven up`).
 - Push-to-deploy with watch paths, wait-for-CI, commit statuses and pull request preview environments.
 - Environments with variable references (`${{ db.DATABASE_URL }}`), shared and sealed variables, a raw editor and config as code (`railway.json`, `aven.json`).
-- Pre-deploy commands, health checks, zero-downtime overlap, rollbacks, and image auto-updates. Cron schedules and app sleeping are implemented and marked experimental in the table above.
+- Pre-deploy commands, health checks, zero-downtime overlap, rollbacks, and image auto-updates. Cron schedules and app sleeping are implemented and marked experimental in the [feature stability table](feature-stability.md).
 
 **Data**
 - One-click PostgreSQL, MySQL, Redis, MongoDB and S3-compatible buckets, with volumes, a data browser and logical backups to S3.

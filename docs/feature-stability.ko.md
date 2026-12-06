@@ -38,4 +38,4 @@
 | Dokploy 가져오기 | Stable | `cmd/aven/importdokploy_test.go` |
 | Aven on Aven (자기 업그레이드) | Stable | [docs/selfhost.md](selfhost.md), `internal/deploy/selfhost_test.go`, `internal/api/selfservice_test.go` |
 | AI 어시스턴트 (모델은 직접 연결) | Experimental | 설정과 도구 호출은 [docs/api-v1.md](api-v1.md)에 있습니다. 그 페이지는 한계도 적습니다. 로그를 가리지 않고 모델에 보내고, 서비스 생성은 없습니다. |
-| 웹 대시보드 | Experimental | 영어·한국어 UI 소스와 위 스크린샷이 트리에 있습니다. `web/`에는 컴포넌트 테스트나 end-to-end 테스트가 없습니다. |
+| 웹 대시보드 | Experimental | 영어·한국어 UI 소스와 [스크린샷](screenshots.ko.md)이 트리에 있습니다. `web/`에는 컴포넌트 테스트나 end-to-end 테스트가 없습니다. |

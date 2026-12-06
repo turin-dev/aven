@@ -3,8 +3,8 @@
 [문서 목록](overview.ko.md) · [English](architecture.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.ko.svg">
-  <img alt="Aven 구조: 인터넷은 각 서버의 aven-proxy로 들어오고, 첫 서버의 aven-server가 프록시를 설정하고 Docker API로 서비스를 돌립니다. 추가 서버의 aven-agent는 mTLS로 서버에 연결하고, 서비스끼리는 사설 mesh로 통신합니다" src="docs/assets/architecture-light.ko.svg" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.ko.svg">
+  <img alt="Aven 구조: 인터넷은 각 서버의 aven-proxy로 들어오고, 첫 서버의 aven-server가 프록시를 설정하고 Docker API로 서비스를 돌립니다. 추가 서버의 aven-agent는 mTLS로 서버에 연결하고, 서비스끼리는 사설 mesh로 통신합니다" src="assets/architecture-light.ko.svg" width="900">
 </picture>
 
 - `aven-server`는 대시보드가 들어 있는 Go 바이너리 하나입니다. 상태는 SQLite(`/var/lib/aven`)에 두고, Docker와 Railpack으로 이미지를 빌드하고, Docker API로 컨테이너를 돌립니다.
@@ -17,7 +17,7 @@
 - GitHub 저장소(Dockerfile 또는 Dockerfile 없이 [Railpack](https://github.com/railwayapp/railpack)), Docker 이미지, Docker Compose 파일, 템플릿, 단일 파일 function, 로컬 디렉터리(`aven up`)로 서비스를 만듭니다.
 - push 자동 배포, watch paths, CI 대기, 커밋 상태 표시, PR 미리보기 환경.
 - 변수 참조(`${{ db.DATABASE_URL }}`), 공유·봉인 변수, raw 편집기, config as code(`railway.json`, `aven.json`)를 갖춘 환경.
-- pre-deploy 명령, 헬스체크, 무중단 교체, 롤백, 이미지 자동 업데이트. cron 일정과 앱 sleep은 구현되어 있고, 위 표에서 실험적으로 표시합니다.
+- pre-deploy 명령, 헬스체크, 무중단 교체, 롤백, 이미지 자동 업데이트. cron 일정과 앱 sleep은 구현되어 있고, [기능 안정성 표](feature-stability.ko.md)에서 실험 기능으로 표시합니다.
 
 **데이터**
 - 클릭 한 번으로 PostgreSQL, MySQL, Redis, MongoDB, S3 호환 버킷. 볼륨, 데이터 브라우저, S3로 보내는 논리 백업.
