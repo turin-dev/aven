@@ -335,7 +335,7 @@ Hosts served by several nodes also need port 80 open between the nodes: each nod
 
 ## Known limitations
 
-These match the code and the [feature stability](../README.md#feature-stability) table in the README.
+These match the code and the [feature stability](feature-stability.md) table.
 
 - The control plane is one SQLite database on the main server. There is no second control-plane replica in this tree.
 - This tree has no git receive-pack server. Push deploys are GitHub webhooks.

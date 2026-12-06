@@ -341,7 +341,7 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 
 ## 알려진 한계
 
-README의 [기능 안정성](../README.ko.md#기능-안정성) 표와 코드에 맞춘 내용입니다.
+[기능 안정성](feature-stability.ko.md) 표와 코드에 맞춘 내용입니다.
 
 - 제어 평면은 메인 서버의 SQLite 데이터베이스 하나입니다. 이 트리에는 두 번째 제어 평면 복제본이 없습니다.
 - 이 트리에는 git receive-pack 서버가 없습니다. push 배포는 GitHub 웹훅입니다.
