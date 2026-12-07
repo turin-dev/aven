@@ -1003,10 +1003,13 @@ send_report() {
 		http://localhost[:/]*|http://127.0.0.1[:/]*) _proto='=http,https' ;;
 		*) _proto='=https' ;;
 	esac
-	_rid=$(curl --proto "$_proto" --tlsv1.2 -fsS --max-time 20 -H 'Content-Type: text/plain; charset=utf-8' \
-		--data-binary "@$1" "$REPORT_URL" 2>"$TMP/report.err") || return 1
-	_rid=$(printf '%s' "$_rid" | head -n1 | tr -cd 'A-Za-z0-9')
-	[ -n "$_rid" ] || return 1
+	# The receiver answers 201 with the report ID (a lowercase ULID) as the only line. Anything else, such as a
+	# proxy or fallback page with 200, means the report was not stored.
+	_code=$(curl --proto "$_proto" --tlsv1.2 -sS --max-time 20 -H 'Content-Type: text/plain; charset=utf-8' \
+		-o "$TMP/report.res" -w '%{http_code}' --data-binary "@$1" "$REPORT_URL" 2>"$TMP/report.err") || return 1
+	[ "$_code" = 201 ] || return 1
+	_rid=$(tr -d '\r\n' <"$TMP/report.res")
+	printf '%s' "$_rid" | LC_ALL=C grep -Eqx '[0-9a-z]{26}' || return 1
 	printf '%s' "$_rid"
 }
 
@@ -1119,6 +1122,18 @@ if [ "$UNINSTALL" -eq 1 ]; then
 	{ [ "$UPGRADE" -eq 1 ] || [ -f "$UNIT" ] || [ -e "$BIN_DIR/aven-server" ]; } && HAVE_SERVER=1
 	{ [ "$AGENT" -eq 1 ] || [ -f /etc/systemd/system/keel-agent.service ] || [ -e "$BIN_DIR/aven-agent" ]; } && HAVE_AGENT=1
 	[ "$HAVE_SERVER$HAVE_AGENT" != 00 ] || die "$(m "neither aven-server nor aven-agent is installed here" "이 머신에는 aven-server도 aven-agent도 설치돼 있지 않습니다")"
+	# Aven-on-Aven (docs/aven-on-aven.md): the server runs as a Docker container labelled aven.self (keel.self
+	# before the rename) and the systemd unit is only disabled. Removing the unit would leave that server running
+	# and --purge would delete the data it uses, so refuse until the operator has removed those containers.
+	if [ "$HAVE_SERVER" -eq 1 ] && command -v docker >/dev/null 2>&1; then
+		_self=$( { docker ps -a --filter label=aven.self --format '{{.Names}}' && docker ps -a --filter label=keel.self --format '{{.Names}}'; } 2>/dev/null) ||
+			die "$(m "could not ask Docker whether aven-server runs as a container (Aven-on-Aven); start Docker and try again" "aven-server가 컨테이너(Aven-on-Aven)로 도는지 Docker에 확인하지 못했습니다. Docker를 시작한 뒤 다시 실행하세요")"
+		_self=$(printf '%s\n' "$_self" | sed '/^$/d' | sort -u | tr '\n' ' ')
+		_self=${_self% }
+		if [ -n "$_self" ]; then
+			die "$(m "aven-server runs as the container(s) $_self (Aven-on-Aven). Removing the systemd unit would not stop it, and --purge would delete the data it uses. Back up the data directory, remove the container(s) with: docker rm -f $_self, then run --uninstall again" "aven-server가 컨테이너 $_self (Aven-on-Aven)로 돌고 있습니다. systemd 유닛을 지워도 멈추지 않고, --purge는 쓰고 있는 데이터를 지웁니다. 데이터 디렉터리를 백업하고 docker rm -f $_self 로 컨테이너를 지운 뒤 --uninstall을 다시 실행하세요")"
+		fi
+	fi
 	[ "$YES" -eq 1 ] || tty_ok || die "$(m "uninstalling without a terminal needs --yes" "터미널 없이 제거하려면 --yes가 필요합니다")"
 	ROLE=main
 	[ "$HAVE_SERVER" -eq 1 ] || ROLE=region
