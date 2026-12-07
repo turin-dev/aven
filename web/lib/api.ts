@@ -423,7 +423,7 @@ export type ServiceInstance = {
   autoscale_status?: AutoscaleStatus | null;
   /** v1.5: sealed variable names; their `variables` value is always SEALED_VALUE. */
   sealed_variables?: string[];
-  /** Present only when this service is aven-server itself (Aven on Aven, docs/selfhost.md). */
+  /** Present only when this service is aven-server itself (Aven on Aven, docs/aven-on-aven.md). */
   self?: SelfServerInfo;
 };
 /** How the running aven-server is run: container = swapped by deployments; systemd = the next deployment moves it into a container. */

@@ -12,7 +12,7 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// Aven on Aven: 서버 owner가 aven-server 자신을 캔버스의 서비스로 다룬다(docs/selfhost.md).
+// Aven on Aven: 서버 owner가 aven-server 자신을 캔버스의 서비스로 다룬다(docs/aven-on-aven.md).
 // self 서비스는 Aven 저장소를 Dockerfile로 빌드하는 repo 서비스이고, 그 프로젝트는 서버 owner만 볼 수 있다.
 
 const (

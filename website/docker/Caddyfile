@@ -18,5 +18,15 @@
 	@images path /img/* /apple-touch-icon.png /sitemap.xsl
 	header @images Cache-Control "public, max-age=604800"
 
-	php_server
+	# The live dashboard demo is a static export (tools/canvas-demo): a directory serves its index.html.
+	@demoAssets path /demo/app/_next/static/*
+	header @demoAssets Cache-Control "public, max-age=31536000, immutable"
+	handle /demo/app/* {
+		try_files {path} {path}index.html {path}/index.html
+		file_server
+	}
+
+	handle {
+		php_server
+	}
 }

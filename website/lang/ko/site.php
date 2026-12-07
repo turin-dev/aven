@@ -24,36 +24,36 @@ return [
     ],
 
     'canvas' => [
-        'label' => 'Aven 캔버스의 프로젝트 예시 애니메이션',
-        'building' => '빌드 중',
-        'deploying' => '배포 중',
-        'online' => '온라인',
-        'toast' => 'api 배포 완료 (41초)',
-        'hint' => '서비스 카드를 끌어서 옮겨 보세요.',
+        'label' => 'Aven 대시보드 데모: 직접 써 볼 수 있는 예시 프로젝트',
+        'hint' => '실제 대시보드를 예시 프로젝트로 브라우저에서 띄운 것입니다. 재배포, 데이터베이스 추가, 로그와 트레이스, 셸, 에이전트까지 모두 동작합니다. 바꾼 내용은 새로고침하기 전까지 남습니다.',
         'commit' => 'fix: cache home page queries',
     ],
 
     'features' => [
         [
             'key' => 'deploy',
+            'alt' => '활성 배포 옆에서 다시 배포가 빌드 중인 서비스 패널',
             'title' => '푸시하면 바로 배포',
             'text' => 'GitHub 저장소를 연결하세요. 푸시할 때마다 Dockerfile이나 Railpack으로 빌드하고, 헬스체크를 통과하면 중단 없이 트래픽을 넘깁니다. PR마다 미리보기 환경도 따로 생깁니다.',
             'points' => ['Dockerfile 또는 Railpack, 설정 없이', '무중단 전환, 배포 기록에서 롤백', 'PR마다 미리보기 환경'],
         ],
         [
             'key' => 'data',
+            'alt' => '추가 메뉴의 데이터베이스 단계: PostgreSQL, MySQL, Redis, MongoDB',
             'title' => '알아서 관리되는 데이터베이스',
             'text' => '앱 옆에 PostgreSQL, MySQL, Redis, MongoDB를 띄우세요. 접속 주소는 변수로 넣을 수 있습니다. S3 호환 저장소로의 백업은 켜기 전에는 쌓이지 않습니다.',
             'points' => ['Postgres, MySQL 시점 복구', 'PgBouncer, 메이저 버전 업그레이드, HA 클러스터', 'S3 호환 버킷'],
         ],
         [
             'key' => 'network',
+            'alt' => '네트워킹 설정: 인증서와 전용 IPv6 주소가 붙은 도메인, 사설 DNS 이름',
             'title' => '도메인, TLS, IPv6까지',
             'text' => '도메인을 추가하면 인증서는 Aven이 발급합니다. 도메인마다 공인 IPv6 주소를 따로 줄 수 있고, 서비스끼리는 사설 DNS 이름으로 통신합니다.',
             'points' => ['Let\'s Encrypt 인증서 자동 발급', '도메인마다 전용 IPv6 주소', 'TCP 프록시, 경로 규칙, 리디렉션'],
         ],
         [
             'key' => 'servers',
+            'alt' => 'eu1, kr1, us1이 온라인인 노드 목록과 CPU, 메모리',
             'title' => '오늘은 한 대, 내일은 열 대',
             'text' => '다른 머신에 명령 한 줄로 에이전트를 설치하세요. 서비스를 원하는 서버에 두고, 레플리카를 나누고, 오토스케일하고, 볼륨째 옮길 수 있습니다.',
             'points' => ['Tailscale, WireGuard 위의 암호화 메시', 'CPU, 메모리, 요청 수 기준 오토스케일', '데이터째 서비스 이동'],
