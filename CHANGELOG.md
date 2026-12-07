@@ -6,11 +6,24 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+### Added
+
+- Agents update themselves to the main server's agent binary before they reconnect (under systemd; `AVEN_AGENT_AUTO_UPDATE=off` turns it off). (#55)
+- `install-server.sh` checks ports, memory, disk and the Docker version before it changes anything, explains common failures, and checks DNS and the certificate after a first install with a domain. `--skip-checks` continues past failed checks. (#57)
+- On failure the installer saves a short summary (versions, role, failed step, CPU architecture; no logs or host details) to `/var/log/aven-install-*.log` and asks before sending it to `report.aven.turin.my`, which answers with an ID to quote in an issue. `--report` and `--no-report` skip the question. (#57)
+- `install-server.sh --uninstall` removes aven-server or aven-agent; `--purge` also deletes Aven's settings, data and proxy volumes after typing `delete`. App containers are never touched. (#57)
+- The installer speaks English or Korean (`--lang`) and shows numbered steps and progress bars. (#57)
+- The website (aven.turin.my) leads with a live demo of the dashboard that runs in the browser. (#51)
+
 ### Changed
 
 - Pull request branches are named `dev/YYYY-MM-feature-name` (epic branches `epic/YYYY[-MM]-name` for the owner and maintainers), titles follow Conventional Commits, and pull requests are squash-merged. CI checks the branch name and title. See [CONTRIBUTING.md](CONTRIBUTING.md). (#52)
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)
+
+### Upgrade notes
+
+- Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
 
 ## [0.4.0] - 2026-11-27
 
