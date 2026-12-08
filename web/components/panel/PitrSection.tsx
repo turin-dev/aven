@@ -72,13 +72,13 @@ export function PitrSection({ svc, env }: { svc: CanvasService; env: Environment
 
   if (q.isPending)
     return (
-      <div className="mb-8 border-t border-gray-200 pt-8">
+      <div>
         <div className="h-6 w-32 animate-pulse rounded bg-gray-100" />
         <div className="mt-2 h-4 w-2/3 animate-pulse rounded bg-gray-100" />
         <div className="mt-4 h-[148px] animate-pulse rounded-lg bg-gray-100" />
       </div>
     );
-  if (q.error) return <ErrorBox className="mb-8" error={q.error} />;
+  if (q.error) return <ErrorBox error={q.error} />;
   const st: PitrStatus = q.data;
   if (!st.supported) return null;
   const c = st.config;
@@ -218,9 +218,9 @@ export function PitrSection({ svc, env }: { svc: CanvasService; env: Environment
 
   return (
     <Card
-      className="mb-8 !max-w-none border-t border-gray-200 pt-8"
+      className="!max-w-none"
       title={statusBadge}
-      description={t("{engine} {logName}를 계속 보관해 두면 보관 기간 안의 아무 시각으로나 복원할 수 있습니다. 실수로 지운 테이블이나 잘못된 마이그레이션처럼 정기 백업 사이에 생긴 문제에 씁니다.", { engine, logName })}
+      description={t("{engine} {logName}를 계속 보관해 두면 보관 기간 안의 아무 시각으로나 복원할 수 있습니다.", { engine, logName })}
       action={
         c.enabled && (
           <>

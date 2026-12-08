@@ -9,7 +9,7 @@ import { AlertTriangle, ChevronDown, Cloud, Globe, Lock, Plus, SquarePen, Trash2
 import { api, type CanvasService, type DetectedPort, type Domain, type DomainTLS, type Environment, type PathRule, type ServiceInstance } from "@/lib/api";
 import { t, tr } from "@/lib/i18n";
 import { useCanvas } from "@/lib/queries";
-import { Button, ErrorBox, IconButton, Input, LABEL_CLS, Segmented, Select, Toggle, cx, useConfirm } from "../../ui";
+import { Button, ErrorBox, IconButton, InlineToggle, Input, LABEL_CLS, Segmented, Select, cx, useConfirm } from "../../ui";
 import { FIELD } from "../settings/primitives";
 import { DnsRecordsTable } from "./DnsRecordsTable";
 import { DomainStateLabel, domainState, isProblem, type DomainExtra } from "./DomainStatus";
@@ -375,10 +375,15 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
             />
             {busy === "tls" && <p className="mt-1 text-xs text-gray-500">{t("저장 중…")}</p>}
             {d.tls === "off" && (
-              <div className="flex items-center gap-2 pt-1 text-sm text-gray-600">
-                <Toggle label={t("앞단 X-Forwarded-Proto 신뢰")} checked={!!d.trust_forwarded_proto} disabled={busy === "trust"} onChange={(v) => void save("trust", { trust_forwarded_proto: v })} />
+              <InlineToggle
+                className="pt-1"
+                label={t("앞단 X-Forwarded-Proto 신뢰")}
+                checked={!!d.trust_forwarded_proto}
+                disabled={busy === "trust"}
+                onChange={(v) => void save("trust", { trust_forwarded_proto: v })}
+              >
                 {tr("앞단 프록시가 보낸 {header}를 앱에 그대로 전달", { header: <span className="font-mono">X-Forwarded-Proto</span> })}
-              </div>
+              </InlineToggle>
             )}
           </Row>
 
@@ -422,9 +427,7 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
                         invalid={problem === "port"}
                         className={cx(FIELD, "w-[80px] tabular-nums")}
                       />
-                      <span className="flex items-center gap-2 text-sm text-gray-600">
-                        <Toggle label={t("접두어 제거")} checked={!!r.strip_prefix} onChange={(v) => setPath(i, { strip_prefix: v })} /> {t("접두어 제거")}
-                      </span>
+                      <InlineToggle label={t("접두어 제거")} checked={!!r.strip_prefix} onChange={(v) => setPath(i, { strip_prefix: v })} />
                       <IconButton label={t("경로 규칙 삭제")} size="sm" onClick={() => paths.set((p) => p.filter((_, j) => j !== i))}>
                         <Trash2 className="size-3.5" />
                       </IconButton>
@@ -469,9 +472,7 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
                   invalid={!!redirectProblem}
                   className={cx(FIELD, "max-w-[320px]")}
                 />
-                <span className="flex items-center gap-2 text-sm text-gray-600">
-                  <Toggle label={t("영구(308)")} checked={redirect.value.permanent} onChange={(v) => redirect.set((r) => ({ ...r, permanent: v }))} /> {t("영구(308)")}
-                </span>
+                <InlineToggle label={t("영구(308)")} checked={redirect.value.permanent} onChange={(v) => redirect.set((r) => ({ ...r, permanent: v }))} />
                 <Button
                   variant="primary"
                   loading={busy === "redirect"}

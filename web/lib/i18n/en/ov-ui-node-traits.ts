@@ -50,8 +50,6 @@ const en: Record<string, string> = {
   "{name} 기계 정보": "{name} machine details",
   "클라우드 콘솔에는 없는 이 기계의 사정을 적어 두세요. 모르는 칸은 비워 두면 됩니다.": "Note the things about this machine that no cloud console would tell you. Leave anything you don't know empty.",
   "어떤 기계인가요?": "What kind of machine is it?",
-  "집 PC나 사무실 서버도 리전이 될 수 있습니다. 클라우드 콘솔에는 없는 전기요금, 회선 같은 사정을 적어 두면 노드 목록에 함께 보입니다. 모두 선택이고 나중에 노드 메뉴 › 기계 정보에서 고칠 수 있습니다.":
-    "A home PC or an office server can be a region too. Note what no cloud console tells you, such as electricity price and connection, and it shows up in the node list. Everything is optional, and you can change it later under the node menu › Machine details.",
   "기계 정보": "Machine details",
   "노드 월 데이터 상한": "Node monthly data cap",
   "대기 전력": "Idle power",

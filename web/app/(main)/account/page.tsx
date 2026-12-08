@@ -104,7 +104,7 @@ function PasswordForm({ builtin, personal }: { builtin: boolean; personal: strin
   const [error, setError] = useState<unknown>(null);
   if (builtin)
     return (
-      <Card title={t("비밀번호")} description={t("기본 admin 계정의 비밀번호는 서버의 AVEN_ADMIN_PASSWORD 환경변수입니다. 바꾸면 이 계정의 세션이 모두 끊깁니다.")} />
+      <Card title={t("비밀번호")} description={t("기본 admin 계정의 비밀번호는 서버의 AVEN_ADMIN_PASSWORD로 정합니다.")} />
     );
   const mismatch = again.length > 0 && next !== again;
   const same = !!next && next === cur;
@@ -462,7 +462,7 @@ function Tokens() {
   return (
     <div className={STACK}>
       {node}
-      <H2 sub={t("CLI(AVEN_TOKEN)와 CI에서 쓰는 토큰입니다. 토큰은 만든 사람의 권한을 넘지 못하고, environment 토큰은 그 환경의 리소스만 바꿀 수 있습니다.")}>
+      <H2 sub={t("CLI(AVEN_TOKEN)와 CI에서 쓰는 토큰입니다. 만든 사람의 권한을 넘지 못합니다.")}>
         {t("API 토큰")}
       </H2>
       {created && (
@@ -522,7 +522,7 @@ function Tokens() {
           <Field label={t("이름")}>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="github-actions" maxLength={100} autoComplete="off" />
           </Field>
-          <Field label={t("범위")}>
+          <Field label={t("범위")} hint={scope === "environment" ? t("이 환경의 리소스만 바꿀 수 있습니다.") : undefined}>
             <Select aria-label={t("토큰 범위")} value={scope} onChange={(e) => setScope(e.target.value as TokenScope)}>
               <option value="environment">{t("환경")}</option>
               <option value="project">{t("프로젝트")}</option>
@@ -648,7 +648,7 @@ function NotificationPrefs() {
   };
   return (
     <div className={STACK}>
-      <H2 sub={t("볼 수 있는 프로젝트에서 아래 이벤트가 생기면 상단 종 아이콘의 알림함에 넣습니다. 패턴에 *를 쓸 수 있습니다(deploy.*, *.failed, *).")}>
+      <H2 sub={t("볼 수 있는 프로젝트에서 아래 이벤트가 생기면 알림함(종 아이콘)에 넣습니다.")}>
         {t("알림")}
       </H2>
       <form
@@ -683,7 +683,7 @@ function NotificationPrefs() {
           }
         >
         <div className="space-y-5">
-        <Field label={t("받을 이벤트")} hint={t("한 줄에 하나씩 또는 쉼표로 구분합니다. 비우면 알림함에 아무것도 넣지 않습니다.")}>
+        <Field label={t("받을 이벤트")} hint={t("한 줄에 하나씩 쓰고, *로 패턴을 만들 수 있습니다(deploy.*, *.failed). 비우면 아무것도 넣지 않습니다.")}>
           <Textarea rows={5} mono value={value} onChange={(e) => (setText(e.target.value), setDone(false))} aria-label={t("받을 이벤트 패턴")} className="w-full" />
         </Field>
         <div>

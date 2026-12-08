@@ -52,7 +52,7 @@ import {
   Select,
   Spinner,
   Textarea,
-  Toggle,
+  ToggleRow,
   cx,
   errorMessage,
   useConfirm,
@@ -262,17 +262,13 @@ function SandboxDialog({
             <Input type="number" min={0.1} max={16} step={0.1} value={cpu} onChange={(e) => setCpu(e.target.value)} />
           </Field>
         </div>
-        <div className="flex items-start justify-between gap-4 rounded-md border border-gray-200 px-3 py-3">
-          <div>
-            <div className="text-sm font-medium">{t("비공개 네트워크에 연결")}</div>
-            <div className="mt-0.5 text-xs text-gray-500">
-              {tr("끄면 외부 인터넷으로만 나갈 수 있습니다. 켜면 환경의 서비스에 닿을 수 있고, 서비스는 이 샌드박스를 {name} 이름으로 찾습니다.", {
-                name: <code>sbx-…</code>,
-              })}
-            </div>
-          </div>
-          <Toggle checked={priv} onChange={setPriv} label={t("비공개 네트워크에 연결")} />
-        </div>
+        <ToggleRow
+          dense
+          label={t("비공개 네트워크에 연결")}
+          description={tr("환경의 서비스에 닿을 수 있고, 서비스는 이 샌드박스를 {name} 이름으로 찾습니다.", { name: <code>sbx-…</code> })}
+          checked={priv}
+          onChange={setPriv}
+        />
         <Field label={t("변수")} hint={t("줄마다 KEY=VALUE. 모든 명령과 셸에서 쓸 수 있고, 저장된 값은 다시 보이지 않습니다")}>
           <Textarea mono rows={3} className="w-full" value={vars} onChange={(e) => setVars(e.target.value)} placeholder={"NODE_ENV=production\nGH_TOKEN=…"} />
         </Field>

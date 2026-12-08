@@ -73,7 +73,6 @@ const en: Record<string, string> = {
   "지금 확인할 문제가 없습니다.": "Nothing needs attention right now.",
   "최근 오류 {count}건": "{count} recent errors",
   "노드 사용량": "Node usage",
-  "최근 1시간 지표의 마지막 값입니다. 75% 이상은 노란색, 90% 이상은 빨간색으로 표시합니다.": "Latest values from the last hour. 75% and above is yellow, 90% and above is red.",
   "Aven 업데이트": "Aven updates",
   "캔버스에서 Aven을 관리하면 새 버전을 확인하고 대시보드에서 업데이트할 수 있습니다.": "Manage Aven from the canvas to check for new versions and update from the dashboard.",
   "서비스 중단": "Service down",

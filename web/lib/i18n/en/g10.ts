@@ -113,7 +113,6 @@ const en: Record<string, string> = {
   "{left} 후 만료": "Expires in {left}",
   "Windows Server의 Hyper-V 호스트에 VM 시작 명령을 보냅니다.": "Send a VM start command to the Hyper-V host on Windows Server.",
   "VM을 종료하면 이 리전에 배포된 앱이 중단됩니다. Ubuntu에 정상 종료를 요청하며 강제 전원 차단은 하지 않습니다.": "Stopping the VM interrupts apps deployed to this region. Ubuntu receives a graceful shutdown request; the host will not force power it off.",
-  "서비스를 배포할 수 있는 서버입니다. 서비스마다 설정 › 배포에서 노드를 고릅니다. 두 노드 모두 사설 주소(Tailscale/WireGuard)가 있으면 다른 노드의 서비스도 같은 환경 안에서 비공개 주소로 연결됩니다(노드 간 사설 네트워크).": "Servers where services can be deployed. Pick a node for each service under Settings › Deployments. If both nodes have private addresses (Tailscale/WireGuard), services on other nodes also connect within the same environment over private addresses (private network between nodes).",
   "노드가 없습니다": "No nodes",
 
   // AdminOverview

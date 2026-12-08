@@ -11,7 +11,7 @@ import type { CanvasService, Environment, InstanceNetworking, ServiceInstance } 
 import type { SettingsPatch } from "@/lib/staged";
 import { useCanvas, usePrivateDnsAvailable } from "@/lib/queries";
 import { t } from "@/lib/i18n";
-import { Input } from "../../ui";
+import { Disclosure, Input } from "../../ui";
 import { Changed, Hint } from "../settings/primitives";
 import { CopyBtn, IconBtn, NetSection, PanelFooter, Sliding, SuffixInput } from "./parts";
 
@@ -224,7 +224,8 @@ const DB_URLS: { url: string; port: string }[] = [
 
 /**
  * How another service in the same environment reaches this one: the short name, the full private name and, for the
- * catalog databases, the variable reference to paste into the other service's variables.
+ * catalog databases, the variable reference to paste into the other service's variables. Folded until asked for, like
+ * the variables Aven adds on the Variables tab.
  */
 function ConnectionExamples({ svc, inst, name, fqdn, port }: { svc: CanvasService; inst: ServiceInstance; name: string; fqdn: string; port: number }) {
   const vars = inst.variables ?? {};
@@ -239,8 +240,7 @@ function ConnectionExamples({ svc, inst, name, fqdn, port }: { svc: CanvasServic
   ];
   if (db) rows.push({ label: t("변수 참조(연결 URL)"), value: ref(db.url) });
   return (
-    <div>
-      <p className="mb-2 text-xs font-semibold text-gray-600">{t("연결 예시")}</p>
+    <Disclosure label={t("연결 예시")}>
       <dl className="divide-y divide-gray-200 rounded-lg border border-gray-200 text-sm">
         {rows.map((r) => (
           <div key={r.label} className="flex items-center gap-3 px-4 py-2">
@@ -255,6 +255,6 @@ function ConnectionExamples({ svc, inst, name, fqdn, port }: { svc: CanvasServic
       <Hint>
         {t("비공개 네트워크는 인터넷에 노출되지 않아 TLS 없이 http로 접속해도 됩니다. 변수 참조를 쓰면 이름이나 포트가 바뀌어도 다음 배포에 자동으로 따라갑니다. 앱은 0.0.0.0이나 ::에서 listen해야 합니다.")}
       </Hint>
-    </div>
+    </Disclosure>
   );
 }
