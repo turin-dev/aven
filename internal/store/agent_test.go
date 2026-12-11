@@ -38,29 +38,27 @@ func TestAgentModelSettingsEncryptAPIKey(t *testing.T) {
 	}
 }
 
-func TestAgentThreadsAreUserScopedAndActionsAreSingleUse(t *testing.T) {
+func TestAgentThreadsAreUserScoped(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(filepath.Join(t.TempDir(), "agent.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	thread := &AgentThread{UserID: BuiltinUserID, Title: "status", Messages: `[{"role":"user","content":"status"}]`, PendingCallID: "call_1", PendingAction: `{"call":{"id":"call_1"}}`}
+	thread := &AgentThread{UserID: BuiltinUserID, Title: "status", Messages: `[{"role":"user","content":"status"}]`}
 	if err := s.CreateAgentThread(ctx, thread); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetAgentThread(ctx, "another-user", thread.ID); err != ErrNotFound {
 		t.Fatalf("another user read thread: %v", err)
 	}
-	action, err := s.ClaimAgentAction(ctx, BuiltinUserID, thread.ID, "call_1")
-	if err != nil || action != thread.PendingAction {
-		t.Fatalf("claim action = %q, %v", action, err)
-	}
-	if _, err := s.ClaimAgentAction(ctx, BuiltinUserID, thread.ID, "call_1"); err != ErrNotFound {
-		t.Fatalf("claimed action twice: %v", err)
+	foreign := *thread
+	foreign.UserID, foreign.Messages = "another-user", "[]"
+	if err := s.SaveAgentThread(ctx, &foreign); err != ErrNotFound {
+		t.Fatalf("another user saved thread: %v", err)
 	}
 	got, err := s.GetAgentThread(ctx, BuiltinUserID, thread.ID)
-	if err != nil || got.PendingCallID != "" || got.PendingAction != "" {
-		t.Fatalf("pending action remains: %+v %v", got, err)
+	if err != nil || *got != *thread {
+		t.Fatalf("owner's thread = %+v, %v", got, err)
 	}
 }

@@ -17,6 +17,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
+- The dashboard AI assistant and `aven agent` now share durable runs. Close a client and reconnect to review completed steps, approve a pending change or stop the run. Existing conversations and pending approvals migrate automatically.
 - Pull request branches are named `dev/YYYY-MM-feature-name` (epic branches `epic/YYYY[-MM]-name` for the owner and maintainers), titles follow Conventional Commits, and pull requests are squash-merged. CI checks the branch name and title. See [CONTRIBUTING.md](CONTRIBUTING.md). (#52)
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)
@@ -27,6 +28,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Upgrade notes
 
+- Open pre-upgrade AI conversations and pending approvals from the signed-in account. Each scoped API token gets its own agent thread history on upgrade.
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
 - aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept.
 
