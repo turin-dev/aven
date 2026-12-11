@@ -40,7 +40,7 @@ func (c *Caddy) traceEnvMatches(ctx context.Context) bool {
 	if len(want) == 0 {
 		return true
 	}
-	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", c.Resolve(ctx).Container).CombinedOutput()
+	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", ContainerName).CombinedOutput()
 	if err != nil {
 		return false
 	}
@@ -49,14 +49,9 @@ func (c *Caddy) traceEnvMatches(ctx context.Context) bool {
 		have[strings.TrimSpace(l)] = true
 	}
 	for _, kv := range want {
-		if have[kv] {
-			continue
+		if !have[kv] {
+			return false
 		}
-		legacy := strings.ReplaceAll(kv, "X-Aven-Trace-Token=", "X-Keel-Trace-Token=")
-		if legacy != kv && have[legacy] {
-			continue
-		}
-		return false
 	}
 	return true
 }
@@ -85,6 +80,6 @@ func (c *Caddy) applyUntraced(ctx context.Context, routes []Route, cause error) 
 	if err := c.do(ctx, http.MethodPost, "/load", body); err != nil {
 		return err
 	}
-	slog.Warn("edge tracing disabled: "+c.Resolve(ctx).Container+" rejected the tracing handler (needs Caddy 2.11+; docker pull "+c.cfg.Image+" and restart aven-server)", "err", cause)
+	slog.Warn("edge tracing disabled: "+ContainerName+" rejected the tracing handler (needs Caddy 2.11+; docker pull "+c.cfg.Image+" and restart aven-server)", "err", cause)
 	return nil
 }

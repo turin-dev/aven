@@ -26,15 +26,15 @@ import (
 // Authorization Code 흐름(RFC 6749)만 지원한다. public 앱은 PKCE(RFC 7636, S256)가 필수이고 confidential 앱은 권장이다.
 // 비밀 값은 모두 "<prefix><id>.<secret>" 형식이며 DB에는 secret의 SHA-256만 저장한다. 비교는 상수 시간으로 한다.
 // access token은 Aven API(/api/...)에 Bearer로 쓰고, 권한은 min(사용자의 Aven 역할, 승인한 scope)이다(authz.go).
-// ID token은 KEEL_DATA/session.key에서 유도한 Ed25519 키로 서명한다(JWKS로 공개).
+// ID token은 AVEN_DATA/session.key에서 유도한 Ed25519 키로 서명한다(JWKS로 공개).
 
 const (
-	oauthAccessTokenPrefix  = "keel_at_"
-	oauthRefreshTokenPrefix = "keel_rt_"
-	oauthCodePrefix         = "keel_code_"
-	oauthRequestPrefix      = "keel_req_"
-	oauthClientSecretPrefix = "keel_secret_"
-	oauthClientIDPrefix     = "keel_client_"
+	oauthAccessTokenPrefix  = "aven_at_"
+	oauthRefreshTokenPrefix = "aven_rt_"
+	oauthCodePrefix         = "aven_code_"
+	oauthRequestPrefix      = "aven_req_"
+	oauthClientSecretPrefix = "aven_secret_"
+	oauthClientIDPrefix     = "aven_client_"
 	oauthAccessTTL          = time.Hour
 	oauthRefreshTTL         = 365 * 24 * time.Hour
 	oauthCodeTTL            = 5 * time.Minute
@@ -151,7 +151,7 @@ func (s *Server) oauthAnyRouteAllowed(p *principal, path string) bool {
 	return false
 }
 
-// oauthIssuer는 issuer URL(<공개 URL>/oauth)이다. KEEL_PUBLIC_URL이 없으면 요청의 Host로 만든다.
+// oauthIssuer는 issuer URL(<공개 URL>/oauth)이다. AVEN_PUBLIC_URL이 없으면 요청의 Host로 만든다.
 func (s *Server) oauthIssuer(r *http.Request) string {
 	base := strings.TrimSpace(s.PublicURL)
 	if base == "" {
@@ -176,6 +176,7 @@ func (s *Server) oauthSigningKey() (ed25519.PrivateKey, string) {
 	if len(s.SessionKey) < 32 {
 		return nil, ""
 	}
+	// This derivation label fixes the issuer's public key for a given session key.
 	seed := sha256.Sum256(append([]byte("keel/oauth/oidc/ed25519/v1\x00"), s.SessionKey...))
 	private := ed25519.NewKeyFromSeed(seed[:])
 	kidHash := sha256.Sum256(private.Public().(ed25519.PublicKey))
@@ -247,7 +248,7 @@ func (s *Server) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "client_id and redirect_uri are required exactly once")
 		return
 	}
-	app, err := s.Store.GetOAuthAppByClientID(r.Context(), clientID)
+	app, err := s.oauthAppByClientID(r.Context(), clientID)
 	if err != nil {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_client", "unknown client_id")
 		return
@@ -582,7 +583,7 @@ func (s *Server) oauthClient(w http.ResponseWriter, r *http.Request, form url.Va
 	app, err := s.authenticateOAuthClient(r, form)
 	if err != nil {
 		s.lim().agentIP.fail(key)
-		w.Header().Set("WWW-Authenticate", `Basic realm="keel-oauth"`)
+		w.Header().Set("WWW-Authenticate", `Basic realm="aven-oauth"`)
 		writeOAuthError(w, http.StatusUnauthorized, "invalid_client", "client authentication failed")
 		return nil, false
 	}
@@ -590,6 +591,13 @@ func (s *Server) oauthClient(w http.ResponseWriter, r *http.Request, form url.Va
 }
 
 var errOAuthClient = errors.New("invalid client")
+
+func (s *Server) oauthAppByClientID(ctx context.Context, clientID string) (*store.OAuthApp, error) {
+	if !strings.HasPrefix(clientID, oauthClientIDPrefix) || len(clientID) > 128 {
+		return nil, errOAuthClient
+	}
+	return s.Store.GetOAuthAppByClientID(ctx, clientID)
+}
 
 func (s *Server) authenticateOAuthClient(r *http.Request, form url.Values) (*store.OAuthApp, error) {
 	clientID, secret := form.Get("client_id"), form.Get("client_secret")
@@ -610,10 +618,7 @@ func (s *Server) authenticateOAuthClient(r *http.Request, form url.Values) (*sto
 		}
 		clientID, secret = decodedID, decodedSecret
 	}
-	if clientID == "" || len(clientID) > 128 {
-		return nil, errOAuthClient
-	}
-	app, err := s.Store.GetOAuthAppByClientID(r.Context(), clientID)
+	app, err := s.oauthAppByClientID(r.Context(), clientID)
 	if err != nil {
 		return nil, errOAuthClient
 	}
@@ -844,7 +849,7 @@ func writeOAuthError(w http.ResponseWriter, status int, code, description string
 	writeJSON(w, status, map[string]string{"error": code, "error_description": description})
 }
 
-// oauthPrincipal은 OAuth access token(keel_at_)의 주체다. 권한은 authz.go에서 승인한 scope로 줄어든다.
+// oauthPrincipal은 OAuth access token(aven_at_)의 주체다. 권한은 authz.go에서 승인한 scope로 줄어든다.
 func (s *Server) oauthPrincipal(ctx context.Context, tok string) *principal {
 	if s.Store == nil {
 		return nil

@@ -20,8 +20,8 @@ import (
 const (
 	VerifyLegacy     = "legacy"     // 이 테이블이 생기기 전부터 있던 호스트(검증된 것으로 본다)
 	VerifyDNS        = "dns"        // DNS가 이 노드(주소 또는 ingress 호스트)를 가리킨다
-	VerifyHTTP       = "http"       // /.well-known/keel/domain-check 응답에 토큰이 있다
-	VerifyTXT        = "txt"        // _keel-verify.<host> TXT 레코드에 토큰이 있다
+	VerifyHTTP       = "http"       // /.well-known/aven/domain-check 응답에 토큰이 있다
+	VerifyTXT        = "txt"        // _aven-verify.<host> TXT 레코드에 토큰이 있다
 	VerifyCloudflare = "cloudflare" // Cloudflare API token can read the zone covering the host
 )
 
@@ -292,7 +292,7 @@ func (s *Store) RecordDomainCheck(ctx context.Context, host, instanceID string, 
 }
 
 // DomainToken은 호스트의 소유 확인 토큰이다: HMAC-SHA256(마스터 키, "domain:"+host)의 앞 32자(hex).
-// TXT _keel-verify.<host> = "keel-verify=<token>", HTTP /.well-known/keel/domain-check = "keel-domain-check=<token>".
+// TXT _aven-verify.<host> = "aven-verify=<token>", HTTP /.well-known/aven/domain-check = "aven-domain-check=<token>".
 // 마스터 키가 없으면(테스트) 빈 키로 만든다.
 func (s *Store) DomainToken(host string) string {
 	msg := "domain:" + claimHost(host)

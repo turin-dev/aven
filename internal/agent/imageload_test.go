@@ -43,7 +43,7 @@ func imageArchive(t *testing.T, gz bool, repoTags []string, indexName string) []
 }
 
 func TestArchiveImages(t *testing.T) {
-	const img = "keel/svc-abc:dep-abc"
+	const img = "aven/svc-abc:dep-abc"
 	for _, gz := range []bool{false, true} {
 		names, err := archiveImages(bytes.NewReader(imageArchive(t, gz, []string{img}, "docker.io/"+img)))
 		if err != nil || checkArchive(names, img) != nil {
@@ -76,19 +76,20 @@ type loadDocker struct {
 func (f *loadDocker) LoadImage(_ context.Context, r io.Reader) error {
 	b, err := io.ReadAll(r)
 	f.loaded = b
-	f.images["keel/svc-abc:dep-abc"] = true
+	f.images["aven/svc-abc:dep-abc"] = true
 	return err
 }
 func (f *loadDocker) ImageExists(_ context.Context, image string) bool { return f.images[image] }
 
 func TestUploadImage(t *testing.T) {
-	const img = "keel/svc-abc:dep-abc"
+	const img = "aven/svc-abc:dep-abc"
 	f := &loadDocker{images: map[string]bool{}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}, WorkDir: t.TempDir()}
 	for _, bad := range []agentprotocol.UploadBeginRequest{
 		{Kind: agentprotocol.UploadImage, Image: "postgres:16"},
+		{Kind: agentprotocol.UploadImage, Image: "keel/svc-abc:dep-abc"},
 		{Kind: agentprotocol.UploadImage, Image: ""},
-		{Kind: agentprotocol.UploadImage, Image: img, Volume: "keel-vol-abcd"},
+		{Kind: agentprotocol.UploadImage, Image: img, Volume: "aven-vol-abcd"},
 		{Kind: agentprotocol.UploadSource, Image: img},
 	} {
 		if _, err := handle(t, h, agentprotocol.OpUploadBegin, bad); err == nil {

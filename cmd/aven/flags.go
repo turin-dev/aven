@@ -7,7 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"io"
 	"net/url"
 	"os"
@@ -79,7 +79,7 @@ func linkedIfPresent(c *config) *link {
 	}
 }
 
-// parseFlagScope reads `project:<id>` (--scope or AVEN_FLAGS_SCOPE; KEEL_FLAGS_SCOPE still works).
+// parseFlagScope reads `project:<id>` (--scope or AVEN_FLAGS_SCOPE).
 func parseFlagScope(scope string) (string, error) {
 	pid, ok := strings.CutPrefix(scope, "project:")
 	if !ok || pid == "" {
@@ -94,7 +94,7 @@ func flagTarget(c *config, o flagOpts) (string, string) {
 	var pid, eid string
 	scope := o.scope
 	if scope == "" {
-		scope = compat.Env("FLAGS_SCOPE")
+		scope = platform.Env("FLAGS_SCOPE")
 	}
 	l := linkedIfPresent(c)
 	switch {
@@ -108,7 +108,7 @@ func flagTarget(c *config, o flagOpts) (string, string) {
 			eid = l.EnvironmentID
 		}
 	default:
-		if compat.Env("TOKEN") != "" {
+		if platform.Env("TOKEN") != "" {
 			var snapshot cliFlagSnapshot
 			if err := c.call("GET", "/feature-flags", nil, &snapshot); err == nil {
 				pid, eid = snapshot.ProjectID, snapshot.EnvironmentID

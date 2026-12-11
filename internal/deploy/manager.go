@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentpki"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/config"
 	"github.com/turin-dev/aven/internal/cronx"
 	"github.com/turin-dev/aven/internal/events"
@@ -51,7 +50,7 @@ type Config struct {
 	BaseDomain     string
 	PublicIPv4     string
 	PublicIPv6     string
-	TCPProxyDomain string // KEEL_TCP_PROXY_DOMAIN. 비우면 base domain → 노드 hostname → IPv6 → IPv4
+	TCPProxyDomain string // AVEN_TCP_PROXY_DOMAIN. 비우면 base domain → 노드 hostname → IPv6 → IPv4
 	NodeHostname   string
 	ProxyBind      string // TCP proxy publish 주소. 비우면 IPv4+IPv6 모두
 	GitHubToken    string
@@ -59,36 +58,36 @@ type Config struct {
 	GitHubClientID     string
 	GitHubClientSecret string
 	GitHubOAuthBase    string // 기본 https://github.com
-	// ExternalUpstreams는 로컬 keel-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다(KEEL_EXTERNAL_UPSTREAMS).
+	// ExternalUpstreams는 로컬 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다(AVEN_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string
-	// ProxyNetworks는 로컬 keel-proxy를 더 붙일 docker 네트워크다(KEEL_PROXY_NETWORKS, 외부 upstream이 사는 네트워크).
+	// ProxyNetworks는 로컬 aven-proxy를 더 붙일 docker 네트워크다(AVEN_PROXY_NETWORKS, 외부 upstream이 사는 네트워크).
 	ProxyNetworks []string
-	// SelfHost/SelfUpstream/SelfHeaders: aven-server 자신(KEEL_PUBLIC_URL의 호스트)으로 가는 로컬 proxy 라우트.
-	// keel-proxy와 공유하는 볼륨 안 unix socket으로 보내고, 게이트웨이 비밀 헤더를 덮어써서 전달 헤더를 믿게 한다.
+	// SelfHost/SelfUpstream/SelfHeaders: aven-server 자신(AVEN_PUBLIC_URL의 호스트)으로 가는 로컬 proxy 라우트.
+	// aven-proxy와 공유하는 볼륨 안 unix socket으로 보내고, 게이트웨이 비밀 헤더를 덮어써서 전달 헤더를 믿게 한다.
 	SelfHost         string
 	SelfUpstream     string
 	SelfHeaders      map[string]string
 	Railpack         string // railpack 바이너리 경로
 	RailpackFrontend string // BuildKit frontend 이미지
-	WakeAddr         string // keel-proxy가 잠든 서비스 요청을 보낼 wake handler 주소(host:port)
+	WakeAddr         string // aven-proxy가 잠든 서비스 요청을 보낼 wake handler 주소(host:port)
 	WakeSecret       string // 로컬 TCP wake handler의 요청 인증 비밀(Windows host)
 	TCPPortMin       int
 	TCPPortMax       int
 	// TCPAllowDefault is the client allowlist of TCP proxies that have none of their own
 	// (AVEN_TCP_PORT_ALLOW_CIDRS, normalized). Empty admits everyone.
 	TCPAllowDefault []string
-	// PrivateAddress는 로컬 노드의 사설 주소(KEEL_PRIVATE_ADDRESS, Tailscale/WireGuard)다. mesh gateway가 여기서만 listen한다.
+	// PrivateAddress는 로컬 노드의 사설 주소(AVEN_PRIVATE_ADDRESS, Tailscale/WireGuard)다. mesh gateway가 여기서만 listen한다.
 	PrivateAddress string
-	Mesh           string // KEEL_MESH: on | off | auto(기본: 사설 IP가 있으면 켠다)
-	MeshPort       int    // KEEL_MESH_PORT(기본 7443)
-	// IPv6Pool은 로컬 노드의 도메인별 공개 IPv6 풀(KEEL_IPV6_POOL, CIDR)이다. 있으면 저장된 노드 값보다 우선한다.
+	Mesh           string // AVEN_MESH: on | off | auto(기본: 사설 IP가 있으면 켠다)
+	MeshPort       int    // AVEN_MESH_PORT(기본 7443)
+	// IPv6Pool은 로컬 노드의 도메인별 공개 IPv6 풀(AVEN_IPV6_POOL, CIDR)이다. 있으면 저장된 노드 값보다 우선한다.
 	IPv6Pool string
-	// IPv6Iface는 도메인 주소를 붙일 로컬 인터페이스(KEEL_IPV6_IFACE)다. 비우면 PublicIPv6를 가진 인터페이스나 IPv6 기본 경로의 인터페이스.
+	// IPv6Iface는 도메인 주소를 붙일 로컬 인터페이스(AVEN_IPV6_IFACE)다. 비우면 PublicIPv6를 가진 인터페이스나 IPv6 기본 경로의 인터페이스.
 	IPv6Iface    string
-	OTLPEndpoint string // KEEL_OTLP_ENDPOINT: 컨테이너가 span을 보낼 OTLP/HTTP 주소(기본 DefaultOTLPEndpoint)
-	// SelfServiceID는 aven-server 자신을 빌드·배포하는 서비스(KEEL_SELF_SERVICE)다. 비우면 self 배포를 쓰지 않는다(docs/aven-on-aven.md).
+	OTLPEndpoint string // AVEN_OTLP_ENDPOINT: 컨테이너가 span을 보낼 OTLP/HTTP 주소(기본 DefaultOTLPEndpoint)
+	// SelfServiceID는 aven-server 자신을 빌드·배포하는 서비스(AVEN_SELF_SERVICE)다. 비우면 self 배포를 쓰지 않는다(docs/aven-on-aven.md).
 	SelfServiceID string
-	// SelfEnvFile은 aven-server 컨테이너에 넘길 env 파일(AVEN_SELF_ENV_FILE, 기본 compat.DefaultEnvFile: 예전 설치는 /etc/keel)이다.
+	// SelfEnvFile은 aven-server 컨테이너에 넘길 env 파일(AVEN_SELF_ENV_FILE, 기본 platform.DefaultEnvFile)이다.
 	SelfEnvFile string
 	// CloudflareAPI는 Cloudflare API 주소다(AVEN_CLOUDFLARE_API_URL, 비우면 https://api.cloudflare.com/client/v4).
 	CloudflareAPI string
@@ -97,7 +96,7 @@ type Config struct {
 type Manager struct {
 	Store    *store.Store
 	Docker   *node.Docker // 로컬 노드
-	Proxy    *proxy.Caddy // 로컬 노드의 keel-proxy
+	Proxy    *proxy.Caddy // 로컬 노드의 aven-proxy
 	Agents   AgentCaller  // 원격 노드 연결(nil이면 원격 노드 없음)
 	Logs     *logbook.Registry
 	Events   *events.Bus
@@ -158,7 +157,7 @@ type Manager struct {
 	ipv6St      ipv6State         // 도메인별 공개 IPv6 반영 상태(ipv6addr.go)
 	cfSt        cloudflareState   // Cloudflare 연동(cloudflare.go)
 
-	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 keel-proxy 대신 라우트를 넘긴다.
+	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
 	localDrv   Driver
 	localProxy func(ctx context.Context, routes []proxy.Route) error
 	selfDrv    selfDocker // 테스트용: upgrader 컨테이너를 다루는 docker 명령
@@ -796,7 +795,7 @@ func stage(parent context.Context, timeout time.Duration, name string, f func(ct
 }
 
 func (m *Manager) imageRepo(svcID string) string {
-	return "keel/" + strings.ReplaceAll(svcID, "_", "-")
+	return "aven/" + strings.ReplaceAll(svcID, "_", "-")
 }
 
 // stoppedContainers는 recreate 전략에서 먼저 멈춘 이전 배포의 컨테이너와 그 노드 드라이버다.
@@ -948,7 +947,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		b.Printf("로컬 빌드 이미지 %s를 지웠습니다(노드 %s에 있습니다)", shipped, d.NodeID)
 	}
 	if self {
-		// 컨테이너를 띄우는 대신 keel-selfupgrade가 aven-server 컨테이너를 교체한다. 성공하면 여기로 돌아오지 않는다.
+		// 컨테이너를 띄우는 대신 aven-selfupgrade가 aven-server 컨테이너를 교체한다. 성공하면 여기로 돌아오지 않는다.
 		return m.selfDeploy(ctx, t, d, b)
 	}
 
@@ -1006,7 +1005,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		line, flush := limitedLog(b.Line)
 		err := stage(ctx, m.Timeouts.PreDeploy, "pre-deploy", func(ctx context.Context) error {
 			spec := m.runSpec(t, d, 0)
-			spec.Name = "keel-predeploy-" + strings.TrimPrefix(d.ID, "dep_")[:8]
+			spec.Name = "aven-predeploy-" + strings.TrimPrefix(d.ID, "dep_")[:8]
 			spec.Labels[node.LabelRole] = node.RolePreDeploy
 			spec.Aliases = nil
 			spec.Restart = ""
@@ -1243,7 +1242,7 @@ func (m *Manager) build(ctx context.Context, t *Target, d *store.Deployment, b *
 // srcDir는 소스 전체(clone 위치)이고 root는 그 안의 root_dir이다. 링크로 srcDir 밖의 파일을 읽지 않는다(srcpath.go).
 // d는 읽기만 한다(placement의 다른 노드 빌드와 동시에 불릴 수 있다). 실제로 쓴 builder를 돌려준다.
 func errRailpackMissing() error {
-	return fmt.Errorf("railpack을 찾을 수 없습니다 (%s)", compat.Describe("RAILPACK_BIN"))
+	return errors.New("railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN)")
 }
 
 func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, srcDir, root, workDir, builder, image string) (string, error) {
@@ -1682,7 +1681,9 @@ func (m *Manager) retire(ctx context.Context, depID string, b *logbook.Book, alr
 	}
 	// 다른 노드로 옮겨졌다면 이전 노드의 TCP 포워더(공개 포트를 잡고 있다)도 지운다.
 	if in, err := m.Store.GetInstance(ctx, old.InstanceID); err == nil && in.TCPProxy != nil && nodeKey(old.NodeID) != m.homeNode(ctx, in) && m.nodeOnline(old.NodeID) {
-		m.driverFor(old).Remove(ctx, tcpName(in.ID), 1)
+		if err := removeTCPProxy(ctx, m.driverFor(old), in.ID); err != nil {
+			m.log().Warn("remove TCP proxy", "node", old.NodeID, "instance", in.ID, "err", err)
+		}
 	}
 	all := old.AllContainers()
 	if len(all) == 0 {

@@ -36,13 +36,13 @@ func TestPITRFramesRoundTrip(t *testing.T) {
 	if err := ReadPITRFrames(&buf, func(PITRFrame, io.Reader) error { return nil }); err == nil {
 		t.Fatal("unconsumed frame accepted")
 	}
-	for _, bad := range []string{"KEELPITR ../x 1\n", "KEELPITR a -1\n", "NOPE a 1\n", "KEELPITR a 1", "KEELPITR .hidden 1\n"} {
+	for _, bad := range []string{"AVENPITR ../x 1\n", "AVENPITR a -1\n", "NOPE a 1\n", "KEELPITR a 1\n", "AVENPITR a 1", "AVENPITR .hidden 1\n"} {
 		if _, err := ParsePITRFrameHeader(bad); err == nil {
 			t.Errorf("header %q accepted", bad)
 		}
 	}
 	// 잘린 스트림
-	if err := ReadPITRFrames(strings.NewReader("KEELPITR a 10\nabc"), func(fr PITRFrame, b io.Reader) error { _, err := io.ReadAll(b); return err }); err == nil {
+	if err := ReadPITRFrames(strings.NewReader("AVENPITR a 10\nabc"), func(fr PITRFrame, b io.Reader) error { _, err := io.ReadAll(b); return err }); err == nil {
 		t.Fatal("truncated frame accepted")
 	}
 	if err := WritePITRFrame(io.Discard, "a", 5, strings.NewReader("abc")); err == nil {
@@ -72,7 +72,8 @@ func TestPITRPaths(t *testing.T) {
 	for _, c := range [][2]string{
 		{"/var/lib/postgresql/data", "/var/lib/postgresql/data"},
 		{"/var/lib/postgresql/data", "/var/lib/postgresql/database"},
-		{"/data", "/data/keel-pitr/x"},
+		{"/data", "/data/aven-pitr/x"},
+		{"/data", "/data/keel-pitr/wal"},
 		{"/data", "/data/a/../../etc"},
 		{"/data", "/data/a b"},
 		{"/da'ta", "/da'ta/x"},

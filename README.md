@@ -58,7 +58,7 @@ On a terminal it asks for the language first (`--lang en|ko` skips that). When i
 
 The [self-hosting guide](docs/self-hosting.md) has the long version: every file and service the installer creates, how to check that it started, troubleshooting, a manual install, backups and restore, upgrades and uninstall.
 
-If a step fails, the installer checks local logs for common causes and asks before sending a private diagnostic summary, without logs or machine-specific details, to `report.aven.turin.my`. `sh install-server.sh --uninstall` keeps the data; `--purge` removes verified default or legacy Aven data, not custom data paths.
+If a step fails, the installer checks local logs for common causes and asks before sending a private diagnostic summary, without logs or machine-specific details, to `report.aven.turin.my`. `sh install-server.sh --uninstall` keeps the data; `--purge` removes verified Aven data at the default path.
 
 ## Screenshots
 
@@ -177,7 +177,7 @@ Aven cells come from this repository. Competitor cells come from the official pa
 
 Aven continues an earlier project named Keel. This public repository starts at the first Aven release (`755a737`, 2026-10-25) and does not include Keel's history.
 
-New installs use Aven names (`AVEN_*` settings, `/var/lib/aven`, `aven-proxy`, `aven.*` labels). An install that started as Keel keeps working without changes: the old `KEEL_*` names, paths and containers are still read, and private addresses stay on `<service>.<env>.keel.internal`. See the [self-hosting guide](docs/self-hosting.md).
+Aven 0.5.0 ends support for Keel settings, resource names and private DNS aliases. Before upgrading an existing installation, follow the [Keel migration steps](docs/self-hosting.md#upgrading-from-keel).
 
 AI coding agents were used substantially in development. Changes went through human review and testing.
 
@@ -224,7 +224,7 @@ AI coding agents were used substantially in development. Changes went through hu
 </picture>
 
 - `aven-server` is a single Go binary with the dashboard embedded. It keeps its state in SQLite (`/var/lib/aven`), builds images with Docker and Railpack, and runs containers through the Docker API.
-- `aven-proxy` is a Caddy container that Aven configures (`keel-proxy` on installs that started as Keel). It terminates TLS, routes domains to replicas on its own node and serves the edge features.
+- `aven-proxy` is a Caddy container that Aven configures. It terminates TLS, routes domains to replicas on its own node and serves the edge features.
 - `aven-agent` runs on additional servers, connects back to the server with a certificate and runs the same Docker operations there. Services on different nodes reach each other through an mTLS mesh on the private addresses you provide.
 
 ## Build from source
@@ -273,11 +273,11 @@ Railway is a trademark of its owner and is used here only to describe compatibil
 
 **Does it need Kubernetes?** No. Aven runs containers with plain Docker on each server and keeps its own state in SQLite. There is no cluster to install or operate.
 
-**Is it production-ready?** It runs real workloads for its authors, but it is young: expect rough edges and read the release notes before upgrading. Back up the data directory (`/var/lib/aven`, or `/var/lib/keel` on installs that started as Keel), which holds the database and the key that encrypts secrets. See [Feature stability](#feature-stability) for what the tests in this tree cover.
+**Is it production-ready?** It runs real workloads for its authors, but it is young: expect rough edges and read the release notes before upgrading. Back up the data directory (`AVEN_DATA`, default `/var/lib/aven`), which holds the database and the key that encrypts secrets. See [Feature stability](#feature-stability) for what the tests in this tree cover.
 
 **Do I need GitHub?** No. You can deploy Docker images, Compose files, templates and local directories (`aven up`). GitHub is needed for push-to-deploy and preview environments.
 
-**How do I upgrade?** Run the install script again, or let Aven upgrade itself from its own canvas ([Aven on Aven](docs/aven-on-aven.md)). The script keeps `/etc/aven/aven.env`, copies `aven.db` (and `keel.db` if that file is still the database) to `/var/lib/aven/backups/` after stopping the server, and keeps the old binary as `/usr/local/bin/aven-server.prev`. Migrations run on start. Copy `master.key` somewhere else yourself: the script does not. Putting the previous binary back without the database copy can fail if a migration already ran. The steps are in the [self-hosting guide](docs/self-hosting.md#8-backups-and-upgrades).
+**How do I upgrade?** Run the install script again, or let Aven upgrade itself from its own canvas ([Aven on Aven](docs/aven-on-aven.md)). The script keeps `/etc/aven/aven.env`, copies `aven.db` to `/var/lib/aven/backups/` after stopping the server, and keeps the old binary as `/usr/local/bin/aven-server.prev`. Migrations run on start. Copy `master.key` somewhere else yourself: the script does not. Putting the previous binary back without the database copy can fail if a migration already ran. The steps are in the [self-hosting guide](docs/self-hosting.md#8-backups-and-upgrades).
 
 **Can I move from Railway or Dokploy?** Aven reads `railway.json` / `railway.toml` and answers Railway-shaped GraphQL queries, and `aven import dokploy` recreates a Dokploy installation's services, variables, domains and volumes. Data is not copied: move database contents with your usual dump and restore tools.
 

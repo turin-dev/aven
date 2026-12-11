@@ -54,7 +54,7 @@
         "AVEN_HA_KEYFILE": "${{ secret(64) }}",
         "AVEN_HA_REPLSET": "rs0"
       },
-      "start_command": "set -eu\nKEY=/tmp/keel-ha-mongo.key\n( umask 077; printf '%s' \"$AVEN_HA_KEYFILE\" > \"$KEY\" )\nchown mongodb:mongodb \"$KEY\" 2>/dev/null || chown 999:999 \"$KEY\"\nchmod 400 \"$KEY\"\nexec docker-entrypoint.sh mongod --replSet \"${AVEN_HA_REPLSET:-rs0}\" --keyFile \"$KEY\" --bind_ip_all",
+      "start_command": "set -eu\nKEY=/tmp/aven-ha-mongo.key\n( umask 077; printf '%s' \"$AVEN_HA_KEYFILE\" > \"$KEY\" )\nchown mongodb:mongodb \"$KEY\" 2>/dev/null || chown 999:999 \"$KEY\"\nchmod 400 \"$KEY\"\nexec docker-entrypoint.sh mongod --replSet \"${AVEN_HA_REPLSET:-rs0}\" --keyFile \"$KEY\" --bind_ip_all",
       "private_ports": [
         27017
       ]
@@ -80,7 +80,7 @@
           "mount_path": "/data/db"
         }
       ],
-      "start_command": "set -eu\nKEY=/tmp/keel-ha-mongo.key\n( umask 077; printf '%s' \"$AVEN_HA_KEYFILE\" > \"$KEY\" )\nchown mongodb:mongodb \"$KEY\" 2>/dev/null || chown 999:999 \"$KEY\"\nchmod 400 \"$KEY\"\nexec docker-entrypoint.sh mongod --replSet \"${AVEN_HA_REPLSET:-rs0}\" --keyFile \"$KEY\" --bind_ip_all",
+      "start_command": "set -eu\nKEY=/tmp/aven-ha-mongo.key\n( umask 077; printf '%s' \"$AVEN_HA_KEYFILE\" > \"$KEY\" )\nchown mongodb:mongodb \"$KEY\" 2>/dev/null || chown 999:999 \"$KEY\"\nchmod 400 \"$KEY\"\nexec docker-entrypoint.sh mongod --replSet \"${AVEN_HA_REPLSET:-rs0}\" --keyFile \"$KEY\" --bind_ip_all",
       "port": 27017,
       "healthcheck_type": "tcp",
       "healthcheck_timeout_s": 3600,

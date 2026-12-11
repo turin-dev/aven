@@ -7,11 +7,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/selfhost"
 )
 
-// 서버 설정: aven-server 자신의 env 파일(KEEL_*)을 대시보드에서 보고 고친다(서버 owner 전용, docs/aven-on-aven.md).
+// 서버 설정: aven-server 자신의 env 파일(AVEN_*)을 대시보드에서 보고 고친다(서버 owner 전용, docs/aven-on-aven.md).
 // 고친 값은 파일에만 쓰고, aven-server(self 서비스)를 다시 배포할 때 적용된다. 교체가 실패하면 파일도 되돌린다.
 
 type serverConfigView struct {
@@ -24,7 +24,7 @@ type serverConfigView struct {
 
 func (s *Server) serverConfigFile() string {
 	if s.Deploy == nil {
-		return selfhost.DefaultEnvFile
+		return platform.DefaultEnvFile()
 	}
 	return s.Deploy.SelfEnvFile()
 }
@@ -34,9 +34,7 @@ func (s *Server) serverConfigView() (*serverConfigView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &serverConfigView{File: f.Path, Writable: selfhost.Writable(f.Path), Entries: f.Entries(func(key string) (string, bool) {
-		return compat.LookupEither(os.LookupEnv, key)
-	}), Server: s.selfInfo()}
+	v := &serverConfigView{File: f.Path, Writable: selfhost.Writable(f.Path), Entries: f.Entries(os.LookupEnv), Server: s.selfInfo()}
 	for _, e := range v.Entries {
 		if e.Pending {
 			v.Pending++

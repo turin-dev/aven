@@ -174,7 +174,7 @@ func (f *pgFixture) goLive(instanceID, depID string) {
 			d.Image = &img
 		}
 	}
-	d.Containers = []string{"keel-" + d.ID}
+	d.Containers = []string{"aven-" + d.ID}
 	if err := f.st.UpdateDeployment(ctx, d); err != nil {
 		f.t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestPostgresPoolingLifecycle(t *testing.T) {
 	}
 	// 해석하면 PgBouncer 주소가 나온다
 	res, err := f.mgr.Resolve(ctx, f.dbIn(), nil)
-	if err != nil || !strings.Contains(res.Vars["DATABASE_URL"], "@pg-pgbouncer.production.keel.internal:5432/aven") {
+	if err != nil || !strings.Contains(res.Vars["DATABASE_URL"], "@pg-pgbouncer.production.aven.internal:5432/aven") {
 		t.Fatalf("resolved %v %v", res.Vars["DATABASE_URL"], err)
 	}
 	deps, _ := f.st.ListDeployments(ctx, webIn.ID, 5)

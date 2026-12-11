@@ -294,7 +294,7 @@ func newGraphQLSchema() (graphql.Schema, error) {
 			st := asString(asMap(p.Source)["status"])
 			return st == "active" || st == "proxied", nil
 		}),
-		"keelStatus": from("status", optStr),
+		"avenStatus": from("status", optStr),
 		// verificationToken/verificationDnsHost는 소유 확인용 TXT 레코드의 값과 이름이다.
 		"verificationToken": resolved(optStr, nil, func(p graphql.ResolveParams) (any, error) {
 			return nullIfEmpty(asMap(asMap(asMap(p.Source)["verification"])["txt"])["value"]), nil
@@ -390,7 +390,7 @@ func newGraphQLSchema() (graphql.Schema, error) {
 			"status": resolved(optStr, nil, func(p graphql.ResolveParams) (any, error) {
 				return railwayDeploymentStatus(asString(asMap(p.Source)["status"])), nil
 			}),
-			"keelStatus":    from("status", optStr),
+			"avenStatus":    from("status", optStr),
 			"trigger":       field(optStr),
 			"image":         field(optStr),
 			"branch":        field(optStr),

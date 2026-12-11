@@ -9,7 +9,7 @@ import (
 
 func TestSandboxAndCheckpointLifecycle(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "keel.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "aven.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestSandboxAndCheckpointLifecycle(t *testing.T) {
 	}
 	env := envs[0]
 	b := &Sandbox{ProjectID: projects[0].ID, EnvironmentID: env.ID, NodeID: LocalNodeID,
-		ContainerName: "keel-sbx-test", NetworkName: "keel-sbx-test", Image: "ubuntu:24.04",
+		ContainerName: "aven-sbx-test", NetworkName: "aven-sbx-test", Image: "ubuntu:24.04",
 		MemoryMB: 512, CPUCores: 1, IdleTimeoutMinutes: 30}
 	if err := s.CreateSandbox(ctx, b); err != nil {
 		t.Fatal(err)
@@ -63,8 +63,8 @@ func TestSandboxAndCheckpointLifecycle(t *testing.T) {
 	}
 
 	// idle 0 = 유휴 삭제 없음.
-	forever := &Sandbox{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: LocalNodeID, ContainerName: "keel-sbx-forever",
-		NetworkName: "keel-" + env.ID, NetworkMode: SandboxPrivate, Image: "ubuntu:24.04", MemoryMB: 512, CPUCores: 1}
+	forever := &Sandbox{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: LocalNodeID, ContainerName: "aven-sbx-forever",
+		NetworkName: "aven-" + env.ID, NetworkMode: SandboxPrivate, Image: "ubuntu:24.04", MemoryMB: 512, CPUCores: 1}
 	if err := s.CreateSandbox(ctx, forever); err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +78,16 @@ func TestSandboxAndCheckpointLifecycle(t *testing.T) {
 		t.Fatalf("all sandboxes: %v, %v", all, err)
 	}
 
-	cp := &SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: b.NodeID, Name: "base", Image: "keel/sandbox:scp-one"}
+	cp := &SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: b.NodeID, Name: "base", Image: "aven/sandbox:scp-one"}
 	if oldNode, oldImage, err := s.SaveSandboxCheckpoint(ctx, cp); err != nil || oldImage != "" || oldNode != "" {
 		t.Fatalf("save: %q %q %v", oldNode, oldImage, err)
 	}
 	// 같은 이름으로 다시 캡처하면 바뀌고 이전 이미지를 돌려준다.
-	again := &SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: b.NodeID, Name: "base", Image: "keel/sandbox:scp-two"}
-	if _, oldImage, err := s.SaveSandboxCheckpoint(ctx, again); err != nil || oldImage != "keel/sandbox:scp-one" || again.ID != cp.ID {
+	again := &SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: b.NodeID, Name: "base", Image: "aven/sandbox:scp-two"}
+	if _, oldImage, err := s.SaveSandboxCheckpoint(ctx, again); err != nil || oldImage != "aven/sandbox:scp-one" || again.ID != cp.ID {
 		t.Fatalf("replace: %q %v (%s vs %s)", oldImage, err, again.ID, cp.ID)
 	}
-	if list, err := s.ListSandboxCheckpoints(ctx, env.ID); err != nil || len(list) != 1 || list[0].Image != "keel/sandbox:scp-two" {
+	if list, err := s.ListSandboxCheckpoints(ctx, env.ID); err != nil || len(list) != 1 || list[0].Image != "aven/sandbox:scp-two" {
 		t.Fatalf("checkpoints: %v, %v", list, err)
 	}
 	for _, ref := range []string{"base", cp.ID} {
@@ -98,7 +98,7 @@ func TestSandboxAndCheckpointLifecycle(t *testing.T) {
 	if _, err := s.FindSandboxCheckpoint(ctx, "env_other", "base"); err != ErrNotFound {
 		t.Fatalf("checkpoint visible from another environment: %v", err)
 	}
-	other := &SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: b.NodeID, Name: "other", Image: "keel/sandbox:scp-three"}
+	other := &SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: env.ID, NodeID: b.NodeID, Name: "other", Image: "aven/sandbox:scp-three"}
 	if _, _, err := s.SaveSandboxCheckpoint(ctx, other); err != nil {
 		t.Fatal(err)
 	}

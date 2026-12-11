@@ -25,11 +25,11 @@ type fakeEngine struct {
 
 func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
-	case r.Method == "GET" && r.URL.Path == "/containers/keel-web-a/json":
+	case r.Method == "GET" && r.URL.Path == "/containers/aven-web-a/json":
 		json.NewEncoder(w).Encode(map[string]any{"Config": map[string]any{"Labels": map[string]string{LabelManaged: "true", LabelRole: RoleApp}}, "State": map[string]any{"Running": true}})
-	case r.Method == "GET" && r.URL.Path == "/containers/keel-proxy/json":
+	case r.Method == "GET" && r.URL.Path == "/containers/aven-proxy/json":
 		json.NewEncoder(w).Encode(map[string]any{"Config": map[string]any{"Labels": map[string]string{LabelManaged: "true", LabelRole: "proxy"}}, "State": map[string]any{"Running": true}})
-	case r.Method == "POST" && r.URL.Path == "/containers/keel-web-a/exec":
+	case r.Method == "POST" && r.URL.Path == "/containers/aven-web-a/exec":
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
@@ -90,13 +90,13 @@ func TestEngineExec(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	d := &Docker{}
-	if _, err := d.Exec(ctx, "keel-proxy", []string{"sh"}, 80, 24); err == nil || !strings.Contains(err.Error(), "not a keel-managed workload") {
+	if _, err := d.Exec(ctx, "aven-proxy", []string{"sh"}, 80, 24); err == nil || !strings.Contains(err.Error(), "not an Aven-managed workload") {
 		t.Errorf("proxy container allowed: %v", err)
 	}
-	if _, err := d.Exec(ctx, "keel-missing", []string{"sh"}, 80, 24); err != ErrNoContainer {
+	if _, err := d.Exec(ctx, "aven-missing", []string{"sh"}, 80, 24); err != ErrNoContainer {
 		t.Errorf("missing: %v", err)
 	}
-	s, err := d.Exec(ctx, "keel-web-a", []string{"sh", "-lc", "exec sh"}, 100, 30)
+	s, err := d.Exec(ctx, "aven-web-a", []string{"sh", "-lc", "exec sh"}, 100, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,12 +151,12 @@ func TestExecHelpers(t *testing.T) {
 		t.Error(c, r)
 	}
 	for role, ok := range map[string]bool{RoleApp: true, RoleCron: true, RoleHelper: false, RoleTCPProxy: false, "proxy": false, "": false} {
-		err := CheckExecTarget("keel-x", map[string]string{LabelManaged: "true", LabelRole: role})
+		err := CheckExecTarget("aven-x", map[string]string{LabelManaged: "true", LabelRole: role})
 		if (err == nil) != ok {
 			t.Errorf("role %q: %v", role, err)
 		}
 	}
-	if CheckExecTarget("keel-x", map[string]string{LabelRole: RoleApp}) == nil {
+	if CheckExecTarget("aven-x", map[string]string{LabelRole: RoleApp}) == nil {
 		t.Error("unmanaged allowed")
 	}
 	t.Setenv("DOCKER_HOST", "tcp://1.2.3.4:2375")

@@ -139,7 +139,7 @@ func (s *Server) applyDomainAuth(ctx context.Context, in *store.Instance, doms [
 }
 
 // validateExternalUpstream은 aven 밖의 upstream 도메인을 검사한다. 대상은 그 인스턴스가 도는 노드의 허용 목록
-// (KEEL_EXTERNAL_UPSTREAMS)에 있어야 하고, 값을 바꾸는 사람은 작업 공간 admin(세션 또는 KEEL_API_TOKEN)이어야 한다.
+// (AVEN_EXTERNAL_UPSTREAMS)에 있어야 하고, 값을 바꾸는 사람은 작업 공간 admin(세션 또는 AVEN_API_TOKEN)이어야 한다.
 func (s *Server) validateExternalUpstream(ctx context.Context, in *store.Instance, d *store.Domain) error {
 	d.Upstream = strings.TrimSpace(d.Upstream)
 	if d.Upstream == "" {
@@ -179,7 +179,7 @@ func (s *Server) validateExternalUpstream(ctx context.Context, in *store.Instanc
 		allowed = n.ExternalUpstreams
 	}
 	if !slices.Contains(allowed, d.Upstream) {
-		return fmt.Errorf("upstream %s is not allowed on this node: add it to KEEL_EXTERNAL_UPSTREAMS on the node (allowed: %s)", d.Upstream, strings.Join(allowed, ", "))
+		return fmt.Errorf("upstream %s is not allowed on this node: add it to AVEN_EXTERNAL_UPSTREAMS on the node (allowed: %s)", d.Upstream, strings.Join(allowed, ", "))
 	}
 	return nil
 }

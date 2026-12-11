@@ -44,7 +44,7 @@ func TestGraphQLPrivateNetworkEndpointREST(t *testing.T) {
 	for _, bad := range []string{
 		`privateNetworkEndpointRename(environmentId: "` + env + `", dnsName: "x")`,
 		`privateNetworkEndpointRename(id: "pne_missing", environmentId: "` + env + `", dnsName: "x")`,
-		`privateNetworkEndpointRename(serviceId: "` + sid + `", environmentId: "` + env + `", dnsName: "keel-x")`,
+		`privateNetworkEndpointRename(serviceId: "` + sid + `", environmentId: "` + env + `", dnsName: "aven-x")`,
 	} {
 		if out := gql(t, f.h, f.owner, `mutation { `+bad+` }`, nil); len(out.Errors) == 0 {
 			t.Errorf("accepted: %s", bad)
@@ -83,8 +83,8 @@ func TestGraphQLPrivateNetworkEndpointMapping(t *testing.T) {
 			writeJSON(w, 200, map[string]any{"id": in.ID, "service_id": f.web.ID, "environment_id": f.prod.ID})
 		case r.Method == http.MethodGet && r.URL.Path == inst+"/networking":
 			writeJSON(w, 200, map[string]any{"private": map[string]any{
-				"dns_name": "frontend", "fqdn": "frontend.production.keel.internal",
-				"aliases": []string{"web", "web.production.keel.internal", "frontend", "frontend.production.keel.internal"},
+				"dns_name": "frontend", "fqdn": "frontend.production.aven.internal",
+				"aliases": []string{"web", "web.production.aven.internal", "frontend", "frontend.production.aven.internal"},
 				"ipv4":    []string{"172.20.0.5"}, "ipv6": []string{"fd00::5"}, "mesh_ports": []int{},
 			}})
 		default:
@@ -112,7 +112,7 @@ func TestGraphQLPrivateNetworkEndpointMapping(t *testing.T) {
 		t.Fatal(e)
 	}
 	ep := dig(data, "privateNetworkEndpoint")
-	if dig(ep, "publicId") != "pne_"+in.ID || dig(ep, "dnsName") != "frontend" || dig(ep, "fqdn") != "frontend.production.keel.internal" ||
+	if dig(ep, "publicId") != "pne_"+in.ID || dig(ep, "dnsName") != "frontend" || dig(ep, "fqdn") != "frontend.production.aven.internal" ||
 		dig(ep, "privateIps.0") != "fd00::5" || dig(ep, "privateIps.1") != "172.20.0.5" || dig(ep, "serviceInstanceId") != in.ID ||
 		dig(ep, "aliases.2") != "frontend" || dig(ep, "tags.1") != "ipv6" || dig(ep, "serviceId") != f.web.ID {
 		t.Fatalf("endpoint: %v", ep)

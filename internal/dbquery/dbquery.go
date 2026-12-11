@@ -45,8 +45,8 @@ type Target struct {
 	Kind string // postgres | mysql | mariadb | redis | mongo
 	Port int
 	Vars map[string]string
-	// Tag는 요청 하나를 찾는 표시다(NewTag). 있으면 클라이언트 프로세스 환경변수 KEEL_DATA_TAG, postgres
-	// application_name keel-data-<tag>, mysql 쿼리 앞 주석 /* keel-data:<tag> */로 남겨 시간 초과 때 정리한다(Cleanup).
+	// Tag는 요청 하나를 찾는 표시다(NewTag). 있으면 클라이언트 프로세스 환경변수 AVEN_DATA_TAG, postgres
+	// application_name aven-data-<tag>, mysql 쿼리 앞 주석 /* aven-data:<tag> */로 남겨 시간 초과 때 정리한다(Cleanup).
 	Tag string
 	// RESP3이면 redis-cli를 -3으로 실행한다(map/set/double 등 RESP3 응답).
 	RESP3 bool
@@ -58,7 +58,7 @@ type Target struct {
 // tagEnv는 Tag가 있으면 클라이언트 프로세스를 찾는 환경변수를 붙인다.
 func (t Target) tagEnv(c Command) Command {
 	if t.Tag != "" {
-		c.Env = append(c.Env, kv("AVEN_DATA_TAG", t.Tag), kv("KEEL_DATA_TAG", t.Tag))
+		c.Env = append(c.Env, kv("AVEN_DATA_TAG", t.Tag))
 	}
 	return c
 }
@@ -147,7 +147,7 @@ func (t Target) SQL(query string) (Command, error) {
 			env = append(env, kv("PGPASSWORD", pw))
 		}
 		return t.tagEnv(Command{Env: env, Stdin: []byte(query), Cmd: shell(
-			`exec $T psql -X -q -v ON_ERROR_STOP=1 --csv -P "null=$KEEL_NULL" -f -`)}.withEnv("KEEL_NULL", NullMarker)), nil
+			`exec $T psql -X -q -v ON_ERROR_STOP=1 --csv -P "null=$AVEN_NULL" -f -`)}.withEnv("AVEN_NULL", NullMarker)), nil
 	case "mysql", "mariadb":
 		user := first(t.Vars, "MYSQLUSER")
 		if user == "" {

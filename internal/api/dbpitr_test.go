@@ -40,7 +40,7 @@ func TestPITRAPI(t *testing.T) {
 	in, _ := f.st.GetInstanceFor(f.ctx, sid, f.prod.ID)
 	img := "postgres:17.2-alpine"
 	d := &store.Deployment{ServiceID: sid, EnvironmentID: f.prod.ID, InstanceID: in.ID, Status: store.DepLive, Trigger: "manual",
-		NodeID: store.LocalNodeID, Containers: []string{"keel-pg-1"}, Image: &img}
+		NodeID: store.LocalNodeID, Containers: []string{"aven-pg-1"}, Image: &img}
 	if err := f.st.CreateDeployment(f.ctx, d); err != nil {
 		t.Fatal(err)
 	}

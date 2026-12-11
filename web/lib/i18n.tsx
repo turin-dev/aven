@@ -2,10 +2,10 @@
 
 import { Fragment, isValidElement, type ReactNode } from "react";
 import { EN } from "./i18n/en";
-import { readStorage, writeStorage } from "./legacyStorage";
+import { readStorage, writeStorage } from "./storage";
 
 // UI 번역. 한국어 원문이 키이고 영어 사전(lib/i18n/en/*.ts)이 그 키를 옮긴다. 사전에 없으면 원문을 그대로 쓴다.
-// 언어는 localStorage(keel.locale)에 두고, 바꾸면 페이지를 새로 불러 React 밖의 문자열(시간 표기, toast)까지 한 번에 바꾼다.
+// 언어는 localStorage(aven.locale)에 두고, 바꾸면 페이지를 새로 불러 React 밖의 문자열(시간 표기, toast)까지 한 번에 바꾼다.
 
 export type Locale = "ko" | "en";
 export const LOCALES: { value: Locale; label: string }[] = [
@@ -13,16 +13,11 @@ export const LOCALES: { value: Locale; label: string }[] = [
   { value: "en", label: "English" },
 ];
 const STORAGE_KEY = "aven.locale";
-const LEGACY_STORAGE_KEY = "keel.locale";
 
 function detect(): Locale {
   if (typeof window === "undefined") return "ko";
-  try {
-    const v = readStorage(STORAGE_KEY, LEGACY_STORAGE_KEY);
-    if (v === "ko" || v === "en") return v;
-  } catch {
-    /* ignore */
-  }
+  const v = readStorage(STORAGE_KEY);
+  if (v === "ko" || v === "en") return v;
   return (navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en";
 }
 
@@ -33,11 +28,7 @@ export function getLocale(): Locale {
 }
 
 export function setLocale(locale: Locale) {
-  try {
-    writeStorage(STORAGE_KEY, locale);
-  } catch {
-    /* ignore */
-  }
+  writeStorage(STORAGE_KEY, locale);
   current = locale;
   window.location.reload();
 }

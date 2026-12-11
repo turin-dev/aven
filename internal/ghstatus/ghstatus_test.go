@@ -67,7 +67,7 @@ func TestPostCommitStatus(t *testing.T) {
 	if r[0].path != "POST /repos/example-org/app/statuses/"+sha || r[0].auth != "Bearer ghp_test" {
 		t.Errorf("request: %+v", r[0])
 	}
-	if r[0].body["state"] != "pending" || r[1].body["state"] != "success" || r[0].body["context"] != "keel/web-production" {
+	if r[0].body["state"] != "pending" || r[1].body["state"] != "success" || r[0].body["context"] != "aven/web-production" {
 		t.Errorf("bodies: %+v", r)
 	}
 	if r[0].body["target_url"] != "https://aven.example.com/?dep=dep_x&env=production&project="+p.ID+"&svc="+svc.ID {

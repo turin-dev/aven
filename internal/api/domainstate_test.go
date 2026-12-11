@@ -152,8 +152,8 @@ func TestPatchNodeIngress(t *testing.T) {
 		}
 	}
 	// 로컬 노드는 env가 우선한다
-	t.Setenv("KEEL_INGRESS_MODE", "direct")
-	t.Setenv("KEEL_INGRESS_HOSTNAME", "env.example.net")
+	t.Setenv("AVEN_INGRESS_MODE", "direct")
+	t.Setenv("AVEN_INGRESS_HOSTNAME", "env.example.net")
 	f.mgr.Cfg.TCPProxyDomain = "tcp-env.example.net"
 	ing := f.srv.nodeIngress(f.ctx, store.LocalNodeID)
 	if ing.Tunnel() || ing.IngressHostname != "env.example.net" || ing.TCPHostname != "tcp-env.example.net" {

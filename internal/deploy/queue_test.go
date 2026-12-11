@@ -197,8 +197,8 @@ func TestReconcileRemovesLeftoverRunners(t *testing.T) {
 	ctx := context.Background()
 	f := newScaleFixture(t)
 	d := f.live(t)
-	running := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: f.in.ID, Container: "keel-cron-web-running"}
-	finished := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: f.in.ID, Container: "keel-cron-web-finished"}
+	running := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: f.in.ID, Container: "aven-cron-web-running"}
+	finished := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: f.in.ID, Container: "aven-cron-web-finished"}
 	f.st.CreateCronRun(ctx, running)
 	f.st.CreateCronRun(ctx, finished)
 	finished.Status = "failed"
@@ -211,12 +211,12 @@ func TestReconcileRemovesLeftoverRunners(t *testing.T) {
 		return map[string]string{node.LabelManaged: "true", node.LabelRole: role, node.LabelInstance: f.in.ID, extraKey: extraVal}
 	}
 	drv := &managedFake{localFake: &localFake{n: f.local}, managed: map[string]map[string]string{
-		"keel-cron-web-running":   lbl(node.RoleCron, cronRunLabel, running.ID),
-		"keel-cron-web-finished":  lbl(node.RoleCron, cronRunLabel, finished.ID),
-		"keel-cron-web-unknown":   lbl(node.RoleCron, cronRunLabel, "run_doesnotexist"),
-		"keel-predeploy-old":      lbl(node.RolePreDeploy, node.LabelDeploy, d.ID), // d는 live(끝난 상태)
-		"keel-predeploy-current":  lbl(node.RolePreDeploy, node.LabelDeploy, pending.ID),
-		"keel-helper-something-1": lbl(node.RoleHelper, "x", "y"),
+		"aven-cron-web-running":   lbl(node.RoleCron, cronRunLabel, running.ID),
+		"aven-cron-web-finished":  lbl(node.RoleCron, cronRunLabel, finished.ID),
+		"aven-cron-web-unknown":   lbl(node.RoleCron, cronRunLabel, "run_doesnotexist"),
+		"aven-predeploy-old":      lbl(node.RolePreDeploy, node.LabelDeploy, d.ID), // d는 live(끝난 상태)
+		"aven-predeploy-current":  lbl(node.RolePreDeploy, node.LabelDeploy, pending.ID),
+		"aven-helper-something-1": lbl(node.RoleHelper, "x", "y"),
 	}}
 	f.m.localDrv = drv
 	if err := f.m.reconcileNode(ctx, store.LocalNodeID); err != nil {
@@ -229,8 +229,8 @@ func TestReconcileRemovesLeftoverRunners(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]bool{
-		"keel-cron-web-running": false, "keel-cron-web-finished": true, "keel-cron-web-unknown": true,
-		"keel-predeploy-old": true, "keel-predeploy-current": false, "keel-helper-something-1": false,
+		"aven-cron-web-running": false, "aven-cron-web-finished": true, "aven-cron-web-unknown": true,
+		"aven-predeploy-old": true, "aven-predeploy-current": false, "aven-helper-something-1": false,
 	} {
 		if removed[name] != want {
 			t.Errorf("%s removed=%v, want %v (ops %v)", name, removed[name], want, f.log.list())

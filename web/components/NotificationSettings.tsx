@@ -174,9 +174,8 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
             label={t("서명 키 (선택)")}
             hint={
               <>
-                {tr("설정하면 {header} 헤더를 붙입니다. 예전 이름 {legacy}도 같이 붙습니다.", {
+                {tr("설정하면 {header} 헤더를 붙입니다.", {
                   header: <code className="font-mono">X-Aven-Signature: sha256=&lt;HMAC&gt;</code>,
-                  legacy: <code className="font-mono">X-Keel-Signature</code>,
                 })}
                 {channel?.secret_set && t(" 지금 키가 설정되어 있습니다. 비워 두면 그대로 둡니다.")}
               </>

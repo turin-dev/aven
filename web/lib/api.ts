@@ -1637,22 +1637,20 @@ export const INJECTED_VARS = [
   "AVEN_TCP_PROXY_DOMAIN",
   "AVEN_TCP_PROXY_PORT",
   "AVEN_VOLUME_MOUNT_PATH",
-  // Copied from AVEN_* so existing ${{KEEL_*}} references keep resolving.
-  "KEEL_SERVICE_NAME",
-  "KEEL_SERVICE_ID",
-  "KEEL_ENVIRONMENT_NAME",
-  "KEEL_ENVIRONMENT_ID",
-  "KEEL_PROJECT_NAME",
-  "KEEL_PROJECT_ID",
-  "KEEL_PRIVATE_DOMAIN",
-  "KEEL_PUBLIC_DOMAIN",
-  "KEEL_DEPLOYMENT_ID",
-  "KEEL_GIT_COMMIT_SHA",
-  "KEEL_GIT_BRANCH",
-  "KEEL_TCP_PROXY_DOMAIN",
-  "KEEL_TCP_PROXY_PORT",
-  "KEEL_VOLUME_MOUNT_PATH",
 ] as const;
+
+/** Values Aven injects that the dashboard can fill in itself; the rest are known names with values set at deploy. */
+export function previewInjectedVars(s: CanvasService, env: Environment): Record<string, string | undefined> {
+  return {
+    ...Object.fromEntries(INJECTED_VARS.map((k) => [k, undefined])),
+    AVEN_SERVICE_NAME: s.name,
+    AVEN_SERVICE_ID: s.id,
+    AVEN_ENVIRONMENT_NAME: env.name,
+    AVEN_ENVIRONMENT_ID: env.id,
+    AVEN_PUBLIC_DOMAIN: s.instance.domains?.[0]?.host || undefined,
+    PORT: String(s.instance.port ?? 8080),
+  };
+}
 
 export class ApiError extends Error {
   status: number;

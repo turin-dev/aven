@@ -37,7 +37,7 @@ func TestParseHAArgs(t *testing.T) {
 
 func TestFormatHA(t *testing.T) {
 	lag := uint64(128)
-	st := &haStatus{Cluster: &haCluster{Kind: "postgres", Status: "active", AutoFailover: true, KeelFailover: true,
+	st := &haStatus{Cluster: &haCluster{Kind: "postgres", Status: "active", AutoFailover: true, AvenFailover: true,
 		Message: "db-replica-1를 주 노드로 승격했습니다(failover)",
 		Members: []haMember{
 			{Name: "db", Role: "root", DBRole: "replica", Healthy: true, NodeID: "node_local", LagBytes: &lag},

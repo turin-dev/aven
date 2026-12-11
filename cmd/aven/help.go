@@ -206,7 +206,7 @@ var examples = map[string][]string{
 	"login": {
 		"aven login https://aven.example.com",
 		"aven login --email you@example.com https://aven.example.com",
-		"KEEL_TOKEN=keel_... aven login https://aven.example.com   # CI: use an API token",
+		"AVEN_TOKEN=aven_... aven login https://aven.example.com   # CI: use an API token",
 	},
 	"link":   {"aven link                      # pick the project (asks on a terminal)", "aven link -p shop -e staging -s api"},
 	"status": {"aven status", "aven status --json | jq .deployment.status"},
@@ -259,8 +259,8 @@ const helpText = `aven: command line for aven-server
 Usage: aven <command> [flags]       aven help <command> shows one command with examples
 
 Getting started:
-  login [--email you@x] <url>      log in (KEEL_PASSWORD or prompt, KEEL_TOTP for 2FA; no email = built-in admin;
-                                   KEEL_TOKEN uses Bearer: KEEL_API_TOKEN or a keel_ API token)
+  login [--email you@x] <url>      log in (AVEN_PASSWORD or prompt, AVEN_TOTP for 2FA; no email = built-in admin;
+                                   AVEN_TOKEN uses Bearer: AVEN_API_TOKEN or a aven_ API token)
   logout                           end the saved session
   whoami [--json]                  show the logged-in user, role and server
   init <name> [--workspace id]     create a project and link this directory to it
@@ -358,9 +358,9 @@ Databases:
 
 Configuration as code and migration:
   config import [--file path] [--format ts|json|yaml] [--include-variables] [--force] [--json] [-e env]
-                                   write the linked environment to .keel/aven.ts (alias: pull)
+                                   write the linked environment to .aven/aven.ts (alias: pull)
   config plan [--file path] [-e env] [--json] [--show-values] [--detailed-exit-code] [--out plan.json]
-                                   diff .keel/aven.ts|json|yaml against the environment (alias: preview)
+                                   diff .aven/aven.ts|json|yaml against the environment (alias: preview)
   config apply [--file path] [-e env] [-y] [--confirm-destructive] [--deploy] [--json] [--plan plan.json]
                                    apply the plan as staged changes (--deploy: also deploy them)
   config partials [list] | release <partial> | transfer <from> <to> [--resource addr]... [--dry-run] [-y]
@@ -383,7 +383,7 @@ Observability and feature flags:
                                    resource usage of the linked project (--all: per project, workspace admin)
   trace on|off|status|list|get [TRACE_ID] [-s service] [-e env] [-p project]
                                    enable per-service tracing or inspect traces (--all, --filter, --json)
-  flag list [--full]               feature flags (project from KEEL_TOKEN or link; -e env, --scope project:<id>, --json)
+  flag list [--full]               feature flags (project from AVEN_TOKEN or link; -e env, --scope project:<id>, --json)
   flag set <name> <value> [--when expr] [--rule-id id] [--type bool|string|number|json] [--force]
                                    set the default, or add/replace a targeting rule with --when
   flag unset <name> --rule-id id   remove a targeting rule
@@ -398,7 +398,7 @@ Access and automation:
                                    GitHub connection (OAuth) used for private clones, commit statuses and repo webhooks
   api [-F key=value]... [--variables JSON|@file] [--raw] <query | @file>
                                    send a request to the GraphQL API at /graphql/v2 (stdin when query is omitted)
-  mcp                              serve the hosted MCP endpoint over stdio (KEEL_TOKEN or the aven login session)
+  mcp                              serve the hosted MCP endpoint over stdio (AVEN_TOKEN or the aven login session)
   mcp install [--agent claude-code|cursor|vscode]...
                                    add the aven MCP server to the MCP client config in this directory
   agent [-p prompt] [--json] [-y]  chat with Aven Agent (interactive without -p; -y approves actions)
@@ -409,7 +409,7 @@ Access and automation:
   help [command]                   this help, or one command with examples
 
 Most service commands accept -s/--service and -e/--environment to target something other than the link.
-Environment: KEEL_URL, KEEL_TOKEN, KEEL_CONFIG_DIR, NO_COLOR. Exit codes: 0 ok, 1 error, 2 usage, 130 interrupted.
+Environment: AVEN_URL, AVEN_TOKEN, AVEN_CONFIG_DIR, NO_COLOR. Exit codes: 0 ok, 1 error, 2 usage, 130 interrupted.
 Docs: docs/cli.md
 `
 

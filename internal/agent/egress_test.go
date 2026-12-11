@@ -51,8 +51,8 @@ func TestEgressOps(t *testing.T) {
 	ip6tables = func() node.IP6Tables { return ipt }
 	t.Cleanup(func() { ip6tables = old })
 	d := &egressAgentDocker{
-		portsDocker: portsDocker{managed: map[string]map[string]string{"keel-web-1": {node.LabelInstance: "ins_abcd", node.LabelRole: node.RoleApp}}},
-		states:      map[string]*node.ContainerState{"keel-web-1": {Running: true, IPs: map[string][]string{"keel-env_abcd": {"fd00:1::5"}}}},
+		portsDocker: portsDocker{managed: map[string]map[string]string{"aven-web-1": {node.LabelInstance: "ins_abcd", node.LabelRole: node.RoleApp}}},
+		states:      map[string]*node.ContainerState{"aven-web-1": {Running: true, IPs: map[string][]string{"aven-env_abcd": {"fd00:1::5"}}}},
 	}
 	h := &Handler{Docker: d}
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func TestEgressOps(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	want := "-I DOCKER-USER -s fd00:1::5/128 ! -d fc00::/7"
-	if !strings.HasPrefix(ipt.calls[len(ipt.calls)-1], want) || !strings.Contains(ipt.calls[len(ipt.calls)-1], "keel:egress6:ins_abcd") {
+	if !strings.HasPrefix(ipt.calls[len(ipt.calls)-1], want) || !strings.Contains(ipt.calls[len(ipt.calls)-1], "aven:egress6:ins_abcd") {
 		t.Fatalf("calls %v", ipt.calls)
 	}
 

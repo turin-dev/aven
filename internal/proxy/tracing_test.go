@@ -14,12 +14,12 @@ import (
 
 func TestBuildTracedRoute(t *testing.T) {
 	c := New(Config{TLS: TLSOff})
-	attrs := map[string]string{"keel.environment.id": "env_1", "keel.component": "edge"}
+	attrs := map[string]string{"aven.environment.id": "env_1", "aven.component": "edge"}
 	b, err := c.Build([]Route{
-		{Hosts: []string{"traced.example.com"}, Upstreams: []string{"keel-a-1:80"}, Trace: true, TraceAttributes: attrs},
-		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"keel-b-1:80"}},
-		{Hosts: []string{"paths.example.com"}, Upstreams: []string{"keel-c-1:80"}},
-		{Hosts: []string{"paths.example.com"}, Path: "/api/*", Upstreams: []string{"keel-d-1:80"}, Trace: true, TraceAttributes: attrs},
+		{Hosts: []string{"traced.example.com"}, Upstreams: []string{"aven-a-1:80"}, Trace: true, TraceAttributes: attrs},
+		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"aven-b-1:80"}},
+		{Hosts: []string{"paths.example.com"}, Upstreams: []string{"aven-c-1:80"}},
+		{Hosts: []string{"paths.example.com"}, Path: "/api/*", Upstreams: []string{"aven-d-1:80"}, Trace: true, TraceAttributes: attrs},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestBuildTracedRoute(t *testing.T) {
 	if i, j := strings.Index(tr, `"handler":"tracing"`), strings.Index(tr, `"handler":"reverse_proxy"`); i < 0 || j < i {
 		t.Errorf("tracing handler must come before reverse_proxy: %s", tr)
 	}
-	if !strings.Contains(tr, `"keel.environment.id":"env_1"`) || !strings.Contains(tr, TraceIDHeader) {
+	if !strings.Contains(tr, `"aven.environment.id":"env_1"`) || !strings.Contains(tr, TraceIDHeader) {
 		t.Errorf("span attributes / trace id header: %s", tr)
 	}
 	if strings.Contains(byHost["plain"], "tracing") {
@@ -97,8 +97,8 @@ func TestApplyFallsBackWithoutTracing(t *testing.T) {
 	u, _ := url.Parse(admin.URL)
 	port, _ := strconv.Atoi(u.Port())
 	c := New(Config{TLS: TLSOff, AdminPort: port})
-	err := c.Apply(context.Background(), []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}, Trace: true}})
-	if err != nil || len(bodies) != 2 || strings.Contains(bodies[1], "tracing") || !strings.Contains(bodies[1], "keel-a-1:80") {
+	err := c.Apply(context.Background(), []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}, Trace: true}})
+	if err != nil || len(bodies) != 2 || strings.Contains(bodies[1], "tracing") || !strings.Contains(bodies[1], "aven-a-1:80") {
 		t.Errorf("fallback: %v %d", err, len(bodies))
 	}
 }

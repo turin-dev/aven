@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/tracing"
 )
 
 // DefaultOTLPEndpoint는 컨테이너가 span을 보낼 기본 주소다. host-gateway로 aven-server 호스트의 OTLP 수신기(:4318)에 닿는다.
@@ -31,13 +32,13 @@ func (m *Manager) traceRoute(ctx context.Context, in *store.Instance, deployment
 		deployment = *deploymentID
 	}
 	return true, map[string]string{
-		"keel.project.id":     env.ProjectID,
-		"keel.environment.id": env.ID,
-		"keel.service.id":     svc.ID,
-		"keel.service.name":   svc.Name,
-		"keel.deployment.id":  deployment,
-		"keel.replica.id":     "{http.reverse_proxy.upstream.host}",
-		"keel.component":      "edge",
+		"aven.project.id":     env.ProjectID,
+		"aven.environment.id": env.ID,
+		"aven.service.id":     svc.ID,
+		"aven.service.name":   svc.Name,
+		"aven.deployment.id":  deployment,
+		"aven.replica.id":     "{http.reverse_proxy.upstream.host}",
+		"aven.component":      "edge",
 	}
 }
 
@@ -64,7 +65,7 @@ func (m *Manager) runtimeTraceEnv(ctx context.Context, t *Target, d *store.Deplo
 	}
 	setIfMissing("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
 	setIfMissing("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
-	setIfMissing("OTEL_EXPORTER_OTLP_HEADERS", "X-Keel-Trace-Token="+setting.Token)
+	setIfMissing("OTEL_EXPORTER_OTLP_HEADERS", tracing.TokenHeader+"="+setting.Token)
 	setIfMissing("OTEL_SERVICE_NAME", t.Service.Name)
 	version := d.ID
 	if d.CommitSHA != nil && *d.CommitSHA != "" {
@@ -85,9 +86,9 @@ func (m *Manager) runtimeTraceEnv(ctx context.Context, t *Target, d *store.Deplo
 	}
 	// 프로젝트/환경/서비스는 수신기가 토큰으로 정한다. 여기 값은 배포/replica 구분과 SDK 쪽 표시용이다.
 	for k, v := range map[string]string{
-		"keel.project.id": t.Project.ID, "keel.environment.id": t.Env.ID,
-		"keel.service.id": t.Service.ID, "keel.service.name": t.Service.Name,
-		"keel.deployment.id": d.ID, "keel.replica.id": replica,
+		"aven.project.id": t.Project.ID, "aven.environment.id": t.Env.ID,
+		"aven.service.id": t.Service.ID, "aven.service.name": t.Service.Name,
+		"aven.deployment.id": d.ID, "aven.replica.id": replica,
 	} {
 		attrs[k] = strings.ReplaceAll(url.QueryEscape(v), "+", "%20")
 	}

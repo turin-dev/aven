@@ -19,17 +19,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/turin-dev/aven/internal/compat"
 )
 
 // Caddy가 엔진으로 넘길 때 덮어쓰는 헤더(클라이언트가 보낸 값은 Caddy가 지운다). origin 서버는 이 값으로
 // X-Forwarded-For / X-Forwarded-Proto를 만들고 헤더를 지운 다음 컨테이너로 보낸다.
 const (
-	HeaderClientIP          = "X-Aven-Client-Ip"
-	LegacyHeaderClientIP    = "X-Keel-Client-Ip"
-	HeaderClientProto       = "X-Aven-Client-Proto"
-	LegacyHeaderClientProto = "X-Keel-Client-Proto"
+	HeaderClientIP    = "X-Aven-Client-Ip"
+	HeaderClientProto = "X-Aven-Client-Proto"
 )
 
 // Policy는 호스트 하나에 적용할 설정이다(호스트를 가진 서비스 인스턴스의 설정).
@@ -215,20 +211,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	info := &reqInfo{ip: ip, host: host, path: rulePath(r.URL.Path), method: r.Method, header: r.Header}
 
 	switch r.URL.Path {
-	case ChallengePath, LegacyChallengePath:
-		if r.URL.Path == LegacyChallengePath {
-			compat.NoteLegacyResource("waf-path", "path "+LegacyChallengePath, "path "+ChallengePath)
-		}
+	case ChallengePath:
 		var until *time.Time
 		if s.WAF.UnderAttack != nil {
 			until = s.WAF.UnderAttack.Until
 		}
 		handleChallengeAnswer(w, r, pol.secret, host, secure, until, now)
 		return
-	case CDNTracePath, LegacyCDNTracePath:
-		if r.URL.Path == LegacyCDNTracePath {
-			compat.NoteLegacyResource("waf-path", "path "+LegacyCDNTracePath, "path "+CDNTracePath)
-		}
+	case CDNTracePath:
 		if s.CDN.Enabled {
 			e.trace(w, r, host, ip, now)
 			return
@@ -371,7 +361,6 @@ func deny(w http.ResponseWriter, status int, body, reason string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Aven-Edge", reason)
-	w.Header().Set("X-Keel-Edge", reason)
 	w.WriteHeader(status)
 	io.WriteString(w, body)
 }
@@ -414,7 +403,7 @@ func applyRespHeaders(h http.Header, list []ActionParams) {
 
 func (e *Engine) rewrite(pr *httputil.ProxyRequest) {
 	pr.Out.URL.Scheme = "http"
-	pr.Out.URL.Host = "keel-edge-origin"
+	pr.Out.URL.Host = "aven-edge-origin"
 	pr.Out.Host = pr.In.Host
 	if st := stateOf(pr.In); st != nil && st.headAsGet {
 		pr.Out.Method = http.MethodGet // HEAD 미스도 본문을 받아 저장한다(클라이언트에는 헤더만 간다)
@@ -558,7 +547,7 @@ func (e *Engine) refresh(r *http.Request, st *reqState, key string) {
 	}
 	out := r.Clone(context.Background())
 	out.Method = http.MethodGet
-	out.URL.Scheme, out.URL.Host = "http", "keel-edge-origin"
+	out.URL.Scheme, out.URL.Host = "http", "aven-edge-origin"
 	out.RequestURI = ""
 	out.Body = nil
 	out.ContentLength = 0

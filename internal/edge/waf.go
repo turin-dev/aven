@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/turin-dev/aven/internal/compat"
 )
 
 // ---- 요청 제한 ----
@@ -136,15 +134,12 @@ func managedMatch(r *http.Request) string {
 // ---- 브라우저 확인(Under Attack Mode, challenge 규칙) ----
 
 const (
-	ClearanceCookie       = "__aven_clearance"
-	LegacyClearanceCookie = "__keel_clearance"
-	ChallengePath         = "/.aven/challenge"
-	LegacyChallengePath   = "/.keel/challenge"
-	CDNTracePath          = "/.aven/cdn-trace"
-	LegacyCDNTracePath    = "/.keel/cdn-trace"
-	challengeBits         = 14 // 브라우저에서 수 ms~수십 ms 걸리는 작업 증명
-	challengeTTL          = 5 * time.Minute
-	clearanceLifetime     = 24 * time.Hour
+	ClearanceCookie   = "__aven_clearance"
+	ChallengePath     = "/.aven/challenge"
+	CDNTracePath      = "/.aven/cdn-trace"
+	challengeBits     = 14 // 브라우저에서 수 ms~수십 ms 걸리는 작업 증명
+	challengeTTL      = 5 * time.Minute
+	clearanceLifetime = 24 * time.Hour
 )
 
 func sign(secret, msg string) string {
@@ -168,11 +163,7 @@ func clearanceValue(secret, host, ua string, exp time.Time) string {
 func hasClearance(r *http.Request, secret, host string, now time.Time) bool {
 	c, err := r.Cookie(ClearanceCookie)
 	if err != nil {
-		c, err = r.Cookie(LegacyClearanceCookie)
-		if err != nil {
-			return false
-		}
-		compat.NoteLegacyResource("clearance-cookie", "cookie "+LegacyClearanceCookie, "cookie "+ClearanceCookie)
+		return false
 	}
 	e, sig, ok := strings.Cut(c.Value, ".")
 	if !ok {
@@ -235,7 +226,7 @@ func safeReturn(raw string) string {
 // writeChallenge는 확인 페이지(브라우저) 또는 403(그 밖)을 쓴다.
 func writeChallenge(w http.ResponseWriter, r *http.Request, secret, host string, now time.Time) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Keel-Edge", "challenge")
+	w.Header().Set("X-Aven-Edge", "challenge")
 	if !wantsChallengePage(r) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)

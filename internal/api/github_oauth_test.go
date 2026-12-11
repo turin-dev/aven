@@ -306,7 +306,7 @@ func TestGitHubEnsureWebhook(t *testing.T) {
 	}
 }
 
-// 배포는 프로젝트에 지정된 사용자의 연결을 쓰고, 없으면 KEEL_GITHUB_TOKEN만 쓴다(다른 사용자의 연결로 넘어가지 않는다).
+// 배포는 프로젝트에 지정된 사용자의 연결을 쓰고, 없으면 AVEN_GITHUB_TOKEN만 쓴다(다른 사용자의 연결로 넘어가지 않는다).
 func TestProjectGitHubTokenPerUser(t *testing.T) {
 	st := testStore(t)
 	m := &deploy.Manager{Store: st, Cfg: deploy.Config{GitHubToken: "env-token"}}

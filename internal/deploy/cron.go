@@ -77,7 +77,7 @@ func (m *Manager) volumeBackupTick(ctx context.Context, now time.Time) {
 var ErrCronBusy = errors.New("a run of this cron job is still in progress")
 
 // cronRunLabel은 cron 실행 컨테이너에 붙이는 실행 기록 ID 라벨이다.
-const cronRunLabel = "keel.cronrun"
+const cronRunLabel = "aven.cronrun"
 
 // cron 실행 로그에 남기는 앞·뒤 항목 수.
 const (
@@ -109,7 +109,7 @@ func (m *Manager) RunCron(ctx context.Context, in *store.Instance) (*store.CronR
 	m.cronBusy[in.ID] = true
 	m.mu.Unlock()
 	run := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: in.ID}
-	run.Container = "keel-cron-" + t.Service.Name + "-" + strings.TrimPrefix(run.ID, "run_")[:8]
+	run.Container = "aven-cron-" + t.Service.Name + "-" + strings.TrimPrefix(run.ID, "run_")[:8]
 	if err := m.Store.CreateCronRun(ctx, run); err != nil {
 		m.mu.Lock()
 		delete(m.cronBusy, in.ID)

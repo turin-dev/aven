@@ -3,13 +3,16 @@ package proxy
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 // 관리 API는 네트워크에 열지 않는다(같은 네트워크의 컨테이너가 Host 헤더를 꾸며 설정을 바꿀 수 있었다).
 func TestAdminNotOnNetwork(t *testing.T) {
-	b, err := New(Config{TLS: TLSAuto}).Build([]Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:3000"}}})
+	b, err := New(Config{TLS: TLSAuto}).Build([]Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:3000"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,33 +22,52 @@ func TestAdminNotOnNetwork(t *testing.T) {
 	}
 }
 
-// An upgraded server that reuses a running keel-proxy must keep the admin
-// socket in /run/keel: that container only mounts the wake volume there, and
-// Caddy rejects a /load whose admin.listen it cannot bind (every later route
-// change would then fail and new deployments would get 502).
-func TestBuildLegacyProxyKeepsSocketDir(t *testing.T) {
-	c := New(Config{TLS: TLSOff})
-	c.lay, c.haveNames = legacyNames(), true
-	m, s := buildCfg(t, c, []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:3000"}}})
-	admin, _ := m["admin"].(map[string]any)
-	if got, want := admin["listen"], "unix/"+LegacyWakeDir+"/caddy-admin.sock|0600"; got != want {
-		t.Fatalf("admin.listen = %v, want %v", got, want)
+func TestProxyDockerResources(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake Docker CLI uses a shell script")
 	}
-	if strings.Contains(s, WakeDir+"/") {
-		t.Fatalf("config for a legacy proxy refers to %s: %s", WakeDir, s)
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	t.Setenv("DOCKER_TEST_CALLS", calls)
+	docker := filepath.Join(dir, "docker")
+	const script = `#!/bin/sh
+printf '%s\n' "$*" >> "$DOCKER_TEST_CALLS"
+case "$1 $2" in
+    "inspect "*|"volume inspect") exit 1 ;;
+esac
+`
+	if err := os.WriteFile(docker, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
 	}
-
-	c = New(Config{TLS: TLSOff})
-	m, _ = buildCfg(t, c, nil)
-	admin, _ = m["admin"].(map[string]any)
-	if got, want := admin["listen"], "unix/"+WakeDir+"/caddy-admin.sock|0600"; got != want {
-		t.Fatalf("new proxy admin.listen = %v, want %v", got, want)
+	c := New(Config{DockerBin: docker, DockerExecAdmin: true})
+	if err := c.EnsureRunning(t.Context(), "aven"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Connect(t.Context(), "aven-env_test"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := string(out)
+	for _, want := range []string{
+		"volume create --label aven.managed=true aven-proxy-wake", "run -d --name aven-proxy --network aven ",
+		"--label aven.managed=true --label aven.role=proxy", "-v aven-caddy-data:/data", "-v aven-caddy-config:/config",
+		"-v aven-proxy-wake:/run/aven", "network connect aven-env_test aven-proxy",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("missing %q in Docker calls:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "keel") || strings.Contains(log, "network inspect") {
+		t.Errorf("unexpected Docker resource lookup or alias:\n%s", log)
 	}
 }
 
 func TestBuildAuto(t *testing.T) {
 	c := New(Config{TLS: TLSAuto, ACMEEmail: "me@example.com"})
-	b, err := c.Build([]Route{{Hosts: []string{"b.example.com"}, Upstreams: []string{"keel-b-1:80"}}, {Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:3000"}}})
+	b, err := c.Build([]Route{{Hosts: []string{"b.example.com"}, Upstreams: []string{"aven-b-1:80"}}, {Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:3000"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +76,7 @@ func TestBuildAuto(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, want := range []string{`"listen":[":443"]`, `"dial":"keel-a-1:3000"`, `"email":"me@example.com"`, `"admin":{"listen":"unix//run/aven/caddy-admin.sock|0600"}`} {
+	for _, want := range []string{`"listen":[":443"]`, `"dial":"aven-a-1:3000"`, `"email":"me@example.com"`, `"admin":{"listen":"unix//run/aven/caddy-admin.sock|0600"}`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("config missing %s: %s", want, s)
 		}
@@ -76,8 +98,8 @@ func TestBuildOff(t *testing.T) {
 func TestBuildReplicasAndAccessLog(t *testing.T) {
 	c := New(Config{TLS: TLSOff})
 	b, err := c.Build([]Route{
-		{Hosts: []string{"lb.example.com"}, Upstreams: []string{"keel-web-1:8080", "keel-web-2:8080"}},
-		{Hosts: []string{"single.example.com"}, Upstreams: []string{"keel-one-1:80"}},
+		{Hosts: []string{"lb.example.com"}, Upstreams: []string{"aven-web-1:8080", "aven-web-2:8080"}},
+		{Hosts: []string{"single.example.com"}, Upstreams: []string{"aven-one-1:80"}},
 		{Hosts: []string{"empty.example.com"}},
 	})
 	if err != nil {
@@ -174,12 +196,12 @@ func servers(m map[string]any) map[string]map[string]any {
 func TestPathRulesOrdering(t *testing.T) {
 	c := New(Config{TLS: TLSOff})
 	_, s := buildCfg(t, c, []Route{
-		{Hosts: []string{"h.example.com"}, Upstreams: []string{"keel-web-1:3000"}},
-		{Hosts: []string{"h.example.com"}, Path: "/api/*", Upstreams: []string{"keel-api-1:8080"}, StripPrefix: true},
-		{Hosts: []string{"h.example.com"}, Path: "/api/v1/*", Upstreams: []string{"keel-api2-1:8080"}},
-		{Hosts: []string{"h.example.com"}, Path: "/healthz", Upstreams: []string{"keel-api-1:8080"}},
+		{Hosts: []string{"h.example.com"}, Upstreams: []string{"aven-web-1:3000"}},
+		{Hosts: []string{"h.example.com"}, Path: "/api/*", Upstreams: []string{"aven-api-1:8080"}, StripPrefix: true},
+		{Hosts: []string{"h.example.com"}, Path: "/api/v1/*", Upstreams: []string{"aven-api2-1:8080"}},
+		{Hosts: []string{"h.example.com"}, Path: "/healthz", Upstreams: []string{"aven-api-1:8080"}},
 	})
-	order := []string{`"/healthz"`, `"/api/v1/*"`, `"/api/*"`, `keel-web-1:3000`}
+	order := []string{`"/healthz"`, `"/api/v1/*"`, `"/api/*"`, `aven-web-1:3000`}
 	last := -1
 	for _, o := range order {
 		i := strings.Index(s, o)
@@ -195,10 +217,10 @@ func TestPathRulesOrdering(t *testing.T) {
 	}
 	// deterministic
 	_, s2 := buildCfg(t, c, []Route{
-		{Hosts: []string{"h.example.com"}, Path: "/healthz", Upstreams: []string{"keel-api-1:8080"}},
-		{Hosts: []string{"h.example.com"}, Path: "/api/v1/*", Upstreams: []string{"keel-api2-1:8080"}},
-		{Hosts: []string{"h.example.com"}, Path: "/api/*", Upstreams: []string{"keel-api-1:8080"}, StripPrefix: true},
-		{Hosts: []string{"h.example.com"}, Upstreams: []string{"keel-web-1:3000"}},
+		{Hosts: []string{"h.example.com"}, Path: "/healthz", Upstreams: []string{"aven-api-1:8080"}},
+		{Hosts: []string{"h.example.com"}, Path: "/api/v1/*", Upstreams: []string{"aven-api2-1:8080"}},
+		{Hosts: []string{"h.example.com"}, Path: "/api/*", Upstreams: []string{"aven-api-1:8080"}, StripPrefix: true},
+		{Hosts: []string{"h.example.com"}, Upstreams: []string{"aven-web-1:3000"}},
 	})
 	if s != s2 {
 		t.Error("config depends on route input order")
@@ -207,7 +229,7 @@ func TestPathRulesOrdering(t *testing.T) {
 
 func TestPathRulesWithoutDefault502(t *testing.T) {
 	c := New(Config{TLS: TLSOff})
-	_, s := buildCfg(t, c, []Route{{Hosts: []string{"h.example.com"}, Path: "/x", Upstreams: []string{"keel-a-1:1"}}})
+	_, s := buildCfg(t, c, []Route{{Hosts: []string{"h.example.com"}, Path: "/x", Upstreams: []string{"aven-a-1:1"}}})
 	if !strings.Contains(s, `"status_code":502`) {
 		t.Errorf("want 502 fallback: %s", s)
 	}
@@ -217,9 +239,9 @@ func TestPerDomainTLSModes(t *testing.T) {
 	// 전역 auto: off 도메인은 :80 서버에 들어가고 리다이렉트가 없다.
 	c := New(Config{TLS: TLSAuto})
 	m, s := buildCfg(t, c, []Route{
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:1"}},
-		{Hosts: []string{"tunnel.example.com"}, Upstreams: []string{"keel-b-1:1"}, TLS: TLSOff},
-		{Hosts: []string{"int.example.com"}, Upstreams: []string{"keel-c-1:1"}, TLS: TLSInternal},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:1"}},
+		{Hosts: []string{"tunnel.example.com"}, Upstreams: []string{"aven-b-1:1"}, TLS: TLSOff},
+		{Hosts: []string{"int.example.com"}, Upstreams: []string{"aven-c-1:1"}, TLS: TLSInternal},
 	})
 	sv := servers(m)
 	if len(sv) != 2 || sv["aven"]["listen"].([]any)[0] != ":443" || sv["aven-http"]["listen"].([]any)[0] != ":80" {
@@ -237,8 +259,8 @@ func TestPerDomainTLSModes(t *testing.T) {
 	// 전역 off: auto 도메인만 TLS 서버
 	c = New(Config{TLS: TLSOff})
 	m, _ = buildCfg(t, c, []Route{
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:1"}},
-		{Hosts: []string{"s.example.com"}, Upstreams: []string{"keel-b-1:1"}, TLS: TLSAuto},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:1"}},
+		{Hosts: []string{"s.example.com"}, Upstreams: []string{"aven-b-1:1"}, TLS: TLSAuto},
 	})
 	sv = servers(m)
 	if sv["aven"]["listen"].([]any)[0] != ":80" || sv["aven-tls"]["listen"].([]any)[0] != ":443" {
@@ -264,8 +286,8 @@ func TestUnmatchedHost404CatchAll(t *testing.T) {
 	}
 	// 전역 auto: :443에 404, TLS 호스트가 있으니 :80(off 호스트)에는 붙이지 않는다(http→https 리다이렉트 보존)
 	m, s := buildCfg(t, New(Config{TLS: TLSAuto}), []Route{
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:1"}},
-		{Hosts: []string{"tunnel.example.com"}, Upstreams: []string{"keel-b-1:1"}, TLS: TLSOff},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:1"}},
+		{Hosts: []string{"tunnel.example.com"}, Upstreams: []string{"aven-b-1:1"}, TLS: TLSOff},
 	})
 	sv = servers(m)
 	if !lastIs404(sv["aven"]) || lastIs404(sv["aven-http"]) {
@@ -283,8 +305,8 @@ func TestRedirectAndAuthAndTrust(t *testing.T) {
 	_, s := buildCfg(t, c, []Route{
 		{Hosts: []string{"www.example.com"}, Redirect: &Redirect{To: "example.com", Permanent: true}},
 		{Hosts: []string{"tmp.example.com"}, Redirect: &Redirect{To: "https://example.com/x/", Permanent: false}},
-		{Hosts: []string{"p.example.com"}, Upstreams: []string{"keel-a-1:1"}, Auth: &BasicAuth{User: "bob", Hash: "$2a$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"}},
-		{Hosts: []string{"t.example.com"}, Upstreams: []string{"keel-a-1:1"}, TLS: TLSOff, TrustProto: true},
+		{Hosts: []string{"p.example.com"}, Upstreams: []string{"aven-a-1:1"}, Auth: &BasicAuth{User: "bob", Hash: "$2a$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"}},
+		{Hosts: []string{"t.example.com"}, Upstreams: []string{"aven-a-1:1"}, TLS: TLSOff, TrustProto: true},
 	})
 	for _, want := range []string{`"status_code":308`, `"status_code":307`, `https://example.com{http.request.uri}`, `https://example.com/x{http.request.uri}`,
 		`"http_basic"`, `"algorithm":"bcrypt"`, `"username":"bob"`, `X-Aven-Orig-Proto`} {
@@ -338,9 +360,9 @@ type wildcardCfg struct {
 func TestBuildWildcardAutoTLS(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	b, err := c.Build([]Route{
-		{Hosts: []string{"*.example.com"}, Upstreams: []string{"keel-wild-1:80"}},
-		{Hosts: []string{"api.example.com"}, Upstreams: []string{"keel-api-1:80"}},
-		{Hosts: []string{"zzz.other.com"}, Upstreams: []string{"keel-z-1:80"}},
+		{Hosts: []string{"*.example.com"}, Upstreams: []string{"aven-wild-1:80"}},
+		{Hosts: []string{"api.example.com"}, Upstreams: []string{"aven-api-1:80"}},
+		{Hosts: []string{"zzz.other.com"}, Upstreams: []string{"aven-z-1:80"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -390,10 +412,10 @@ func TestBuildWildcardAutoTLS(t *testing.T) {
 func TestBuildPolicyOrderExactBeforeWildcard(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	b, err := c.Build([]Route{
-		{Hosts: []string{"*.apps.example.com"}, Upstreams: []string{"keel-wild-1:80"}},
-		{Hosts: []string{"special.apps.example.com"}, Upstreams: []string{"keel-sp-1:80"}, TLS: TLSInternal},
-		{Hosts: []string{"*.int.other.com"}, Upstreams: []string{"keel-i-1:80"}, TLS: TLSInternal},
-		{Hosts: []string{"x.int.other.com"}, Upstreams: []string{"keel-x-1:80"}},
+		{Hosts: []string{"*.apps.example.com"}, Upstreams: []string{"aven-wild-1:80"}},
+		{Hosts: []string{"special.apps.example.com"}, Upstreams: []string{"aven-sp-1:80"}, TLS: TLSInternal},
+		{Hosts: []string{"*.int.other.com"}, Upstreams: []string{"aven-i-1:80"}, TLS: TLSInternal},
+		{Hosts: []string{"x.int.other.com"}, Upstreams: []string{"aven-x-1:80"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -429,8 +451,8 @@ func TestBuildPolicyOrderExactBeforeWildcard(t *testing.T) {
 func TestBuildWildcardInternalAndOff(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	b, _ := c.Build([]Route{
-		{Hosts: []string{"*.int.example.com"}, Upstreams: []string{"keel-a-1:80"}, TLS: TLSInternal},
-		{Hosts: []string{"*.plain.example.com"}, Upstreams: []string{"keel-b-1:80"}, TLS: TLSOff},
+		{Hosts: []string{"*.int.example.com"}, Upstreams: []string{"aven-a-1:80"}, TLS: TLSInternal},
+		{Hosts: []string{"*.plain.example.com"}, Upstreams: []string{"aven-b-1:80"}, TLS: TLSOff},
 	})
 	var cfg wildcardCfg
 	json.Unmarshal(b, &cfg)
@@ -492,7 +514,7 @@ func TestPathsOnlyHostAnswers404(t *testing.T) {
 	if !strings.Contains(s, `"status_code":404`) || strings.Contains(s, `"status_code":502`) {
 		t.Fatalf("unmatched paths of a paths-only host must be 404: %s", s)
 	}
-	b, _ = New(Config{TLS: TLSOff}).Build([]Route{{Hosts: []string{"api.example.com"}, Path: "/api/*", Upstreams: []string{"keel-a-1:80"}}})
+	b, _ = New(Config{TLS: TLSOff}).Build([]Route{{Hosts: []string{"api.example.com"}, Path: "/api/*", Upstreams: []string{"aven-a-1:80"}}})
 	if !strings.Contains(string(b), `"status_code":502`) {
 		t.Fatal("a normal host without a live default service still answers 502")
 	}
@@ -500,7 +522,7 @@ func TestPathsOnlyHostAnswers404(t *testing.T) {
 
 // 옛 agent는 라우트를 strict하게 디코드한다: 새 필드는 쓰지 않을 때 JSON에 나오면 안 된다.
 func TestRouteJSONOmitsUnusedNewFields(t *testing.T) {
-	b, _ := json.Marshal(Route{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}})
+	b, _ := json.Marshal(Route{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}})
 	for _, f := range []string{"PathsOnly", "CheckToken", "Unverified"} {
 		if strings.Contains(string(b), f) {
 			t.Fatalf("unused %s must be omitted: %s", f, b)
@@ -509,19 +531,19 @@ func TestRouteJSONOmitsUnusedNewFields(t *testing.T) {
 }
 
 func TestSetHeadersOverwriteOnUpstreamRequest(t *testing.T) {
-	b, err := New(Config{TLS: TLSOff}).Build([]Route{{Hosts: []string{"aven.example.com"}, Upstreams: []string{"unix//run/aven/keel-server.sock"},
-		SetHeaders: map[string]string{"X-Keel-Gateway": "s3cret"}}})
+	b, err := New(Config{TLS: TLSOff}).Build([]Route{{Hosts: []string{"aven.example.com"}, Upstreams: []string{"unix//run/aven/aven-server.sock"},
+		SetHeaders: map[string]string{"X-Aven-Gateway": "s3cret"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(b)
-	if !strings.Contains(s, `"set":{"X-Keel-Gateway":["s3cret"]}`) || !strings.Contains(s, `"dial":"unix//run/aven/keel-server.sock"`) {
+	if !strings.Contains(s, `"set":{"X-Aven-Gateway":["s3cret"]}`) || !strings.Contains(s, `"dial":"unix//run/aven/aven-server.sock"`) {
 		t.Fatalf("header must be set (overwriting any client value) on the upstream request: %s", s)
 	}
 }
 
 func TestMetricsRouteOnPrivateHost(t *testing.T) {
-	b, err := New(Config{TLS: TLSAuto, MetricsHosts: []string{"100.64.0.3"}}).Build([]Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}}})
+	b, err := New(Config{TLS: TLSAuto, MetricsHosts: []string{"100.64.0.3"}}).Build([]Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,8 +582,8 @@ func TestMetricsRouteOnPrivateHost(t *testing.T) {
 // WebSocket 하나로 이미지를 받으므로, 끊기면 그 순간 원격 노드로 가던 배포가 "remote node is offline"으로 실패했다.
 func TestReverseProxyKeepsStreamsAcrossReload(t *testing.T) {
 	for _, r := range []Route{
-		{Hosts: []string{"aven.example.com"}, Upstreams: []string{"unix//run/aven/keel-server.sock"}},
-		{Hosts: []string{"lb.example.com"}, Upstreams: []string{"keel-web-1:8080", "keel-web-2:8080"}},
+		{Hosts: []string{"aven.example.com"}, Upstreams: []string{"unix//run/aven/aven-server.sock"}},
+		{Hosts: []string{"lb.example.com"}, Upstreams: []string{"aven-web-1:8080", "aven-web-2:8080"}},
 	} {
 		b, err := New(Config{TLS: TLSOff}).Build([]Route{r})
 		if err != nil {
@@ -612,20 +634,20 @@ func isCheckRoute(h any, token string) bool {
 	r := rs[0].(map[string]any)
 	match, _ := json.Marshal(r["match"])
 	handle := r["handle"].([]any)[0].(map[string]any)
-	return string(match) == `[{"path":["`+DomainCheckPath+`","`+LegacyDomainCheckPath+`"]}]` && handle["handler"] == "static_response" &&
-		handle["body"] == DomainCheckBody(token)+"\n"+LegacyDomainCheckBody(token) && handle["status_code"] == float64(200) && r["terminal"] == true
+	return string(match) == `[{"path":["`+DomainCheckPath+`"]}]` && handle["handler"] == "static_response" &&
+		handle["body"] == DomainCheckBody(token) && handle["status_code"] == float64(200) && r["terminal"] == true
 }
 
 func TestDomainCheckRouteComesFirst(t *testing.T) {
 	const tok = "0123456789abcdef0123456789abcdef"
 	hash := "$2a$10$abcdefghijklmnopqrstuuOq1Q3b2Yc8b3o0m9i0l2b5n6x7z8a9e"
 	routes := []Route{
-		{Hosts: []string{"auth.example.com"}, Upstreams: []string{"keel-a-1:80"}, Auth: &BasicAuth{User: "u", Hash: hash}, TrustProto: true, CheckToken: tok},
+		{Hosts: []string{"auth.example.com"}, Upstreams: []string{"aven-a-1:80"}, Auth: &BasicAuth{User: "u", Hash: hash}, TrustProto: true, CheckToken: tok},
 		{Hosts: []string{"redir.example.com"}, Redirect: &Redirect{To: "example.com", Permanent: true}, CheckToken: tok},
 		{Hosts: []string{"paths.example.com"}, Upstreams: []string{"compose-x-1:80"}, Path: "/api/v1/*", PathsOnly: true, CheckToken: tok},
-		{Hosts: []string{"edge.example.com"}, Upstreams: []string{"keel-e-1:80"}, InstanceID: "ins_e", Edge: edgeOn(), CheckToken: tok},
-		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"keel-p-1:80"}, TLS: TLSOff, TrustProto: true, CheckToken: tok},
-		{Hosts: []string{"notoken.example.com"}, Upstreams: []string{"keel-n-1:80"}},
+		{Hosts: []string{"edge.example.com"}, Upstreams: []string{"aven-e-1:80"}, InstanceID: "ins_e", Edge: edgeOn(), CheckToken: tok},
+		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"aven-p-1:80"}, TLS: TLSOff, TrustProto: true, CheckToken: tok},
+		{Hosts: []string{"notoken.example.com"}, Upstreams: []string{"aven-n-1:80"}},
 	}
 	c := New(Config{TLS: TLSAuto})
 	c.SetEdge(&fakeEdge{})
@@ -668,7 +690,7 @@ func TestDomainCheckRouteComesFirst(t *testing.T) {
 	}
 
 	// 전역 TLS가 off인 노드(평문 서버가 "aven")
-	m, _ = buildCfg(t, New(Config{TLS: TLSOff}), []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}, Auth: &BasicAuth{User: "u", Hash: hash}, CheckToken: tok}})
+	m, _ = buildCfg(t, New(Config{TLS: TLSOff}), []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}, Auth: &BasicAuth{User: "u", Hash: hash}, CheckToken: tok}})
 	if hs := hostHandlers(t, m, "aven", "a.example.com"); !isCheckRoute(hs[0], tok) || hs[1].(map[string]any)["handler"] != "authentication" {
 		t.Fatalf("tls off node: %v", hs)
 	}
@@ -676,13 +698,13 @@ func TestDomainCheckRouteComesFirst(t *testing.T) {
 
 func TestUnverifiedHostsUseOnDemandPolicy(t *testing.T) {
 	routes := []Route{
-		{Hosts: []string{"legacy.example.com"}, Upstreams: []string{"keel-a-1:80"}},
-		{Hosts: []string{"new.example.com"}, Upstreams: []string{"keel-b-1:80"}, Unverified: true},
+		{Hosts: []string{"legacy.example.com"}, Upstreams: []string{"aven-a-1:80"}},
+		{Hosts: []string{"new.example.com"}, Upstreams: []string{"aven-b-1:80"}, Unverified: true},
 		// 같은 호스트의 다른 라우트 하나만 Unverified여도 호스트 전체가 보류된다.
-		{Hosts: []string{"mixed.example.com"}, Upstreams: []string{"keel-c-1:80"}},
-		{Hosts: []string{"mixed.example.com"}, Path: "/x", Upstreams: []string{"keel-c-1:80"}, Unverified: true},
-		{Hosts: []string{"internal.example.com"}, Upstreams: []string{"keel-d-1:80"}, TLS: TLSInternal, Unverified: true},
-		{Hosts: []string{"off.example.com"}, Upstreams: []string{"keel-e-1:80"}, TLS: TLSOff, Unverified: true},
+		{Hosts: []string{"mixed.example.com"}, Upstreams: []string{"aven-c-1:80"}},
+		{Hosts: []string{"mixed.example.com"}, Path: "/x", Upstreams: []string{"aven-c-1:80"}, Unverified: true},
+		{Hosts: []string{"internal.example.com"}, Upstreams: []string{"aven-d-1:80"}, TLS: TLSInternal, Unverified: true},
+		{Hosts: []string{"off.example.com"}, Upstreams: []string{"aven-e-1:80"}, TLS: TLSOff, Unverified: true},
 	}
 	m, _ := buildCfg(t, New(Config{TLS: TLSAuto}), routes)
 	pols := m["apps"].(map[string]any)["tls"].(map[string]any)["automation"].(map[string]any)["policies"].([]any)
@@ -741,7 +763,7 @@ func TestValidACMERelay(t *testing.T) {
 		"private":   {Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"10.0.0.2:80"}},
 		"loopback":  {Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"127.0.0.1:80"}},
 		"ula":       {Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"[fd00::1]:80"}},
-		"hostname":  {Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"keel-proxy-admin:80"}},
+		"hostname":  {Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"aven-proxy-admin:80"}},
 		"too many":  {Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"203.0.113.2:80", "203.0.113.3:80", "203.0.113.4:80"}},
 		"injection": {Self: "nod_a1,x", Next: "nod_b1", NextAddrs: []string{"203.0.113.2:80"}},
 	} {
@@ -751,7 +773,7 @@ func TestValidACMERelay(t *testing.T) {
 	}
 	// 잘못된 relay는 sanitize가 버린다(라우트는 남는다)
 	c := New(Config{TLS: TLSAuto})
-	raw, err := c.Build([]Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}, ACMERelay: &ACMERelay{Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"10.0.0.2:80"}}}})
+	raw, err := c.Build([]Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}, ACMERelay: &ACMERelay{Self: "nod_a1", Next: "nod_b1", NextAddrs: []string{"10.0.0.2:80"}}}})
 	if err != nil || strings.Contains(string(raw), "acme-challenge") || strings.Contains(string(raw), "tls-alpn") || !strings.Contains(string(raw), "a.example.com") {
 		t.Fatalf("invalid relay not dropped: %v %s", err, raw)
 	}

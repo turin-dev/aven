@@ -1,7 +1,7 @@
 "use client";
 
 /* Domain row, modeled on Railway's dashboard (generated: globe + link + "→ Port N"; custom: status cloud + link + meta line) with its sliding
-   edit panel (domain input + suffix, target-port dropdown, Cancel/Update). The keel-only domain options (TLS mode,
+   edit panel (domain input + suffix, target-port dropdown, Cancel/Update). The Aven-only domain options (TLS mode,
    path rules, redirect, basic auth) live in the custom/generated edit panel below the form. */
 
 import { useState, type ReactNode } from "react";

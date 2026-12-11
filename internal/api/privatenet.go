@@ -9,18 +9,18 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// private_dns_name을 정하면 환경 네트워크에서 <dns>, <dns>.<env>.keel.internal로도 풀린다(다음 배포부터).
-// 서비스 이름 alias(<svc>, <svc>.<env>.keel.internal)는 하위 호환을 위해 항상 남는다.
+// private_dns_name을 정하면 환경 네트워크에서 <dns>, <dns>.<env>.aven.internal로도 풀린다(다음 배포부터).
+// 서비스 이름 alias(<svc>, <svc>.<env>.aven.internal)는 하위 호환을 위해 항상 남는다.
 
 // reservedPrivateNames는 사설 DNS 이름으로 쓸 수 없는 이름이다(변수 네임스페이스, 호스트·도커 이름).
 var reservedPrivateNames = map[string]bool{
-	"shared": true, "localhost": true, "local": true, "keel": true, "aven": true, "host": true, "gateway": true,
+	"shared": true, "localhost": true, "local": true, "aven": true, "host": true, "gateway": true,
 	"internal": true, "docker": true, "broadcasthost": true,
 }
 
-// reservedPrivatePrefixes는 aven이 환경 네트워크에서 쓰는 컨테이너 이름(keel-<svc>-…, keel-mesh-…, keel-tcp-…)과
+// reservedPrivatePrefixes는 aven이 환경 네트워크에서 쓰는 컨테이너 이름(aven-<svc>-…, aven-mesh-…, aven-tcp-…)과
 // 샌드박스 alias(sbx-<id>)의 접두사다.
-var reservedPrivatePrefixes = []string{"keel-", "sbx-"}
+var reservedPrivatePrefixes = []string{"aven-", "sbx-"}
 
 // privateDNS는 인스턴스의 사설 네트워크 이름이다: 대표 이름(private_dns_name, 없으면 서비스 이름), 그 FQDN,
 // 그리고 환경 네트워크에서 풀리는 모든 이름(서비스 이름 alias 두 개 + 사설 DNS 이름 alias 두 개).

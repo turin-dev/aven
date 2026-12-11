@@ -15,7 +15,7 @@ var ipRunner = func() node.IPRunner { return node.SystemIPRunner() }
 
 // handleIPv6는 ipv6.addrs와 ipv6.ensure를 처리한다(agent.go의 dispatcher에서 부른다).
 // 서버는 풀과 주소 목록만 보낸다. agent는 풀 형식, 모든 주소가 풀 안인지, 풀이 이 노드의 공인 IPv6를 담지 않는지 다시 검사한다.
-// 인터페이스는 agent 설정(KEEL_IPV6_IFACE)이 서버 값보다 우선한다.
+// 인터페이스는 agent 설정(AVEN_IPV6_IFACE)이 서버 값보다 우선한다.
 func (h *Handler) handleIPv6(ctx context.Context, op string, payload []byte) (any, error) {
 	switch op {
 	case agentprotocol.OpIPv6Addrs:
@@ -63,7 +63,7 @@ func (h *Handler) handleIPv6(ctx context.Context, op string, payload []byte) (an
 	return nil, fmt.Errorf("operation %q is not allowed", op)
 }
 
-// ipv6Iface는 주소를 붙일 인터페이스다: agent 설정(Handler.IPv6Iface, --ipv6-iface/KEEL_IPV6_IFACE) → 서버가 보낸 값 → ""(자동).
+// ipv6Iface는 주소를 붙일 인터페이스다: agent 설정(Handler.IPv6Iface, --ipv6-iface/AVEN_IPV6_IFACE) → 서버가 보낸 값 → ""(자동).
 func (h *Handler) ipv6Iface(requested string) string {
 	if v := strings.TrimSpace(h.IPv6Iface); v != "" {
 		return v

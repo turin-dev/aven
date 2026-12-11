@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
@@ -56,7 +57,7 @@ func buildCacheKey(d *store.Deployment, builder string, vars map[string]string) 
 }
 
 // buildTimeVars는 해석된 변수 중 빌드 결과에 영향을 주는 사용자 변수다.
-// 자동 주입 변수(KEEL_DEPLOYMENT_ID, KEEL_ENVIRONMENT_* 등)는 배포/환경마다 달라 빼고, 사용자가 같은 이름으로 정의했을 때만 넣는다.
+// 자동 주입 변수(AVEN_DEPLOYMENT_ID, AVEN_ENVIRONMENT_* 등)는 배포/환경마다 달라 빼고, 사용자가 같은 이름으로 정의했을 때만 넣는다.
 // dockerfile이 주어지면 Dockerfile 빌드처럼 ARG로 선언된 변수와 build secret만 남긴다(나머지는 빌드에 넘어가지 않는다).
 func buildTimeVars(d *store.Deployment, resolved map[string]string, dockerfile string) map[string]string {
 	out := map[string]string{}
@@ -126,8 +127,9 @@ func (m *Manager) reuseBuild(ctx context.Context, t *Target, d *store.Deployment
 		return false
 	}
 	drv := m.driverForNode(d.NodeID)
+	repo := m.imageRepo(t.Service.ID) + ":"
 	for _, c := range cands {
-		if c.ID == d.ID || c.Image == nil || *c.Image == "" || !drv.ImageExists(ctx, *c.Image) {
+		if c.ID == d.ID || c.Image == nil || !strings.HasPrefix(*c.Image, repo) || !drv.ImageExists(ctx, *c.Image) {
 			continue
 		}
 		origin := c.ID

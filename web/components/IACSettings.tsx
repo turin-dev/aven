@@ -291,9 +291,9 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
       <Card
         title={t("CLI로 관리하기")}
         description={tr("저장소의 {ts}(TypeScript, bun 또는 node로 실행) 또는 {json}·{yaml}로 관리하세요.{imp}로 현재 설정을 가져오고 {plan}, {apply}로 적용합니다.", {
-          ts: <code className="font-mono">.keel/aven.ts</code>,
-          json: <code className="font-mono">aven.json</code>,
-          yaml: <code className="font-mono">aven.yaml</code>,
+          ts: <code className="font-mono">.aven/aven.ts</code>,
+          json: <code className="font-mono">.aven/aven.json</code>,
+          yaml: <code className="font-mono">.aven/aven.yaml</code>,
           imp: <code className="font-mono"> aven config import</code>,
           plan: <code className="font-mono">aven config plan</code>,
           apply: <code className="font-mono">aven config apply</code>,
@@ -399,7 +399,7 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
 
       <div className="flex max-w-3xl items-start gap-2 text-xs text-gray-500">
         <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-        {t("변수 값은 보존 표시(preserve)로 내보내고 계획에서도 가려집니다. sealed 변수는 값을 바꿀 수 없습니다. 서비스별 aven.json·keel.json·railway.toml은 배포할 때 계속 이 설정 위에 적용됩니다.")}
+        {t("변수 값은 보존 표시(preserve)로 내보내고 계획에서도 가려집니다. sealed 변수는 값을 바꿀 수 없습니다. 서비스별 aven.json·aven.toml·railway.json·railway.toml은 배포할 때 계속 이 설정 위에 적용됩니다.")}
       </div>
 
       <Dialog

@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/events"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -215,7 +215,7 @@ func (t *Totals) Add(u store.UsageRow) {
 	t.DiskGBHours += u.DiskGBHours
 }
 
-// Pricing은 단가다(KEEL_PRICE_*). 설정한 항목이 하나도 없으면 nil로 둔다.
+// Pricing은 단가다(AVEN_PRICE_*). 설정한 항목이 하나도 없으면 nil로 둔다.
 type Pricing struct {
 	VCPUHour    float64 `json:"vcpu_hour"`
 	GBRAMHour   float64 `json:"gb_ram_hour"`
@@ -235,7 +235,7 @@ type Cost struct {
 // HoursPerMonth는 디스크 월 단가를 시간 단가로 바꾸는 값이다(365×24/12).
 const HoursPerMonth = 730
 
-// PricingFromEnv는 KEEL_PRICE_VCPU_HOUR, KEEL_PRICE_GB_RAM_HOUR, KEEL_PRICE_GB_EGRESS, KEEL_PRICE_GB_DISK_MONTH를 읽는다.
+// PricingFromEnv는 AVEN_PRICE_VCPU_HOUR, AVEN_PRICE_GB_RAM_HOUR, AVEN_PRICE_GB_EGRESS, AVEN_PRICE_GB_DISK_MONTH를 읽는다.
 func PricingFromEnv(getenv func(string) string) (*Pricing, error) {
 	var p Pricing
 	set := false
@@ -243,13 +243,13 @@ func PricingFromEnv(getenv func(string) string) (*Pricing, error) {
 		key string
 		dst *float64
 	}{{"PRICE_VCPU_HOUR", &p.VCPUHour}, {"PRICE_GB_RAM_HOUR", &p.GBRAMHour}, {"PRICE_GB_EGRESS", &p.GBEgress}, {"PRICE_GB_DISK_MONTH", &p.GBDiskMonth}} {
-		v := compat.From(getenv, f.key)
+		v := platform.EnvFrom(getenv, f.key)
 		if v == "" {
 			continue
 		}
 		x, err := strconv.ParseFloat(v, 64)
 		if err != nil || x < 0 {
-			return nil, fmt.Errorf("%s must be a non-negative number", compat.Describe(f.key))
+			return nil, fmt.Errorf("AVEN_%s must be a non-negative number", f.key)
 		}
 		*f.dst, set = x, true
 	}

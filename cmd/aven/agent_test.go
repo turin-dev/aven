@@ -68,7 +68,7 @@ func TestAgentSessionStreamsAndConfirms(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "tok")
+	t.Setenv("AVEN_TOKEN", "tok")
 	var out strings.Builder
 	s := &agentSession{c: &config{URL: srv.URL}, ctx: map[string]string{"service_id": "svc_1"}, yes: true, in: bufio.NewReader(strings.NewReader("")), out: &out}
 	resp, err := s.send("restart web")

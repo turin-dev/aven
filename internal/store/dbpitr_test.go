@@ -9,7 +9,7 @@ import (
 
 func TestDBPITRConfigAndObjectsRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "keel.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "aven.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

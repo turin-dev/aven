@@ -133,7 +133,7 @@ func CredentialKeys(kind string) map[string]bool {
 	if !ok {
 		return nil
 	}
-	const probe = "\x00keel-credential-probe\x00"
+	const probe = "\x00aven-credential-probe\x00"
 	vars := db.Variables(probe)
 	other := db.Variables(probe + "2")
 	out := map[string]bool{}

@@ -163,7 +163,7 @@ func TestParseDNS(t *testing.T) {
 	if strings.Join(m.Answers, ",") != "203.0.113.10,2001:db8::1" || strings.Join(m.CNAMEs, ",") != "edge.example.net" {
 		t.Fatalf("answers: %+v", m)
 	}
-	q, err := parseDNS(dnsQuery(9, "db.production.keel.internal", 28))
+	q, err := parseDNS(dnsQuery(9, "db.production.aven.internal", 28))
 	if err != nil || q.Response || q.QType != 28 {
 		t.Fatalf("query: %+v %v", q, err)
 	}
@@ -188,7 +188,7 @@ func TestParseDNS(t *testing.T) {
 
 func TestZone(t *testing.T) {
 	for name, want := range map[string]string{
-		"postgres": "internal", "postgres.production.keel.internal.": "internal", "metadata.google.internal": "internal",
+		"postgres": "internal", "postgres.production.aven.internal.": "internal", "metadata.google.internal": "internal",
 		"printer.local": "internal", "api.github.com": "external", "example.com.": "external",
 	} {
 		if got := Zone(name); got != want {
@@ -212,8 +212,8 @@ func (c *collected) all() []Event {
 }
 
 var testEndpoints = map[string]Endpoint{
-	"172.18.0.2": {Kind: "service", ServiceID: "svc_api", Replica: "keel-api-1"},
-	"172.18.0.3": {Kind: "service", ServiceID: "svc_db", Replica: "keel-db-1"},
+	"172.18.0.2": {Kind: "service", ServiceID: "svc_api", Replica: "aven-api-1"},
+	"172.18.0.3": {Kind: "service", ServiceID: "svc_db", Replica: "aven-db-1"},
 	"172.18.0.4": {Kind: "mesh", ServiceName: "cache"},
 	"172.18.0.5": {Kind: "edge_proxy"},
 	"172.18.0.1": {Kind: "host"},
@@ -326,13 +326,13 @@ func TestTrackerDNS(t *testing.T) {
 	api, resolver := "172.18.0.2", "192.168.1.1"
 	feed(t, tr, t0,
 		ipv4Frame(api, resolver, protoUDP, 51000, 53, 0, dnsQuery(1, "api.example.com", 1)),
-		ipv4Frame(api, resolver, protoUDP, 51001, 53, 0, dnsQuery(2, "db.prod.keel.internal", 1)),
+		ipv4Frame(api, resolver, protoUDP, 51001, 53, 0, dnsQuery(2, "db.prod.aven.internal", 1)),
 		ipv4Frame(api, resolver, protoUDP, 51002, 53, 0, dnsQuery(3, "slow.example.com", 28)),
 		// 서비스가 아닌 주소의 질의는 기록하지 않는다
 		ipv4Frame("172.18.0.5", resolver, protoUDP, 51003, 53, 0, dnsQuery(4, "x.example.com", 1)))
 	feed(t, tr, t0.Add(4*time.Millisecond),
 		ipv4Frame(resolver, api, protoUDP, 53, 51000, 0, dnsResponse(1, "api.example.com", 1, 0, "edge.example.net", "203.0.113.10")),
-		ipv4Frame(resolver, api, protoUDP, 53, 51001, 0, dnsResponse(2, "db.prod.keel.internal", 1, 3, "")),
+		ipv4Frame(resolver, api, protoUDP, 53, 51001, 0, dnsResponse(2, "db.prod.aven.internal", 1, 3, "")),
 		// ID가 맞지 않는 응답은 무시한다
 		ipv4Frame(resolver, api, protoUDP, 53, 51002, 0, dnsResponse(99, "slow.example.com", 28, 0, "", "2001:db8::1")))
 	tr.Sweep(t0.Add(6 * time.Second))
@@ -343,7 +343,7 @@ func TestTrackerDNS(t *testing.T) {
 	ok, nx, to := ev[0].DNS, ev[1].DNS, ev[2].DNS
 	if ok.QName != "api.example.com" || ok.QType != "A" || ok.RCode != "NOERROR" || ok.Status != "ok" || ok.Zone != "external" ||
 		strings.Join(ok.Answers, ",") != "203.0.113.10" || strings.Join(ok.CNAMEChain, ",") != "edge.example.net" ||
-		ok.ServiceID != "svc_api" || ok.Resolver != resolver || ok.DurationMS != 4 || ok.Replica != "keel-api-1" {
+		ok.ServiceID != "svc_api" || ok.Resolver != resolver || ok.DurationMS != 4 || ok.Replica != "aven-api-1" {
 		t.Fatalf("ok: %+v", ok)
 	}
 	if nx.RCode != "NXDOMAIN" || nx.Status != "failed" || nx.Zone != "internal" || len(nx.Answers) != 0 {
@@ -365,28 +365,28 @@ func TestTrackerDNS(t *testing.T) {
 type fakeDocker struct{}
 
 func (fakeDocker) ManagedNetworks(context.Context) ([]string, error) {
-	return []string{"aven", "keel-env_test"}, nil
+	return []string{"aven", "aven-env_test"}, nil
 }
 func (fakeDocker) NetworkInfo(_ context.Context, name string) (*node.NetworkInfo, error) {
-	if name != "keel-env_test" {
+	if name != "aven-env_test" {
 		return nil, errors.New("not managed")
 	}
 	return &node.NetworkInfo{Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, Gateways: []netip.Addr{netip.MustParseAddr("172.18.0.1")}}, nil
 }
 func (fakeDocker) ListManaged(context.Context) (map[string]map[string]string, error) {
 	return map[string]map[string]string{
-		"keel-api-1":   {node.LabelEnv: "env_test", node.LabelRole: node.RoleApp, node.LabelService: "svc_api"},
-		"keel-mesh-db": {node.LabelEnv: "env_test", node.LabelRole: node.RoleMeshProxy, labelMeshService: "db"},
-		"keel-proxy":   {node.LabelRole: "proxy"},
-		"keel-other":   {node.LabelEnv: "env_gone", node.LabelRole: node.RoleApp, node.LabelService: "svc_x"},
+		"aven-api-1":   {node.LabelEnv: "env_test", node.LabelRole: node.RoleApp, node.LabelService: "svc_api"},
+		"aven-mesh-db": {node.LabelEnv: "env_test", node.LabelRole: node.RoleMeshProxy, labelMeshService: "db"},
+		"aven-proxy":   {node.LabelRole: "proxy"},
+		"aven-other":   {node.LabelEnv: "env_gone", node.LabelRole: node.RoleApp, node.LabelService: "svc_x"},
 	}, nil
 }
 func (fakeDocker) InspectMany(_ context.Context, names []string) (map[string]*node.ContainerState, error) {
 	all, _ := fakeDocker{}.ListManaged(context.Background())
-	ips := map[string]string{"keel-api-1": "172.18.0.2", "keel-mesh-db": "172.18.0.4", "keel-proxy": "172.18.0.5", "keel-other": "10.9.0.2"}
+	ips := map[string]string{"aven-api-1": "172.18.0.2", "aven-mesh-db": "172.18.0.4", "aven-proxy": "172.18.0.5", "aven-other": "10.9.0.2"}
 	out := map[string]*node.ContainerState{}
 	for _, n := range names {
-		out[n] = &node.ContainerState{Name: n, Running: true, Labels: all[n], IPs: map[string][]string{"keel-env_test": {ips[n]}}}
+		out[n] = &node.ContainerState{Name: n, Running: true, Labels: all[n], IPs: map[string][]string{"aven-env_test": {ips[n]}}}
 	}
 	return out, nil
 }
@@ -423,7 +423,7 @@ func TestCollectorEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c.refresh(ctx)
-	if ep := c.Classify("env_test", netip.MustParseAddr("172.18.0.2")); !ep.IsService() || ep.ServiceID != "svc_api" || ep.Replica != "keel-api-1" {
+	if ep := c.Classify("env_test", netip.MustParseAddr("172.18.0.2")); !ep.IsService() || ep.ServiceID != "svc_api" || ep.Replica != "aven-api-1" {
 		t.Fatalf("classify service: %+v", ep)
 	}
 	for addr, kind := range map[string]string{"172.18.0.4": "mesh", "172.18.0.5": "edge_proxy", "172.18.0.1": "host", "172.18.9.9": "private",

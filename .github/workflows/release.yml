@@ -45,7 +45,6 @@ jobs:
             cp bin/aven-linux-$arch dist/$name/aven
             cp bin/aven-agent-linux-amd64 bin/aven-agent-linux-arm64 dist/$name/lib/
             cp bin/aven-linux-* bin/aven-darwin-* bin/aven-windows-*.exe dist/$name/lib/
-            find dist/$name/lib -type l -delete
             cp deploy/aven-server.service deploy/aven.env.example LICENSE THIRD_PARTY_NOTICES.md README.md dist/$name/
             tar -C dist -czf dist/$name.tar.gz $name
           done

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"log/slog"
 	"time"
 
@@ -18,16 +18,16 @@ func otlpEndpoint() string { return env("OTLP_ENDPOINT", deploy.DefaultOTLPEndpo
 
 // traceRetention은 span 보관 기간이다(AVEN_TRACE_RETENTION, 예: 72h, 기본 7일).
 func traceRetention(log *slog.Logger) time.Duration {
-	if v := compat.Env("TRACE_RETENTION"); v != "" {
+	if v := platform.Env("TRACE_RETENTION"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d
 		}
-		log.Warn(compat.Describe("TRACE_RETENTION")+" is not a duration; using the default", "value", v)
+		log.Warn("AVEN_TRACE_RETENTION is not a duration; using the default", "value", v)
 	}
 	return tracing.DefaultRetention
 }
 
-// getTracingProxyToken은 keel-proxy가 edge span을 보낼 때 쓰는 토큰이다(처음 한 번 만들어 암호화해 둔다).
+// getTracingProxyToken은 aven-proxy가 edge span을 보낼 때 쓰는 토큰이다(처음 한 번 만들어 암호화해 둔다).
 func getTracingProxyToken(st *store.Store) (string, error) {
 	const setting = "tracing_proxy_token"
 	value, err := st.GetSetting(context.Background(), setting)

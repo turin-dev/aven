@@ -124,11 +124,11 @@ func TestUsersSessionsInvitesTokens(t *testing.T) {
 
 	// 토큰: 만료된 토큰은 찾을 수 없고, 사용자를 지우면 토큰·세션·멤버십도 지워진다.
 	exp := time.Now().Add(-time.Second)
-	s.CreateAPIToken(ctx, &APIToken{UserID: carol.ID, Name: "old", Prefix: "keel_o", Scope: ScopeWorkspace, Role: RoleViewer, ExpiresAt: &exp}, "t-old")
+	s.CreateAPIToken(ctx, &APIToken{UserID: carol.ID, Name: "old", Prefix: "aven_o", Scope: ScopeWorkspace, Role: RoleViewer, ExpiresAt: &exp}, "t-old")
 	if _, err := s.GetAPITokenByHash(ctx, "t-old"); err != ErrNotFound {
 		t.Errorf("expired token found: %v", err)
 	}
-	s.CreateAPIToken(ctx, &APIToken{UserID: carol.ID, Name: "ok", Prefix: "keel_k", Scope: ScopeProject, ProjectID: &p.ID, Role: RoleViewer}, "t-ok")
+	s.CreateAPIToken(ctx, &APIToken{UserID: carol.ID, Name: "ok", Prefix: "aven_k", Scope: ScopeProject, ProjectID: &p.ID, Role: RoleViewer}, "t-ok")
 	if tk, err := s.GetAPITokenByHash(ctx, "t-ok"); err != nil || tk.ProjectID == nil || *tk.ProjectID != p.ID {
 		t.Fatalf("token: %+v %v", tk, err)
 	}

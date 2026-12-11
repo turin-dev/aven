@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 )
 
 // 자동 업데이트: aven-agent 바이너리는 aven-server 이미지 안에 함께 들어 있고 /downloads/aven-agent-linux-<arch>로 나간다.
@@ -62,7 +62,7 @@ type selfUpdater struct {
 var errNotServed = errors.New("not served")
 
 func newSelfUpdater(client *http.Client, server string, log *slog.Logger) *selfUpdater {
-	if strings.EqualFold(strings.TrimSpace(compat.Env("AGENT_AUTO_UPDATE")), "off") {
+	if strings.EqualFold(strings.TrimSpace(platform.Env("AGENT_AUTO_UPDATE")), "off") {
 		log.Info("agent auto-update is off (AVEN_AGENT_AUTO_UPDATE=off)")
 		return nil
 	}

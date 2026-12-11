@@ -184,7 +184,7 @@ func (d *Docker) ContainerPIDs(ctx context.Context, names []string) (map[string]
 }
 
 // InstanceListeningPorts는 이 노드에서 도는 인스턴스의 app 컨테이너(replica 전체, 최대 MaxPortScanContainers개)가
-// listen 중인 포트의 합집합이다. keel.managed 라벨이 있는 컨테이너만 본다.
+// listen 중인 포트의 합집합이다. aven.managed 라벨이 있는 컨테이너만 본다.
 func (d *Docker) InstanceListeningPorts(ctx context.Context, instanceID string) (*ListeningPorts, error) {
 	if runtime.GOOS == "windows" {
 		return nil, ErrPortDetectionHostUnsupported

@@ -4,7 +4,7 @@ import { useCallback, useSyncExternalStore } from "react";
 
 /**
  * Railway-style theming: `<html class="dark|light">`, preference stored under
- * localStorage `theme` as system | light | dark. keel defaults to dark (not
+ * localStorage `theme` as system | light | dark. Aven defaults to dark (not
  * system) so nothing changes for users until they pick a theme.
  */
 export type ThemePreference = "system" | "light" | "dark";

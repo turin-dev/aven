@@ -279,6 +279,12 @@ func TestExportEnvironmentTemplateRedaction(t *testing.T) {
 		"DATABASE_URL":    "${{pg.DATABASE_URL}}",
 		"DB_PASSWORD":     "${{pg.POSTGRES_PASSWORD}}",
 		"GREETING":        "hello",
+		"SERVICE":         "${{AVEN_SERVICE_NAME}}",
+		"DB_HOST":         "${{pg.AVEN_PRIVATE_DOMAIN}}",
+		"OLD_SERVICE":     "${{KEEL_SERVICE_NAME}}",
+		"OLD_DB_HOST":     "${{pg.KEEL_PRIVATE_DOMAIN}}",
+		"KEEL_CUSTOM":     "application setting",
+		"CUSTOM_REF":      "${{KEEL_CUSTOM}}",
 		"LEGACY_DSN":      "postgres://u:dsn-pass-789@h:5432/x",
 		"OUTSIDE":         "${{ghost.X}}",
 	}
@@ -327,6 +333,14 @@ func TestExportEnvironmentTemplateRedaction(t *testing.T) {
 	}
 	if _, ok := w.Variables["OUTSIDE"]; ok {
 		t.Error("reference outside the template kept")
+	}
+	if w.Variables["SERVICE"] != "${{AVEN_SERVICE_NAME}}" || w.Variables["DB_HOST"] != "${{pg.AVEN_PRIVATE_DOMAIN}}" || w.Variables["CUSTOM_REF"] != "${{KEEL_CUSTOM}}" {
+		t.Errorf("defined references missing from template: %v", w.Variables)
+	}
+	for _, k := range []string{"OLD_SERVICE", "OLD_DB_HOST"} {
+		if _, ok := w.Variables[k]; ok {
+			t.Errorf("undeclared reference %s kept in template", k)
+		}
 	}
 	if len(w.Domains) != 1 || !w.Domains[0].Generate || *w.Domains[0].TargetPort != 8080 {
 		t.Errorf("web domains (custom must be dropped): %+v", w.Domains)

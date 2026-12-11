@@ -90,10 +90,6 @@ export declare function bucket(name?: string, cfg?: ServiceConfig): Service;
 export declare function functionService(name: string, cfg?: ServiceConfig): Service;
 export declare function group(name: string, resources: Resource[]): Group;
 export declare function project(name: string, opts?: { resources?: Resource[] }): ProjectDefinition;
-/** @deprecated Use AvenContext. */
-export type KeelContext = AvenContext;
 export declare function defineAven(
   fn: (ctx: AvenContext) => ProjectDefinition | Promise<ProjectDefinition>,
 ): (ctx: AvenContext) => ProjectDefinition | Promise<ProjectDefinition>;
-/** @deprecated Use defineAven. */
-export declare const defineKeel: typeof defineAven;

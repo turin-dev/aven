@@ -50,7 +50,7 @@ import { BrandIcon } from "../ServiceIcon";
 import { Button, ErrorBox, Menu, MenuItem, Spinner, cx, useConfirm } from "../ui";
 import { openAvenAgent } from "../AgentPanel";
 import { t, tr } from "@/lib/i18n";
-import { readStorage, writeStorage } from "@/lib/legacyStorage";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 
 /* ── Stepper ─────────────────────────────────────────────────────────── */
@@ -921,21 +921,16 @@ const INFO_LINK =
   "cursor-pointer text-nowrap text-sm hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pink-500 focus-visible:ring-0";
 
 const HIDE_SKIPPED_KEY = "aven.deployments.hideSkipped";
-const LEGACY_HIDE_SKIPPED_KEY = "keel.deployments.hideSkipped";
 const HISTORY_PAGE = 20;
 
 function useHideSkipped() {
   const [hide, setHide] = useState(false);
   useEffect(() => {
-    try {
-      setHide(readStorage(HIDE_SKIPPED_KEY, LEGACY_HIDE_SKIPPED_KEY) === "1");
-    } catch {}
+    setHide(readStorage(HIDE_SKIPPED_KEY) === "1");
   }, []);
   const toggle = () =>
     setHide((v) => {
-      try {
-        writeStorage(HIDE_SKIPPED_KEY, v ? "0" : "1");
-      } catch {}
+      writeStorage(HIDE_SKIPPED_KEY, v ? "0" : "1");
       return !v;
     });
   return [hide, toggle] as const;

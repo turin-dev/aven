@@ -90,9 +90,9 @@ func (d *execDocker) Exec(_ context.Context, _ string, cmd []string, _, _ int) (
 
 func newExecLoop() (*execDocker, *loopHub) {
 	d := &execDocker{states: map[string]*node.ContainerState{
-		"keel-web-a":   {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp}},
-		"keel-tcp-a":   {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy}},
-		"keel-other-a": {Labels: map[string]string{node.LabelRole: node.RoleApp}},
+		"aven-web-a":   {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp}},
+		"aven-tcp-a":   {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy}},
+		"aven-other-a": {Labels: map[string]string{node.LabelRole: node.RoleApp}},
 	}}
 	return d, &loopHub{h: &agent.Handler{Docker: d}}
 }
@@ -118,7 +118,7 @@ func TestRemoteExecRoundTrip(t *testing.T) {
 	d, hub := newExecLoop()
 	m := &Manager{Agents: hub}
 	ctx := context.Background()
-	sess, err := m.Exec(ctx, "nod_remote", "keel-web-a", []string{"sh", "-lc", "exec sh"}, 0, 0)
+	sess, err := m.Exec(ctx, "nod_remote", "aven-web-a", []string{"sh", "-lc", "exec sh"}, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestRemoteExecRejectsNonWorkloads(t *testing.T) {
 	m := &Manager{Agents: hub}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for _, name := range []string{"keel-tcp-a", "keel-other-a", "keel-missing", "dokploy-traefik"} {
+	for _, name := range []string{"aven-tcp-a", "aven-other-a", "aven-missing", "dokploy-traefik"} {
 		sess, err := m.Exec(ctx, "nod_remote", name, []string{"sh"}, 80, 24)
 		if err != nil {
 			t.Fatal(err)
@@ -166,11 +166,11 @@ func TestRemoteExecRejectsNonWorkloads(t *testing.T) {
 		}
 	}
 	// 명령 검사
-	b, _ := json.Marshal(agentprotocol.ExecStartRequest{Session: strings.Repeat("a", 24), Name: "keel-web-a", Cmd: []string{"a\x00"}})
+	b, _ := json.Marshal(agentprotocol.ExecStartRequest{Session: strings.Repeat("a", 24), Name: "aven-web-a", Cmd: []string{"a\x00"}})
 	if _, err := hub.h.Handle(ctx, agentprotocol.OpExecStart, b, func(any) {}); err == nil {
 		t.Error("NUL in cmd accepted")
 	}
-	b, _ = json.Marshal(agentprotocol.ExecStartRequest{Session: "bad", Name: "keel-web-a", Cmd: []string{"sh"}})
+	b, _ = json.Marshal(agentprotocol.ExecStartRequest{Session: "bad", Name: "aven-web-a", Cmd: []string{"sh"}})
 	if _, err := hub.h.Handle(ctx, agentprotocol.OpExecStart, b, func(any) {}); err == nil {
 		t.Error("bad session id accepted")
 	}
@@ -179,7 +179,7 @@ func TestRemoteExecRejectsNonWorkloads(t *testing.T) {
 		t.Error("input to unknown session accepted")
 	}
 	// 알 수 없는 필드 거부(strict)
-	if _, err := hub.h.Handle(ctx, agentprotocol.OpExecStart, []byte(`{"session":"`+strings.Repeat("a", 24)+`","name":"keel-web-a","cmd":["sh"],"privileged":true}`), func(any) {}); err == nil {
+	if _, err := hub.h.Handle(ctx, agentprotocol.OpExecStart, []byte(`{"session":"`+strings.Repeat("a", 24)+`","name":"aven-web-a","cmd":["sh"],"privileged":true}`), func(any) {}); err == nil {
 		t.Error("unknown field accepted")
 	}
 }
@@ -190,7 +190,7 @@ func TestRemoteExecSessionLimit(t *testing.T) {
 	ctx := context.Background()
 	var open []node.ExecSession
 	for i := 0; i < agent.MaxExecSessions; i++ {
-		s, err := m.Exec(ctx, "nod_remote", "keel-web-a", []string{"sh"}, 80, 24)
+		s, err := m.Exec(ctx, "nod_remote", "aven-web-a", []string{"sh"}, 80, 24)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +198,7 @@ func TestRemoteExecSessionLimit(t *testing.T) {
 		readUntil(t, s, "ping") // 세션이 실제로 열렸는지 확인
 		open = append(open, s)
 	}
-	extra, _ := m.Exec(ctx, "nod_remote", "keel-web-a", []string{"sh"}, 80, 24)
+	extra, _ := m.Exec(ctx, "nod_remote", "aven-web-a", []string{"sh"}, 80, 24)
 	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if _, err := extra.Wait(wctx); err == nil || !strings.Contains(err.Error(), "too many") {

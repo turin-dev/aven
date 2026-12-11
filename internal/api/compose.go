@@ -188,7 +188,7 @@ func (s *Server) loadCompose(ctx context.Context, p *store.Project, env *store.E
 		if !branchRe.MatchString(branch) || strings.HasPrefix(branch, "-") {
 			return nil, failf(400, "invalid branch")
 		}
-		dir, err := os.MkdirTemp("", "keel-compose-")
+		dir, err := os.MkdirTemp("", "aven-compose-")
 		if err != nil {
 			return nil, failf(500, "internal error")
 		}
@@ -219,7 +219,7 @@ func (s *Server) loadCompose(ctx context.Context, p *store.Project, env *store.E
 			file = filepath.Join(root, clean)
 			rel = strings.TrimPrefix(clean, "/")
 		}
-		if !fileInRoot(root, file) { // 저장소 밖을 가리키는 symlink(예: /etc/keel/aven.env)는 읽지 않는다
+		if !fileInRoot(root, file) { // 저장소 밖을 가리키는 symlink(예: /etc/aven/aven.env)는 읽지 않는다
 			l.cleanup()
 			return nil, failf(400, "cannot read %s in the repository", rel)
 		}

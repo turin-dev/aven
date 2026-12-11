@@ -95,7 +95,7 @@ func TestCronRunLogIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: f.in.ID, Container: "keel-cron-web-test"}
+	run := &store.CronRun{ID: store.NewID("run"), DeploymentID: d.ID, InstanceID: f.in.ID, Container: "aven-cron-web-test"}
 	if err := f.st.CreateCronRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}

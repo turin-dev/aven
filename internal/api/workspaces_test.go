@@ -110,7 +110,7 @@ func TestWorkspaceIsolation(t *testing.T) {
 	if got := decodeBody[[]store.Project](t, req(h, "GET", "/api/projects?workspace="+ap.ID, "", aliceC)); len(got) != 1 || got[0].ID != alicePrj.ID {
 		t.Fatalf("workspace filter: %+v", got)
 	}
-	// KEEL_API_TOKEN(운영 자동화)은 전부 본다.
+	// AVEN_API_TOKEN(운영 자동화)은 전부 본다.
 	if w := req(h, "GET", "/api/projects/"+alicePrj.ID, "", withBearer("legacy-token")); w.Code != 200 {
 		t.Fatalf("env token: %d", w.Code)
 	}
@@ -247,7 +247,7 @@ func TestProjectGitHubAccount(t *testing.T) {
 	}
 }
 
-// KEEL_SUPERADMINS grants instance owner authority, and an instance owner is never blocked:
+// AVEN_SUPERADMINS grants instance owner authority, and an instance owner is never blocked:
 // owner of every workspace and admin of every project. Plain instance admins are not.
 func TestSuperAdminRespectsWorkspaceMembership(t *testing.T) {
 	f, h := authServer(t)

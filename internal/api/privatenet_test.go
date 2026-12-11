@@ -23,13 +23,13 @@ func TestPrivateDNSNameAPI(t *testing.T) {
 	}
 
 	// 사용 가능 확인: 자기 이름·빈 값은 언제나 된다. 다른 서비스 이름, 예약 이름, 형식이 틀린 이름은 안 된다.
-	for _, name := range []string{"", "web", "frontend", "WEB-2"} {
+	for _, name := range []string{"", "web", "frontend", "WEB-2", "keel", "keel-proxy"} {
 		if ok, reason := avail(name); !ok {
 			t.Errorf("%q: unavailable (%s)", name, reason)
 		}
 	}
 	for name, want := range map[string]string{
-		"db": "서비스", "other": "서비스", "shared": "예약", "localhost": "예약", "keel-proxy": "aven", "sbx-abc": "sbx-",
+		"db": "서비스", "other": "서비스", "shared": "예약", "localhost": "예약", "aven": "예약", "aven-proxy": "aven", "sbx-abc": "sbx-",
 		"a_b": "소문자", "-x": "소문자", strings.Repeat("a", 41): "40자",
 	} {
 		ok, reason := avail(name)
@@ -54,8 +54,8 @@ func TestPrivateDNSNameAPI(t *testing.T) {
 		t.Errorf("private_dns_name not pending: %v", pc)
 	}
 	name, fqdn, aliases := privateDNS(in, f.web, f.prod)
-	if name != "frontend" || fqdn != "frontend."+f.prod.Name+".keel.internal" ||
-		!slices.Equal(aliases, []string{"web", "web." + f.prod.Name + ".keel.internal", "web." + f.prod.Name + ".aven.internal", "frontend", "frontend." + f.prod.Name + ".keel.internal", "frontend." + f.prod.Name + ".aven.internal"}) {
+	if name != "frontend" || fqdn != "frontend."+f.prod.Name+".aven.internal" ||
+		!slices.Equal(aliases, []string{"web", "web." + f.prod.Name + ".aven.internal", "frontend", fqdn}) {
 		t.Fatalf("privateDNS: %s %s %v", name, fqdn, aliases)
 	}
 
@@ -89,6 +89,9 @@ func TestPrivateDNSNameAPI(t *testing.T) {
 	dbIn, _ := f.st.GetInstanceFor(f.ctx, f.db.ID, f.prod.ID)
 	if _, _, err := f.srv.iacSettings(f.ctx, f.db, dbIn, map[string]json.RawMessage{"private_dns_name": json.RawMessage(`"web"`)}); err == nil {
 		t.Fatal("IaC accepted another service's name")
+	}
+	if _, _, err := f.srv.iacSettings(f.ctx, f.db, dbIn, map[string]json.RawMessage{"private_dns_name": json.RawMessage(`"aven-proxy"`)}); err == nil {
+		t.Fatal("IaC accepted a reserved Aven name")
 	}
 	next, _, err := f.srv.iacSettings(f.ctx, f.db, dbIn, map[string]json.RawMessage{"private_dns_name": json.RawMessage(`"pg"`)})
 	if err != nil || next.PrivateDNSName != "pg" {

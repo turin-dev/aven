@@ -12,7 +12,6 @@ import { rememberSelection } from "@/lib/workspaceSelection";
 import { Avatar, AvenMark, Menu, MenuItem, cx } from "@/components/ui";
 import { NewWorkspaceDialog } from "@/components/Shell";
 import { t, tr } from "@/lib/i18n";
-import { writeStorage } from "@/lib/legacyStorage";
 
 const DIVIDER = "border-t border-black/[0.08] dark:border-white/[0.08]";
 const ITEM = "flex items-center gap-3 px-3 py-2 h-9 rounded-lg text-sm overflow-hidden whitespace-nowrap";

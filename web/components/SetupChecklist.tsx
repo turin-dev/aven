@@ -12,7 +12,7 @@ import { GitHubOnboarding } from "./GitHubOnboarding";
 import { SelfServiceSetupAction } from "./SelfService";
 import { Button, Card, CenterSpinner, CopyButton, CopyField, Dialog, ErrorBox, Toggle, cx } from "./ui";
 import { t, tr } from "@/lib/i18n";
-import { readSession, writeSession } from "@/lib/legacyStorage";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 // 초기 설정 체크리스트(서버 owner 전용, GET /api/owner/setup). 완료 여부는 서버가 계산하고 문구는 여기서 id로 고른다.
 
@@ -250,7 +250,6 @@ export function SetupChecklist() {
 /* ── 첫 로그인 안내 ─────────────────────────────────────────────────── */
 
 const laterKey = "aven.setup-onboarding.later";
-const legacyLaterKey = "keel.setup-onboarding.later";
 
 /**
  * 서버 owner가 로그인했을 때 필수 초기 설정이 남아 있으면 한 번 안내한다. "나중에"는 이 브라우저 세션 동안만,
@@ -262,22 +261,12 @@ export function FirstRunOnboarding({ me }: { me: Me | undefined }) {
   const eligible = !!me && me.auth === "session" && me.instance_owner === true && !me.mfa_setup_required && !me.view_as;
   const query = useSetupStatus(eligible);
   const dismiss = useDismiss();
-  const [later, setLater] = useState(() => {
-    try {
-      return readSession(laterKey, legacyLaterKey) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [later, setLater] = useState(() => readStorage(laterKey, "sessionStorage") === "1");
   const s = query.data;
   const open = eligible && !!s && !s.complete && !s.dismissed && !later && !pathname.startsWith("/admin") && !pathname.startsWith("/account");
   if (eligible && (query.isPending || open)) {
     const close = () => {
-      try {
-        writeSession(laterKey, "1");
-      } catch {
-        /* ignore */
-      }
+      writeStorage(laterKey, "1", "sessionStorage");
       setLater(true);
     };
     if (!s) return null;

@@ -10,7 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/secret"
 	"log/slog"
 	"net"
@@ -48,11 +48,11 @@ import (
 
 var version = "dev"
 
-// env reads AVEN_<suffix>, then KEEL_<suffix>. The old name logs one deprecation warning.
-func env(suffix, def string) string { return compat.EnvDefault(suffix, def) }
+// env reads AVEN_<suffix> with a default.
+func env(suffix, def string) string { return platform.EnvDefault(suffix, def) }
 
 func envInt(suffix string, def int) int {
-	if v := compat.Env(suffix); v != "" {
+	if v := platform.Env(suffix); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
 		}
@@ -81,10 +81,10 @@ func main() {
 		defaultListen = "127.0.0.1:7070"
 	}
 	listen := flag.String("listen", env("LISTEN", defaultListen), "API/UI listen address")
-	dataDir := flag.String("data", env("DATA", compat.DefaultDataDir()), "data directory (AVEN_DATA)")
+	dataDir := flag.String("data", env("DATA", platform.DefaultDataDir()), "data directory (AVEN_DATA)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: aven-server [-listen addr] [-data dir]\n       aven-server selfhost ...\n\nConfiguration comes from AVEN_* environment variables (KEEL_* still work; see deploy/aven.env.example).\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: aven-server [-listen addr] [-data dir]\n       aven-server selfhost ...\n\nConfiguration comes from AVEN_* environment variables (see deploy/aven.env.example).\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -94,7 +94,7 @@ func main() {
 	}
 
 	logLevel := slog.LevelInfo
-	if compat.Env("DEBUG") != "" {
+	if platform.Env("DEBUG") != "" {
 		logLevel = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(logOutput, &slog.HandlerOptions{Level: logLevel}))
@@ -129,8 +129,8 @@ var (
 
 // checkEnv validates settings that would otherwise fail late (after Docker and the proxy were touched).
 func checkEnv(listen string) error {
-	if len(compat.Env("ADMIN_PASSWORD")) < 8 {
-		return errors.New(compat.Describe("ADMIN_PASSWORD") + " must be set to at least 8 characters (see deploy/aven.env.example)")
+	if len(platform.Env("ADMIN_PASSWORD")) < 8 {
+		return errors.New("AVEN_ADMIN_PASSWORD must be set to at least 8 characters (see deploy/aven.env.example)")
 	}
 	if strings.TrimSpace(listen) == "" {
 		return errors.New("the listen address is empty (set -listen or AVEN_LISTEN, e.g. [::1]:7070)")
@@ -138,17 +138,17 @@ func checkEnv(listen string) error {
 	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return fmt.Errorf("listen address %q: %v (set -listen or AVEN_LISTEN, e.g. [::1]:7070)", listen, err)
 	}
-	if (compat.Env("TLS_CERT") == "") != (compat.Env("TLS_KEY") == "") {
-		return errors.New(compat.Describe("TLS_CERT") + " and " + compat.Describe("TLS_KEY") + " must be set together")
+	if (platform.Env("TLS_CERT") == "") != (platform.Env("TLS_KEY") == "") {
+		return errors.New("AVEN_TLS_CERT and AVEN_TLS_KEY must be set together")
 	}
-	if _, err := parsePrefixes(compat.Env("TRUSTED_PROXIES")); err != nil {
-		return fmt.Errorf("%s: %w", compat.Describe("TRUSTED_PROXIES"), err)
+	if _, err := parsePrefixes(platform.Env("TRUSTED_PROXIES")); err != nil {
+		return fmt.Errorf("AVEN_TRUSTED_PROXIES: %w", err)
 	}
 	if _, err := sessionMaxAge(); err != nil {
-		return fmt.Errorf("%s: %w", compat.Describe("SESSION_MAX_AGE"), err)
+		return fmt.Errorf("AVEN_SESSION_MAX_AGE: %w", err)
 	}
 	if _, err := tcpAllowDefault(); err != nil {
-		return fmt.Errorf("%s: %w", compat.Describe("TCP_PORT_ALLOW_CIDRS"), err)
+		return fmt.Errorf("AVEN_TCP_PORT_ALLOW_CIDRS: %w", err)
 	}
 	return nil
 }
@@ -156,7 +156,7 @@ func checkEnv(listen string) error {
 // sessionMaxAge is AVEN_SESSION_MAX_AGE: the absolute lifetime of a login session, as a Go duration
 // ("2160h") or a number of days ("90d"); "off" removes the cap. Unset uses api.DefaultSessionMaxAge.
 func sessionMaxAge() (time.Duration, error) {
-	v := strings.TrimSpace(compat.Env("SESSION_MAX_AGE"))
+	v := strings.TrimSpace(platform.Env("SESSION_MAX_AGE"))
 	switch {
 	case v == "":
 		return 0, nil
@@ -180,7 +180,7 @@ func sessionMaxAge() (time.Duration, error) {
 // tcpAllowDefault is AVEN_TCP_PORT_ALLOW_CIDRS: the client allowlist of TCP proxies without their own
 // (IPv4 addresses or CIDRs separated by commas or spaces).
 func tcpAllowDefault() ([]string, error) {
-	return node.NormalizeTCPAllowCIDRs(strings.FieldsFunc(compat.Env("TCP_PORT_ALLOW_CIDRS"), func(r rune) bool {
+	return node.NormalizeTCPAllowCIDRs(strings.FieldsFunc(platform.Env("TCP_PORT_ALLOW_CIDRS"), func(r rune) bool {
 		return r == ',' || r == ' ' || r == '\t' || r == '\n'
 	}))
 }
@@ -195,11 +195,11 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	if err := checkEnv(listen); err != nil {
 		return err
 	}
-	password := compat.Env("ADMIN_PASSWORD")
+	password := platform.Env("ADMIN_PASSWORD")
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return fmt.Errorf("data directory %s: %w (set -data or AVEN_DATA)", dataDir, err)
 	}
-	dbPath := compat.DBPath(dataDir)
+	dbPath := platform.DBPath(dataDir)
 	st, err := store.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open database %s: %w", dbPath, err)
@@ -258,7 +258,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		return fmt.Errorf("tracing token: %w", err)
 	}
 
-	docker := &node.Docker{Bin: compat.Env("DOCKER_BIN"), DisableIPv6: runtime.GOOS == "windows"}
+	docker := &node.Docker{Bin: platform.Env("DOCKER_BIN"), DisableIPv6: runtime.GOOS == "windows"}
 	if err := docker.Ping(ctx); err != nil {
 		return fmt.Errorf("docker is not reachable: %w (is the Docker daemon running, and may this user use its socket?)", err)
 	}
@@ -268,34 +268,33 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	caddy := proxy.New(proxy.Config{
 		HTTPPort:  envInt("HTTP_PORT", 80),
 		HTTPSPort: envInt("HTTPS_PORT", 443),
-		BindIP:    compat.Env("PROXY_BIND"),
+		BindIP:    platform.Env("PROXY_BIND"),
 		TLS:       proxy.TLSMode(env("TLS", "auto")),
-		ACMEEmail: compat.Env("ACME_EMAIL"),
+		ACMEEmail: platform.Env("ACME_EMAIL"),
 		// 사설 주소(Tailscale)를 Host로 한 :80/metrics에 Caddy 지표를 낸다(Prometheus가 Traefik 때와 같은 대상으로 수집).
-		MetricsHosts:    proxy.ParseList(compat.Env("PRIVATE_ADDRESS")),
+		MetricsHosts:    proxy.ParseList(platform.Env("PRIVATE_ADDRESS")),
 		DockerExecAdmin: runtime.GOOS == "windows",
 		WakeAddr:        wakeAddr,
 		WakeSecret:      wakeSecret,
-		DockerBin:       compat.Env("DOCKER_BIN"),
+		DockerBin:       platform.Env("DOCKER_BIN"),
 
 		OTLPEndpoint: otlpEndpoint(), TraceToken: proxyTraceToken,
 	})
-	if err := caddy.EnsureRunning(ctx, docker.ActiveBridge(ctx)); err != nil {
+	if err := caddy.EnsureRunning(ctx, node.NetworkName); err != nil {
 		return fmt.Errorf("start the proxy: %w (ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free)", err)
 	}
-	// aven 밖의 upstream(다른 compose의 컨테이너 등): 허용 목록과 keel-proxy가 붙을 네트워크.
-	externalUps := proxy.ParseList(compat.Env("EXTERNAL_UPSTREAMS"))
+	// aven 밖의 upstream(다른 compose의 컨테이너 등): 허용 목록과 aven-proxy가 붙을 네트워크.
+	externalUps := proxy.ParseList(platform.Env("EXTERNAL_UPSTREAMS"))
 	for _, u := range externalUps {
 		if !proxy.ValidExternalUpstream(u) {
-			return fmt.Errorf("%s: %q is not a container-name or private-IP host:port", compat.Describe("EXTERNAL_UPSTREAMS"), u)
+			return fmt.Errorf("AVEN_EXTERNAL_UPSTREAMS: %q is not a container-name or private-IP host:port", u)
 		}
 	}
-	proxyName := caddy.Resolve(ctx).Container
-	for _, n := range proxy.ParseList(compat.Env("PROXY_NETWORKS")) {
+	for _, n := range proxy.ParseList(platform.Env("PROXY_NETWORKS")) {
 		if err := caddy.Connect(ctx, n); err != nil {
-			log.Warn("proxy could not join network", "proxy", proxyName, "network", n, "err", err)
+			log.Warn("proxy could not join network", "proxy", proxy.ContainerName, "network", n, "err", err)
 		} else {
-			log.Info("proxy joined network", "proxy", proxyName, "network", n)
+			log.Info("proxy joined network", "proxy", proxy.ContainerName, "network", n)
 		}
 	}
 	if runtime.GOOS == "windows" {
@@ -314,11 +313,11 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	if err != nil {
 		return err
 	}
-	notifier := &notify.Notifier{Store: st, Log: log, Mailer: mailer, PublicURL: compat.Env("PUBLIC_URL"),
-		Guard: &notify.Guard{AllowPrivate: compat.Env("NOTIFY_ALLOW_PRIVATE") == "1"}}
+	notifier := &notify.Notifier{Store: st, Log: log, Mailer: mailer, PublicURL: platform.Env("PUBLIC_URL"),
+		Guard: &notify.Guard{AllowPrivate: platform.Env("NOTIFY_ALLOW_PRIVATE") == "1"}}
 	bus.Notifier = notifier
 	ipv4, ipv6 := publicIPs()
-	railpackBin := compat.Env("RAILPACK_BIN")
+	railpackBin := platform.Env("RAILPACK_BIN")
 	if railpackBin == "" {
 		railpackBin = findRailpack()
 	}
@@ -328,15 +327,15 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	}
 	cfg := deploy.Config{
 		DataDir:            dataDir,
-		BaseDomain:         strings.TrimPrefix(strings.ToLower(compat.Env("BASE_DOMAIN")), "."),
+		BaseDomain:         strings.TrimPrefix(strings.ToLower(platform.Env("BASE_DOMAIN")), "."),
 		PublicIPv4:         env("PUBLIC_IPV4", ipv4),
 		PublicIPv6:         env("PUBLIC_IPV6", ipv6),
-		TCPProxyDomain:     compat.Env("TCP_PROXY_DOMAIN"),
+		TCPProxyDomain:     platform.Env("TCP_PROXY_DOMAIN"),
 		NodeHostname:       nodeHostname(),
-		ProxyBind:          compat.Env("PROXY_BIND"),
-		GitHubToken:        compat.Env("GITHUB_TOKEN"),
-		GitHubClientID:     compat.Env("GITHUB_CLIENT_ID"),
-		GitHubClientSecret: compat.Env("GITHUB_CLIENT_SECRET"),
+		ProxyBind:          platform.Env("PROXY_BIND"),
+		GitHubToken:        platform.Env("GITHUB_TOKEN"),
+		GitHubClientID:     platform.Env("GITHUB_CLIENT_ID"),
+		GitHubClientSecret: platform.Env("GITHUB_CLIENT_SECRET"),
 		ExternalUpstreams:  externalUps,
 		SelfHost:           selfHost,
 		Railpack:           railpackBin,
@@ -344,45 +343,41 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		TCPPortMin:         envInt("TCP_PORT_MIN", 20000),
 		TCPPortMax:         envInt("TCP_PORT_MAX", 29999),
 		TCPAllowDefault:    tcpAllowDefaultOrNil(),
-		PrivateAddress:     strings.TrimSpace(compat.Env("PRIVATE_ADDRESS")),
+		PrivateAddress:     strings.TrimSpace(platform.Env("PRIVATE_ADDRESS")),
 		Mesh:               env("MESH", "auto"),
 		MeshPort:           envInt("MESH_PORT", 7443),
 		WakeAddr:           wakeAddr,
 		WakeSecret:         wakeSecret,
 		OTLPEndpoint:       otlpEndpoint(),
-		IPv6Iface:          strings.TrimSpace(compat.Env("IPV6_IFACE")),
-		SelfServiceID:      strings.TrimSpace(compat.Env("SELF_SERVICE")),
-		SelfEnvFile:        env("SELF_ENV_FILE", compat.DefaultEnvFile()),
-		CloudflareAPI:      strings.TrimSpace(compat.Env("CLOUDFLARE_API_URL")),
+		IPv6Iface:          strings.TrimSpace(platform.Env("IPV6_IFACE")),
+		SelfServiceID:      strings.TrimSpace(platform.Env("SELF_SERVICE")),
+		SelfEnvFile:        env("SELF_ENV_FILE", platform.DefaultEnvFile()),
+		CloudflareAPI:      strings.TrimSpace(platform.Env("CLOUDFLARE_API_URL")),
 	}
 	if runtime.GOOS == "windows" {
 		cfg.Mesh = "off"
 	}
 	// 도메인별 공개 IPv6: AVEN_IPV6_POOL(CIDR, /64~/120)이 있으면 로컬 노드 풀로 쓴다(PATCH /api/nodes/node_local 값보다 우선).
-	if v := strings.TrimSpace(compat.Env("IPV6_POOL")); v != "" {
+	if v := strings.TrimSpace(platform.Env("IPV6_POOL")); v != "" {
 		if _, err := node.ParseIPv6Pool(v); err != nil {
-			log.Warn(compat.Describe("IPV6_POOL")+" ignored", "err", err)
+			log.Warn("AVEN_IPV6_POOL ignored", "err", err)
 		} else {
 			cfg.IPv6Pool = v
 		}
 	}
 	// aven-server 자신의 공개 호스트: Windows는 비밀 헤더를 검사하는 전용 TCP listener, Linux는 Caddy 공유 볼륨의 unix socket으로 받는다.
+	var selfListenPath string
 	if selfHost != "" {
 		cfg.SelfHeaders = map[string]string{api.GatewayHeader: selfSecret}
 		if runtime.GOOS == "windows" {
 			cfg.SelfUpstream = proxy.NativeSelfAddr
 		} else {
-			names := caddy.Resolve(ctx)
-			mp, err := docker.VolumeMountpoint(ctx, names.WakeVolume)
+			mp, err := docker.VolumeMountpoint(ctx, proxy.WakeVolume)
 			if err != nil {
 				return fmt.Errorf("self route: %w", err)
 			}
-			sockName := selfSocket
-			if names.Legacy {
-				sockName = legacySelfSocket
-			}
-			cfg.SelfUpstream = "unix/" + names.WakeDir + "/" + sockName
-			selfListenPath = filepath.Join(mp, sockName)
+			cfg.SelfUpstream = "unix/" + proxy.WakeDir + "/" + selfSocket
+			selfListenPath = filepath.Join(mp, selfSocket)
 		}
 	}
 	// agent 인증용 내부 CA(키는 AVEN_DATA/agent-ca.key, 0600). 노드 간 mesh도 이 CA의 노드 인증서로 mTLS를 한다.
@@ -399,7 +394,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	// GitHub commit status: GitHub 토큰(대시보드 연결 또는 AVEN_GITHUB_TOKEN)이 있으면 github.com 저장소의 커밋에 배포 상태를 올린다
 	// (비동기, 실패해도 배포와 무관). 토큰은 요청마다 다시 읽는다.
 	poster := &ghstatus.Poster{Store: st, TokenFunc: mgr.DeploymentGitHubToken, APIBase: env("GITHUB_API_URL", ghstatus.DefaultAPIBase),
-		PublicURL: compat.Env("PUBLIC_URL"), Log: log}
+		PublicURL: platform.Env("PUBLIC_URL"), Log: log}
 	mgr.StatusHook = poster.Hook
 	// 원격 노드가 (다시) 연결되면 그 노드의 reconcile과 라우트 동기화를 바로 이어서 한다.
 	hub.OnRequest = mgr.HandleAgentRequest
@@ -435,8 +430,8 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	goLoop(&bg, ctx, log, "watch-crashes", func() { mgr.WatchCrashes(ctx) })
 	goLoop(&bg, ctx, log, "cron", func() { mgr.CronLoop(ctx) })
 	goLoop(&bg, ctx, log, "image-updates", func() { mgr.ImageUpdateLoop(ctx) })
-	// wake handler: keel-proxy와 같이 쓰는 볼륨의 unix socket에서만 listen한다(외부에 열지 않음).
-	if wl, err := listenWake(ctx, docker, caddy); err != nil {
+	// wake handler: aven-proxy와 같이 쓰는 볼륨의 unix socket에서만 listen한다(외부에 열지 않음).
+	if wl, err := listenWake(ctx, docker); err != nil {
 		log.Warn("wake handler disabled (sleeping services cannot wake)", "err", err)
 	} else {
 		mgr.Cfg.WakeAddr = proxy.WakeDial
@@ -499,20 +494,20 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	hostname, _ := os.Hostname()
 	traceReceiver := &tracing.Receiver{Store: st, ProxyToken: proxyTraceToken, Log: log}
 	srv := &api.Server{
-		Store: st, Agents: hub, Deploy: mgr, Events: bus, Metrics: collector, AdminPassword: password, APIToken: compat.Env("API_TOKEN"),
-		AllowFileRepo: compat.Env("ALLOW_FILE_REPO") != "",
-		SessionKey:    key, SecureCookie: compat.Env("INSECURE_COOKIE") == "",
+		Store: st, Agents: hub, Deploy: mgr, Events: bus, Metrics: collector, AdminPassword: password, APIToken: platform.Env("API_TOKEN"),
+		AllowFileRepo: platform.Env("ALLOW_FILE_REPO") != "",
+		SessionKey:    key, SecureCookie: platform.Env("INSECURE_COOKIE") == "",
 		SessionMaxAge: mustSessionMaxAge(),
 		Web:           webui.FS(), Version: version, NodeName: hostname, Log: log,
-		GitHubSecret: compat.Env("GITHUB_WEBHOOK_SECRET"), GitHubAPIBase: env("GITHUB_API_URL", "https://api.github.com"),
-		GitHubClientID: compat.Env("GITHUB_CLIENT_ID"), GitHubClientSecret: compat.Env("GITHUB_CLIENT_SECRET"), PublicURL: compat.Env("PUBLIC_URL"),
-		AgentBinDir:        compat.Env("AGENT_BIN_DIR"),
+		GitHubSecret: platform.Env("GITHUB_WEBHOOK_SECRET"), GitHubAPIBase: env("GITHUB_API_URL", "https://api.github.com"),
+		GitHubClientID: platform.Env("GITHUB_CLIENT_ID"), GitHubClientSecret: platform.Env("GITHUB_CLIENT_SECRET"), PublicURL: platform.Env("PUBLIC_URL"),
+		AgentBinDir:        platform.Env("AGENT_BIN_DIR"),
 		DisableSelfService: runtime.GOOS == "windows",
 		Notifier:           notifier, Pricing: pricing,
 		Traces: traceReceiver,
 	}
 	goLoop(&bg, ctx, log, "trace-retention", func() { tracing.RetentionLoop(ctx, st, traceRetention(log), log) })
-	trusted, _ := parsePrefixes(compat.Env("TRUSTED_PROXIES")) // checked by checkEnv
+	trusted, _ := parsePrefixes(platform.Env("TRUSTED_PROXIES")) // checked by checkEnv
 	srv.TrustedProxies = trusted
 	goLoop(&bg, ctx, log, "ha", func() { srv.RunHA(ctx) }) // 데이터베이스 HA 클러스터 감시와 자동 failover(10초마다)
 	// 공개 도메인 상태 확인(DNS 분류, Cloudflare/터널 감지, 소유 확인, 인증서): 60초마다, 검증된 도메인은 최대 10분까지 간격을 늘린다.
@@ -530,10 +525,10 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	goLoop(&bg, ctx, log, "domain-check", func() { domainChecker.Run(ctx) })
 	// 옛 Bearer 비밀키 agent는 기본 허용(첫 인증서 연결 때 자동 업그레이드).
 	srv.CA = agentCA
-	srv.DisableLegacyAgents = compat.Env("AGENT_LEGACY_BEARER") == "off"
+	srv.DisableLegacyAgents = platform.Env("AGENT_LEGACY_BEARER") == "off"
 	// AVEN_SUPERADMINS=a@x,b@y: 모든 작업 공간에서 owner인 계정(작업 공간 격리를 넘는다).
 	srv.SuperAdmins = map[string]bool{}
-	for _, e := range strings.Split(compat.Env("SUPERADMINS"), ",") {
+	for _, e := range strings.Split(platform.Env("SUPERADMINS"), ",") {
 		if e = store.NormalizeEmail(e); e != "" {
 			srv.SuperAdmins[e] = true
 			log.Info("superadmin", "email", e)
@@ -576,19 +571,19 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	}
 	// AVEN_LISTEN_UNIX: TLS를 끝내는 gateway(reverse proxy)와만 공유하는 unix socket. 이 listener로 온 요청만
 	// X-Forwarded-Proto를 믿는다(TCP listener는 AVEN_TRUSTED_PROXIES 설정을 그대로 따른다).
-	if sock := compat.Env("LISTEN_UNIX"); sock != "" {
+	if sock := platform.Env("LISTEN_UNIX"); sock != "" {
 		ul, err := listenUnix(sock)
 		if err != nil {
-			return fmt.Errorf("%s: %w", compat.Describe("LISTEN_UNIX"), err)
+			return fmt.Errorf("AVEN_LISTEN_UNIX: %w", err)
 		}
-		// AVEN_GATEWAY_SECRET_FILE: gateway(Traefik middleware)가 모든 요청에 붙이는 X-Keel-Gateway 비밀. 맞는 요청만 전달 헤더를 믿는다.
+		// AVEN_GATEWAY_SECRET_FILE: gateway(Traefik middleware)가 모든 요청에 붙이는 X-Aven-Gateway 비밀. 맞는 요청만 전달 헤더를 믿는다.
 		gwSecret := ""
-		if f := compat.Env("GATEWAY_SECRET_FILE"); f != "" {
+		if f := platform.Env("GATEWAY_SECRET_FILE"); f != "" {
 			if gwSecret, err = gatewaySecret(f); err != nil {
-				return fmt.Errorf("%s: %w", compat.Describe("GATEWAY_SECRET_FILE"), err)
+				return fmt.Errorf("AVEN_GATEWAY_SECRET_FILE: %w", err)
 			}
 		} else {
-			log.Warn(compat.Describe("LISTEN_UNIX") + " without " + compat.Describe("GATEWAY_SECRET_FILE") + ": every peer that can reach the socket is trusted for X-Forwarded-* headers")
+			log.Warn("AVEN_LISTEN_UNIX without AVEN_GATEWAY_SECRET_FILE: every peer that can reach the socket is trusted for X-Forwarded-* headers")
 		}
 		us := &http.Server{Handler: api.ViaGateway(gwSecret, handler), ReadHeaderTimeout: 10 * time.Second, BaseContext: baseCtx}
 		servers = append(servers, us)
@@ -625,7 +620,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	}
 	// 원격 agent의 enroll/connect는 TLS가 필요하다. 직접 TLS로 열거나(AVEN_TLS_CERT/AVEN_TLS_KEY),
 	// TLS를 끝내는 reverse proxy 뒤라면 AVEN_TRUSTED_PROXIES로 그 proxy만 믿는다.
-	certFile, keyFile := compat.Env("TLS_CERT"), compat.Env("TLS_KEY")
+	certFile, keyFile := platform.Env("TLS_CERT"), platform.Env("TLS_KEY")
 	if certFile != "" {
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
@@ -782,28 +777,22 @@ func nodeHostname() string {
 	return ""
 }
 
-// listenUnix는 gateway용 unix socket을 만든다(root 전용 0600; 이전 실행의 socket 파일은 지운다).
 // selfSocket은 aven-proxy와 공유하는 볼륨 안에서 aven-server가 자기 공개 호스트 요청을 받는 socket이다.
-// 예전 keel-proxy 레이아웃에서는 legacySelfSocket을 그대로 쓴다.
 const selfSocket = "aven-server.sock"
-const legacySelfSocket = "keel-server.sock"
 
-// selfListenPath는 selfSocket의 호스트 경로다(자기 라우트를 쓸 때만).
-var selfListenPath string
-
-// selfRoute는 AVEN_PUBLIC_URL의 호스트와 keel-proxy가 붙일 비밀을 정한다. AVEN_SELF_ROUTE=off이거나 https URL이 아니면 쓰지 않는다.
+// selfRoute는 AVEN_PUBLIC_URL의 호스트와 aven-proxy가 붙일 비밀을 정한다. AVEN_SELF_ROUTE=off이거나 https URL이 아니면 쓰지 않는다.
 // 비밀은 AVEN_GATEWAY_SECRET_FILE이 있으면 그것, 없으면 실행마다 새로 만든다(proxy 설정은 시작할 때 다시 넣는다).
 func selfRoute() (host, secret string, err error) {
-	if strings.EqualFold(compat.Env("SELF_ROUTE"), "off") {
+	if strings.EqualFold(platform.Env("SELF_ROUTE"), "off") {
 		return "", "", nil
 	}
-	u, err := url.Parse(compat.Env("PUBLIC_URL"))
+	u, err := url.Parse(platform.Env("PUBLIC_URL"))
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		return "", "", nil
 	}
-	if f := compat.Env("GATEWAY_SECRET_FILE"); f != "" {
+	if f := platform.Env("GATEWAY_SECRET_FILE"); f != "" {
 		if secret, err = gatewaySecret(f); err != nil {
-			return "", "", fmt.Errorf("%s: %w", compat.Describe("GATEWAY_SECRET_FILE"), err)
+			return "", "", fmt.Errorf("AVEN_GATEWAY_SECRET_FILE: %w", err)
 		}
 	} else {
 		b := make([]byte, 32)
@@ -815,6 +804,7 @@ func selfRoute() (host, secret string, err error) {
 	return strings.ToLower(u.Hostname()), secret, nil
 }
 
+// listenUnix는 gateway용 unix socket을 만든다(root 전용 0600; 이전 실행의 socket 파일은 지운다).
 func listenUnix(path string) (net.Listener, error) {
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode()&os.ModeSocket == 0 {
@@ -833,11 +823,11 @@ func listenUnix(path string) (net.Listener, error) {
 	return l, nil
 }
 
-func listenWake(ctx context.Context, docker *node.Docker, caddy *proxy.Caddy) (net.Listener, error) {
+func listenWake(ctx context.Context, docker *node.Docker) (net.Listener, error) {
 	if runtime.GOOS == "windows" {
 		return net.Listen("tcp", proxy.NativeWakeListen)
 	}
-	mp, err := docker.VolumeMountpoint(ctx, caddy.Resolve(ctx).WakeVolume)
+	mp, err := docker.VolumeMountpoint(ctx, proxy.WakeVolume)
 	if err != nil {
 		return nil, err
 	}
@@ -847,7 +837,7 @@ func listenWake(ctx context.Context, docker *node.Docker, caddy *proxy.Caddy) (n
 	if err != nil {
 		return nil, err
 	}
-	// keel-proxy(root)와 aven-server(root)만 wake socket에 접근한다.
+	// aven-proxy(root)와 aven-server(root)만 wake socket에 접근한다.
 	if err := os.Chmod(sock, 0o600); err != nil {
 		l.Close()
 		return nil, err

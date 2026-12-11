@@ -408,7 +408,7 @@ func migrateObservability(ctx context.Context, tx *Store) error {
 }
 
 // migrateUsers는 다중 사용자 인증(사용자, 서버 측 세션, 프로젝트 멤버, 초대, API 토큰, 2FA 복구 코드, 감사 기록)과
-// 이벤트 actor를 추가한다. 기본 owner 계정(admin@local)은 KEEL_ADMIN_PASSWORD로 로그인하는 계정이다(비밀번호 해시 없음).
+// 이벤트 actor를 추가한다. 기본 owner 계정(admin@local)은 AVEN_ADMIN_PASSWORD로 로그인하는 계정이다(비밀번호 해시 없음).
 func migrateUsers(ctx context.Context, tx *Store) error {
 	for _, q := range []string{
 		`CREATE TABLE users (

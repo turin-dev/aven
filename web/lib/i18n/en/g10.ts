@@ -57,7 +57,7 @@ const en: Record<string, string> = {
   "풀 안의 다른 주소(건드리지 않음): {addrs}": "Other addresses in the pool (left untouched): {addrs}",
   "{name} 노드 제거": "Remove {name} node",
   "제거": "Remove",
-  "노드의 인증 정보가 지워지고 이 노드에는 더 이상 배포하지 않습니다. 그 서버의 컨테이너와 aven-proxy(예전 이름의 keel-proxy 포함)는 직접 정리해야 합니다.": "The node's credentials are deleted and no more deploys go to it. You must clean up its containers and aven-proxy (including a proxy still named keel-proxy) on that server yourself.",
+  "노드의 인증 정보가 지워지고 이 노드에는 더 이상 배포하지 않습니다. 그 서버의 컨테이너와 aven-proxy는 직접 정리해야 합니다.": "The node's credentials are deleted and no more deploys go to it. You must clean up its containers and aven-proxy on that server yourself.",
   "이 노드에 배치된 서비스가 {count}개 있습니다. 먼저 그 서비스를 다른 노드로 옮기거나 삭제하세요.": "{count} {count|service is|services are} placed on this node. First move them to another node or delete them.",
   "에이전트가 연결되어 있습니다. 먼저 그 서버에서 {cmd}로 에이전트를 멈추세요.": "The agent is connected. First stop it on that server with {cmd}.",
   "노드 간 사설 네트워크 꺼짐": "Private network between nodes is off",

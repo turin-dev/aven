@@ -50,10 +50,12 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 	}
 	warnings := []string{}
 	type entry struct {
-		svc *store.Service
-		in  *store.Instance
+		svc      *store.Service
+		in       *store.Instance
+		defaults map[string]string
 	}
 	var list []entry
+	exportedVars := map[string]map[string]bool{}
 	for _, sv := range svcs {
 		in, err := s.Store.GetInstanceFor(ctx, sv.ID, env.ID)
 		if err != nil {
@@ -73,7 +75,19 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 			warnings = append(warnings, sv.Name+": 템플릿에서 쓸 수 없는 서비스 이름이라 내보내지 않습니다")
 			continue
 		}
-		list = append(list, entry{sv, in})
+		names := map[string]bool{}
+		for k := range in.Variables {
+			names[k] = true
+		}
+		var defaults map[string]string
+		if sv.DatabaseKind != nil {
+			defaults = catalog.Databases[*sv.DatabaseKind].Variables("")
+			for k := range defaults {
+				names[k] = true
+			}
+		}
+		exportedVars[sv.Name] = names
+		list = append(list, entry{sv, in, defaults})
 	}
 	if len(list) == 0 {
 		writeErr(w, 400, "내보낼 서비스가 없습니다")
@@ -84,10 +98,6 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 	if len(d.Description) > 1000 {
 		d.Description = d.Description[:1000]
 	}
-	exported := map[string]bool{}
-	for _, e := range list {
-		exported[e.svc.Name] = true
-	}
 	for _, e := range list {
 		sv, in := e.svc, e.in
 		spec := catalog.ServiceSpec{Name: sv.Name, Variables: map[string]string{}}
@@ -96,14 +106,12 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 		}
 		var base catalog.ServiceDef
 		var credKeys map[string]bool
-		var dbDefaults map[string]string
 		switch {
 		case sv.DatabaseKind != nil:
 			kind := *sv.DatabaseKind
 			spec.Source.Database = kind
 			base, _ = catalog.DatabaseService(kind)
 			credKeys = catalog.CredentialKeys(kind)
-			dbDefaults = catalog.Databases[kind].Variables("")
 			if in.Image != nil && *in.Image != base.Image {
 				warnings = append(warnings, fmt.Sprintf("%s: 데이터베이스 이미지 %s 대신 기본 이미지 %s로 배포됩니다", sv.Name, *in.Image, base.Image))
 			}
@@ -141,10 +149,10 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 				}
 				continue
 			}
-			if dv, ok := dbDefaults[k]; ok && dv == v {
+			if dv, ok := e.defaults[k]; ok && dv == v {
 				continue // DB 기본값과 같다
 			}
-			if missing := exportRefProblem(sv.Name, k, v, in.Variables, dbDefaults, exported); missing != "" {
+			if missing := exportRefProblem(sv.Name, v, exportedVars); missing != "" {
 				warnings = append(warnings, fmt.Sprintf("%s: 변수 %s는 템플릿 밖을 참조해서 뺐습니다(%s)", sv.Name, k, missing))
 				continue
 			}
@@ -209,28 +217,19 @@ func (s *Server) exportEnvironmentTemplate(w http.ResponseWriter, r *http.Reques
 }
 
 // exportRefProblem은 참조가 내보내는 서비스 안에서 풀리는지 본다(아니면 문제가 되는 참조).
-func exportRefProblem(svc, key, v string, own, dbDefaults map[string]string, exported map[string]bool) string {
+func exportRefProblem(svc, v string, exportedVars map[string]map[string]bool) string {
 	for _, ref := range vars.References(v) {
 		scope, name, cross := strings.Cut(ref, ".")
-		if !cross {
-			if _, ok := own[ref]; ok {
-				continue
-			}
-			if _, ok := dbDefaults[ref]; ok {
-				continue
-			}
-			if strings.HasPrefix(ref, "AVEN_") || strings.HasPrefix(ref, "KEEL_") || ref == "PORT" {
-				continue
-			}
-			return ref
-		}
-		if scope == "shared" {
+		if cross && scope == "shared" {
 			continue
 		}
-		if scope == "inputs" || !exported[scope] {
+		if !cross {
+			scope, name = svc, ref
+		}
+		names, ok := exportedVars[scope]
+		if !ok || (!names[name] && !strings.HasPrefix(name, "AVEN_") && name != "PORT") {
 			return ref
 		}
-		_ = name
 	}
 	return ""
 }

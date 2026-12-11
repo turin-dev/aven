@@ -5,7 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"os"
 	"os/signal"
 	"strings"
@@ -22,7 +22,7 @@ func (w devTestLogWriter) Write(p []byte) (int, error) {
 }
 
 func TestDevShutdownChild(t *testing.T) {
-	if compat.Env("DEV_SHUTDOWN_CHILD") != "1" {
+	if platform.Env("DEV_SHUTDOWN_CHILD") != "1" {
 		return
 	}
 	stop := make(chan os.Signal, 1)
@@ -45,7 +45,7 @@ func TestDevProcessesStopChildrenGracefully(t *testing.T) {
 		service: "local",
 		program: exe,
 		args:    []string{"-test.run=^TestDevShutdownChild$"},
-		env:     append(os.Environ(), "KEEL_DEV_SHUTDOWN_CHILD=1"),
+		env:     append(os.Environ(), "AVEN_DEV_SHUTDOWN_CHILD=1"),
 	}
 	go func() { done <- runDevProcesses(ctx, []devProcessSpec{spec}, "", "", logs, false, nil) }()
 

@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 )
 
-// Mailer는 SMTP로 평문(text/plain, UTF-8) 메일을 보낸다. 설정은 KEEL_SMTP_* 환경 변수에서 온다.
+// Mailer는 SMTP로 평문(text/plain, UTF-8) 메일을 보낸다. 설정은 AVEN_SMTP_* 환경 변수에서 온다.
 type Mailer struct {
 	Host     string
 	Port     int
@@ -33,9 +33,9 @@ type Mailer struct {
 	TLSConfig *tls.Config
 }
 
-// MailerFromEnv는 AVEN_SMTP_HOST(또는 KEEL_SMTP_HOST)가 없으면 nil이다.
+// MailerFromEnv는 AVEN_SMTP_HOST가 없으면 nil이다.
 func MailerFromEnv(getenv func(string) string) (*Mailer, error) {
-	get := func(suffix string) string { return compat.From(getenv, suffix) }
+	get := func(suffix string) string { return platform.EnvFrom(getenv, suffix) }
 	host := strings.TrimSpace(get("SMTP_HOST"))
 	if host == "" {
 		return nil, nil
@@ -53,20 +53,20 @@ func MailerFromEnv(getenv func(string) string) (*Mailer, error) {
 	case "none":
 		m.Port = 25
 	default:
-		return nil, errors.New(compat.Describe("SMTP_TLS") + " must be starttls, tls or none")
+		return nil, errors.New("AVEN_SMTP_TLS must be starttls, tls or none")
 	}
 	if p := strings.TrimSpace(get("SMTP_PORT")); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {
-			return nil, errors.New(compat.Describe("SMTP_PORT") + " must be a port number")
+			return nil, errors.New("AVEN_SMTP_PORT must be a port number")
 		}
 		m.Port = n
 	}
 	if m.From == "" {
-		return nil, errors.New(compat.Describe("SMTP_FROM") + " is required with " + compat.Describe("SMTP_HOST"))
+		return nil, errors.New("AVEN_SMTP_FROM is required with AVEN_SMTP_HOST")
 	}
 	if _, err := mail.ParseAddress(m.From); err != nil {
-		return nil, fmt.Errorf("%s: %w", compat.Describe("SMTP_FROM"), err)
+		return nil, fmt.Errorf("AVEN_SMTP_FROM: %w", err)
 	}
 	return m, nil
 }
@@ -166,7 +166,7 @@ func (m *Mailer) Send(ctx context.Context, to []string, subject, body string) er
 	}
 	if m.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("SMTP 서버가 STARTTLS를 지원하지 않습니다 (KEEL_SMTP_TLS=none으로 끌 수 있습니다)")
+			return errors.New("SMTP 서버가 STARTTLS를 지원하지 않습니다 (AVEN_SMTP_TLS=none으로 끌 수 있습니다)")
 		}
 		if err := c.StartTLS(tcfg); err != nil {
 			return err

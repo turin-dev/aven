@@ -184,7 +184,7 @@ func netHint(base string, err error) error {
 	var dnsErr *net.DNSError
 	switch {
 	case errors.As(err, &dnsErr):
-		return fmt.Errorf("cannot resolve %s: %v\nhint: check the server URL (KEEL_URL or aven login <url>)", base, dnsErr)
+		return fmt.Errorf("cannot resolve %s: %v\nhint: check the server URL (AVEN_URL or aven login <url>)", base, dnsErr)
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return fmt.Errorf("cannot connect to %s: connection refused\nhint: is aven-server running and is the URL right? (aven login <url>)", base)
 	case strings.Contains(err.Error(), "certificate"):

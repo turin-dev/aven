@@ -1138,7 +1138,7 @@ func validPrivatePorts(ports []int) bool {
 var sharedOnlyRe = regexp.MustCompile(`^\$\{\{\s*shared\.[A-Za-z0-9_.-]+\s*\}\}$`)
 
 // VarSource는 해석된 변수의 출처다: 사용자 값에 참조가 없으면 user, ${{shared.X}} 하나면 shared,
-// 다른 참조가 있으면 reference, 사용자 값이 없으면 injected(KEEL_*, PORT).
+// 다른 참조가 있으면 reference, 사용자 값이 없으면 injected(AVEN_*, PORT).
 func VarSource(user map[string]string, key string) string {
 	raw, ok := user[key]
 	switch {

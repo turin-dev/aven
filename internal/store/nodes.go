@@ -36,14 +36,14 @@ type Node struct {
 	Labels        map[string]string `json:"labels"`
 	Draining      bool              `json:"-"` // drain이 시작된 노드(status는 연결된 동안 "draining")
 	MeshPort      int               `json:"-"` // agent가 보고한 mesh gateway 포트(API는 mesh 상태로 보여준다)
-	// ExternalUpstreams는 그 노드의 keel-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다. 노드 설정(KEEL_EXTERNAL_UPSTREAMS)이 정하고
+	// ExternalUpstreams는 그 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다. 노드 설정(AVEN_EXTERNAL_UPSTREAMS)이 정하고
 	// 서버는 넓힐 수 없다. 로컬 노드는 aven-server 설정에서 채운다.
 	ExternalUpstreams []string `json:"external_upstreams"`
 	// Ingress는 이 노드로 공개 트래픽이 들어오는 방식이다(도메인 DNS 안내, 터널 노드의 TLS 기본값, TCP 프록시 호스트).
-	// 로컬 노드는 KEEL_INGRESS_MODE / KEEL_INGRESS_HOSTNAME / KEEL_TCP_PROXY_DOMAIN이 있으면 그 값이 우선한다.
+	// 로컬 노드는 AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN이 있으면 그 값이 우선한다.
 	NodeIngress
 	// IPv6Pool은 도메인별 공개 IPv6를 배정할 이 노드의 풀(CIDR, /64~/120)이다. 비면 도메인은 노드의 기본 IPv6를 같이 쓴다.
-	// 로컬 노드는 KEEL_IPV6_POOL이 있으면 그 값이 우선한다.
+	// 로컬 노드는 AVEN_IPV6_POOL이 있으면 그 값이 우선한다.
 	IPv6Pool string `json:"ipv6_pool"`
 	// Traits는 운영자가 적은 그 기계의 사정(집 PC, 전기요금, 회선)이다. nodetraits.go 참고.
 	Traits     NodeTraits `json:"traits"`

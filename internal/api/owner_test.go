@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,7 +113,7 @@ func TestMaintenanceMode(t *testing.T) {
 		t.Fatalf("owner write during maintenance: %d %s", w.Code, w.Body)
 	}
 	if w := req(h, "POST", "/api/projects", `{"name":"legacy-p"}`, withBearer("legacy-token")); w.Code != 201 {
-		t.Fatalf("KEEL_API_TOKEN during maintenance: %d %s", w.Code, w.Body)
+		t.Fatalf("AVEN_API_TOKEN during maintenance: %d %s", w.Code, w.Body)
 	}
 	n := decodeBody[map[string]any](t, req(h, "GET", "/api/instance/notice", "", memberC))
 	if m := n["maintenance"].(map[string]any); m["enabled"] != true || m["message"] != "DB 이전 중" || n["exempt"] != false {
@@ -267,26 +270,33 @@ func TestTransferOwnership(t *testing.T) {
 	}
 }
 
-func TestKeelBackupsAndRestart(t *testing.T) {
+func TestOwnerBackupsAndRestart(t *testing.T) {
 	f, h := authServer(t)
 	f.srv.Deploy.Cfg.DataDir = t.TempDir()
 	_, ownerC := freshAccount(t, f, "boss@example.com", store.RoleOwner)
+	if err := os.WriteFile(filepath.Join(f.srv.Deploy.Cfg.DataDir, "keel.db"), []byte("unused database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner := decodeBody[map[string]any](t, req(h, "GET", "/api/owner", "", ownerC))
+	if info := owner["server"].(map[string]any); info["db_name"] != "aven.db" || info["db_bytes"] != float64(0) {
+		t.Errorf("database info: %v", info)
+	}
 	w := req(h, "POST", "/api/owner/backups", "", ownerC)
 	if w.Code != 201 {
 		t.Fatalf("backup: %d %s", w.Code, w.Body)
 	}
-	b := decodeBody[keelBackup](t, w)
-	if b.Bytes == 0 {
-		t.Fatalf("empty backup: %+v", b)
+	b := decodeBody[ownerBackup](t, w)
+	if b.Bytes == 0 || !strings.HasPrefix(b.Name, "aven-owner-") {
+		t.Fatalf("created backup: %+v", b)
 	}
-	list := decodeBody[[]keelBackup](t, req(h, "GET", "/api/owner/backups", "", ownerC))
+	list := decodeBody[[]ownerBackup](t, req(h, "GET", "/api/owner/backups", "", ownerC))
 	if len(list) != 1 || list[0].Name != b.Name {
 		t.Fatalf("list: %+v", list)
 	}
 	if w := req(h, "GET", "/api/owner/backups/"+b.Name, "", ownerC); w.Code != 200 || w.Body.Len() != int(b.Bytes) {
 		t.Fatalf("download: %d %d", w.Code, w.Body.Len())
 	}
-	if w := req(h, "GET", "/api/owner/backups/..%2Fkeel.db", "", ownerC); w.Code != 400 && w.Code != 404 {
+	if w := req(h, "GET", "/api/owner/backups/..%2Faven.db", "", ownerC); w.Code != 400 && w.Code != 404 {
 		t.Fatalf("traversal: %d", w.Code)
 	}
 	if w := req(h, "DELETE", "/api/owner/backups/"+b.Name, "", ownerC); w.Code != 204 {

@@ -247,7 +247,7 @@ func TestWAFIPListsAndRateLimit(t *testing.T) {
 			t.Fatalf("allowlisted: %d", w.Code)
 		}
 	}
-	if w := o.do(t, "GET", "/", HeaderClientIP, "198.51.100.11"); w.Code != 403 || w.Header().Get("X-Keel-Edge") != "waf-ip" {
+	if w := o.do(t, "GET", "/", HeaderClientIP, "198.51.100.11"); w.Code != 403 || w.Header().Get("X-Aven-Edge") != "waf-ip" {
 		t.Fatalf("denied: %d %v", w.Code, w.Header())
 	}
 	for i := 0; i < 2; i++ {
@@ -279,7 +279,7 @@ func TestManagedRules(t *testing.T) {
 	s.WAF.ManagedRules = true
 	o := newTestOrigin(t, s)
 	for _, target := range []string{"/../../etc/passwd", "/.env", "/x/.git/config", "/search?q=1%27%20OR%20%271%27=%271", "/?q=%3Cscript%3Ealert(1)%3C/script%3E", "/?x=$%7Bjndi:ldap://a%7D"} {
-		if w := o.do(t, "GET", target); w.Code != 403 || w.Header().Get("X-Keel-Edge") != "waf-managed" {
+		if w := o.do(t, "GET", target); w.Code != 403 || w.Header().Get("X-Aven-Edge") != "waf-managed" {
 			t.Errorf("%s: %d", target, w.Code)
 		}
 	}
@@ -311,7 +311,7 @@ func TestUnderAttackChallengeFlow(t *testing.T) {
 	o := newTestOrigin(t, s)
 	ua := "Mozilla/5.0 Test"
 	// API 호출(브라우저 탐색이 아님)은 바로 거절한다.
-	if w := o.do(t, "GET", "/api", "Accept", "application/json"); w.Code != 403 || strings.Contains(w.Body.String(), "<html") {
+	if w := o.do(t, "GET", "/api", "Accept", "application/json"); w.Code != 403 || w.Header().Get("X-Aven-Edge") != "challenge" || strings.Contains(w.Body.String(), "<html") {
 		t.Fatalf("api: %d %q", w.Code, w.Body)
 	}
 	w := o.do(t, "GET", "/dash?tab=1", "Accept", "text/html,*/*", "User-Agent", ua)
@@ -347,6 +347,9 @@ func TestUnderAttackChallengeFlow(t *testing.T) {
 	}
 	if w := o.do(t, "GET", "/dash", "Cookie", cookie.Name+"="+cookie.Value, "User-Agent", ua, "Accept", "text/html"); w.Code != 200 {
 		t.Fatalf("cleared: %d", w.Code)
+	}
+	if w := o.do(t, "GET", "/dash", "Cookie", "__keel_clearance="+cookie.Value, "User-Agent", ua); w.Code != http.StatusForbidden {
+		t.Fatalf("retired clearance cookie: %d", w.Code)
 	}
 	// 쿠키는 User-Agent에 묶인다.
 	if w := o.do(t, "GET", "/dash", "Cookie", cookie.Name+"="+cookie.Value, "User-Agent", "curl/8", "Accept", "text/html"); w.Code != 403 {
@@ -433,6 +436,11 @@ func TestChallengeRuleAndTrace(t *testing.T) {
 	w := o.do(t, "GET", CDNTracePath+"?json")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"host":"app.example.com"`) || !strings.Contains(w.Body.String(), `"ip":"198.51.100.10"`) {
 		t.Fatalf("trace: %d %q", w.Code, w.Body)
+	}
+	for _, path := range []string{"/.keel/challenge", "/.keel/cdn-trace"} {
+		if w := o.do(t, "GET", path); w.Header().Get("X-Origin-Path") != path {
+			t.Errorf("retired edge path %s did not reach the origin", path)
+		}
 	}
 }
 

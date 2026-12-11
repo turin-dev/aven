@@ -48,10 +48,9 @@ import { CanvasContextMenu, ServiceContextMenu, VolumeContextMenu } from "./Canv
 import { setPendingPlace, takePendingPlace } from "@/lib/uiState";
 import type { NewView } from "@/lib/nav";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
-import { readStorage, writeStorage } from "@/lib/legacyStorage";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 const VIEW_KEY = "aven.canvas.view.v3";
-const LEGACY_VIEW_KEY = "keel.canvas.view.v3";
 /** The first view of an environment never zooms out below this, even if that crops far-away cards. */
 const READABLE_Z = 0.65;
 const GRID = 24;
@@ -63,7 +62,7 @@ const ALIGN_PX = 8;
 function loadView(eid: string): View | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = readStorage(`${VIEW_KEY}:${eid}`, `${LEGACY_VIEW_KEY}:${eid}`);
+    const raw = readStorage(`${VIEW_KEY}:${eid}`);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<View>;
     // A corrupted entry (NaN, strings, out-of-range zoom) would hide the whole canvas; ignore it instead.
@@ -213,13 +212,13 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
   const ordered = anyHot ? [...edges.filter((e) => !hot(e)), ...edges.filter(hot)] : edges;
   return (
     <svg className="absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden="true">
-      <style>{`@media (prefers-reduced-motion: no-preference){.keel-edge-flow{animation:keel-edge-flow 0.8s linear infinite}}@keyframes keel-edge-flow{to{stroke-dashoffset:-10}}`}</style>
+      <style>{`@media (prefers-reduced-motion: no-preference){.aven-edge-flow{animation:aven-edge-flow 0.8s linear infinite}}@keyframes aven-edge-flow{to{stroke-dashoffset:-10}}`}</style>
       <defs>
         {/* React Flow arrow marker: closed polyline, round joins, fill = stroke = edge colour. */}
         {(
           [
-            ["keel-arrow", "var(--gray-400)"],
-            ["keel-arrow-hl", "var(--blue-500)"],
+            ["aven-arrow", "var(--gray-400)"],
+            ["aven-arrow-hl", "var(--blue-500)"],
           ] as const
         ).map(([id, c]) => (
           <marker
@@ -239,14 +238,14 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
       </defs>
       {ordered.map((e) => {
         const hl = hot(e);
-        const marker = `url(#${hl ? "keel-arrow-hl" : "keel-arrow"})`;
+        const marker = `url(#${hl ? "aven-arrow-hl" : "aven-arrow"})`;
         return (
           <g key={e.key} opacity={anyHot && !hl ? 0.45 : 1}>
             {hl && <path d={e.d} fill="none" stroke="var(--blue-500)" strokeOpacity={0.18} strokeWidth={6} strokeLinecap="round" />}
             <path
               d={e.d}
               fill="none"
-              className={hl ? "keel-edge-flow" : undefined}
+              className={hl ? "aven-edge-flow" : undefined}
               stroke={hl ? "var(--blue-500)" : "var(--gray-400)"}
               strokeWidth={hl ? 1.75 : 1}
               strokeDasharray="5 5"

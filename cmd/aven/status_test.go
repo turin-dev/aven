@@ -21,7 +21,7 @@ func TestFormatStatus(t *testing.T) {
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	var st statusReport
 	raw := `{"project":"shop","environment":"production","service":"web","service_id":"svc_1",
-	  "instance":{"status":"running","private_domain":"web.production.keel.internal",
+	  "instance":{"status":"running","private_domain":"web.production.aven.internal",
 	    "domains":[{"host":"web.example.com","kind":"custom","status":"active"}],
 	    "tcp_proxy":{"container_port":5432,"public_port":20001},"pending_changes":["variables"]},
 	  "deployment":{"id":"dep_1","status":"live","trigger":"cli","commit_sha":"0123456789abcdef","commit_message":"fix bug\nmore",
@@ -37,7 +37,7 @@ func TestFormatStatus(t *testing.T) {
 		"Deployment:   dep_1 (live, cli, 5m ago) 0123456 fix bug\n" +
 		"Replica:      web-1 running (restarts 2)\n" +
 		"Domain:       https://web.example.com (custom, active)\n" +
-		"Private:      web.production.keel.internal\n" +
+		"Private:      web.production.aven.internal\n" +
 		"TCP proxy:    :20001 → 5432\n" +
 		"Pending:      variables (apply with: aven redeploy or aven variables --deploy)\n"
 	if got != want {

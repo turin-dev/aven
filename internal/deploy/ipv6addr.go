@@ -18,7 +18,7 @@ import (
 
 // 도메인별 공개 IPv6(§7).
 //
-// 노드에 IPv6 풀(nodes.ipv6_pool, 로컬은 KEEL_IPV6_POOL이 우선)이 있으면 그 노드가 서비스하는 공개 도메인마다 풀에서 /128을 하나
+// 노드에 IPv6 풀(nodes.ipv6_pool, 로컬은 AVEN_IPV6_POOL이 우선)이 있으면 그 노드가 서비스하는 공개 도메인마다 풀에서 /128을 하나
 // 배정하고(store.ReconcileDomainIPv6), 노드 인터페이스에 붙인다(로컬: node.IPv6Ensure, 원격: agent ipv6.ensure).
 // 서비스 노드는 인스턴스의 home 노드(현재 배포의 노드, 없으면 node_id)다. replica가 여러 노드에 있어도 home 노드 풀에서만 배정한다.
 //
@@ -89,10 +89,10 @@ func (r *remoteDriver) IPv6Ensure(ctx context.Context, req agentprotocol.IPv6Ens
 	return &res, nil
 }
 
-// LocalIPv6PoolFromEnv는 로컬 노드의 풀이 KEEL_IPV6_POOL로 정해졌는지다(그러면 PATCH 값보다 우선한다).
+// LocalIPv6PoolFromEnv는 로컬 노드의 풀이 AVEN_IPV6_POOL로 정해졌는지다(그러면 PATCH 값보다 우선한다).
 func (m *Manager) LocalIPv6PoolFromEnv() bool { return strings.TrimSpace(m.Cfg.IPv6Pool) != "" }
 
-// NodeIPv6Pool은 노드의 IPv6 풀이다(없거나 형식이 틀리면 ok=false). 로컬 노드는 KEEL_IPV6_POOL이 우선한다.
+// NodeIPv6Pool은 노드의 IPv6 풀이다(없거나 형식이 틀리면 ok=false). 로컬 노드는 AVEN_IPV6_POOL이 우선한다.
 func (m *Manager) NodeIPv6Pool(ctx context.Context, nodeID string) (netip.Prefix, bool) {
 	raw := ""
 	if isLocal(nodeID) && m.LocalIPv6PoolFromEnv() {

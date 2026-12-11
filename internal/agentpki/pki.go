@@ -33,6 +33,8 @@ const (
 	caValidity   = 10 * 365 * 24 * time.Hour
 	clockSkew    = 5 * time.Minute
 
+	// Issued certificates persist this URI scheme as the node identity. Enrolled
+	// agents sign the v1 proof with this domain separator on every reconnect.
 	URIScheme = "keel-node"
 	authLabel = "keel-agent-auth-v1"
 )
@@ -87,7 +89,7 @@ func newCA() (*CA, []byte, error) {
 		return nil, nil, err
 	}
 	tpl := &x509.Certificate{
-		SerialNumber: serial, Subject: pkix.Name{CommonName: "keel agent CA", Organization: []string{"keel"}},
+		SerialNumber: serial, Subject: pkix.Name{CommonName: "aven agent CA", Organization: []string{"aven"}},
 		NotBefore: time.Now().Add(-clockSkew), NotAfter: time.Now().Add(caValidity),
 		IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true,
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -198,7 +200,7 @@ func (ca *CA) IssueFor(nodeID string, pub ed25519.PublicKey, validity time.Durat
 	// serverAuth는 노드 간 mesh gateway(mTLS)에서 서버 역할을 할 때 쓴다. 옛 인증서(clientAuth만)도 mesh에서 받아들인다
 	// (mesh는 양쪽 모두 clientAuth를 노드 신원 용도로 확인한다).
 	tpl := &x509.Certificate{
-		SerialNumber: serial, Subject: pkix.Name{CommonName: nodeID, Organization: []string{"keel node"}},
+		SerialNumber: serial, Subject: pkix.Name{CommonName: nodeID, Organization: []string{"aven node"}},
 		NotBefore: time.Now().Add(-clockSkew).UTC(), NotAfter: notAfter,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
 		URIs: []*url.URL{{Scheme: URIScheme, Host: nodeID}},

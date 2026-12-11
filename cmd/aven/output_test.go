@@ -16,7 +16,7 @@ import (
 
 func TestConfigSaveIsPrivateAndAtomic(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("KEEL_CONFIG_DIR", filepath.Join(dir, "nested"))
+	t.Setenv("AVEN_CONFIG_DIR", filepath.Join(dir, "nested"))
 	c := &config{URL: "https://k.example", Cookie: "secret-cookie", Links: map[string]*link{"/src": {ProjectID: "prj_1"}}}
 	if err := c.save(); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestConfigSaveIsPrivateAndAtomic(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("temporary files left behind: %v", entries)
 	}
-	got, warn := readCfg(cfgPath(), "")
+	got, warn := readCfg(cfgPath())
 	if warn != "" || got.URL != c.URL || got.Cookie != c.Cookie || got.Links["/src"].ProjectID != "prj_1" {
 		t.Errorf("round trip: %+v %q", got, warn)
 	}
@@ -47,25 +47,42 @@ func TestConfigSaveIsPrivateAndAtomic(t *testing.T) {
 
 func TestReadCfg(t *testing.T) {
 	dir := t.TempDir()
-	cur, legacy := filepath.Join(dir, "aven.json"), filepath.Join(dir, "keel.json")
+	cur := filepath.Join(dir, "config.json")
 	// nothing: empty config, no warning
-	if c, warn := readCfg(cur, legacy); warn != "" || c.URL != "" || c.Links == nil {
+	if c, warn := readCfg(cur); warn != "" || c.URL != "" || c.Links == nil {
 		t.Errorf("missing: %+v %q", c, warn)
-	}
-	// legacy keel config is read when the aven one does not exist
-	os.WriteFile(legacy, []byte(`{"url":"https://old"}`), 0o600)
-	if c, _ := readCfg(cur, legacy); c.URL != "https://old" {
-		t.Errorf("legacy: %+v", c)
 	}
 	// a damaged file is reported, not silently treated as logged out
 	os.WriteFile(cur, []byte(`{"url":`), 0o600)
-	if c, warn := readCfg(cur, legacy); !strings.Contains(warn, "damaged") || c.URL != "" || c.Links == nil {
+	if c, warn := readCfg(cur); !strings.Contains(warn, "damaged") || c.URL != "" || c.Links == nil {
 		t.Errorf("damaged: %+v %q", c, warn)
 	}
 }
 
+func TestLoadCfgIgnoresRetiredConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("AppData", dir)
+	t.Setenv("AVEN_CONFIG_DIR", "")
+	t.Setenv("AVEN_URL", "")
+	base, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDir := filepath.Join(base, "keel")
+	if err := writeFileAtomic(filepath.Join(oldDir, "config.json"), &config{URL: "https://old", Cookie: "old-session"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KEEL_CONFIG_DIR", oldDir)
+	t.Setenv("KEEL_URL", "https://old-override")
+	if got := loadCfg(); got.URL != "" || got.Cookie != "" || cfgDir() != filepath.Join(base, "aven") {
+		t.Fatalf("unexpected login from retired settings in %s", cfgDir())
+	}
+}
+
 func TestConcurrentSavesNeverCorrupt(t *testing.T) {
-	t.Setenv("KEEL_CONFIG_DIR", t.TempDir())
+	t.Setenv("AVEN_CONFIG_DIR", t.TempDir())
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
@@ -96,7 +113,8 @@ func TestLoginChecksMFAOnTheRightPath(t *testing.T) {
 		mu.Unlock()
 		switch r.URL.Path {
 		case "/api/auth/login":
-			http.SetCookie(w, &http.Cookie{Name: "keel_session", Value: "sess"})
+			http.SetCookie(w, &http.Cookie{Name: "aven_session", Value: "sess"})
+			http.SetCookie(w, &http.Cookie{Name: "keel_session", Value: "old-session"})
 			w.WriteHeader(204)
 		case "/api/auth/me":
 			json.NewEncoder(w).Encode(map[string]any{"user": "a", "mfa_setup_required": true})
@@ -105,9 +123,9 @@ func TestLoginChecksMFAOnTheRightPath(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_CONFIG_DIR", t.TempDir())
-	t.Setenv("KEEL_PASSWORD", "pw")
-	t.Setenv("KEEL_TOKEN", "")
+	t.Setenv("AVEN_CONFIG_DIR", t.TempDir())
+	t.Setenv("AVEN_PASSWORD", "pw")
+	t.Setenv("AVEN_TOKEN", "")
 	c := &config{Links: map[string]*link{}}
 	cmdLogin(c, []string{srv.URL})
 	if c.Cookie != "sess" {
@@ -208,13 +226,13 @@ func TestSuggest(t *testing.T) {
 	}
 }
 
-func TestKEELURLIsNotPersisted(t *testing.T) {
-	t.Setenv("KEEL_CONFIG_DIR", t.TempDir())
-	t.Setenv("KEEL_URL", "")
+func TestAVENURLIsNotPersisted(t *testing.T) {
+	t.Setenv("AVEN_CONFIG_DIR", t.TempDir())
+	t.Setenv("AVEN_URL", "")
 	if err := (&config{URL: "https://stored", Links: map[string]*link{}}).save(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KEEL_URL", "https://override")
+	t.Setenv("AVEN_URL", "https://override")
 	c := loadCfg()
 	if c.URL != "https://override" {
 		t.Fatalf("override not applied: %s", c.URL)
@@ -223,21 +241,21 @@ func TestKEELURLIsNotPersisted(t *testing.T) {
 	if err := c.save(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KEEL_URL", "")
+	t.Setenv("AVEN_URL", "")
 	if got := loadCfg(); got.URL != "https://stored" || got.Links["/x"] == nil {
 		t.Errorf("stored URL %q, links %v", got.URL, got.Links)
 	}
 }
 
 func TestLoginRejectsURLsWithCredentials(t *testing.T) {
-	if os.Getenv("KEEL_LOGIN_HELPER") == "1" {
-		cmdLogin(&config{Links: map[string]*link{}}, []string{os.Getenv("KEEL_LOGIN_URL")})
+	if os.Getenv("AVEN_LOGIN_HELPER") == "1" {
+		cmdLogin(&config{Links: map[string]*link{}}, []string{os.Getenv("AVEN_LOGIN_URL")})
 		return
 	}
 	for _, u := range []string{"https://user:pw@aven.example.com", "https://aven.example.com/?token=x", "https://", "ftp://x"} {
 		exe, _ := os.Executable()
 		cmd := exec.Command(exe, "-test.run=TestLoginRejectsURLsWithCredentials")
-		cmd.Env = append(os.Environ(), "KEEL_LOGIN_HELPER=1", "KEEL_LOGIN_URL="+u, "KEEL_CONFIG_DIR="+t.TempDir())
+		cmd.Env = append(os.Environ(), "AVEN_LOGIN_HELPER=1", "AVEN_LOGIN_URL="+u, "AVEN_CONFIG_DIR="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if err == nil || strings.Contains(string(out), "pw@") {
 			t.Errorf("%s accepted or echoed: %v %s", u, err, out)

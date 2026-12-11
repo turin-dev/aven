@@ -624,7 +624,7 @@ function RemoveNode({ node, placed, onClose, onDrain }: { node: AvenNode | null;
       }
     >
       <div className="space-y-3 pt-1">
-        <p>{t("노드의 인증 정보가 지워지고 이 노드에는 더 이상 배포하지 않습니다. 그 서버의 컨테이너와 aven-proxy(예전 이름의 keel-proxy 포함)는 직접 정리해야 합니다.")}</p>
+        <p>{t("노드의 인증 정보가 지워지고 이 노드에는 더 이상 배포하지 않습니다. 그 서버의 컨테이너와 aven-proxy는 직접 정리해야 합니다.")}</p>
         {needsForce && node && (
           <div className="space-y-2.5 rounded-md bg-danger-surface px-3 py-2.5 text-sm text-danger">
             <p>

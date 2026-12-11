@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,7 +77,7 @@ func TestReorderFlags(t *testing.T) {
 func TestRunEnv(t *testing.T) {
 	l := &link{ProjectID: "prj_1", EnvironmentID: "env_1", ServiceID: "svc_1", Service: "web", Environment: "production", Project: "acme"}
 	base := []string{"PATH=/bin", "DATABASE_URL=local", "HOME=/home/u", "Port=1"}
-	vars := map[string]string{"DATABASE_URL": "postgres://remote", "PORT": "8080", "KEEL_SERVICE_NAME": "web-server"}
+	vars := map[string]string{"DATABASE_URL": "postgres://remote", "PORT": "8080", "AVEN_SERVICE_NAME": "web-server"}
 	env := runEnv(base, vars, l, false)
 	m := map[string]string{}
 	for _, kv := range env {
@@ -85,13 +85,16 @@ func TestRunEnv(t *testing.T) {
 		if _, dup := m[k]; dup {
 			t.Errorf("duplicate %s", k)
 		}
+		if strings.HasPrefix(k, "KEEL_") {
+			t.Errorf("injected retired variable %s", k)
+		}
 		m[k] = v
 	}
 	if m["DATABASE_URL"] != "postgres://remote" || m["PATH"] != "/bin" || m["PORT"] != "8080" || m["Port"] != "1" {
 		t.Errorf("env: %v", m)
 	}
-	// 서버 값이 연결 정보보다 우선, 없는 KEEL_*는 연결 정보로 채운다
-	if m["KEEL_SERVICE_NAME"] != "web-server" || m["KEEL_PROJECT_ID"] != "prj_1" || m["KEEL_ENVIRONMENT_NAME"] != "production" {
+	// 서버 값이 연결 정보보다 우선, 없는 AVEN_*는 연결 정보로 채운다
+	if m["AVEN_SERVICE_NAME"] != "web-server" || m["AVEN_PROJECT_ID"] != "prj_1" || m["AVEN_ENVIRONMENT_NAME"] != "production" {
 		t.Errorf("aven vars: %v", m)
 	}
 	// Windows: 대소문자 무시로 덮는다
@@ -103,12 +106,12 @@ func TestRunEnv(t *testing.T) {
 	}
 }
 
-// TestHelperProcess는 runLocal이 실행하는 자식이다(KEEL_HELPER=1일 때만).
+// TestHelperProcess는 runLocal이 실행하는 자식이다(AVEN_HELPER=1일 때만).
 func TestHelperProcess(t *testing.T) {
-	if compat.Env("HELPER") != "1" {
+	if platform.Env("HELPER") != "1" {
 		return
 	}
-	if os.Getenv("DATABASE_URL") != "postgres://remote" || compat.Env("SERVICE_ID") != "svc_1" {
+	if os.Getenv("DATABASE_URL") != "postgres://remote" || platform.Env("SERVICE_ID") != "svc_1" {
 		os.Exit(9)
 	}
 	os.Exit(42)
@@ -122,20 +125,20 @@ func TestRunUsesResolvedVarsAndExitCode(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"DATABASE_URL":    map[string]string{"value": "postgres://remote", "source": "reference"},
-			"KEEL_SERVICE_ID": map[string]string{"value": "svc_1", "source": "injected"},
+			"AVEN_SERVICE_ID": map[string]string{"value": "svc_1", "source": "injected"},
 		})
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "tok")
+	t.Setenv("AVEN_TOKEN", "tok")
 	c := &config{URL: srv.URL, Links: map[string]*link{}}
 	l := &link{ProjectID: "prj_1", EnvironmentID: "env_1", ServiceID: "svc_1"}
 	vars := c.resolvedVars(l)
-	env := append(runEnv(os.Environ(), vars, l, false), "KEEL_HELPER=1")
+	env := append(runEnv(os.Environ(), vars, l, false), "AVEN_HELPER=1")
 	exe, _ := os.Executable()
 	if code := runLocal(env, exe, "-test.run=TestHelperProcess"); code != 42 {
 		t.Errorf("exit code %d, want 42 (9 means variables were not injected)", code)
 	}
-	if code := runLocal(env, "keel-definitely-missing-binary"); code != 127 {
+	if code := runLocal(env, "aven-definitely-missing-binary"); code != 127 {
 		t.Errorf("missing binary: %d", code)
 	}
 }
@@ -145,8 +148,8 @@ func TestShellJoinAndExecURL(t *testing.T) {
 		t.Errorf("shellJoin: %s", got)
 	}
 	l := &link{ServiceID: "svc_1", EnvironmentID: "env_1"}
-	u, err := execURL("https://aven.example.com/", l, "keel-web-1", []string{"echo", "a b"}, 120, 40)
-	if err != nil || u != "wss://aven.example.com/api/services/svc_1/instances/env_1/exec?cmd=echo+%27a+b%27&cols=120&replica=keel-web-1&rows=40" {
+	u, err := execURL("https://aven.example.com/", l, "aven-web-1", []string{"echo", "a b"}, 120, 40)
+	if err != nil || u != "wss://aven.example.com/api/services/svc_1/instances/env_1/exec?cmd=echo+%27a+b%27&cols=120&replica=aven-web-1&rows=40" {
 		t.Errorf("execURL: %s %v", u, err)
 	}
 	if u, _ := execURL("http://localhost:8080", l, "", nil, 0, 0); u != "ws://localhost:8080/api/services/svc_1/instances/env_1/exec" {

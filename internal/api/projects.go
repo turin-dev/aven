@@ -473,7 +473,7 @@ func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env 
 					}
 				}
 			case o.PreviewDomains != nil && *o.PreviewDomains && len(orig.Domains) > 0 && !policies.RestrictGeneratedDomains:
-				// 미리보기 환경: 커스텀 도메인은 운영 호스트라 복사하지 않고, 생성 도메인 하나로 바꾼다(KEEL_BASE_DOMAIN이 없으면 없음).
+				// 미리보기 환경: 커스텀 도메인은 운영 호스트라 복사하지 않고, 생성 도메인 하나로 바꾼다(AVEN_BASE_DOMAIN이 없으면 없음).
 				if host, err := s.generateDomain(ctx, svc.Name, env.Name); err == nil {
 					in.Spec.Domains = []store.Domain{{Host: host, Kind: "generated", TargetPort: orig.Domains[0].TargetPort}}
 				}

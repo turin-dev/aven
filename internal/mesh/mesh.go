@@ -1,13 +1,13 @@
 // 커널 WireGuard 없이, 노드마다 aven 프로세스(원격은 aven-agent, 로컬은 aven-server) 안에서 "mesh gateway"가 돈다:
 //
-//   - gateway는 노드의 사설 주소(Node.address.private, Tailscale/WireGuard)의 한 포트(KEEL_MESH_PORT, 기본 7443)에서만
+//   - gateway는 노드의 사설 주소(Node.address.private, Tailscale/WireGuard)의 한 포트(AVEN_MESH_PORT, 기본 7443)에서만
 //     TLS 1.3 + 상호 인증(mTLS)으로 listen한다. 인증서는 aven CA가 노드에 발급한 노드 인증서다(agent 연결에 쓰는 것과 같다).
 //     상대 인증서는 aven CA 서명, node ID 바인딩, 그리고 서버가 밀어 준 "유효한 serial 목록"으로 확인한다(폐기된 노드는 거부).
 //   - mTLS 뒤 첫 줄은 작은 JSON 헤더({env, service, port})다. gateway는 그 서비스가 이 노드에서 export되는지,
 //     요청한 노드가 그 환경의 노드인지, 포트가 private_ports에 있는지 확인한 뒤 컨테이너 IP로 직접 연결한다
 //     (aven 프로세스는 호스트에서 돌므로 docker bridge의 컨테이너 IP에 닿는다).
 //   - 다른 노드의 서비스를 쓰는 환경에는 서비스마다 forwarder 컨테이너(role=meshproxy, 포트 publish 없음)를 환경 네트워크에
-//     `<svc>`, `<svc>.<env>.keel.internal` alias로 붙인다. forwarder는 그 환경 네트워크의 bridge gateway IP(호스트)에서
+//     `<svc>`, `<svc>.<env>.aven.internal` alias로 붙인다. forwarder는 그 환경 네트워크의 bridge gateway IP(호스트)에서
 //     gateway가 연 로컬 포트로 넘기고, gateway는 연결의 출발 주소가 그 환경 네트워크의 서브넷인지 확인한 뒤 mTLS로 상대 노드에 넘긴다.
 //     로컬 포트 하나는 (환경, 서비스, 포트) 하나에만 묶이므로 다른 환경의 컨테이너가 이 포트로 와도 거부된다.
 package mesh
@@ -22,14 +22,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 )
 
 const (
 	DefaultPort = 7443
 	// ALPN은 mesh 연결의 TLS ALPN 값이다(다른 TLS 서비스와 섞이지 않게).
-	ALPN       = "aven-mesh/1"
-	LegacyALPN = "keel-mesh/1"
+	ALPN = "aven-mesh/1"
 	// MaxHeaderBytes는 mTLS 뒤 요청 헤더(JSON 한 줄)의 상한이다.
 	MaxHeaderBytes = 1024
 
@@ -85,14 +84,14 @@ type Import struct {
 	// Nodes는 서비스를 내보내는 모든 노드다(failover 후보, 비우면 [Node]). gateway는 연결마다 RTT가 낮은 노드부터 시도하고
 	// 닿지 않는 노드는 건너뛴다. 이 필드를 모르는 옛 agent에는 서버가 빼고 보낸다.
 	Nodes []string `json:"nodes,omitempty"`
-	// Aliases는 forwarder에 서비스 이름 alias(<svc>, <svc>.<env>.keel.internal) 말고 더 붙일 이름이다
-	// (사설 DNS 이름: <dns>, <dns>.<env>.keel.internal). 이 필드를 모르는 옛 agent에는 서버가 빼고 보낸다.
+	// Aliases는 forwarder에 서비스 이름 alias(<svc>, <svc>.<env>.aven.internal) 말고 더 붙일 이름이다
+	// (사설 DNS 이름: <dns>, <dns>.<env>.aven.internal). 이 필드를 모르는 옛 agent에는 서버가 빼고 보낸다.
 	Aliases []string `json:"aliases,omitempty"`
 }
 
 // AllAliases는 forwarder 컨테이너에 붙일 이름이다: 서비스 이름 alias 두 개와 Aliases(중복 제외).
 func (i Import) AllAliases() []string {
-	out := []string{i.Service, PrivateDomain(i.Service, i.EnvName), compat.PrivateHost(i.Service, i.EnvName)}
+	out := []string{i.Service, PrivateDomain(i.Service, i.EnvName)}
 	for _, a := range i.Aliases {
 		if !slices.Contains(out, a) {
 			out = append(out, a)
@@ -101,22 +100,10 @@ func (i Import) AllAliases() []string {
 	return out
 }
 
-// validAlias는 import 별칭이 <label>, <label>.<env>.aven.internal, 또는 예전
-// <label>.<env>.keel.internal 꼴인지다.
+// validAlias는 import 별칭이 <label> 또는 <label>.<env>.aven.internal 꼴인지다.
 func validAlias(a, envName string) bool {
-	if aliasLabelRe.MatchString(a) {
-		return true
-	}
-	for _, suffix := range []string{".aven.internal", ".keel.internal"} {
-		label, ok := strings.CutSuffix(a, "."+envName+suffix)
-		if ok && aliasLabelRe.MatchString(label) {
-			if suffix == ".keel.internal" {
-				compat.NoteLegacyDNS()
-			}
-			return true
-		}
-	}
-	return false
+	label := strings.TrimSuffix(a, "."+envName+"."+platform.DNSSuffix)
+	return aliasLabelRe.MatchString(label)
 }
 
 // Candidates는 import의 failover 후보 노드다(Nodes, 없으면 Node 하나).
@@ -130,27 +117,15 @@ func (i Import) Candidates() []string {
 func (e Export) key() string { return e.EnvID + "/" + e.Service }
 func (i Import) key() string { return i.EnvID + "/" + i.Service }
 
-// PrivateDomain은 deploy.PrivateDomain과 같다(mesh가 deploy를 import하지 않으려고 따로 둔다): 대표 주소는 keel.internal.
-func PrivateDomain(service, env string) string { return compat.LegacyPrivateHost(service, env) }
+// PrivateDomain은 환경 네트워크 안의 서비스 주소다.
+func PrivateDomain(service, env string) string { return platform.PrivateHost(service, env) }
 
 // EnvNetwork는 deploy.EnvNetwork와 같다.
-func EnvNetwork(envID string) string { return compat.Prefix + "-" + envID }
+func EnvNetwork(envID string) string { return platform.Prefix + "-" + envID }
 
 // ContainerName은 (환경, 서비스) forwarder 컨테이너 이름이다.
 func ContainerName(envID, service string) string {
 	return "aven-mesh-" + strings.ToLower(strings.TrimPrefix(envID, "env_")) + "-" + service
-}
-
-// noteALPN logs once when a peer still negotiates the Keel mesh ALPN.
-func noteALPN(proto string) {
-	if proto == LegacyALPN {
-		compat.NoteLegacyResource("mesh-alpn", "ALPN "+LegacyALPN, "ALPN "+ALPN)
-	}
-}
-
-// LegacyContainerName은 예전 설치의 forwarder 이름이다.
-func LegacyContainerName(envID, service string) string {
-	return "keel-mesh-" + strings.ToLower(strings.TrimPrefix(envID, "env_")) + "-" + service
 }
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
@@ -271,7 +246,7 @@ func Validate(c Config, self string) error {
 		}
 		for _, a := range i.Aliases {
 			if !validAlias(a, i.EnvName) {
-				return fmt.Errorf("import %s: alias %q is not allowed (<name> or <name>.%s.keel.internal)", i.key(), a, i.EnvName)
+				return fmt.Errorf("import %s: alias %q is not allowed (<name> or <name>.%s.aven.internal)", i.key(), a, i.EnvName)
 			}
 		}
 		if n := ContainerName(i.EnvID, i.Service); len(n) > 120 {
@@ -350,7 +325,7 @@ func ValidateHeader(h Header) error {
 	return errors.New("unknown op")
 }
 
-// signature는 forwarder 컨테이너 라벨(keel.mesh)이다: "<svcport>=<localport>+...@<gateway ip>".
+// signature는 forwarder 컨테이너 라벨(aven.mesh)이다: "<svcport>=<localport>+...@<gateway ip>".
 func signature(ports []int, local map[int]int, gw netip.Addr) string {
 	parts := make([]string, 0, len(ports))
 	for _, p := range ports {

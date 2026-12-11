@@ -4,15 +4,15 @@
 #   curl -fsSL https://aven.example.com/install.sh | sh -s -- --server https://aven.example.com
 #
 # Options:
-#   --server URL   aven-server to download from (https:// only; or env KEEL_URL)
-#   --dir DIR      install directory (default: /usr/local/bin as root, otherwise ~/.local/bin; or env KEEL_INSTALL_DIR)
+#   --server URL   aven-server to download from (https:// only; or env AVEN_URL)
+#   --dir DIR      install directory (default: /usr/local/bin as root, otherwise ~/.local/bin; or env AVEN_INSTALL_DIR)
 #
 # The binary is downloaded over HTTPS and checked against GET /downloads/aven-<os>-<arch>.sha256 before it is installed.
 # No root is needed unless --dir points to a directory you cannot write.
 set -eu
 
-SERVER="${KEEL_URL:-}"
-DIR="${KEEL_INSTALL_DIR:-}"
+SERVER="${AVEN_URL:-}"
+DIR="${AVEN_INSTALL_DIR:-}"
 
 say() { printf 'aven: %s\n' "$*"; }
 die() { printf 'aven: error: %s\n' "$*" >&2; exit 1; }
@@ -74,7 +74,7 @@ GOT=$(sha256 "$TMP/aven")
 mkdir -p "$DIR" || die "cannot create $DIR"
 chmod 0755 "$TMP/aven"
 mv -f "$TMP/aven" "$DIR/aven" 2>/dev/null || die "cannot write $DIR/aven (try --dir or sudo)"
-say "installed $DIR/aven ($(KEEL_URL= "$DIR/aven" version 2>/dev/null | head -n 1))"
+say "installed $DIR/aven ($(AVEN_URL= "$DIR/aven" version 2>/dev/null | head -n 1))"
 
 case ":$PATH:" in
 	*":$DIR:"*) ;;

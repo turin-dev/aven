@@ -90,11 +90,11 @@ func TestAccessGroupsGrantProjectAccess(t *testing.T) {
 		f.expect(t, 403, "PATCH", "/api/access-controls", `{"access_groups_enabled":true}`, c)
 		f.expect(t, 403, "PUT", pp+"/access-groups", `{"group_ids":[]}`, c)
 	}
-	f.token(t, f.owner, store.ScopeWorkspace, nil, store.RoleAdmin, "keel_owneradmintoken")
-	if w := req(f.h, "PATCH", "/api/access-controls", `{"access_groups_enabled":true}`, withBearer("keel_owneradmintoken")); w.Code != 403 {
+	f.token(t, f.owner, store.ScopeWorkspace, nil, store.RoleAdmin, "aven_owneradmintoken")
+	if w := req(f.h, "PATCH", "/api/access-controls", `{"access_groups_enabled":true}`, withBearer("aven_owneradmintoken")); w.Code != 403 {
 		t.Errorf("API token changed access controls: %d", w.Code)
 	}
-	if w := req(f.h, "POST", "/api/access-groups", `{"name":"x","role":"viewer"}`, withBearer("keel_owneradmintoken")); w.Code != 403 {
+	if w := req(f.h, "POST", "/api/access-groups", `{"name":"x","role":"viewer"}`, withBearer("aven_owneradmintoken")); w.Code != 403 {
 		t.Errorf("API token created a group: %d", w.Code)
 	}
 
@@ -256,16 +256,16 @@ func TestEnvironmentRBAC(t *testing.T) {
 	}
 
 	// 토큰: 권한은 만든 사용자 기준. admin의 environment 토큰(역할 member)은 제한된 환경에서 쓸 수 있고, member의 토큰은 못 쓴다.
-	f.token(t, f.projAdmin, store.ScopeEnvironment, &prod, store.RoleMember, "keel_adminenvtoken")
-	f.token(t, f.member, store.ScopeEnvironment, &prod, store.RoleMember, "keel_memberenvtoken")
-	f.token(t, f.member, store.ScopeProject, nil, store.RoleMember, "keel_memberprojtoken")
-	if w := req(f.h, "GET", canvas, "", withBearer("keel_adminenvtoken")); w.Code != 200 {
+	f.token(t, f.projAdmin, store.ScopeEnvironment, &prod, store.RoleMember, "aven_adminenvtoken")
+	f.token(t, f.member, store.ScopeEnvironment, &prod, store.RoleMember, "aven_memberenvtoken")
+	f.token(t, f.member, store.ScopeProject, nil, store.RoleMember, "aven_memberprojtoken")
+	if w := req(f.h, "GET", canvas, "", withBearer("aven_adminenvtoken")); w.Code != 200 {
 		t.Errorf("project admin's env token on restricted env: %d %s", w.Code, w.Body)
 	}
-	if w := req(f.h, "PATCH", "/api/environments/"+prod, `{"restricted":false}`, withBearer("keel_adminenvtoken")); w.Code != 403 {
+	if w := req(f.h, "PATCH", "/api/environments/"+prod, `{"restricted":false}`, withBearer("aven_adminenvtoken")); w.Code != 403 {
 		t.Errorf("env token (member role) toggled restriction: %d", w.Code)
 	}
-	for _, tok := range []string{"keel_memberenvtoken", "keel_memberprojtoken"} {
+	for _, tok := range []string{"aven_memberenvtoken", "aven_memberprojtoken"} {
 		if w := req(f.h, "GET", canvas, "", withBearer(tok)); w.Code != 403 {
 			t.Errorf("member's %s on restricted env: %d", tok, w.Code)
 		}
@@ -349,8 +349,8 @@ func TestGuardrailPublicNetworking(t *testing.T) {
 	keep, _ := jsonMarshal(in.Domains)
 	f.expect(t, 200, "PATCH", inst, `{"domains":`+keep+`}`, f.memberC)
 	// API 토큰(프로젝트 범위)은 작업 공간 admin이 아니다.
-	f.token(t, f.owner, store.ScopeProject, nil, store.RoleAdmin, "keel_ownerprojtoken")
-	if w := req(f.h, "POST", inst+"/domains", `{}`, withBearer("keel_ownerprojtoken")); w.Code != 403 {
+	f.token(t, f.owner, store.ScopeProject, nil, store.RoleAdmin, "aven_ownerprojtoken")
+	if w := req(f.h, "POST", inst+"/domains", `{}`, withBearer("aven_ownerprojtoken")); w.Code != 403 {
 		t.Errorf("project token generated a domain: %d", w.Code)
 	}
 

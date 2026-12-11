@@ -17,37 +17,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/store"
 )
 
 // ---- auth: 서버 측 세션(쿠키에는 무작위 토큰, DB에는 SHA-256만) ----
 
-const (
-	cookieName       = "aven_session"
-	legacyCookieName = "keel_session"
-)
-
-// requestSessionCookie is the session cookie of r (aven_session, else the legacy keel_session), with the
-// same duplicate-cookie rule as sessionCookieFrom.
-func requestSessionCookie(r *http.Request) (*http.Cookie, error) {
-	if c, ok := sessionCookieFrom(r); ok {
-		return c, nil
-	}
-	return nil, http.ErrNoCookie
-}
-
-func hasAPITokenPrefix(tok string) bool {
-	if strings.HasPrefix(tok, apiTokenPrefix) {
-		return true
-	}
-	if strings.HasPrefix(tok, legacyAPITokenPrefix) {
-		compat.NoteLegacyResource("api-token-prefix", "token prefix "+legacyAPITokenPrefix, "token prefix "+apiTokenPrefix)
-		return true
-	}
-	return false
-}
+const cookieName = "aven_session"
 
 // sessionTTL은 마지막 사용으로부터의 세션 수명이다(sliding). sessionTouch마다 한 번 만료를 늦춘다.
 const (
@@ -68,8 +44,8 @@ func ctEqual(a, b string) bool {
 // 인증 방식
 const (
 	viaSession  = "session"
-	viaToken    = "token"     // keel_ API 토큰
-	viaEnvToken = "env_token" // KEEL_API_TOKEN(옛 방식, owner 권한)
+	viaToken    = "token"     // aven_ API 토큰
+	viaEnvToken = "env_token" // AVEN_API_TOKEN(옛 방식, owner 권한)
 	viaSAML     = "saml"
 	viaOAuth    = "oauth" // OAuth access token
 )
@@ -116,7 +92,7 @@ func withPrincipal(r *http.Request, p *principal) *http.Request {
 	return r.WithContext(ctx)
 }
 
-// builtinUser는 KEEL_ADMIN_PASSWORD / KEEL_API_TOKEN이 가리키는 기본 owner 계정이다.
+// builtinUser는 AVEN_ADMIN_PASSWORD / AVEN_API_TOKEN이 가리키는 기본 owner 계정이다.
 func (s *Server) builtinUser(ctx context.Context) (*store.User, error) {
 	if s.Store == nil {
 		return &store.User{ID: store.BuiltinUserID, Email: store.BuiltinUserEmail, Name: "admin", Role: store.RoleOwner, Builtin: true}, nil
@@ -129,9 +105,10 @@ func (s *Server) builtinUser(ctx context.Context) (*store.User, error) {
 	return u, nil
 }
 
-// adminTag는 KEEL_ADMIN_PASSWORD의 지문이다. 기본 계정 세션에 저장해 두고, 환경변수 비밀번호가 바뀌면 그 세션을 무효로 한다.
+// adminTag는 AVEN_ADMIN_PASSWORD의 지문이다. 기본 계정 세션에 저장해 두고, 환경변수 비밀번호가 바뀌면 그 세션을 무효로 한다.
 func (s *Server) adminTag() string {
 	mac := hmac.New(sha256.New, s.SessionKey)
+	// This domain separator is part of the HMAC stored with existing owner sessions.
 	mac.Write([]byte("keel-admin-password\x00" + s.AdminPassword))
 	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
@@ -146,21 +123,21 @@ func randomRaw(n int) []byte {
 
 func randomToken(n int) string { return base64.RawURLEncoding.EncodeToString(randomRaw(n)) }
 
-// bearerPrincipal은 Authorization: Bearer를 검사한다. KEEL_API_TOKEN(owner)을 먼저 보고, 그다음 keel_ API 토큰을 본다.
+// bearerPrincipal은 Authorization: Bearer를 검사한다. AVEN_API_TOKEN(owner)을 먼저 보고, 그다음 aven_ API 토큰을 본다.
 func (s *Server) bearerPrincipal(ctx context.Context, tok string) *principal {
 	if s.APIToken != "" && ctEqual(tok, s.APIToken) {
 		u, err := s.builtinUser(ctx)
 		if err != nil {
 			return nil
 		}
-		// KEEL_API_TOKEN은 운영자가 환경변수로 관리하는 owner 자격이라 기본 계정의 비활성화와 무관하게 동작한다.
+		// AVEN_API_TOKEN은 운영자가 환경변수로 관리하는 owner 자격이라 기본 계정의 비활성화와 무관하게 동작한다.
 		u.Disabled = false
 		return &principal{User: u, Via: viaEnvToken}
 	}
 	if strings.HasPrefix(tok, oauthAccessTokenPrefix) {
 		return s.oauthPrincipal(ctx, tok)
 	}
-	if !hasAPITokenPrefix(tok) || s.Store == nil || len(tok) > 200 {
+	if !strings.HasPrefix(tok, apiTokenPrefix) || s.Store == nil || len(tok) > 200 {
 		return nil
 	}
 	t, err := s.Store.GetAPITokenByHash(ctx, hashSecret(tok))
@@ -219,7 +196,7 @@ func (s *Server) sessionPrincipal(ctx context.Context, value string) (p *princip
 		return nil, time.Time{}
 	}
 	if u.Builtin {
-		// 기본 계정 세션은 만들 때의 KEEL_ADMIN_PASSWORD로만 유효하다(환경변수로 비밀번호를 바꾸면 모두 끊긴다).
+		// 기본 계정 세션은 만들 때의 AVEN_ADMIN_PASSWORD로만 유효하다(환경변수로 비밀번호를 바꾸면 모두 끊긴다).
 		if s.AdminPassword == "" || !hmac.Equal([]byte(se.AuthTag), []byte(s.adminTag())) {
 			return nil, time.Time{}
 		}
@@ -279,27 +256,12 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 
 // sessionCookieFrom은 요청의 세션 쿠키다. 같은 이름의 쿠키가 여러 개면(형제 subdomain이 Domain=으로 심은 쿠키 등,
 // "cookie tossing") 어느 것이 진짜인지 알 수 없으므로 없는 것으로 본다. aven은 Domain 없이 Path=/ 하나만 쓴다.
-// The new name is checked first; the legacy keel_session is used only when no aven_session is sent.
 func sessionCookieFrom(r *http.Request) (*http.Cookie, bool) {
-	for _, name := range []string{cookieName, legacyCookieName} {
-		var found *http.Cookie
-		for _, c := range r.Cookies() {
-			if c.Name != name {
-				continue
-			}
-			if found != nil {
-				return nil, false
-			}
-			found = c
-		}
-		if found != nil {
-			if name == legacyCookieName {
-				compat.NoteLegacyResource("session-cookie", "cookie "+legacyCookieName, "cookie "+cookieName)
-			}
-			return found, true
-		}
+	cookies := r.CookiesNamed(cookieName)
+	if len(cookies) != 1 {
+		return nil, false
 	}
-	return nil, false
+	return cookies[0], true
 }
 
 // startSession은 새 세션을 만들고 쿠키를 붙인다.
@@ -482,7 +444,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkCredentials는 이메일/비밀번호를 검사해 사용자를 돌려준다(틀리면 nil).
-// 이메일이 없거나 admin@local이면 기본 owner 계정이고 KEEL_ADMIN_PASSWORD와 상수 시간으로 비교한다.
+// 이메일이 없거나 admin@local이면 기본 owner 계정이고 AVEN_ADMIN_PASSWORD와 상수 시간으로 비교한다.
 func (s *Server) checkCredentials(ctx context.Context, email, password string) *store.User {
 	if email == "" || email == store.BuiltinUserEmail {
 		if s.AdminPassword == "" || !ctEqual(password, s.AdminPassword) {
@@ -508,7 +470,7 @@ func (s *Server) checkCredentials(ctx context.Context, email, password string) *
 	return u
 }
 
-// checkUserPassword는 이미 아는 사용자의 비밀번호를 확인한다(기본 계정은 KEEL_ADMIN_PASSWORD).
+// checkUserPassword는 이미 아는 사용자의 비밀번호를 확인한다(기본 계정은 AVEN_ADMIN_PASSWORD).
 func (s *Server) checkUserPassword(u *store.User, password string) bool {
 	if u.Builtin {
 		return s.AdminPassword != "" && ctEqual(password, s.AdminPassword)
@@ -575,16 +537,13 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "cross-origin request rejected")
 		return
 	}
-	if c, err := requestSessionCookie(r); err == nil && c.Value != "" && s.Store != nil && len(c.Value) <= 200 {
+	if c, ok := sessionCookieFrom(r); ok && c.Value != "" && s.Store != nil && len(c.Value) <= 200 {
 		if err := s.Store.DeleteSessionByHash(r.Context(), hashSecret(c.Value)); err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.Log.Warn("logout", "err", err)
 		}
 		s.kickInboxStreams()
 	}
 	http.SetCookie(w, s.sessionCookie(r, "", time.Time{}, -1))
-	legacy := s.sessionCookie(r, "", time.Time{}, -1)
-	legacy.Name = legacyCookieName
-	http.SetCookie(w, legacy)
 	w.WriteHeader(204)
 }
 

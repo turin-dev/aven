@@ -281,7 +281,7 @@ const en: Record<string, string> = {
   "aven 서버 노드": "aven server node",
   "시크릿 이름": "secret-name",
   "선택한 변수는 BuildKit {flag}으로만 빌드에 전달됩니다. Dockerfile에서는 {run}으로 읽으세요.": "Selected variables are passed to the build only as BuildKit {flag}. In a Dockerfile, read them with {run}.",
-  "저장소에 {aven} 또는 {railway}이 있으면 배포할 때 그 값이 여기 설정보다 우선합니다. {keel}도 계속 적용됩니다.": "If {aven} or {railway} exists in the repository, its values take precedence over the settings here when you deploy. {keel} still applies.",
+  "저장소에 {aven} 또는 {railway}이 있으면 배포할 때 그 값이 여기 설정보다 우선합니다.": "If {aven} or {railway} exists in the repository, its values take precedence over the settings here when you deploy.",
   "오버랩 (0~600초)": "Overlap (0–600 sec)",
   "새 배포가 트래픽을 받은 뒤 이전 배포를 남겨 두는 시간입니다.": "How long the previous deploy stays up after the new deploy starts receiving traffic.",
   "드레이닝 (0~300초)": "Draining (0–300 sec)",

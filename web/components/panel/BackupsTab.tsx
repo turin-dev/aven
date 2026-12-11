@@ -18,7 +18,7 @@ import { t, tr } from "@/lib/i18n";
 /**
  * Backups tab, modeled on Railway's dashboard: `section.flex.flex-col.gap-y-3` with the primary info banner, the action row
  * (`flex justify-between items-center` › `flex gap-2`) and the backup list, or the clock "No Backups" empty state.
- * keel extras (manual backup, cron schedule, several volumes) live in the action row and the banner.
+ * Aven extras (manual backup, cron schedule, several volumes) live in the action row and the banner.
  */
 export function VolumeBackupsTab({ svc }: { svc: CanvasService }) {
   if (!svc.volumes.length)

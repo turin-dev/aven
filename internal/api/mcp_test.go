@@ -117,7 +117,7 @@ func TestMCPToolCallsReuseRBACAndRedactSealedVariables(t *testing.T) {
 	if err := st.SealVariables(ctx, instance.ID, instance.Variables, []string{"SECRET"}); err != nil {
 		t.Fatal(err)
 	}
-	token := "keel_mcp_scoped_token"
+	token := "aven_mcp_scoped_token"
 	pid := project.ID
 	apiToken := &store.APIToken{UserID: user.ID, Name: "mcp test", Prefix: token[:12], Scope: store.ScopeProject, ProjectID: &pid, Role: store.RoleViewer}
 	if err := st.CreateAPIToken(ctx, apiToken, hashSecret(token)); err != nil {
@@ -242,7 +242,7 @@ func TestMCPSetVariablesMergesAndRespectsRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := project.ID
-	tokens := map[string]*store.User{"keel_mcp_member_tok": member, "keel_mcp_viewer_tok": viewer}
+	tokens := map[string]*store.User{"aven_mcp_member_tok": member, "aven_mcp_viewer_tok": viewer}
 	for tok, u := range tokens {
 		role := store.RoleMember
 		if u == viewer {
@@ -258,10 +258,10 @@ func TestMCPSetVariablesMergesAndRespectsRole(t *testing.T) {
 	h := s.Handler()
 	args := map[string]any{"service_id": service.ID, "environment_id": env.ID, "variables": map[string]any{"NEW": "2", "DROP": nil}}
 
-	if isErr, text := mcpCall(t, h, withBearer("keel_mcp_viewer_tok"), "set_variables", args); !isErr || !strings.Contains(text, "403") {
+	if isErr, text := mcpCall(t, h, withBearer("aven_mcp_viewer_tok"), "set_variables", args); !isErr || !strings.Contains(text, "403") {
 		t.Fatalf("viewer set_variables should be forbidden: %v %s", isErr, text)
 	}
-	isErr, text := mcpCall(t, h, withBearer("keel_mcp_member_tok"), "set_variables", args)
+	isErr, text := mcpCall(t, h, withBearer("aven_mcp_member_tok"), "set_variables", args)
 	if isErr {
 		t.Fatalf("member set_variables: %s", text)
 	}
@@ -278,7 +278,7 @@ func TestMCPSetVariablesMergesAndRespectsRole(t *testing.T) {
 	if _, ok := fresh.Variables["DROP"]; ok {
 		t.Fatalf("null did not delete DROP: %#v", fresh.Variables)
 	}
-	if isErr, text := mcpCall(t, h, withBearer("keel_mcp_member_tok"), "whoami", nil); isErr || !strings.Contains(text, "mcp-member@example.com") {
+	if isErr, text := mcpCall(t, h, withBearer("aven_mcp_member_tok"), "whoami", nil); isErr || !strings.Contains(text, "mcp-member@example.com") {
 		t.Fatalf("whoami: %v %s", isErr, text)
 	}
 }

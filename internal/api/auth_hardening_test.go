@@ -14,7 +14,7 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// KEEL_SUPERADMINS 계정은 DB 역할과 무관하게 서버 owner다. 서버 관리자가 그 계정을 바꾸거나(비밀번호, 2FA, 비활성화, 삭제)
+// AVEN_SUPERADMINS 계정은 DB 역할과 무관하게 서버 owner다. 서버 관리자가 그 계정을 바꾸거나(비밀번호, 2FA, 비활성화, 삭제)
 // 토큰을 폐기하면 owner 계정을 가져가거나 막을 수 있으므로 owner만 할 수 있어야 한다.
 func TestSuperAdminCannotBeManagedByInstanceAdmin(t *testing.T) {
 	f, h := authServer(t)
@@ -23,8 +23,8 @@ func TestSuperAdminCannotBeManagedByInstanceAdmin(t *testing.T) {
 	boss, _ := freshAccount(t, f, "boss@example.com", store.RoleMember) // DB 역할은 member
 	_, adminC := freshAccount(t, f, "ops@example.com", store.RoleAdmin)
 	_, ownerC := freshAccount(t, f, "root@example.com", store.RoleOwner)
-	tok := &store.APIToken{UserID: boss.ID, Name: "ci", Prefix: "keel_boss", Scope: store.ScopeInstance, Role: store.RoleAdmin}
-	if err := f.st.CreateAPIToken(ctx, tok, hashSecret("keel_bosstoken")); err != nil {
+	tok := &store.APIToken{UserID: boss.ID, Name: "ci", Prefix: "aven_boss", Scope: store.ScopeInstance, Role: store.RoleAdmin}
+	if err := f.st.CreateAPIToken(ctx, tok, hashSecret("aven_bosstoken")); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ method, path, body string }{
@@ -55,8 +55,8 @@ func TestSuperAdminCannotBeManagedByInstanceAdmin(t *testing.T) {
 	}
 	// 서버 관리자는 일반 사용자의 토큰은 계속 폐기할 수 있다.
 	plain, _ := freshAccount(t, f, "plain@example.com", store.RoleMember)
-	ptok := &store.APIToken{UserID: plain.ID, Name: "p", Prefix: "keel_plain", Scope: store.ScopeWorkspace, Role: store.RoleMember}
-	if err := f.st.CreateAPIToken(ctx, ptok, hashSecret("keel_plaintoken")); err != nil {
+	ptok := &store.APIToken{UserID: plain.ID, Name: "p", Prefix: "aven_plain", Scope: store.ScopeWorkspace, Role: store.RoleMember}
+	if err := f.st.CreateAPIToken(ctx, ptok, hashSecret("aven_plaintoken")); err != nil {
 		t.Fatal(err)
 	}
 	if w := req(h, "DELETE", "/api/tokens/"+ptok.ID, "", adminC); w.Code != 204 {
@@ -64,7 +64,7 @@ func TestSuperAdminCannotBeManagedByInstanceAdmin(t *testing.T) {
 	}
 }
 
-// 초대 링크는 만든 사람에게 돌아가므로, KEEL_SUPERADMINS 이메일로 초대를 만들 수 있으면 누구든 그 링크로 가입해 서버 owner가 된다.
+// 초대 링크는 만든 사람에게 돌아가므로, AVEN_SUPERADMINS 이메일로 초대를 만들 수 있으면 누구든 그 링크로 가입해 서버 owner가 된다.
 func TestSuperAdminEmailInviteRequiresOwner(t *testing.T) {
 	f, h := authServer(t)
 	ctx := context.Background()
@@ -345,6 +345,45 @@ func TestLockdownRevokesOAuthGrants(t *testing.T) {
 				t.Errorf("owner OAuth access token after %s: %d", tc.name, w.Code)
 			}
 		})
+	}
+}
+
+func TestPersistedAuthDerivations(t *testing.T) {
+	u := webAuthnUser{user: &store.User{ID: "usr_example"}}
+	if got := fmt.Sprintf("%x", u.WebAuthnID()); got != "68334e3c5347df5348e210cd2fa92acebb4d35cb8ed31729b8633cf14885a097" {
+		t.Errorf("WebAuthn handle changed: %s", got)
+	}
+	s := &Server{SessionKey: []byte(strings.Repeat("s", 32)), AdminPassword: "test-password"}
+	if got := s.adminTag(); got != "c908968c700d56e8714a15ec01e82c04" {
+		t.Errorf("owner session tag changed: %s", got)
+	}
+	key, kid := s.oauthSigningKey()
+	if kid == "" || fmt.Sprintf("%x", key.Seed()) != "1355a36a73537b756c9ee0b097e0fc07b7d037838e2491bc20a734bd5eeedfcd" {
+		t.Error("OIDC signing key changed")
+	}
+}
+
+func TestRetiredCredentialNames(t *testing.T) {
+	f, h := authServer(t)
+	u := testUser(t, f.st, "member@example.com", store.RoleMember)
+	value := testSessionCookie(t, f.srv, u)
+	oldCookie := func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "keel_session", Value: value}) }
+	if w := req(h, "GET", "/api/auth/me", "", oldCookie); w.Code != 401 {
+		t.Fatalf("retired session cookie: %d", w.Code)
+	}
+	w := req(h, "POST", "/api/auth/logout", "", oldCookie)
+	if cookies := w.Result().Cookies(); w.Code != 204 || len(cookies) != 1 || cookies[0].Name != "aven_session" || cookies[0].MaxAge >= 0 {
+		t.Fatalf("logout: %d, cookies %v", w.Code, cookies)
+	}
+	if w := req(h, "GET", "/api/auth/me", "", withCookie(value)); w.Code != 200 {
+		t.Fatalf("canonical session after logout with retired cookie: %d", w.Code)
+	}
+	tok := &store.APIToken{UserID: u.ID, Name: "retired", Prefix: "keel_example", Scope: store.ScopeWorkspace, Role: store.RoleMember}
+	if err := f.st.CreateAPIToken(f.ctx, tok, hashSecret("keel_exampletoken")); err != nil {
+		t.Fatal(err)
+	}
+	if w := req(h, "GET", "/api/auth/me", "", withBearer("keel_exampletoken")); w.Code != 401 {
+		t.Errorf("stored token with retired prefix: %d", w.Code)
 	}
 }
 

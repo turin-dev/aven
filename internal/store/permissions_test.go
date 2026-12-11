@@ -134,7 +134,7 @@ func TestOwnershipAndMoveAreAtomic(t *testing.T) {
 	if err := s.SetMember(ctx, p.ID, u.ID, RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
-	token := &APIToken{UserID: u.ID, Name: "ci", Prefix: "keel_ci", Scope: ScopeProject, ProjectID: &p.ID, Role: RoleMember}
+	token := &APIToken{UserID: u.ID, Name: "ci", Prefix: "aven_ci", Scope: ScopeProject, ProjectID: &p.ID, Role: RoleMember}
 	if err := s.CreateAPIToken(ctx, token, "hash"); err != nil {
 		t.Fatal(err)
 	}

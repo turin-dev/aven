@@ -103,6 +103,14 @@ func TestTarDirRespectsIgnoreFiles(t *testing.T) {
 	}
 }
 
+func TestUploadIgnoreFileNames(t *testing.T) {
+	dir := writeTree(t, map[string]string{".avenignore": "one", ".railwayignore": "two", ".keelignore": "three"})
+	patterns, sources := uploadIgnore(dir, false)
+	if strings.Join(patterns, ",") != "one,two" || strings.Join(sources, ",") != ".avenignore,.railwayignore" {
+		t.Fatalf("patterns %v from %v", patterns, sources)
+	}
+}
+
 func TestTarDirPrunesIgnoredDirs(t *testing.T) {
 	dir := writeTree(t, map[string]string{"app.py": "x", "data/big.bin": "x", "data/sub/more.bin": "x"})
 	var buf bytes.Buffer
@@ -158,7 +166,7 @@ func TestFollowBuildReconnectsWithoutDuplicates(t *testing.T) {
 	plainOutput(t)
 	srv, conns := buildLogServer(t, []string{"step 1", "step 2", "step 3", "step 4"}, "live")
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "tok")
+	t.Setenv("AVEN_TOKEN", "tok")
 	c := &config{URL: srv.URL}
 	var logs, notes bytes.Buffer
 	final, err := followBuild(context.Background(), c, "dep_1", &logs, &notes)
@@ -261,14 +269,14 @@ func TestFollowDeployLogsDedupAndFilters(t *testing.T) {
 }
 
 func TestKeepLog(t *testing.T) {
-	e := logEntry{Replica: "keel-web-2", Stream: "stdout"}
+	e := logEntry{Replica: "aven-web-2", Stream: "stdout"}
 	for _, tc := range []struct {
 		o    logsOpts
 		want bool
 	}{
 		{logsOpts{}, true},
-		{logsOpts{replica: "keel-web-2"}, true},
-		{logsOpts{replica: "keel-web"}, true},
+		{logsOpts{replica: "aven-web-2"}, true},
+		{logsOpts{replica: "aven-web"}, true},
 		{logsOpts{replica: "2"}, true},
 		{logsOpts{replica: "3"}, false},
 		{logsOpts{stream: "stderr"}, false},
@@ -307,7 +315,7 @@ func TestUploadSourceSendsMultipartWithLength(t *testing.T) {
 		w.Write([]byte(`{"id":"dep_9","status":"queued"}`))
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "tok")
+	t.Setenv("AVEN_TOKEN", "tok")
 	c := &config{URL: srv.URL}
 	d, err := uploadSource(context.Background(), c, &link{ServiceID: "svc_1", EnvironmentID: "env_1"}, f, int64(buf.Len()), false)
 	if err != nil || d.ID != "dep_9" {
@@ -363,7 +371,7 @@ func TestCmdUpEndToEnd(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "tok")
+	t.Setenv("AVEN_TOKEN", "tok")
 	t.Chdir(dir)
 	c := &config{URL: srv.URL, Links: map[string]*link{dir: {ProjectID: "prj_1", EnvironmentID: "env_1", ServiceID: "svc_1", Service: "web", Environment: "production"}}}
 	cmdUp(c, nil) // exits the process unless the deployment ends live

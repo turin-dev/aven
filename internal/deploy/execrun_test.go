@@ -24,7 +24,7 @@ func TestRemoteExecRun(t *testing.T) {
 	d, hub := newExecLoop()
 	m := &Manager{Agents: hub}
 	ctx := context.Background()
-	out, err := m.ExecRun(ctx, "nod_remote", "keel-web-a", node.ExecRunRequest{Cmd: []string{"psql", "-f", "-"}, Env: []string{"PGPASSWORD=pw"}, Stdin: []byte("SELECT 1")}, 5*time.Second)
+	out, err := m.ExecRun(ctx, "nod_remote", "aven-web-a", node.ExecRunRequest{Cmd: []string{"psql", "-f", "-"}, Env: []string{"PGPASSWORD=pw"}, Stdin: []byte("SELECT 1")}, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,29 +34,29 @@ func TestRemoteExecRun(t *testing.T) {
 	d.mu.Lock()
 	got := strings.Join(d.cmd, " ")
 	d.mu.Unlock()
-	if got != "keel-web-a psql -f - PGPASSWORD=pw" {
+	if got != "aven-web-a psql -f - PGPASSWORD=pw" {
 		t.Errorf("request: %s", got)
 	}
 	// 워크로드가 아닌 컨테이너는 거부
-	for _, name := range []string{"keel-tcp-a", "keel-other-a", "keel-missing"} {
+	for _, name := range []string{"aven-tcp-a", "aven-other-a", "aven-missing"} {
 		if _, err := m.ExecRun(ctx, "nod_remote", name, node.ExecRunRequest{Cmd: []string{"sh"}}, time.Second); err == nil {
 			t.Errorf("%s: allowed", name)
 		}
 	}
 	// 엄격한 검사: 잘못된 env, 범위 밖 값, 모르는 필드
 	bad := []string{
-		`{"name":"keel-web-a","cmd":["sh"],"env":["NOEQ"]}`,
-		`{"name":"keel-web-a","cmd":["sh"],"timeout_s":999}`,
-		`{"name":"keel-web-a","cmd":["sh"],"max_output":99999999}`,
-		`{"name":"keel-web-a","cmd":[]}`,
-		`{"name":"keel-web-a","cmd":["sh"],"privileged":true}`,
+		`{"name":"aven-web-a","cmd":["sh"],"env":["NOEQ"]}`,
+		`{"name":"aven-web-a","cmd":["sh"],"timeout_s":999}`,
+		`{"name":"aven-web-a","cmd":["sh"],"max_output":99999999}`,
+		`{"name":"aven-web-a","cmd":[]}`,
+		`{"name":"aven-web-a","cmd":["sh"],"privileged":true}`,
 	}
 	for _, b := range bad {
 		if _, err := hub.h.Handle(ctx, agentprotocol.OpExecRun, []byte(b), func(any) {}); err == nil {
 			t.Errorf("accepted %s", b)
 		}
 	}
-	ok, _ := json.Marshal(agentprotocol.ExecRunRequest{Name: "keel-web-a", Cmd: []string{"sh"}, TimeoutS: 10})
+	ok, _ := json.Marshal(agentprotocol.ExecRunRequest{Name: "aven-web-a", Cmd: []string{"sh"}, TimeoutS: 10})
 	if _, err := hub.h.Handle(ctx, agentprotocol.OpExecRun, ok, func(any) {}); err != nil {
 		t.Errorf("valid request rejected: %v", err)
 	}
@@ -73,7 +73,7 @@ func (oldAgentHub) CallStream(_ context.Context, _ string, op string, _, _ any, 
 
 func TestRemoteExecRunOldAgent(t *testing.T) {
 	m := &Manager{Agents: oldAgentHub{}}
-	_, err := m.ExecRun(context.Background(), "nod_remote", "keel-web-a", node.ExecRunRequest{Cmd: []string{"sh"}}, time.Second)
+	_, err := m.ExecRun(context.Background(), "nod_remote", "aven-web-a", node.ExecRunRequest{Cmd: []string{"sh"}}, time.Second)
 	if !errors.Is(err, ErrAgentTooOld) {
 		t.Errorf("err = %v", err)
 	}

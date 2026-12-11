@@ -748,7 +748,7 @@ func (m *Manager) streamOut(ctx context.Context, dt *dbTarget, job string, tool 
 		}
 		return 0, rd.dbBackup(ctx, req, w)
 	}
-	return m.Docker.RunStream(ctx, m.toolSpec(dt, "keel-dbb-"+job, tool), nil, w, stderr)
+	return m.Docker.RunStream(ctx, m.toolSpec(dt, "aven-dbb-"+job, tool), nil, w, stderr)
 }
 
 // streamIn은 복원 도구를 dt의 노드에서 stdin=in으로 실행한다(원격 노드는 먼저 agent에 올린 뒤 agent가 실행한다).
@@ -761,7 +761,7 @@ func (m *Manager) streamIn(ctx context.Context, dt *dbTarget, job string, tool *
 		}
 		return 0, rd.dbRestore(ctx, req, in)
 	}
-	spec := m.toolSpec(dt, "keel-dbr-"+job, tool)
+	spec := m.toolSpec(dt, "aven-dbr-"+job, tool)
 	if vol != nil {
 		spec.Mounts = []node.Mount{{Volume: vol.DockerName, Path: vol.MountPath}}
 	}

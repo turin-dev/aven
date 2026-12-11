@@ -20,18 +20,18 @@ import (
 // 아웃바운드 IPv6(P8).
 //
 // 상태(EgressProbe): 환경 네트워크의 컨테이너가 IPv6로 밖에 나갈 수 있는지를 읽기만 해서 판단한다.
-//   1. 환경 네트워크(keel-<env>)에 IPv6 서브넷이 있는지(docker network inspect)
+//   1. 환경 네트워크(aven-<env>)에 IPv6 서브넷이 있는지(docker network inspect)
 //   2. 그 환경의 실행 중인 컨테이너 network namespace에 IPv6 기본 경로가 있는지(/proc/<pid>/net/ipv6_route, exec 없음)
 //   3. 호스트의 IPv6 forwarding과 기본 경로(/proc/sys, /proc/net/ipv6_route)
 //   4. 서브넷이 ULA(fc00::/7)면 Docker의 NAT66(ip6tables nat POSTROUTING의 MASQUERADE/SNAT) 규칙
 // 하나라도 확실히 없으면 false, 확인할 수 없으면 nil(모름)이다. 외부로 패킷을 보내지 않는다.
 //
 // 차단(EgressEnsure): outbound_ipv6=false인 인스턴스 컨테이너의 IPv6 /128에서 fc00::/7 밖으로 나가는 새 연결을
-// ip6tables DOCKER-USER 체인에서 REJECT한다. 규칙마다 주석 keel:egress6:<instanceID>를 붙이고, 이 주석이 붙은 규칙만
+// ip6tables DOCKER-USER 체인에서 REJECT한다. 규칙마다 주석 aven:egress6:<instanceID>를 붙이고, 이 주석이 붙은 규칙만
 // 만들고 지운다. 체인을 비우거나(-F) 만들지(-N) 않고, Docker나 다른 도구의 규칙은 건드리지 않는다.
 
 // EgressTagPrefix는 aven이 DOCKER-USER에 넣는 규칙의 주석 접두사다(뒤에 instance ID).
-const EgressTagPrefix = "keel:egress6:"
+const EgressTagPrefix = "aven:egress6:"
 
 // EgressAllowedDst는 차단 중에도 허용하는 목적지다(ULA: 환경 네트워크, mesh, 다른 사설 주소).
 const EgressAllowedDst = "fc00::/7"
@@ -135,7 +135,7 @@ func EgressProbe(ctx context.Context, d egressDocker, ipt IP6Tables, procRoot, e
 	}
 
 	// 1. 환경 네트워크의 IPv6 서브넷
-	ni, err := d.NetworkInfo(ctx, "keel-"+envID)
+	ni, err := d.NetworkInfo(ctx, "aven-"+envID)
 	if err != nil {
 		return unknown("이 노드에 환경 네트워크가 아직 없습니다")
 	}

@@ -7,7 +7,7 @@ import (
 
 // Endpoint는 주소 하나가 환경 네트워크에서 무엇인지다.
 type Endpoint struct {
-	// Kind: service(이 노드의 서비스 컨테이너), mesh(다른 노드 서비스의 forwarder), edge_proxy(keel-proxy, TCP proxy),
+	// Kind: service(이 노드의 서비스 컨테이너), mesh(다른 노드 서비스의 forwarder), edge_proxy(aven-proxy, TCP proxy),
 	// host(bridge gateway = 이 노드), private(그 밖의 사설 주소), internet, unknown
 	Kind        string
 	ServiceID   string

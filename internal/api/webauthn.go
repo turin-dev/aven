@@ -31,6 +31,7 @@ type webAuthnUser struct {
 }
 
 func (u *webAuthnUser) WebAuthnID() []byte {
+	// Authenticators retain this handle for the lifetime of a passkey.
 	h := sha256.Sum256([]byte("keel-webauthn-user\x00" + u.user.ID))
 	return h[:]
 }
@@ -532,7 +533,7 @@ func discoverableAcct(s *Server, r *http.Request) string {
 	return "passkey-ip:" + limitKey(s.clientIP(r))
 }
 
-// passkeyLoginAllowed: 비활성 계정과, KEEL_ADMIN_PASSWORD가 없어 세션을 만들 수 없는 기본 계정은 passkey로도 로그인하지 못한다.
+// passkeyLoginAllowed: 비활성 계정과, AVEN_ADMIN_PASSWORD가 없어 세션을 만들 수 없는 기본 계정은 passkey로도 로그인하지 못한다.
 func passkeyLoginAllowed(s *Server, u *store.User) bool {
 	return !u.Disabled && (!u.Builtin || s.AdminPassword != "")
 }

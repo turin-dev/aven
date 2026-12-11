@@ -209,7 +209,7 @@ type Project struct {
 	UsageAlert *UsageAlert `json:"usage_alert"`
 	// WorkspaceID는 프로젝트가 속한 작업 공간이다(비우고 만들면 기본 작업 공간).
 	WorkspaceID string `json:"workspace_id"`
-	// GitHubUserID는 이 프로젝트의 GitHub 저장소 접근(클론, 커밋 상태, PR 파일)에 쓰는 사용자 연결이다(nil이면 KEEL_GITHUB_TOKEN만).
+	// GitHubUserID는 이 프로젝트의 GitHub 저장소 접근(클론, 커밋 상태, PR 파일)에 쓰는 사용자 연결이다(nil이면 AVEN_GITHUB_TOKEN만).
 	GitHubUserID *string `json:"github_user_id"`
 }
 
@@ -566,7 +566,7 @@ type Domain struct {
 	// BasicAuth는 호스트 전체에 HTTP basic auth를 건다. 비밀번호 해시는 설정 테이블(DomainAuthKey)에만 저장한다.
 	BasicAuth *BasicAuth `json:"basic_auth,omitempty"`
 	// Upstream이 있으면 이 호스트는 서비스의 컨테이너 대신 aven 밖의 upstream(host:port, 예: 다른 compose의 컨테이너)으로 간다.
-	// 그 노드의 허용 목록(KEEL_EXTERNAL_UPSTREAMS)에 있어야 하고, 작업 공간 admin만 정할 수 있다. 배포 상태와 무관하게 라우팅한다.
+	// 그 노드의 허용 목록(AVEN_EXTERNAL_UPSTREAMS)에 있어야 하고, 작업 공간 admin만 정할 수 있다. 배포 상태와 무관하게 라우팅한다.
 	Upstream string `json:"upstream,omitempty"`
 	// UpstreamPaths가 있으면 그 경로 접두어("/api/v1")만 upstream으로 보내고 나머지는 404다.
 	UpstreamPaths []string `json:"upstream_paths,omitempty"`
@@ -654,7 +654,7 @@ type Spec struct {
 	DrainingSeconds *int `json:"draining_seconds"`
 	// PrivatePorts는 다른 노드에 mesh로 내보낼 포트다(비우면 [PORT]). 같은 노드 안에서는 모든 포트가 그대로 열려 있다. 바로 반영된다.
 	PrivatePorts []int `json:"private_ports,omitempty"`
-	// PrivateDNSName은 사설 네트워크에서 쓸 추가 이름(<dns>, <dns>.<env>.keel.internal)이다. 비우면 서비스 이름만 쓴다.
+	// PrivateDNSName은 사설 네트워크에서 쓸 추가 이름(<dns>, <dns>.<env>.aven.internal)이다. 비우면 서비스 이름만 쓴다.
 	// 서비스 이름 alias는 항상 남는다. 다음 배포 때 반영된다(pending_changes에 보인다).
 	PrivateDNSName string `json:"private_dns_name,omitempty"`
 	// OutboundIPv6이 false면 이 서비스의 컨테이너는 IPv6로 fc00::/7(ULA, 환경/mesh) 밖에 새로 연결할 수 없다

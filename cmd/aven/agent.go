@@ -347,10 +347,10 @@ func cmdAgent(c *config, args []string) {
 	fmt.Println("Aven Agent (type 'exit' or Ctrl+C to quit)")
 	if o.threadID != "" {
 		if p := replayAgentThread(c, o.threadID, os.Stdout); p != nil {
-			fmt.Print("\nKeel Agent: ")
+			fmt.Print("\nAven Agent: ")
 			t, err := c.agentStream("/ai/confirm", map[string]any{"thread_id": o.threadID, "call_id": p.CallID, "approve": s.approve(p)}, s.out)
 			if _, err := s.follow(t, err); err != nil {
-				fmt.Fprintf(os.Stderr, "\nkeel: %v\n", err)
+				fmt.Fprintf(os.Stderr, "\naven: %v\n", err)
 			}
 			fmt.Println()
 		}
@@ -366,9 +366,9 @@ func cmdAgent(c *config, args []string) {
 		if prompt == "" {
 			continue
 		}
-		fmt.Print("\nKeel Agent: ")
+		fmt.Print("\nAven Agent: ")
 		if _, err := s.send(prompt); err != nil {
-			fmt.Fprintf(os.Stderr, "\nkeel: %v\n", err)
+			fmt.Fprintf(os.Stderr, "\naven: %v\n", err)
 		}
 		fmt.Println()
 	}
@@ -397,7 +397,7 @@ func replayAgentThread(c *config, id string, w io.Writer) *agentPending {
 		case "user":
 			fmt.Fprintf(w, "\n> You: %s\n", m.Content)
 		case "assistant":
-			fmt.Fprintf(w, "\nKeel Agent: %s\n", m.Content)
+			fmt.Fprintf(w, "\nAven Agent: %s\n", m.Content)
 		case "tool":
 			fmt.Fprintf(w, "  ↳ %s\n", m.Tool)
 		}

@@ -230,8 +230,8 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	victim := testUser(t, st, "victim@example.com", store.RoleMember)
 	must(st.SetMember(ctx, f.p.ID, f.viewer.ID, store.RoleViewer))
 	must(st.SetMember(ctx, f.p.ID, victim.ID, store.RoleMember))
-	tok := &store.APIToken{UserID: victim.ID, Name: "t", Prefix: "keel_x", Scope: store.ScopeWorkspace, Role: store.RoleMember}
-	must(st.CreateAPIToken(ctx, tok, hashSecret("keel_victim")))
+	tok := &store.APIToken{UserID: victim.ID, Name: "t", Prefix: "aven_x", Scope: store.ScopeWorkspace, Role: store.RoleMember}
+	must(st.CreateAPIToken(ctx, tok, hashSecret("aven_victim")))
 	inv := &store.Invite{Email: "new@example.com", Role: store.RoleMember, ExpiresAt: time.Now().Add(time.Hour)}
 	must(st.CreateInvite(ctx, inv, hashSecret("inv")))
 	f.ownerC, f.viewerC, f.outsideC = testSessionCookie(t, s, f.owner), testSessionCookie(t, s, f.viewer), testSessionCookie(t, s, f.outsider)
@@ -241,11 +241,11 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 	vals["gid"], vals["dbid"] = "grp_x", "dsh_x" // 캔버스 그룹, 관측 대시보드
 	vals["wsid"] = store.DefaultWorkspaceID
 	vals["scope"] = store.HoldProject // 서버 owner 정지(owner/holds)
-	vals["appid"], vals["secretid"], vals["grantid"], vals["requestid"] = "oapp_x", "osec_x", "ogrt_x", "keel_req_x"
+	vals["appid"], vals["secretid"], vals["grantid"], vals["requestid"] = "oapp_x", "osec_x", "ogrt_x", "aven_req_x"
 	sbx := &store.Sandbox{ID: "sbx_rbac", ProjectID: f.p.ID, EnvironmentID: f.prod.ID, NodeID: store.LocalNodeID,
-		ContainerName: "keel-sbx-rbac", NetworkName: "keel-sbx-rbac", Image: "ubuntu:24.04", MemoryMB: 512, CPUCores: 1}
+		ContainerName: "aven-sbx-rbac", NetworkName: "aven-sbx-rbac", Image: "ubuntu:24.04", MemoryMB: 512, CPUCores: 1}
 	must(st.CreateSandbox(ctx, sbx))
-	scp := &store.SandboxCheckpoint{ProjectID: f.p.ID, EnvironmentID: f.prod.ID, NodeID: store.LocalNodeID, Name: "base", Image: "keel/sandbox:scp-rbac"}
+	scp := &store.SandboxCheckpoint{ProjectID: f.p.ID, EnvironmentID: f.prod.ID, NodeID: store.LocalNodeID, Name: "base", Image: "aven/sandbox:scp-rbac"}
 	_, _, err = st.SaveSandboxCheckpoint(ctx, scp)
 	must(err)
 	vals["sbid"], vals["cpid"] = sbx.ID, scp.ID
@@ -361,13 +361,13 @@ func TestRouteAuthzMatrix(t *testing.T) {
 	}
 	// 범위 있는 API 토큰은 계정/사용자/멤버 관리를 할 수 없다.
 	ctx := context.Background()
-	tok := &store.APIToken{UserID: f.owner.ID, Name: "ci", Prefix: "keel_ci", Scope: store.ScopeWorkspace, Role: store.RoleAdmin}
-	if err := f.st.CreateAPIToken(ctx, tok, hashSecret("keel_ownertoken")); err != nil {
+	tok := &store.APIToken{UserID: f.owner.ID, Name: "ci", Prefix: "aven_ci", Scope: store.ScopeWorkspace, Role: store.RoleAdmin}
+	if err := f.st.CreateAPIToken(ctx, tok, hashSecret("aven_ownertoken")); err != nil {
 		t.Fatal(err)
 	}
 	for _, rt := range routes {
 		method, _, _ := strings.Cut(rt.Pattern, " ")
-		got := req(f.h, method, f.fill(rt.Pattern), "", withBearer("keel_ownertoken")).Code
+		got := req(f.h, method, f.fill(rt.Pattern), "", withBearer("aven_ownertoken")).Code
 		if rt.Access.NoToken && got != 403 {
 			t.Errorf("%s with an API token: %d, want 403", rt.Pattern, got)
 		}
@@ -410,7 +410,7 @@ func TestLegacyAdminPasswordAndAPIToken(t *testing.T) {
 	}
 	me = decodeBody[map[string]any](t, req(h, "GET", "/api/auth/me", "", withBearer("legacy-token")))
 	if me["user"] != "admin" || me["role"] != "owner" || me["auth"] != "env_token" || me["workspace_admin"] != true {
-		t.Errorf("me via KEEL_API_TOKEN: %v", me)
+		t.Errorf("me via AVEN_API_TOKEN: %v", me)
 	}
 	if w := req(h, "POST", "/api/projects", `{"name":"via-legacy"}`, withBearer("legacy-token")); w.Code != 201 {
 		t.Errorf("legacy token create project: %d %s", w.Code, w.Body)
@@ -419,7 +419,7 @@ func TestLegacyAdminPasswordAndAPIToken(t *testing.T) {
 	if w := req(h, "GET", "/api/auth/me", "", withCookie(fmt.Sprint(time.Now().Add(time.Hour).Unix())+".abc")); w.Code != 401 {
 		t.Errorf("old cookie: %d", w.Code)
 	}
-	// 운영자가 KEEL_ADMIN_PASSWORD를 바꾸면 기본 계정 세션은 모두 끊긴다.
+	// 운영자가 AVEN_ADMIN_PASSWORD를 바꾸면 기본 계정 세션은 모두 끊긴다.
 	f.srv.AdminPassword = "rotated-password"
 	if w := req(h, "GET", "/api/auth/me", "", withCookie(c)); w.Code != 401 {
 		t.Errorf("session after env password rotation: %d", w.Code)
@@ -589,12 +589,12 @@ func TestLastOwnerProtection(t *testing.T) {
 	if w := req(h, "PATCH", "/api/users/"+owner2.ID, `{"role":"admin"}`, withCookie(oc)); w.Code != 409 {
 		t.Errorf("demote the last active owner: %d", w.Code)
 	}
-	// 기본 계정을 비활성화하면 KEEL_ADMIN_PASSWORD 로그인도 막힌다(KEEL_API_TOKEN은 운영자 자격이라 계속 동작).
+	// 기본 계정을 비활성화하면 AVEN_ADMIN_PASSWORD 로그인도 막힌다(AVEN_API_TOKEN은 운영자 자격이라 계속 동작).
 	if w := req(h, "POST", "/api/auth/login", `{"password":"password123"}`, nil); w.Code != 403 {
 		t.Errorf("disabled builtin login: %d", w.Code)
 	}
 	if w := req(h, "GET", "/api/auth/me", "", withBearer("legacy-token")); w.Code != 200 {
-		t.Errorf("KEEL_API_TOKEN after disabling builtin: %d", w.Code)
+		t.Errorf("AVEN_API_TOKEN after disabling builtin: %d", w.Code)
 	}
 }
 

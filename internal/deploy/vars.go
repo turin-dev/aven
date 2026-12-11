@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/vars"
 )
@@ -39,15 +39,8 @@ func (m *Manager) Load(ctx context.Context, instanceID string) (*Target, error) 
 	return &Target{Project: p, Env: env, Service: svc, Instance: in}, nil
 }
 
-// PrivateDomain은 환경 네트워크 안의 서비스 주소다(<svc>.<env>.keel.internal). 주입 변수, DB 백업, TCP proxy,
-// HA 멤버 주소가 이 값을 쓴다. 아직 다시 배포하지 않은 컨테이너와 옛 agent의 forwarder에는 .keel.internal alias만
-// 있고, HA replica set 설정에도 이 이름이 저장돼 있으므로 대표 주소는 keel.internal로 둔다.
-func PrivateDomain(service, env string) string { return compat.LegacyPrivateHost(service, env) }
-
-// AvenPrivateDomain은 새 이름 <svc>.<env>.aven.internal이다. 새로 배포한 컨테이너에 alias로만 붙는다.
-func AvenPrivateDomain(service, env string) string {
-	return compat.PrivateHost(service, env)
-}
+// PrivateDomain은 환경 네트워크 안의 서비스 주소다(<svc>.<env>.aven.internal).
+func PrivateDomain(service, env string) string { return platform.PrivateHost(service, env) }
 
 // PrivateDNSName은 사설 네트워크의 대표 이름이다: 설정한 private_dns_name, 없으면 서비스 이름.
 func PrivateDNSName(service, dns string) string {
@@ -58,24 +51,22 @@ func PrivateDNSName(service, dns string) string {
 }
 
 // PrivateAliases는 환경 네트워크에서 서비스 컨테이너에 붙는 이름이다.
-// 대표 주소 <svc>.<env>.keel.internal과 새 이름 <svc>.<env>.aven.internal을 함께 붙인다.
 func PrivateAliases(service, env, dns string) []string {
-	out := []string{service, PrivateDomain(service, env), AvenPrivateDomain(service, env)}
-	if dns != "" && dns != service {
-		out = append(out, dns, PrivateDomain(dns, env), AvenPrivateDomain(dns, env))
-	}
-	return out
+	return append([]string{service, PrivateDomain(service, env)}, customPrivateAliases(service, env, dns)...)
 }
 
-// EnvNetwork는 환경별 docker 네트워크 이름이다. 예전 keel-<id> 네트워크가 있으면
-// Docker.ResolveNetwork가 그 이름을 그대로 쓴다.
-func EnvNetwork(envID string) string { return compat.Prefix + "-" + envID }
+func customPrivateAliases(service, env, dns string) []string {
+	if dns == "" || dns == service {
+		return nil
+	}
+	return []string{dns, PrivateDomain(dns, env)}
+}
 
-// LegacyEnvNetwork는 예전 설치의 환경 네트워크 이름이다.
-func LegacyEnvNetwork(envID string) string { return compat.LegacyPrefix + "-" + envID }
+// EnvNetwork는 환경별 docker 네트워크 이름이다.
+func EnvNetwork(envID string) string { return platform.Prefix + "-" + envID }
 
 // TCPProxyHostFor는 인스턴스의 TCP proxy 호스트다(TCPProxyEndpoint, tcpproxy.go). 원격 노드에서 도는 인스턴스는 그 노드의
-// tcp_hostname, 없으면 공인 주소(IPv6 우선)다(KEEL_TCP_PROXY_DOMAIN은 로컬 노드를 가리키는 이름이므로 쓰지 않는다).
+// tcp_hostname, 없으면 공인 주소(IPv6 우선)다(AVEN_TCP_PROXY_DOMAIN은 로컬 노드를 가리키는 이름이므로 쓰지 않는다).
 // 공인 주소가 없는 노드(터널 모드 등)는 "".
 func (m *Manager) TCPProxyHostFor(ctx context.Context, in *store.Instance) string {
 	h, _ := m.TCPProxyEndpoint(ctx, in)
@@ -219,7 +210,7 @@ func (m *Manager) Scope(ctx context.Context, envID string, ov *Override) (*vars.
 			spCopy.Port = dep.Spec.Port
 		}
 		// 사설 이름은 다음 배포 때 alias가 붙으므로, live 배포가 있으면 그 배포가 실제로 붙인 이름을 쓴다
-		// (다른 서비스의 ${{svc.KEEL_PRIVATE_DOMAIN}}이 아직 없는 이름을 가리키지 않게). 진행 중인 배포(ov)는 자기 스냅샷을 쓴다.
+		// (다른 서비스의 ${{svc.AVEN_PRIVATE_DOMAIN}}이 아직 없는 이름을 가리키지 않게). 진행 중인 배포(ov)는 자기 스냅샷을 쓴다.
 		if dep != nil && (ov == nil || ov.InstanceID != in.ID) {
 			spCopy.PrivateDNSName = dep.Spec.PrivateDNSName
 		}
@@ -227,8 +218,6 @@ func (m *Manager) Scope(ctx context.Context, envID string, ov *Override) (*vars.
 		for k, v := range user {
 			merged[k] = v
 		}
-		// 사용자가 KEEL_*를 직접 넣었으면 그 값을 두고, 아니면 AVEN_*를 KEEL_*로도 복사한다.
-		compat.InjectedAlias(merged)
 		if env.Kind == store.EnvPreview && env.BaseEnvironmentID != nil && (ov == nil || ov.InstanceID != in.ID) {
 			if latest, err := m.Store.LatestDeployment(ctx, in.ID); err == nil && latest.Trigger == "github" &&
 				latest.Status == store.DepSkipped && latest.Error == nil {

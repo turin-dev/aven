@@ -74,7 +74,7 @@ import {
 import { t, tr } from "@/lib/i18n";
 import { UnsavedChangesProvider, useUnsavedGuard } from "@/components/SettingsGuard";
 import { SettingsNav, focusHeading, type SearchEntry } from "./SettingsNav";
-import { removeStorage, writeStorage } from "@/lib/legacyStorage";
+import { rememberSelection } from "@/lib/workspaceSelection";
 
 type SectionId =
   | "general"
@@ -283,11 +283,7 @@ function ProjectWorkspaceGithub({ ws }: { ws: Workspace }) {
     setBusy(true);
     try {
       await api.moveProject(p.id, next);
-      try {
-        writeStorage("aven.workspace.v1", next);
-      } catch {
-        /* ignore */
-      }
+      rememberSelection("workspace", next);
       await qc.invalidateQueries({ queryKey: qk.projects });
       await qc.invalidateQueries({ queryKey: qk.project(p.id) });
       toast(t("프로젝트를 옮겼습니다."));
@@ -1112,11 +1108,7 @@ function Danger({ ws }: { ws: Workspace }) {
     setError(null);
     try {
       await api.deleteProject(p.id);
-      try {
-        removeStorage("aven.project.v1", "keel.project.v1");
-      } catch {
-        /* ignore */
-      }
+      rememberSelection("project", null);
       await qc.invalidateQueries({ queryKey: qk.projects });
       router.replace("/");
     } catch (e) {

@@ -1,7 +1,7 @@
 "use client";
 
 /* Target-port picker, modeled on Railway's dashboard: a full-width dropdown trigger (`h-md`, "Custom port" / the chosen port + chevron) listing
-   the ports keel detected in the container, then — for "직접 입력" — a port prompt and the
+   the ports Aven detected in the container, then — for "직접 입력" — a port prompt and the
    number input (`data-testid="port-selector-input"`, placeholder 8080). */
 
 import { createContext, useContext } from "react";

@@ -333,7 +333,7 @@ function Security() {
 /** Short, readable client name from a User-Agent ("Chrome · macOS", "aven CLI"). Falls back to the raw string. */
 function describeClient(ua: string): { label: string; cli: boolean } {
   if (!ua) return { label: t("알 수 없는 클라이언트"), cli: false };
-  if (/^(aven|keel)(-cli)?\//i.test(ua)) return { label: "Aven CLI", cli: true };
+  if (/^aven(-cli)?\//i.test(ua)) return { label: "Aven CLI", cli: true };
   if (/^(Go-http-client|curl|python-requests|node-fetch|undici|axios)/i.test(ua)) return { label: ua.split(" ")[0], cli: true };
   const browser = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
   const os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "";

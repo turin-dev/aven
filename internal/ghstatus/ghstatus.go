@@ -21,16 +21,16 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// DefaultAPIBase는 GitHub REST API 주소다(KEEL_GITHUB_API_URL로 바꿀 수 있다).
+// DefaultAPIBase는 GitHub REST API 주소다(AVEN_GITHUB_API_URL로 바꿀 수 있다).
 const DefaultAPIBase = "https://api.github.com"
 
 type Poster struct {
 	Store *store.Store
-	Token string // KEEL_GITHUB_TOKEN. 비면 아무것도 보내지 않는다(TokenFunc가 있으면 그쪽을 쓴다)
+	Token string // AVEN_GITHUB_TOKEN. 비면 아무것도 보내지 않는다(TokenFunc가 있으면 그쪽을 쓴다)
 	// TokenFunc가 있으면 배포마다 토큰을 묻는다(GitHub 연결은 사용자별이고 프로젝트마다 다르며 서버 실행 중에 바뀐다).
 	TokenFunc func(context.Context, *store.Deployment) string
 	APIBase   string // 비면 DefaultAPIBase
-	PublicURL string // KEEL_PUBLIC_URL. 있으면 target_url로 배포 화면을 건다
+	PublicURL string // AVEN_PUBLIC_URL. 있으면 target_url로 배포 화면을 건다
 	HTTP      *http.Client
 	Log       *slog.Logger
 	Timeout   time.Duration // 요청당 제한 시간(기본 10초)
@@ -131,8 +131,8 @@ func OwnerRepo(repoURL string) (owner, repo string, ok bool) {
 	return parts[0], parts[1], true
 }
 
-// Context는 status context다: keel/<service>-<env>.
-func Context(service, env string) string { return "keel/" + service + "-" + env }
+// Context는 status context다: aven/<service>-<env>.
+func Context(service, env string) string { return "aven/" + service + "-" + env }
 
 // Post는 배포 하나의 상태를 바로 올린다. 올릴 대상이 아니면(토큰 없음, github 저장소 아님, sha 없음) nil.
 func (p *Poster) Post(ctx context.Context, d *store.Deployment) error {
