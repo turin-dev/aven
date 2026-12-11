@@ -21,9 +21,14 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)
 
+### Fixed
+
+- New proxy containers use three 20 MB log files when Docker defaults to the json-file or local logging driver. Other logging drivers retain their daemon configuration.
+
 ### Upgrade notes
 
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
+- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept.
 
 ## [0.4.0] - 2026-11-27
 
