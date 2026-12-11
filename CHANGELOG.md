@@ -23,12 +23,12 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Fixed
 
-- The proxy container keeps at most three 20 MB log files, like app containers. Before, its access log grew without a limit and could fill the disk.
+- New proxy containers use three 20 MB log files when Docker defaults to the json-file or local logging driver. Other logging drivers retain their daemon configuration.
 
 ### Upgrade notes
 
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
-- aven-server and each agent recreate a proxy container that was made without a log size limit the first time they start after the upgrade. Sites served by that node are unreachable for a few seconds while Caddy restarts. Certificates are kept.
+- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept.
 
 ## [0.4.0] - 2026-11-27
 
