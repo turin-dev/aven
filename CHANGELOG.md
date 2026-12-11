@@ -21,9 +21,14 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)
 
+### Fixed
+
+- The proxy container keeps at most three 20 MB log files, like app containers. Before, its access log grew without a limit and could fill the disk.
+
 ### Upgrade notes
 
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
+- aven-server and each agent recreate a proxy container that was made without a log size limit the first time they start after the upgrade. Sites served by that node are unreachable for a few seconds while Caddy restarts. Certificates are kept.
 
 ## [0.4.0] - 2026-11-27
 
