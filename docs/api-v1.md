@@ -1443,7 +1443,9 @@ Per-service config-as-code (`aven.json`/`railway.toml`) is unchanged: it is read
 
 ### Aven Agent (AI assistant, bring your own model)
 
-Aven Agent is a chat assistant in the dashboard (top bar ✦ button) and in `aven agent` that reads projects, services, deployments, logs and metrics, and proposes or performs restart / redeploy / variable changes / rollback. It runs on a model the instance admin connects : any **OpenAI-compatible Chat Completions** endpoint with function calling (OpenAI, OpenRouter, Ollama, vLLM, LiteLLM, ...). There is no built-in model. Migration `migrateAgent` (table `agent_threads`, cascades with the user); the model settings live in the `settings` row `agent_model` with the API key sealed by `internal/secret` (`AVEN_DATA/master.key`).
+Aven Agent operates Aven services from the dashboard and the `aven agent` CLI. An instance admin connects an OpenAI-compatible Chat Completions endpoint with function calling in Settings. The server keeps the model settings in `agent_model` and seals its API key with `AVEN_DATA/master.key`.
+
+A thread holds a conversation. Each user prompt creates a run with its own ID and event journal. The server continues the run when a client disconnects. A second client signed in as the same user can read the journal, decide a pending action or stop the run.
 
 **Settings**
 
@@ -1453,23 +1455,37 @@ Aven Agent is a chat assistant in the dashboard (top bar ✦ button) and in `ave
 | PUT | `/ai/settings` | instance admin | Body `{endpoint, model, api_key?, clear_api_key?}`. `endpoint` must be an absolute `http(s)` URL without credentials/query (trailing `/` is trimmed; `/chat/completions` is appended unless already there), `model` 1..200 chars. Omitted/blank `api_key` keeps the stored key. `{endpoint:"", model:""}` disconnects (also clears the key). Audit `agent_model.updated` |
 | POST | `/ai/settings/test` | instance admin | Sends one short prompt with the saved settings → `{ok: true, reply}` or `{ok: false, error}` (`200` either way); `503` when not configured |
 
-**Conversations** (per user; nobody else, including admins, can read them)
+**Threads and runs**
 
-| Method | Path | Access | Notes |
-|---|---|---|---|
-| GET | `/ai/threads[?project_id=]` | any user | Own threads, newest first (max 50): `{id, project_id?, title, created_at, updated_at}` |
-| GET | `/ai/threads/{id}` | any user | Thread + `messages: [{role: "user"\|"assistant"\|"tool", content?, tool?}]` (tool entries only carry the tool name) and `pending_action?: {call_id, name, arguments, summary}` |
-| DELETE | `/ai/threads/{id}` | any user | `204`; `404` for other users' threads |
-| POST | `/ai/chat` | any user | Body `{prompt (≤ 20000 bytes), thread_id?, project_id?, environment_id?, service_id?}`. The ids describe what the user is looking at and are added to the system prompt (only if visible to the caller; a hidden `project_id` → `404`). Without `thread_id` a thread is created (title = prompt). `409` while the thread has a pending action or is already answering; `503` when no model is configured. Response: SSE stream (below) |
-| POST | `/ai/confirm` | any user | Body `{thread_id, call_id, approve}`. Approves or declines the pending action, then continues the conversation (SSE). The pending action is claimed atomically: a second confirm → `404` |
+These endpoints require authentication and operate on the caller's own threads. A scoped API token can access the threads it created. The account's dashboard can reopen those threads, and their tools retain the originating token's scope. Threads created before the upgrade are available through the account session. A request outside the caller's thread access returns `404`.
 
-SSE events of `/ai/chat` and `/ai/confirm` (`event:` / JSON `data:`):
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `/ai/threads[?project_id=]` | Up to 50 matching threads, newest first. Each has `id`, optional `project_id`, `title`, `created_at` and `updated_at`. |
+| GET | `/ai/threads/{id}` | Returns the thread, its visible `messages` and its `latest_run` if present. Completed tool messages carry the tool name and optional `is_error` or `declined`. An active thread also supplies `active_run_id`, `active_run_cursor` and any `pending_action` in one snapshot. |
+| DELETE | `/ai/threads/{id}` | Deletes the thread and its run journals. Returns `204` on success or `409` while a run is active. |
+| POST | `/ai/runs` | Send `{prompt, run_id?, thread_id?, project_id?, environment_id?, service_id?}`. A prompt accepts up to 20,000 bytes. Omit `thread_id` to create a thread. The resource IDs supply context visible to the caller. Returns the new run with `201`, `409` if the thread already has an active run, or `503` when the model is disconnected. |
+| GET | `/ai/runs/{id}` | Returns `{id, thread_id, status, pending_action?, response?, error?}`. Status is `running`, `requires_action`, `completed`, `failed` or `cancelled`. |
+| GET | `/ai/runs/{id}/events?after=N` | Replays events strictly after cursor `N` and follows progress while the run is running. Omit `after` to start at 0, or send `Last-Event-ID`. |
+| POST | `/ai/runs/{id}/decision` | Send `{call_id, approve}`. Claims the current approval once and returns the running snapshot. A stale or duplicate decision returns `409`. |
+| POST | `/ai/runs/{id}/cancel` | Stops further steps and returns the resulting snapshot. An already dispatched action finishes and records its outcome. Calling cancel on a terminal run returns its final status. |
 
-- `thread {thread_id}` first.
-- `token {text}` streamed assistant text.
-- `tool {call_id, name, arguments, result?, is_error, declined?}` after each tool call (`result` only for confirmed actions).
-- `confirmation_required {thread_id, call_id, name, arguments, summary}` — the run stops here until `/ai/confirm`.
-- `done {thread_id, response}` or `error {message}` (model/HTTP errors are reported here; the status code is already `200`).
+Clients can choose a run ID before sending the prompt. Use `run_` followed by 32 lowercase hexadecimal digits from 16 random bytes. If the create response is lost, fetch the known ID. Reusing it returns `409` and preserves the original run and thread.
+
+**Following a run**
+
+SSE frames have integer `id` values starting at 1. Each committed event appears once in the journal. A client can open a thread snapshot, display its messages and pending action, then subscribe with `after=active_run_cursor`. After a dropped decision response, fetch the current run and resume from the last event ID. Check the current pending call ID before acting on a replayed approval.
+
+| Event | JSON data |
+|---|---|
+| `message` | `{text}`, one complete assistant message, including any text before a tool batch |
+| `tool` | `{call_id, name, arguments, result?, is_error, declined?}`, emitted after the outcome is stored. A decided action includes its result. |
+| `confirmation_required` | `{call_id, name, arguments, summary}`, also available as `pending_action` |
+| `done` | `{response}`, the final answer |
+| `error` | `{message}`, the recorded failure |
+| `cancelled` | `{}` |
+
+Older dashboard and CLI builds can still post to `/ai/chat` and `/ai/confirm`. Those endpoints create or resume the same runs and translate the journal to the original POST stream format.
 
 **Tools.** Every tool runs with the caller's permissions (`projectLevel`: role, project membership and API-token scope/environment apply exactly as for the REST API), and IDs the caller cannot see behave as not found.
 
@@ -1478,9 +1494,10 @@ SSE events of `/ai/chat` and `/ai/confirm` (`event:` / JSON `data:`):
 | `list_projects` (with environments), `list_services` (status per environment), `list_deployments`, `get_logs` (runtime or build, current or given deployment, ≤ 200 lines), `get_metrics` (1h/6h/24h/7d, last 60 points), `list_variables` (names only, never values) | read | viewer |
 | `restart_service`, `redeploy_service` (current config, trigger `manual`/`variables`), `set_variables` (`set`/`unset`, staged — applied on the next deploy; sealed variables keep their value when re-sent masked), `rollback_deployment` (image + variables of a live deployment) | action | member, **user confirmation** |
 
-Actions are validated and permission-checked before the confirmation is shown (a viewer gets an error back in the conversation, never a prompt) and again when approved. Approved actions emit the usual events (`service.restarted`, `deploy.requested`, `variables.updated`, `deploy.rollback`, actor = the confirming user) and run to completion even if the client disconnects. The model gets at most 8 rounds of tool calls per request; history keeps the system prompt plus the last 80 messages (trimmed at a user message so tool results stay paired).
+The server checks access before offering an action and again when executing the decision. Approved actions emit the usual resource events with the confirming user as actor. The runner processes calls in order, pauses at each write and uses at most eight model rounds per prompt with up to eight calls per round. The provider context keeps recent whole user turns within an 80-message window. Per-run journals remain available until the thread is deleted.
 
-Web: ✦ in the top bar opens the panel (suggested prompts, streaming answer, tool chips, confirmation card with summary/arguments and 승인하고 실행 / 거절, history menu, stop button); failed/crashed deployments have **Aven Agent로 진단** in their menu. Settings > **Aven Agent** (instance admins): provider presets, endpoint, model, key (masked), 연결 테스트, 연결 해제.
+The database migration imports existing approval requests. After an unexpected server restart, pending approvals are available to resume. The server marks previously running work failed and records the interruption. Check the target of any action that was in flight before requesting it again.
+
 Limitations: no hosted model or token billing; no PR creation, service creation, Agent Connectors/MCP or Slack bots; one workspace-wide model (no per-message model picker); logs sent to the model are not redacted (the settings page says so).
 
 ### OAuth 2.0 / OpenID Connect provider ("Login with Aven")
@@ -1492,10 +1509,10 @@ Aven is an OAuth 2.0 authorization server and OpenID Connect provider. Migration
   - `GET /oauth/auth` (alias `/oauth/authorize`): `response_type=code` (only), `client_id`, `redirect_uri` (byte-for-byte match with a registered URI, otherwise `400 invalid_redirect_uri` and **no redirect**), `scope` (space separated, `openid` required, unknown → `invalid_scope`), `state`, `nonce`, `code_challenge` + `code_challenge_method=S256` (required for public apps, recommended for confidential; `plain` is rejected), `prompt=consent|none`. Repeated parameters → `invalid_request`; `request`/`request_uri` (PAR, request objects) → `*_not_supported`. Errors after the redirect URI is verified go back as `?error=…&error_description=…&state=…&iss=…`.
   - Not signed in → `303 /login/?next=<authorize URL>` (`prompt=none` → `error=login_required`). Because the session cookie is `SameSite=Strict`, a cross-site navigation (`Sec-Fetch-Site: cross-site`) without a cookie first gets a tiny same-origin meta-refresh page so already signed-in users are recognized.
   - **Automatic consent:** if the user's active authorization for the app already covers every requested scope and `prompt` is not `consent`, a code is issued immediately (the previously shared projects are kept). `prompt=none` without such an authorization → `error=consent_required`. Otherwise → `303 /oauth/consent/#request=keel_req_…` (the request handle is in the fragment so it never reaches server logs; valid 10 minutes, bound to the signed-in user).
-  - `offline_access` is honored only with `prompt=consent` (OIDC Core §11); without it the scope is silently dropped and no refresh token is issued.
+  - `offline_access` is honored only with `prompt=consent` (OIDC Core `11); without it the scope is silently dropped and no refresh token is issued.
   - Success: `?code=keel_code_…&state=…&iss=<issuer>` (RFC 9207). Codes are single use and valid 5 minutes. Deny → `error=access_denied`.
-  - `POST /oauth/token` (`application/x-www-form-urlencoded` body only, no query parameters, no repeated parameters). Client authentication: `client_secret_basic` (form-urlencoded ID/secret, RFC 6749 §2.3.1) or `client_secret_post` for confidential apps (using both → `401 invalid_client`); public apps send only `client_id` and fail if they send a secret. Repeated client-auth failures lock the IP like bad API tokens (`429`).
-    - `grant_type=authorization_code`: `code`, `redirect_uri` (must equal the authorize request), `code_verifier` (required if a challenge was sent; **rejected** if no challenge was sent). A wrong verifier/redirect burns the code. Reusing a code revokes the authorization it created and all its tokens (RFC 6749 §4.1.2).
+  - `POST /oauth/token` (`application/x-www-form-urlencoded` body only, no query parameters, no repeated parameters). Client authentication: `client_secret_basic` (form-urlencoded ID/secret, RFC 6749 `2.3.1) or `client_secret_post` for confidential apps (using both → `401 invalid_client`); public apps send only `client_id` and fail if they send a secret. Repeated client-auth failures lock the IP like bad API tokens (`429`).
+    - `grant_type=authorization_code`: `code`, `redirect_uri` (must equal the authorize request), `code_verifier` (required if a challenge was sent; **rejected** if no challenge was sent). A wrong verifier/redirect burns the code. Reusing a code revokes the authorization it created and all its tokens (RFC 6749 `4.1.2).
     - `grant_type=refresh_token`: `refresh_token`, optional `scope` (must be a subset of the authorization; nothing is consumed when it is not). Refresh tokens rotate on every use (the old one fails afterwards), live 1 year from issuance, and each authorization keeps at most 100 active refresh tokens (oldest revoked first).
     - Response (`Cache-Control: no-store`): `{access_token: "keel_at_…", token_type: "Bearer", expires_in: 3600, scope, id_token, refresh_token?}`. ID token claims: `iss, sub (user ID), aud (client_id), iat, exp (1 h), nonce?`, plus `email`/`name` when those scopes were granted.
   - `GET|POST /oauth/me` (alias `/oauth/userinfo`, OIDC userinfo): `Authorization: Bearer keel_at_…` → `{sub, email?, name?}` per granted scopes. Invalid/expired → `401` with `WWW-Authenticate: Bearer error="invalid_token"`.
@@ -1506,7 +1523,7 @@ Aven is an OAuth 2.0 authorization server and OpenID Connect provider. Migration
   - `project:viewer|member`: only the projects the user selects on the consent screen (can be changed later under 승인된 앱); others are `404`.
   - OAuth access tokens never reach account, user, member or token management (`NoToken` routes → `403`), notifications, or templates; of the "any signed-in user" routes only `GET /api/auth/me` (returns just the granted claims, `auth: "oauth"`, `scopes`), `GET /api/projects` (with a workspace or project scope) and `GET /api/system`/`/api/nodes` (workspace scope) are allowed. A disabled user's tokens stop working immediately.
 - **App management** (instance admin, session only):
-  - `GET|POST /api/oauth/apps`: `POST {name, description?, client_type: "confidential"|"public", redirect_uris: string[1..10]}` → `201 {app, client_secret: "keel_secret_…"|null}`; the secret is shown once. Redirect URIs: absolute, no fragment/userinfo/wildcards; `https://…`, `http://` only for `localhost`/loopback (RFC 8252 §7.3), public apps may also use reverse-domain custom schemes (`com.example.app:/cb`).
+  - `GET|POST /api/oauth/apps`: `POST {name, description?, client_type: "confidential"|"public", redirect_uris: string[1..10]}` → `201 {app, client_secret: "keel_secret_…"|null}`; the secret is shown once. Redirect URIs: absolute, no fragment/userinfo/wildcards; `https://…`, `http://` only for `localhost`/loopback (RFC 8252 `7.3), public apps may also use reverse-domain custom schemes (`com.example.app:/cb`).
   - `GET|PATCH|DELETE /api/oauth/apps/{appid}` (`PATCH {name?, description?, redirect_uris?}`; client ID and type are fixed). Deleting an app deletes every authorization and token it issued.
   - `GET|POST /api/oauth/apps/{appid}/secrets`, `DELETE …/secrets/{secretid}`: client secrets don't expire; at most 10 active; revoke after rotating.
 - **Authorized apps** (the signed-in user, session only): `GET /api/oauth/authorized-apps` → `[{grant_id, app_id, client_id, name, description, scopes, project_ids, created_at, updated_at, last_used_at}]`; `PATCH /api/oauth/authorized-apps/{grantid} {project_ids}` (project-scope authorizations only); `DELETE …/{grantid}` revokes it and all its tokens at once. Re-authorizing afterwards is a fresh consent.

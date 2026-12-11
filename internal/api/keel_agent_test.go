@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/turin-dev/aven/internal/agentchat"
+	"github.com/turin-dev/aven/internal/agentrun"
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/secret"
 	"github.com/turin-dev/aven/internal/store"
@@ -425,14 +426,14 @@ func TestTrimAgentMessagesKeepsToolPairs(t *testing.T) {
 			agentchat.Message{Role: "assistant", Content: "ok"},
 		)
 	}
-	got := trimAgentMessages(msgs)
-	if len(got) > agentMaxMessages || got[0].Role != "system" || got[1].Role != "user" {
+	got := agentrun.Window(msgs)
+	if len(got) > agentrun.MaxMessages || got[0].Role != "system" || got[1].Role != "user" {
 		t.Fatalf("trimmed len=%d first=%+v second=%+v", len(got), got[0], got[1])
 	}
 	if last := got[len(got)-1]; last.Content != "ok" {
 		t.Fatalf("last message dropped: %+v", last)
 	}
-	if short := trimAgentMessages(msgs[:5]); len(short) != 5 {
+	if short := agentrun.Window(msgs[:5]); len(short) != 5 {
 		t.Fatalf("short history trimmed: %d", len(short))
 	}
 }
