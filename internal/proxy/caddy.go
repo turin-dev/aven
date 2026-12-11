@@ -290,6 +290,10 @@ func (c *Caddy) adminClient(ctx context.Context) (*http.Client, error) {
 func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	c.forgetApplied() // 컨테이너를 새로 만들거나 다시 시작하면 설정을 다시 넣어야 한다
 	n := c.Resolve(ctx)
+	logDriver := ""
+	if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "info", "--format", "{{.LoggingDriver}}").Output(); err == nil {
+		logDriver = strings.TrimSpace(string(out))
+	}
 	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "inspect", n.WakeVolume).CombinedOutput(); err != nil {
 		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "create", "--label", "aven.managed=true", "--label", "keel.managed=true", n.WakeVolume).CombinedOutput(); err != nil {
 			return fmt.Errorf("create wake volume: %v: %s", err, out)
@@ -312,11 +316,12 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", n.Container).CombinedOutput(); err == nil && !c.traceEnvMatches(ctx) {
 		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", n.Container).Run()
 	}
-	// 로그 크기 제한 없이 만든 예전 proxy도 다시 만든다. access log를 stdout으로 내보내므로 제한이 없으면
-	// docker의 json 로그 파일이 끝없이 커져 디스크를 채운다.
-	if logOpts, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{json .HostConfig.LogConfig.Config}}", n.Container).CombinedOutput(); err == nil &&
-		!strings.Contains(string(logOpts), `"max-size"`) {
-		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", n.Container).Run()
+	// Only migrate unbounded json-file logs when the replacement driver supports rotation.
+	if logConfig, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{json .HostConfig.LogConfig}}", n.Container).Output(); err == nil &&
+		proxyLogNeedsMigration(logConfig, logDriver) {
+		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", n.Container).CombinedOutput(); err != nil {
+			return fmt.Errorf("remove proxy for log rotation: %v: %s", err, out)
+		}
 	}
 	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{.State.Running}}", n.Container).CombinedOutput()
 	if err == nil && strings.TrimSpace(string(out)) == "true" {
@@ -331,8 +336,8 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	// admin은 공유 볼륨 안의 unix socket에서만 연다(네트워크로는 닿지 않는다).
 	bootstrap := `{"admin":{"listen":"` + c.adminListenPath() + `"}}`
 	args := []string{"run", "-d", "--name", n.Container, "--network", network, "--restart", "unless-stopped",
-		"--log-opt", "max-size=20m", "--log-opt", "max-file=3",
 		"--label", "aven.managed=true", "--label", "keel.managed=true", "--label", "aven.role=proxy", "--label", "keel.role=proxy"}
+	args = append(args, proxyLogArgs(logDriver)...)
 	if c.cfg.WakeAddr == "" {
 		args = append(args, "--add-host", "host.docker.internal:host-gateway")
 	}
@@ -353,6 +358,30 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 		return fmt.Errorf("run proxy: %v: %s", err, out)
 	}
 	return c.waitAdmin(ctx)
+}
+
+// proxyLogArgs pins the compatible driver so a daemon default change cannot
+// make the rotation options invalid between inspection and container creation.
+func proxyLogArgs(driver string) []string {
+	if driver != "json-file" && driver != "local" {
+		return nil
+	}
+	return []string{"--log-driver", driver, "--log-opt", "max-size=20m", "--log-opt", "max-file=3"}
+}
+
+func proxyLogNeedsMigration(raw []byte, driver string) bool {
+	if len(proxyLogArgs(driver)) == 0 {
+		return false
+	}
+	var config struct {
+		Type   string
+		Config map[string]string
+	}
+	if json.Unmarshal(raw, &config) != nil || config.Type != "json-file" {
+		return false
+	}
+	size := strings.TrimSpace(config.Config["max-size"])
+	return size == "" || size == "-1"
 }
 
 func (c *Caddy) publish(hostPort int, ctr string) string {
