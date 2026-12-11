@@ -1,5 +1,14 @@
 // English translations added by the ui-shell overhaul.
 const en: Record<string, string> = {
+  "테마 및 언어": "Theme and language",
+  "계정 설정 검색": "Search account settings",
+  "Aven 클래식": "Aven Classic",
+  "선택한 테마와 색상 모드는 이 계정으로 로그인한 모든 기기에 적용됩니다.": "Your theme and color mode apply wherever you sign in to this account.",
+  "색상 모드": "Color mode",
+  "시스템을 선택하면 기기의 라이트·다크 모드를 따릅니다.": "System follows your device’s light or dark setting.",
+  "테마를 저장하지 못했습니다. 다시 시도하세요.": "Couldn’t save your theme. Try again.",
+  "사이드바 접기": "Collapse sidebar",
+  "사이드바 펼치기": "Expand sidebar",
   // canvas / projects empty states
   "이 작업 공간에는 아직 프로젝트가 없습니다. 프로젝트를 만들면 이 캔버스에 서비스가 나타납니다.": "This workspace has no projects yet. Create one and its services appear on this canvas.",
   "프로젝트에 서비스, 데이터베이스, 환경을 모아 둡니다. 빈 프로젝트로 시작하거나 템플릿을 배포해 보세요.": "A project holds your services, databases and environments. Start with an empty project or deploy a template.",

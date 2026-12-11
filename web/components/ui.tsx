@@ -1587,45 +1587,6 @@ export function PageShell({
   );
 }
 
-/** Body of a PageShell with a left section nav (settings, account). */
-export function SideNavLayout<T extends string>({
-  label,
-  items,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  items: { id: T; label: ReactNode; icon: ReactNode; danger?: boolean }[];
-  value: T;
-  onChange: (id: T) => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid w-full flex-1 grid-rows-[auto_minmax(0px,_1fr)] md:grid-cols-[auto_minmax(0px,_1fr)] md:grid-rows-none">
-      <nav aria-label={label} className="flex gap-1 overflow-x-auto px-6 pt-4 md:ml-12 md:mt-12 md:block md:min-w-[195px] md:overflow-visible md:p-0">
-        {items.map((n) => (
-          <button
-            key={n.id}
-            type="button"
-            onClick={() => onChange(n.id)}
-            aria-current={value === n.id ? "page" : undefined}
-            className={cx(
-              "group relative mx-1 mb-2 flex shrink-0 cursor-pointer items-center space-x-4 whitespace-nowrap rounded py-2 text-left hover:bg-gray-100 hover:text-foreground md:w-[calc(100%-0.5rem)] md:px-3",
-              value === n.id ? "font-medium text-foreground" : "text-gray-600",
-              n.danger && value !== n.id && "hover:text-danger",
-            )}
-          >
-            <span className={cx("icon-container icon-md text-2xl", value === n.id ? "text-pink-500" : "text-gray-400 group-hover:text-gray-800")}>{n.icon}</span>
-            <span className="text-base">{n.label}</span>
-          </button>
-        ))}
-      </nav>
-      <div className="min-w-0 px-6 pb-16 pt-8 md:px-12 md:pr-16 md:pt-12">{children}</div>
-    </div>
-  );
-}
-
 /** Plain body of a PageShell (no side nav). */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx("min-w-0 px-6 pb-16 pt-8 md:px-12 md:pt-12", className)}>{children}</div>;

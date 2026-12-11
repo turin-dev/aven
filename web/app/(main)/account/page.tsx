@@ -4,7 +4,7 @@ import { toast } from "@/lib/uiState";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Download, KeyRound, Monitor, Plug, ShieldCheck, User as UserIcon } from "lucide-react";
+import { Bell, Download, KeyRound, Monitor, Palette, Plug, ShieldCheck, User as UserIcon } from "lucide-react";
 import { api, type ProjectRole, type TokenScope } from "@/lib/api";
 import { qk, useMe, useProject, useProjects } from "@/lib/queries";
 import { useCtxHref } from "@/lib/nav";
@@ -14,22 +14,30 @@ import { QrCode } from "@/components/QrCode";
 import { GraphQLApiCard } from "@/components/GraphQLApiCard";
 import { PasskeysSettings } from "@/components/PasskeysSettings";
 import { AuthorizedAppsSection } from "@/components/OAuthSettings";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { ThemeSettings } from "@/components/ThemeToggle";
+import { SettingsNav, type SearchEntry } from "@/components/SettingsNav";
 import { LanguageSelect } from "@/components/LanguageSelect";
 import { GitHubConnectionCard } from "@/components/GitHubConnection";
 import { PasswordInput, PasswordStrengthMeter } from "@/components/AuthKit";
-import { Button, Card, CenterSpinner, CopyField, EmptyState, RowList, ErrorBox, Field, Input, LABEL_CLS, Notice, PageShell, Select, SideNavLayout, Textarea, cx, useConfirm } from "@/components/ui";
+import { Button, Card, CenterSpinner, CopyField, EmptyState, RowList, ErrorBox, Field, Input, LABEL_CLS, Notice, PageShell, Select, Textarea, cx, useConfirm } from "@/components/ui";
 
-type SectionId = "profile" | "security" | "notifications" | "sessions" | "tokens" | "integrations" | "authorized-apps";
+type SectionId = "profile" | "appearance" | "security" | "notifications" | "sessions" | "tokens" | "integrations" | "authorized-apps";
 
 const NAV: { id: SectionId; label: string; icon: ReactNode }[] = [
   { id: "profile", label: t("프로필"), icon: <UserIcon className="size-4" /> },
+  { id: "appearance", label: t("테마 및 언어"), icon: <Palette className="size-4" /> },
   { id: "security", label: t("보안"), icon: <ShieldCheck className="size-4" /> },
   { id: "notifications", label: t("알림"), icon: <Bell className="size-4" /> },
   { id: "sessions", label: t("세션"), icon: <Monitor className="size-4" /> },
   { id: "tokens", label: t("API 토큰"), icon: <KeyRound className="size-4" /> },
   { id: "integrations", label: t("GitHub 연결"), icon: <Plug className="size-4" /> },
   { id: "authorized-apps", label: t("승인된 앱"), icon: <ShieldCheck className="size-4" /> },
+];
+
+const ACCOUNT_SEARCH: SearchEntry<SectionId>[] = [
+  { section: "appearance", title: t("테마"), keywords: "railway aven classic" },
+  { section: "appearance", title: t("색상 모드"), keywords: [t("다크"), t("라이트"), t("시스템"), "color mode"].join(" ") },
+  { section: "appearance", title: t("언어"), keywords: "language locale" },
 ];
 
 /** Section intro: a header-only Card, so every account section shares the settings Card title size and width. */
@@ -85,12 +93,6 @@ function Profile() {
             </div>
           </Card>
         </form>
-        <Card title={t("테마")} description={t("이 브라우저에만 저장됩니다. 시스템을 고르면 OS 설정을 따릅니다.")}>
-          <ThemeToggle />
-        </Card>
-        <Card title={t("언어")} description={t("화면에 쓸 언어입니다. 이 브라우저에만 저장됩니다.")}>
-          <LanguageSelect className="w-48" />
-        </Card>
         <PasswordForm builtin={me.builtin} personal={[me.name, me.email]} />
     </div>
   );
@@ -722,7 +724,7 @@ function AccountInner() {
   const href = useCtxHref();
   const raw = params.get("section");
   const section = NAV.find((n) => n.id === raw)?.id ?? "profile";
-  const go = (id: SectionId) => router.replace(href("/account/", { section: id === "profile" ? null : id }), { scroll: false });
+  const go = (id: SectionId) => router.push(href("/account/", { section: id === "profile" ? null : id }), { scroll: false });
   useEffect(() => {
     if (raw === "oauth-apps") router.replace("/admin/?section=oauth-apps");
   }, [raw, router]);
@@ -737,13 +739,20 @@ function AccountInner() {
       title={t("계정")}
       close={{ href: href("/"), label: t("계정 닫기") }}
     >
-      <SideNavLayout label={t("계정 메뉴")} items={NAV} value={section} onChange={go}>
+      <SettingsNav label={t("계정 메뉴")} searchLabel={t("계정 설정 검색")} groups={[{ label: null, items: NAV }]} index={ACCOUNT_SEARCH} value={section} onChange={go}>
             {!me.data ? (
               <ErrorBox error={me.error} />
             ) : me.data.auth === "token" && section !== "tokens" ? (
               <p className="text-sm text-gray-600">{t("API 토큰으로 로그인한 상태에서는 계정 설정을 바꿀 수 없습니다.")}</p>
             ) : section === "profile" ? (
               <Profile />
+            ) : section === "appearance" ? (
+              <div className={STACK}>
+                <ThemeSettings />
+                <Card title={t("언어")} description={t("화면에 쓸 언어입니다. 이 브라우저에만 저장됩니다.")}>
+                  <LanguageSelect className="w-48" />
+                </Card>
+              </div>
             ) : section === "security" ? (
               <Security />
             ) : section === "notifications" ? (
@@ -759,7 +768,7 @@ function AccountInner() {
             ) : (
               <Tokens />
             )}
-      </SideNavLayout>
+      </SettingsNav>
     </PageShell>
   );
 }

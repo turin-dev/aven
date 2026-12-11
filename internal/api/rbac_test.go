@@ -272,6 +272,7 @@ func newRBACFixture(t *testing.T) *rbacFixture {
 // 값: viewer(작업 공간 viewer)와 outsider(작업 공간 member, 프로젝트 비멤버)가 권한 검사를 통과하는지.
 var selfService = map[string][2]bool{
 	"PATCH /api/auth/me":                     {true, true},
+	"PUT /api/auth/me/appearance":            {true, true},
 	"DELETE /api/auth/sessions/{sesid}":      {true, true},
 	"POST /api/auth/2fa/setup":               {true, true},
 	"POST /api/auth/2fa/enable":              {true, true},

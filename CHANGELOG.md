@@ -8,6 +8,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Added
 
+- Choose Aven Classic or Railway under **Account → Theme and language**. The theme and light, dark or system mode follow your account across devices.
 - Agents update themselves to the main server's agent binary before they reconnect (under systemd; `AVEN_AGENT_AUTO_UPDATE=off` turns it off). (#55)
 - `install-server.sh` checks ports, memory, disk and the Docker version before it changes anything, explains common failures, and checks DNS and the certificate after a first install with a domain. `--skip-checks` continues past failed checks. (#57)
 - On failure the installer saves a short summary (versions, role, failed step, CPU architecture; no logs or host details) to `/var/log/aven-install-*.log` and asks before sending it to `report.aven.turin.my`, which answers with an ID to quote in an issue. `--report` and `--no-report` skip the question. (#57)
@@ -17,6 +18,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
+- Project settings and server administration have searchable, grouped sections and a section picker on small screens.
 - Pull request branches are named `dev/YYYY-MM-feature-name` (epic branches `epic/YYYY[-MM]-name` for the owner and maintainers), titles follow Conventional Commits, and pull requests are squash-merged. CI checks the branch name and title. See [CONTRIBUTING.md](CONTRIBUTING.md). (#52)
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)

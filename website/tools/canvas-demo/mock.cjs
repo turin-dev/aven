@@ -275,7 +275,26 @@ function createAvenMock(opts) {
     const routes = [];
     const on = (method, re, fn) => routes.push([method, re, fn]);
 
-    on('GET', /^\/api\/(auth\/)?me$/, () => ok(me));
+    const appearanceKey = 'aven.demo.appearance.' + me.id;
+    const validAppearance = (value) => value && ['classic', 'railway'].includes(value.theme) && ['system', 'light', 'dark'].includes(value.mode);
+    function demoAppearance() {
+        try {
+            if (typeof window !== 'undefined') {
+                const saved = JSON.parse(window.localStorage.getItem(appearanceKey));
+                if (validAppearance(saved)) return saved;
+            }
+        } catch { /* Storage is optional in an embedded demo. */ }
+        return me.appearance;
+    }
+    on('GET', /^\/api\/(auth\/)?me$/, () => ok({ ...me, appearance: demoAppearance() }));
+    on('PUT', /^\/api\/auth\/me\/appearance$/, (_, { theme, mode, only_if_unset }) => {
+        if (!validAppearance({ theme, mode })) return { status: 400, json: { error: 'Invalid appearance' } };
+        const current = demoAppearance();
+        if (only_if_unset && current) return ok(current);
+        me.appearance = { theme, mode };
+        try { if (typeof window !== 'undefined') window.localStorage.setItem(appearanceKey, JSON.stringify(me.appearance)); } catch { /* Use the in-memory demo account. */ }
+        return ok(me.appearance);
+    });
     on('GET', /^\/api\/workspaces$/, () => ok(me.workspaces));
     on('GET', /^\/api\/projects$/, () => ok([{ ...project, environments: [env], services: services.length }]));
     on('GET', /^\/api\/projects\/[^/]+$/, () => ok({ ...project, environments: [env], services: services.map(plainSvc) }));

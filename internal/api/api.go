@@ -178,6 +178,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/feature-flags", anyUser(), s.projectFlagSnapshot)
 	h("POST /api/feature-flags/evaluate", anyUser(), s.evaluateProjectFlag)
 	h("PATCH /api/auth/me", selfOnly(), s.patchMe)
+	h("PUT /api/auth/me/appearance", selfOnly(), s.putAppearance)
 	h("GET /api/auth/sessions", selfOnly(), s.listMySessions)
 	h("DELETE /api/auth/sessions/{sesid}", selfOnly(), s.deleteMySession)
 	h("POST /api/auth/2fa/setup", selfOnly(), s.totpSetup)

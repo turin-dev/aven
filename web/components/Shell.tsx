@@ -14,6 +14,8 @@ import {
   LayoutTemplate,
   LogOut,
   MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   RefreshCcw,
@@ -42,6 +44,7 @@ import { useProjectEvents } from "@/lib/useProjectEvents";
 import { NO_PERM } from "./Perm";
 import { AgentButton } from "./AgentPanel";
 import { BootSplash } from "./Providers";
+import { useTheme } from "./ThemeProvider";
 import { InboxMenu } from "./InboxMenu";
 import { CommandPalette, openCommandPalette } from "./CommandPalette";
 import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, cx, errorMessage } from "./ui";
@@ -929,7 +932,7 @@ function PageCrumb() {
     </div>
   );
 }
-function TopBar({ user, ws, admin }: { user?: string; ws: Workspace; admin: boolean }) {
+function TopBar({ user, ws, admin, railway }: { user?: string; ws: Workspace; admin: boolean; railway: boolean }) {
   return (
     <div className="pt-safe relative z-10 bg-transparent px-3 md:px-4">
       <header className="flex h-[56px] items-center justify-between py-2 md:py-3">
@@ -965,6 +968,7 @@ function TopBar({ user, ws, admin }: { user?: string; ws: Workspace; admin: bool
               <InboxMenu />
               <div className="mx-1 hidden h-5 w-0.5 rounded-full bg-black/[0.05] lg:block dark:bg-white/10" />
               {!admin && <AgentButton ws={ws} />}
+              {railway && <div className="hidden md:block"><AccountMenu user={user} /></div>}
             </div>
           </div>
         </nav>
@@ -972,54 +976,53 @@ function TopBar({ user, ws, admin }: { user?: string; ws: Workspace; admin: bool
     </div>
   );
 }
-function RailLink({ n, active }: { n: ShellNavItem; active: boolean }) {
-  const href = useCtxHref();
-  const Icon = n.icon;
-  return (
-    <div className="group/rail relative cursor-default">
-      <Link
-        href={n.href === "/admin/" ? n.href : href(n.href)}
-        aria-label={n.label}
-        title={n.label}
-        aria-current={active ? "page" : undefined}
-        className={cx(
-          "relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg transition-colors",
-          active ? "text-foreground" : "text-gray-500 hover:text-foreground",
-        )}
-      >
-        <span className="icon-container icon-sm text-lg text-current">
-          <Icon />
-        </span>
-      </Link>
-    </div>
-  );
-}
-function Rail({ user }: { user?: string }) {
+function Rail({ user, railway }: { user?: string; railway: boolean }) {
   const pathname = usePathname() || "/";
+  const href = useCtxHref();
   const me = useMe().data;
+  const [collapsed, setCollapsed] = useState(false);
+  const expanded = railway && !collapsed;
   const nav = SHELL_NAV.filter((n) => n.href !== "/admin/" || me?.instance_admin);
-  const idx = nav.findIndex((n) => n.match(pathname));
-  // Rows are h-10 (2.5rem) + gap-1 (0.25rem).
-  const step = idx < 0 ? 0 : idx * 2.75;
+  const collapseLabel = expanded ? t("사이드바 접기") : t("사이드바 펼치기");
   return (
     <nav
       aria-label={t("주 메뉴")}
-      className="relative hidden flex-shrink-0 flex-col items-center justify-start gap-1 px-2 pb-3 pt-4 md:flex"
+      className={cx("hidden min-h-0 flex-shrink-0 flex-col px-2 pb-3 pt-4 md:flex", expanded ? "w-40 lg:w-52" : "w-14")}
     >
-      <div className="relative flex shrink-0 flex-col gap-1">
-        <div
-          className={cx(
-            "absolute h-10 w-10 rounded-lg bg-gray-100 transition-transform duration-[250ms] ease-out translate-y-[var(--pill-y)] dark:bg-white/10",
-            idx < 0 && "opacity-0",
-          )}
-          style={{ "--pill-y": `${step}rem` } as React.CSSProperties}
-        />
-        {nav.map((n) => (
-          <RailLink key={n.href} n={n} active={n.match(pathname)} />
-        ))}
+      <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        {nav.map((n, i) => {
+          const active = n.match(pathname);
+          const Icon = n.icon;
+          return (
+            <div key={n.href} className={cx(railway && n.bottom && !nav[i - 1]?.bottom && "mt-2 border-t border-gray-200 pt-2")}>
+              <Link
+                href={n.href === "/admin/" ? n.href : href(n.href)}
+                aria-label={n.label}
+                title={expanded ? undefined : n.label}
+                aria-current={active ? "page" : undefined}
+                className={cx(
+                  "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
+                  expanded ? "gap-3 px-3 text-sm" : "w-10 justify-center",
+                  active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
+                )}
+              >
+                <Icon aria-hidden="true" className={cx("size-4 shrink-0", railway && active && "text-pink-600")} />
+                {expanded && <span className="truncate">{n.label}</span>}
+              </Link>
+            </div>
+          );
+        })}
       </div>
-      <div className="flex-1" />
-      <AccountMenu user={user} side="right" />
+      {railway ? (
+        <button
+          type="button" aria-label={collapseLabel} title={collapseLabel} aria-expanded={expanded}
+          className={cx("mt-2 flex h-10 shrink-0 cursor-pointer items-center rounded-lg text-sm text-gray-600 hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:outline-pink-600", expanded ? "gap-3 px-3" : "w-10 justify-center")}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          {expanded ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+          {expanded && collapseLabel}
+        </button>
+      ) : <AccountMenu user={user} side="right" />}
     </nav>
   );
 }
@@ -1155,7 +1158,7 @@ function MobileTabBar({ user, ws, admin }: { user?: string; ws: Workspace; admin
       <div className="relative z-20 shrink-0 px-3 pb-[max(env(safe-area-inset-bottom),10px)] pt-2 md:hidden">
         <nav
           aria-label={t("주 메뉴")}
-          className="glass flex h-[62px] items-stretch rounded-[22px] border border-black/[0.06] px-1 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
+          className="project-tabbar glass flex h-[62px] items-stretch rounded-[22px] border border-black/[0.06] px-1 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
         >
           {primary.map((n) => {
             const Icon = n.icon;
@@ -1306,6 +1309,7 @@ function MobileActivitySheet({ ws, open, onClose }: { ws: Workspace; open: boole
 }
 
 function ShellInner({ children }: { children: ReactNode }) {
+  const railway = useTheme().appearance.theme === "railway";
   const me = useQuery({ queryKey: qk.me, queryFn: api.me, staleTime: 60_000 });
   const ws = useWorkspace();
   const pathname = usePathname() || "/";
@@ -1324,9 +1328,9 @@ function ShellInner({ children }: { children: ReactNode }) {
       <div className="absolute inset-0 flex flex-col">
         <Toaster shifted={activityShown} />
         {me.data && <CommandPalette ws={ws} />}
-        <TopBar user={me.data?.user} ws={ws} admin={admin} />
+        <TopBar user={me.data?.user} ws={ws} admin={admin} railway={railway} />
         <div className="flex min-h-0 flex-1 flex-row">
-          <Rail user={me.data?.user} />
+          <Rail user={me.data?.user} railway={railway} />
           <div className="flex min-h-0 min-w-0 flex-1 flex-row">
             <div className="relative min-h-0 min-w-0 flex-1">
               <div className="absolute inset-0 overflow-hidden bg-transparent">
@@ -1349,7 +1353,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                           style={frameColor ? { borderColor: frameColor } : undefined}
                         >
                           {!admin && <EnvTab ws={ws} />}
-                          <div id="keel-scroll" className="h-full min-h-0 overflow-y-auto">
+                          <div id="keel-scroll" data-page-scroll className="h-full min-h-0 overflow-y-auto">
                             {me.isPending ? (
                               <div className="dot-grid flex h-full items-center justify-center">
                                 <Spinner />

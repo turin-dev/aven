@@ -49,6 +49,10 @@ func validEmail(e string) bool {
 
 // ---- /auth/me ----
 
+func (p *principal) isOwnAccountSession() bool {
+	return p.Via == viaSession && p.SessionID != "" && p.ViewAsBy == nil
+}
+
 type tokenInfo struct {
 	ID            string  `json:"id"`
 	Name          string  `json:"name"`
@@ -94,6 +98,16 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if p.ViewAsBy != nil {
 		out["view_as"] = map[string]any{"by": p.ViewAsBy.Display(), "by_id": p.ViewAsBy.ID, "until": p.ViewAsUntil}
 		out["mfa_setup_required"] = false
+	}
+	if p.isOwnAccountSession() {
+		appearance, err := s.Store.UserAppearance(r.Context(), u.ID)
+		if err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		if appearance != nil {
+			out["appearance"] = appearance
+		}
 	}
 	if t := p.Token; t != nil {
 		out["token"] = tokenInfo{t.ID, t.Name, t.Scope, t.ProjectID, t.EnvironmentID, t.WorkspaceID, t.Role}
@@ -204,6 +218,31 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 		s.audit(r, "user.updated", u.ID, u.Display()+" 프로필 변경")
 	}
 	writeJSON(w, 200, u)
+}
+
+func (s *Server) putAppearance(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	if !p.isOwnAccountSession() {
+		writeErr(w, http.StatusForbidden, "브라우저 세션에서만 쓸 수 있습니다")
+		return
+	}
+	var in struct {
+		store.Appearance
+		OnlyIfUnset bool `json:"only_if_unset"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	saved, err := s.Store.SetUserAppearance(r.Context(), p.User.ID, in.Appearance, in.OnlyIfUnset)
+	if errors.Is(err, store.ErrInvalidAppearance) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
 }
 
 // ---- sessions ----

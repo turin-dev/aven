@@ -877,6 +877,7 @@ type ApiToken = { id, user_id, name, prefix /* "keel_" + 8 chars */, scope: "ins
 **Account.**
 - `GET /auth/me` → `{user /* display name, v1-compatible ("admin" for the built-in account) */, id, email, name, role, totp_enabled, builtin, auth: "session"|"token"|"env_token", token: {id,name,scope,workspace_id,project_id,environment_id,role}|null, instance_role, instance_admin, workspaces, workspace_admin /* default workspace only */, can_create_projects, projects: {[pid]: "admin"|"member"|"viewer"}}`.
 - `PATCH /auth/me {name?, current_password?, new_password?}` → `User` (password change needs `current_password`; `400` for the built-in account).
+- `PUT /auth/me/appearance` saves the signed-in user's dashboard appearance. Send `{"theme":"railway","mode":"system"}` with `theme` set to `classic` or `railway` and `mode` set to `system`, `light` or `dark`. The response contains the stored pair. Send `only_if_unset: true` to import an old preference once. The user's own browser session receives the stored pair in the optional `appearance` field of `GET /auth/me`.
 - `GET /auth/sessions` → `[{id, user_id, created_at, expires_at, last_seen, ip, user_agent, current}]`; `DELETE /auth/sessions/{sesid}` → `204`.
 - 2FA (RFC 6238 TOTP, HMAC-SHA1, 30 s, 6 digits, ±1 step; a step can be used once per user):
   - `POST /auth/2fa/setup` → `{secret /* base32 */, otpauth_url}` (`409` if enabled). The secret is stored encrypted with the store secret box.

@@ -181,7 +181,12 @@ export function install() {
     if (typeof init?.body === "string" && init.body) body = JSON.parse(init.body);
     else if (init?.body instanceof FormData) body = init.body; // bucket upload
     await new Promise((r) => setTimeout(r, latency()));
-    const res = handle(method, u.pathname.replace(/^\/api/, "").replace(/\/$/, ""), u.searchParams, body);
+    const path = u.pathname.replace(/^\/api/, "").replace(/\/$/, "");
+    const dispatch = () => handle(method, path, u.searchParams, body);
+    // Browser tabs represent separate clients of the same mock account store.
+    const res = method === "PUT" && path === "/auth/me/appearance" && navigator.locks
+      ? await navigator.locks.request("aven.mock.appearance", dispatch).catch(dispatch)
+      : dispatch();
     if (res.status === 204 || res.status === 202 && res.body === undefined) return new Response(null, { status: res.status });
     return new Response(res.body === undefined ? null : JSON.stringify(res.body), {
       status: res.status,

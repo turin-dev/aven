@@ -63,6 +63,7 @@ import type {
   UserNotification,
 } from "../api";
 import { SEALED_VALUE } from "../api";
+import { createMockAppearances, parseMockAppearance } from "./appearance";
 import { parseRaw, renderRaw } from "../dotenv";
 import type { AdminCapID, AnnouncementLevel, CanvasGroup, CloudflareHost, CloudflareMode, CloudflareSettings as CloudflareSettingsT, CloudflareStatus, CloudflareTest, AvenBackup, UsageLimit, UsageSuspension } from "../api";
 import type { Dashboard, Widget } from "../layouts";
@@ -1486,6 +1487,7 @@ function githubAccountFor(userID: string | null): ProjectGithubAccount | null {
 }
 
 const INVITES: Invite[] = [];
+const appearances = createMockAppearances();
 const TOKENS: ApiToken[] = [];
 const AUDIT: AuditEntry[] = [];
 const SESSIONS: SessionInfo[] = [
@@ -1513,6 +1515,7 @@ route("GET", "/auth/me", () => {
     role: u.role,
     totp_enabled: u.totp_enabled,
     builtin: u.builtin,
+    appearance: appearances.get(u.id),
     auth: "session",
     token: null,
     instance_admin: true,
@@ -1538,6 +1541,15 @@ route("PATCH", "/auth/me", (_, r) => {
   if (b.new_password && me().builtin) throw new HttpError(400, "기본 admin 계정의 비밀번호는 AVEN_ADMIN_PASSWORD 환경변수로 바꿉니다");
   if (b.name !== undefined) me().name = b.name.trim();
   return me();
+});
+route("PUT", "/auth/me/appearance", (_, r) => {
+  const input = parseMockAppearance(r.body);
+  if (!input) {
+    throw new HttpError(400, "theme must be classic or railway and mode must be system, light or dark");
+  }
+  const { only_if_unset } = r.body as { only_if_unset?: boolean };
+  if (only_if_unset != null && typeof only_if_unset !== "boolean") throw new HttpError(400, "only_if_unset must be a boolean");
+  return appearances.set(me().id, input, only_if_unset);
 });
 route("GET", "/auth/sessions", () => SESSIONS);
 route("DELETE", "/auth/sessions/{id}", ([id]) => {

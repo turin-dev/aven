@@ -861,12 +861,19 @@ export type InstanceRole = "owner" | "admin" | "member" | "viewer";
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type ProjectRole = "admin" | "member" | "viewer";
 
+export type Appearance = {
+  theme: "classic" | "railway";
+  mode: "system" | "light" | "dark";
+};
+
 export type Me = {
   /** v1 compatible display name ("admin" for the built-in account). */
   user: string;
   id: ID;
   email: string;
   name: string;
+  /** Available to the account's own session once a preference has been saved. */
+  appearance?: Appearance | null;
   /** Compatibility alias for instance_role. */
   role: InstanceRole;
   totp_enabled: boolean;
@@ -1831,6 +1838,9 @@ export const api = {
   logout: () => request<void>("POST", "/auth/logout"),
   me: () => request<Me>("GET", "/auth/me"),
   updateMe: (input: { name?: string; current_password?: string; new_password?: string }) => request<User>("PATCH", "/auth/me", input),
+  /** With onlyIfUnset, an existing preference wins and is returned to the caller. */
+  setAppearance: (input: Appearance, onlyIfUnset?: boolean) =>
+    request<Appearance>("PUT", "/auth/me/appearance", { ...input, only_if_unset: onlyIfUnset }),
   sessions: () => request<SessionInfo[]>("GET", "/auth/sessions"),
   deleteSession: (id: ID) => request<void>("DELETE", `/auth/sessions/${enc(id)}`),
   totpSetup: () => request<{ secret: string; otpauth_url: string }>("POST", "/auth/2fa/setup"),

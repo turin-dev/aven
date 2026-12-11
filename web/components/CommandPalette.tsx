@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Building2, CornerDownLeft, FolderKanban, Languages, LayoutGrid, LogOut, Monitor, Moon, Plus, Search, Sparkles, Sun, UserRound } from "lucide-react";
+import { Building2, CornerDownLeft, FolderKanban, Languages, LayoutGrid, LogOut, Monitor, Moon, Palette, Plus, Search, Sparkles, Sun, UserRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { useCanvas, useCaps, useMe } from "@/lib/queries";
 import { SHELL_NAV, canvasHref, withCtx } from "@/lib/nav";
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "./ThemeProvider";
 import type { Workspace } from "@/lib/workspace";
 import { LOCALES, getLocale, setLocale, t } from "@/lib/i18n";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
@@ -73,7 +73,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
   const qc = useQueryClient();
   const me = useMe().data;
   const caps = useCaps(ws.pid, ws.wsid);
-  const { setTheme } = useTheme();
+  const { change, canSave, saving } = useTheme();
   // Read the canvas cache only; the palette never triggers its own fetch.
   const canvas = useCanvas(ws.env?.id, false);
   const [q, setQ] = useState("");
@@ -145,9 +145,12 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
         });
 
     const G_PREFS = t("환경설정");
-    out.push({ id: "theme-dark", label: t("다크 테마로 바꾸기"), group: G_PREFS, icon: <Moon />, keywords: "theme dark", run: () => setTheme("dark") });
-    out.push({ id: "theme-light", label: t("라이트 테마로 바꾸기"), group: G_PREFS, icon: <Sun />, keywords: "theme light", run: () => setTheme("light") });
-    out.push({ id: "theme-system", label: t("시스템 테마 따르기"), group: G_PREFS, icon: <Monitor />, keywords: "theme system", run: () => setTheme("system") });
+    if (canSave && !saving) {
+      out.push({ id: "theme-settings", label: t("테마 및 언어"), group: G_PREFS, icon: <Palette />, keywords: "appearance theme classic railway", run: go(withCtx("/account/", ctx, { section: "appearance" })) });
+      out.push({ id: "theme-dark", label: t("다크 테마로 바꾸기"), group: G_PREFS, icon: <Moon />, keywords: "theme dark", run: () => change({ mode: "dark" }) });
+      out.push({ id: "theme-light", label: t("라이트 테마로 바꾸기"), group: G_PREFS, icon: <Sun />, keywords: "theme light", run: () => change({ mode: "light" }) });
+      out.push({ id: "theme-system", label: t("시스템 테마 따르기"), group: G_PREFS, icon: <Monitor />, keywords: "theme system", run: () => change({ mode: "system" }) });
+    }
     out.push({
       id: "locale",
       // Language names stay in their own language, as in LanguageSelect.
@@ -173,7 +176,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
       },
     });
     return out;
-  }, [ws, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, setTheme, qc]);
+  }, [ws, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, canSave, saving, change, qc]);
 
   const shown = useMemo(() => {
     if (!q.trim()) return commands;

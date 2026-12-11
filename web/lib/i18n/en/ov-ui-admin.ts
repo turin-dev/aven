@@ -1,5 +1,14 @@
 // English translations added by the ui-admin overhaul.
 const en: Record<string, string> = {
+  // admin navigation
+  "계정·접근": "Accounts & access",
+  "작업 공간|plural": "Workspaces",
+  "인프라": "Infrastructure",
+  "운영": "Operations",
+  "점검·제어": "Maintenance & control",
+  "권한": "Permissions",
+  "세션·토큰": "Sessions & tokens",
+  "DB 백업": "Database backups",
   // nodes: errors
   "이 노드에 서비스가 남아 있습니다. 먼저 노드를 비우거나, 강제 제거로 그 서비스를 오프라인으로 만드세요.": "Services are still placed on this node. Drain the node first, or force the removal to take those services offline.",
   "서비스를 옮길 다른 노드가 없습니다. 배포를 받는 온라인 노드가 하나 이상 더 있어야 합니다.": "There is no other node to move the services to. At least one more online node that accepts deployments is needed.",
@@ -54,6 +63,8 @@ const en: Record<string, string> = {
   "노드 지표를 가져오지 못했습니다: {error}": "Could not load node metrics: {error}",
   "배치된 서비스는 내가 열 수 있는 프로젝트를 기준으로 셉니다.": "Placed services are counted across the projects you can open.",
   // admin overview
+  "오류가 있는 작업 공간만": "Only workspaces with errors",
+  "일부 상태를 확인하지 못했습니다.": "Some health checks are unavailable.",
   "Docker가 응답하지 않습니다 ({status}). 배포와 재시작이 실패합니다.": "Docker is not responding ({status}). Deploys and restarts will fail.",
   "프록시(aven-proxy)가 응답하지 않습니다 ({status}). 도메인 접속이 끊길 수 있습니다.": "The proxy (aven-proxy) is not responding ({status}). Domains may be unreachable.",
   "노드 {name}의 연결이 끊겼습니다 · 마지막 응답 {time}": "Node {name} is disconnected · last seen {time}",
