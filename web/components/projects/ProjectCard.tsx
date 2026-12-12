@@ -130,11 +130,16 @@ export function FavoriteButton({ p, favorite, onFavorite }: { p: Project; favori
 const CARD =
   "bg-background dark:bg-gray-50 outline outline-1 outline-black/[0.08] dark:outline-white/[0.1] rounded-lg relative overflow-hidden hover:outline-black/[0.12] hover:shadow-[0_3px_8px_rgba(0,0,0,0.06)] dark:hover:outline-white/15 dark:hover:bg-gray-100 transition-all shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.2)] group/card";
 
-const PREVIEW_STYLE: React.CSSProperties = {
+const PREVIEW_STYLE: React.CSSProperties = { boxShadow: "inset 0 0 0 0.5px var(--gray-200)" };
+
+// The dot grid sits on its own layer and fades out above the status line, so the dots never show between its letters.
+const FADE = "linear-gradient(to bottom, #000 calc(100% - 44px), transparent calc(100% - 30px))";
+const DOTS_STYLE: React.CSSProperties = {
   backgroundImage: "radial-gradient(circle, color-mix(in srgb, var(--foreground) 8%, transparent) 1px, transparent 1px)",
   backgroundSize: "10px 10px",
   backgroundPosition: "calc(50% - 5px) calc(50% - 10px)",
-  boxShadow: "inset 0 0 0 0.5px var(--gray-200)",
+  maskImage: FADE,
+  WebkitMaskImage: FADE,
 };
 
 const MAX_TILES = 8;
@@ -193,8 +198,9 @@ export function ProjectCard({ p, favorite, onFavorite }: { p: Project; favorite:
               className="relative flex min-h-[220px] flex-1 items-center justify-center rounded bg-secondaryBg py-6 transition-colors dark:bg-background dark:group-hover/card:bg-secondaryBg"
               style={PREVIEW_STYLE}
             >
+              <div aria-hidden className="pointer-events-none absolute inset-0 rounded" style={DOTS_STYLE} />
               {tiles.length > 0 && (
-                <div style={{ transform: "translateY(-10px)" }}>
+                <div className="relative" style={{ transform: "translateY(-10px)" }}>
                   <div className="grid w-fit gap-[10px]" style={{ gridTemplateColumns: `repeat(${tileCols(tiles.length)}, minmax(0, 1fr))` }}>
                     {tiles.map((s) => (
                       <ServiceTile key={s.id} p={p} s={s} />

@@ -11,7 +11,7 @@ import { api, type ChannelKind, type ID, type NotificationChannel, type Notifica
 import { qk, useChannels, useSystem } from "@/lib/queries";
 import { fmtRelative, fmtTime } from "@/lib/format";
 import { useUnsavedGuard } from "./SettingsGuard";
-import { Button, Card, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, cx, errorMessage, useConfirm } from "./ui";
+import { Button, Card, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "./ui";
 
 const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Slack", discord: "Discord", email: t("이메일") };
 const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"];
@@ -216,10 +216,7 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
           <span className="mt-2 block text-xs leading-[18px] text-gray-600">{t("한 줄에 하나씩. 정확한 kind 또는 패턴(deploy.*, *.failed, *).")}</span>
           {eventProblem && evList.length > 0 && <span className="mt-1 block text-xs text-danger">{eventProblem}</span>}
         </fieldset>
-        <div className="flex items-center gap-3">
-          <Toggle checked={enabled} onChange={setEnabled} label={t("사용")} />
-          <span className="text-sm text-gray-600">{t("사용")}</span>
-        </div>
+        <ToggleRow dense label={t("사용")} checked={enabled} onChange={setEnabled} />
         {problem && (name.trim() || url.trim() || recipients.trim()) && <p className="text-xs text-gray-500" role="status">{problem}</p>}
         <ErrorBox error={error} />
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
@@ -495,7 +492,7 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
             {field(t("송신 트래픽"), t("GB / 월"), egress, setEgress)}
           </div>
           <p className="text-sm text-gray-500">
-            {t("UTC 달력 월 기준입니다. 사용량이 기준의 80%와 100%에 닿으면 usage.threshold_reached 이벤트를 달마다 한 번씩 냅니다(알림 채널·알림함으로 전달). 집계는 매시 갱신됩니다.")}
+            {t("UTC 달력 월 기준이며, 기준의 80%와 100%에 닿으면 달마다 한 번씩 알립니다.")}
           </p>
           <ErrorBox error={error} />
         </div>

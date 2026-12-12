@@ -32,6 +32,7 @@ import {
   fitView,
   lerpView,
   overlaps,
+  revealView,
   snapTo,
   toCanvas,
   zoomAround,
@@ -294,6 +295,7 @@ export function Canvas({
 }) {
   const qc = useQueryClient();
   const vp = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Record<string, Pos>>({});
   /** Positions written optimistically whose PUT has not finished; they win over older canvas refetches. */
   const [saving, setSaving] = useState<Record<string, Pos>>({});
@@ -828,27 +830,19 @@ export function Canvas({
     commit(origins, next);
   };
 
-  /** Pans so that the card is fully visible (keyboard focus on an off-screen card). */
+  /** Pans so that the card is fully visible beside an open service pane (keyboard focus on an off-screen card, an opened service). */
   const reveal = (id: string) => {
     const el = vp.current;
     const v = viewRef.current;
     const p = posById(id);
     const s = services.find((x) => x.id === id);
     if (!el || !v || !p || !s) return;
-    const w = el.clientWidth - rightInset;
-    const h = el.clientHeight;
-    const m = 48;
-    const x0 = p.x * v.z + v.x;
-    const y0 = p.y * v.z + v.y;
-    const x1 = x0 + CARD_W * v.z;
-    const y1 = y0 + cardSpan(s) * v.z;
-    let dx = 0;
-    let dy = 0;
-    if (x0 < m) dx = m - x0;
-    else if (x1 > w - m) dx = w - m - x1;
-    if (y0 < m) dy = m - y0;
-    else if (y1 > h - m) dy = h - m - y1;
-    if (dx || dy) animateTo({ ...v, x: v.x + dx, y: v.y + dy }, 200);
+    // Keep the card out from under the zoom toolbar too when the visible strip leaves room for that.
+    const box = el.getBoundingClientRect();
+    const tb = toolbar.current?.getBoundingClientRect();
+    const avoid = tb ? [{ x: tb.left - box.left, y: tb.top - box.top, w: tb.width, h: tb.height }] : [];
+    const next = revealView(v, { ...p, w: CARD_W, h: cardSpan(s) }, el.clientWidth - rightInset, el.clientHeight, { avoid });
+    if (next.x !== v.x || next.y !== v.y) animateTo(next, 200);
   };
   const onCardKey = (e: RKeyboardEvent<HTMLDivElement>, id: string) => {
     // Keys inside the card (the domain link) keep their own behaviour.
@@ -952,6 +946,11 @@ export function Canvas({
     }),
     [],
   );
+  // The service pane covers most of the canvas on the right. Opening a service (a click, the palette, a link) would
+  // leave its card under the pane, so pan the card into the part that stays visible.
+  useEffect(() => {
+    if (selected) live.current.focus(selected);
+  }, [selected, rightInset]);
 
   // Cards connected to the hovered (else selected) card; nothing is dimmed while dragging.
   const dragging = Object.keys(drag).length > 0;
@@ -1030,7 +1029,14 @@ export function Canvas({
       </div>
 
       {/* Bottom-left controls: layout, zoom, history, layers. */}
-      <div data-noctx role="toolbar" aria-label={t("캔버스 옵션")} className="absolute bottom-4 left-4 z-20 grid gap-2" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        ref={toolbar}
+        data-noctx
+        role="toolbar"
+        aria-label={t("캔버스 옵션")}
+        className="absolute bottom-4 left-4 z-20 grid gap-2"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <div className="contents">
           <CtrlButton single label={t("자동 정렬")} onClick={resetLayout} allowed={canEdit}>
             <Grip />

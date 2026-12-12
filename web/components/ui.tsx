@@ -21,7 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { t } from "@/lib/i18n";
-import { AlertCircle, Check, CheckCircle2, ChevronDown, Copy, Loader2, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Loader2, X } from "lucide-react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -1001,6 +1001,7 @@ export function Toggle({
   disabled,
   id,
   className,
+  describedBy,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
@@ -1008,6 +1009,8 @@ export function Toggle({
   disabled?: boolean;
   id?: string;
   className?: string;
+  /** id of the text that explains the switch (the setting's description). */
+  describedBy?: string;
 }) {
   return (
     <button
@@ -1017,6 +1020,7 @@ export function Toggle({
       data-state={checked ? "checked" : "unchecked"}
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
@@ -1032,6 +1036,175 @@ export function Toggle({
         style={checked ? { transform: "translateX(18px)" } : undefined}
       />
     </button>
+  );
+}
+
+/** Switch of a setting that is on or off, drawn at the end of the setting's title row. */
+export type HeaderToggle = { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean };
+
+/** Small note under a setting or a control: what a value means, or a warning that only applies in the current state. */
+export function Hint({ children, tone, className }: { children: ReactNode; tone?: "warn" | "danger"; className?: string }) {
+  return (
+    <p
+      className={cx(
+        "mt-2 text-xs leading-[18px]",
+        tone === "warn" ? "text-yellow-600" : tone === "danger" ? "text-red-600" : "text-gray-600",
+        className,
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/**
+ * Title row of a setting: the title, a one-line description under it and, for a setting that is on or off, the switch at the
+ * end of the title row. Every on/off setting in the dashboard is drawn with it (service Settings tab, settings pages, dialogs).
+ * `dense` is for a switch among form fields: the description then uses the field hint size.
+ */
+export function SettingHead({
+  title,
+  description,
+  toggle,
+  label,
+  danger,
+  gap,
+  dense,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  toggle?: HeaderToggle;
+  /** Accessible name of the switch. */
+  label: string;
+  danger?: boolean;
+  /** Space under the header, when something follows it. */
+  gap?: boolean;
+  dense?: boolean;
+}) {
+  const descId = useId();
+  return (
+    <header data-setting-head="" className={cx("grid gap-1", gap && (dense ? "mb-2" : "mb-3"), toggle && "grid-cols-[minmax(0,1fr)_auto] gap-x-6")}>
+      {title}
+      {toggle && (
+        <Toggle
+          className={cx("col-start-2 row-span-2 row-start-1", !dense && "mt-0.5")}
+          checked={toggle.checked}
+          onChange={toggle.onChange}
+          disabled={toggle.disabled}
+          label={label}
+          describedBy={description ? descId : undefined}
+        />
+      )}
+      {description && (
+        <p id={descId} className={cx("col-start-1", dense ? "text-xs leading-[18px]" : "text-sm", danger ? "text-red-600" : "text-gray-600")}>
+          {description}
+        </p>
+      )}
+    </header>
+  );
+}
+
+/**
+ * A setting that is on or off: the title and a one-line description on the left, the switch at the end of the title row, and
+ * what the switch reveals underneath. Used everywhere outside the service Settings tab (which draws the same row with
+ * SettingItem). `dense` is for a switch that sits among form fields: the title then looks like a field label.
+ */
+export function ToggleRow({
+  label,
+  title,
+  description,
+  checked,
+  onChange,
+  disabled,
+  badge,
+  dense,
+  className,
+  children,
+}: {
+  /** Title, and the switch's accessible name. */
+  label: string;
+  /** Title with markup, when it differs from `label`. */
+  title?: ReactNode;
+  description?: ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  /** Small badge after the title (scope, status). */
+  badge?: ReactNode;
+  dense?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={cx("min-w-0", className)}>
+      <SettingHead
+        label={label}
+        description={description}
+        toggle={{ checked, onChange, disabled }}
+        dense={dense}
+        gap={Children.toArray(children).length > 0}
+        title={
+          <span className={cx("flex min-w-0 flex-wrap items-center gap-2", dense ? "text-xs font-semibold leading-[18px] text-gray-600" : "text-sm font-semibold text-foreground")}>
+            {title ?? label}
+            {badge}
+          </span>
+        }
+      />
+      {children}
+    </div>
+  );
+}
+
+/** A switch with its label beside it, for an option inside a dense editor row. Clicking the text flips the switch too. */
+export function InlineToggle({
+  label,
+  checked,
+  onChange,
+  disabled,
+  className,
+  children,
+}: {
+  /** Accessible name, and the text beside the switch unless `children` is given. */
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <label className={cx("flex items-center gap-2 text-sm text-gray-600", disabled ? "cursor-not-allowed" : "cursor-pointer", className)}>
+      <Toggle checked={checked} onChange={onChange} disabled={disabled} label={label} />
+      <span className="select-none">{children ?? label}</span>
+    </label>
+  );
+}
+
+/**
+ * Details folded behind a small toggle (connection examples, how limits are counted, manual setup steps): things a setting
+ * needs to explain but most people don't read every time. Closed until asked for.
+ */
+export function Disclosure({ label, className, children }: { label: ReactNode; className?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={className}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={id}
+        className="flex cursor-pointer items-center gap-1.5 rounded-sm text-xs font-semibold text-gray-600 hover:text-foreground focus-visible:text-pink-500 focus-visible:outline-none"
+      >
+        <ChevronRight aria-hidden className={cx("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+        {label}
+      </button>
+      {open && (
+        <div id={id} className="mt-2 animate-fade-in">
+          {children}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1185,6 +1358,7 @@ export function Card({
   title,
   description,
   action,
+  toggle,
   footer,
   footerNote,
   danger,
@@ -1195,6 +1369,8 @@ export function Card({
   title?: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
+  /** On/off switch at the end of the title row, for a card that is one setting (drawn like a ToggleRow). */
+  toggle?: HeaderToggle & { label: string };
   /** Right-aligned buttons in the tinted footer. */
   footer?: ReactNode;
   /** Left-aligned hint in the footer. */
@@ -1205,6 +1381,7 @@ export function Card({
   className?: string;
   children?: ReactNode;
 }) {
+  const descId = useId();
   if (danger)
     return (
       <section className={cx("rounded-lg border border-red-200 bg-transparent", className)}>
@@ -1220,13 +1397,24 @@ export function Card({
     );
   return (
     <section className={cx("max-w-3xl [&+&]:mt-8 [&+&]:border-t [&+&]:border-gray-200 [&+&]:pt-8", className)}>
-      {(title || action) && (
+      {(title || action || toggle) && (
         <div className={cx("flex flex-wrap items-center gap-x-4 gap-y-2", !!children && "mb-4")}>
           <div className="min-w-0 flex-1">
             {title && <h3 className="text-[17px] font-semibold leading-6">{title}</h3>}
-            {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
+            {description && (
+              <p id={descId} className="mt-1 text-sm text-gray-600">
+                {description}
+              </p>
+            )}
           </div>
-          {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+          {action && !toggle && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+          {toggle && (
+            // The switch lines up with the title row, like the switch of a ToggleRow.
+            <div className="flex shrink-0 items-center gap-2 self-start">
+              {action}
+              <Toggle checked={toggle.checked} onChange={toggle.onChange} disabled={toggle.disabled} label={toggle.label} describedBy={description ? descId : undefined} />
+            </div>
+          )}
         </div>
       )}
       {children && <div className={flush ? "overflow-hidden rounded-lg border border-gray-200" : ""}>{children}</div>}

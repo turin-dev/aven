@@ -17,7 +17,7 @@ export function DangerZone({ svc, env, actions, running }: { svc: CanvasService;
         danger
         label={t("서비스 중지")}
         keywords="stop pause 멈춤"
-        description={tr("{env} 환경에서 실행 중인 컨테이너를 멈춥니다. 다시 배포할 때까지 접속할 수 없고, 설정과 데이터는 그대로 남습니다.", {
+        description={tr("{env} 환경의 컨테이너를 멈춥니다. 설정과 데이터는 남고, 다시 배포하면 시작됩니다.", {
           env: <b className="font-semibold">{env.name}</b>,
         })}
       >
@@ -45,10 +45,7 @@ export function DangerZone({ svc, env, actions, running }: { svc: CanvasService;
         danger
         label={t("서비스 삭제")}
         keywords="delete service remove 제거"
-        description={tr("이 서비스를 삭제하면 모든 배포가 {permanent}되고 {scope}에서 사라집니다. 되돌릴 수 없습니다.", {
-          permanent: <b className="font-semibold">{t("영구적으로 삭제")}</b>,
-          scope: <b className="font-semibold">{t("모든 환경")}</b>,
-        })}
+        description={tr("{scope}에서 서비스와 배포를 지웁니다. 되돌릴 수 없습니다.", { scope: <b className="font-semibold">{t("모든 환경")}</b> })}
       >
         <div className="group relative">
           <Button variant="danger" onClick={() => setDeleting(true)}>

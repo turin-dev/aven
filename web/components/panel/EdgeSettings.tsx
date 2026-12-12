@@ -26,8 +26,8 @@ import {
 } from "@/lib/edge";
 import { fmtRelative, fmtTime, fmtUntil } from "@/lib/format";
 import { toast } from "@/lib/uiState";
-import { Button, Dialog, ErrorBox, IconButton, Input, Segmented, Select, Spinner, Textarea, Toggle, cx, errorMessage, useConfirm } from "../ui";
-import { FIELD, SettingItem as Item, ToggleCard, WarnBanner } from "./settings/primitives";
+import { Button, Dialog, ErrorBox, IconButton, InlineToggle, Input, Segmented, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "../ui";
+import { FIELD, Hint, SettingItem as Item, WarnBanner } from "./settings/primitives";
 import { t, tr } from "@/lib/i18n";
 import { actionProblem, clauseProblem, invalidIPs, type ActionProblem, type ClauseProblem } from "./networking/validate";
 
@@ -104,14 +104,14 @@ function CDNSection({
         label={t("CDN 캐싱")}
         keywords="edge cdn cache caching x-cache 캐시"
         badge={busy === "cdn-enabled" ? <Spinner className="size-3" /> : null}
-        description={t("정적 자산과 선택적으로 HTML을 엣지(aven-proxy)에 캐시합니다. 이 서비스 도메인의 지연 시간과 원본 부하를 줄입니다. 응답의 x-cache 헤더(HIT · STALE · MISS · DYNAMIC)로 확인하세요.")}
+        description={t("정적 파일과 원하면 HTML까지 엣지에 캐시해 응답을 빠르게 합니다.")}
+        toggle={{
+          checked: c.enabled,
+          disabled: !s.available && !c.enabled,
+          onChange: (v) => void patch("cdn-enabled", { cdn: { enabled: v } }, v ? t("CDN 캐싱을 켰습니다") : t("CDN 캐싱을 껐습니다")),
+        }}
       >
-        <ToggleCard
-          checked={c.enabled}
-          disabled={!s.available && !c.enabled}
-          onChange={(v) => patch("cdn-enabled", { cdn: { enabled: v } }, v ? t("CDN 캐싱을 켰습니다") : t("CDN 캐싱을 껐습니다"))}
-          label={t("CDN 캐싱 사용")}
-        />
+        {c.enabled && <Hint className="!mt-0">{t("응답의 x-cache 헤더(HIT · STALE · MISS · DYNAMIC)로 확인하세요.")}</Hint>}
       </Item>
       {!s.available && (
         <WarnBanner title={t("공개 도메인이 없습니다")}>
@@ -120,14 +120,14 @@ function CDNSection({
       )}
       {c.enabled && (
         <>
-          <Item label={t("HTML 캐싱")} keywords="html caching cache-control" description={t("엣지에서 HTML 응답을 언제 캐시할지 정합니다. 정적 자산(이미지, CSS, JS, 글꼴)은 이 설정과 상관없이 항상 캐시합니다.")}>
+          <Item label={t("HTML 캐싱")} keywords="html caching cache-control" description={t("HTML을 언제 캐시할지 정합니다. 정적 파일은 항상 캐시합니다.")}>
             <Select aria-label={t("HTML 캐싱")} value={c.html_caching} onChange={(e) => patch("cdn-html", { cdn: { html_caching: e.target.value as HTMLCaching } })}>
               <option value="auto">{t("자동 - 원본 Cache-Control을 안전 검사와 함께 따름")}</option>
               <option value="force">{t("강제 - 헤더가 없어도 기본 TTL로 캐시")}</option>
               <option value="never">{t("안 함 - HTML은 캐시하지 않음")}</option>
             </Select>
           </Item>
-          <Item label={t("기본 TTL")} keywords="default ttl cache duration" description={t("원본이 Cache-Control 헤더를 보내지 않을 때 정적 자산에 쓰는 캐시 기간입니다. HTML 캐싱에는 영향을 주지 않습니다.")}>
+          <Item label={t("기본 TTL")} keywords="default ttl cache duration" description={t("원본이 Cache-Control을 보내지 않을 때 정적 파일을 캐시하는 기간입니다.")}>
             <Select aria-label={t("기본 TTL")} value={String(c.default_ttl_seconds)} onChange={(e) => patch("cdn-ttl", { cdn: { default_ttl_seconds: Number(e.target.value) } })}>
               {TTL_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -136,10 +136,13 @@ function CDNSection({
               ))}
             </Select>
           </Item>
-          <Item label="Stale-While-Revalidate" keywords="swr stale while revalidate stale-if-error">
-            <ToggleCard checked={c.honor_swr} onChange={(v) => patch("cdn-swr", { cdn: { honor_swr: v } })} label={t("SWR 지시어 따르기")} />
-          </Item>
-          <Item label={t("배포 시 캐시 비우기")} keywords="purge on deploy invalidate" description={t("배포가 성공할 때마다 캐시된 콘텐츠를 무효화해 다음 요청이 원본에서 다시 받아 오게 합니다.")}>
+          <Item
+            label="Stale-While-Revalidate"
+            keywords="swr stale while revalidate stale-if-error"
+            description={t("원본의 SWR 지시어를 따라, 오래된 캐시를 보여 주는 동안 새로 받아 옵니다.")}
+            toggle={{ checked: c.honor_swr, onChange: (v) => void patch("cdn-swr", { cdn: { honor_swr: v } }) }}
+          />
+          <Item label={t("배포 시 캐시 비우기")} keywords="purge on deploy invalidate" description={t("배포에 성공하면 캐시를 비워 새 버전을 바로 보여 줍니다.")}>
             <Select aria-label={t("배포 시 캐시 비우기")} value={c.purge_on_deploy} onChange={(e) => patch("cdn-pod", { cdn: { purge_on_deploy: e.target.value as PurgeOnDeploy } })}>
               <option value="html">{t("배포에 성공할 때마다 HTML 비우기(기본)")}</option>
               <option value="all">{t("배포에 성공할 때마다 전부 비우기")}</option>
@@ -212,7 +215,7 @@ function UnderAttackSection({ s, busy, start, stop }: { s: EdgeSettingsT; busy: 
     <Item
       label={t("공격 방어 모드")}
       keywords="under attack mode ddos bot challenge 공격 봇"
-      description={t("DDoS 공격을 받고 있나요? 한 번에 도메인 앞에 브라우저 확인을 두어 엣지에서 봇 폭주를 걸러 냅니다. 실제 방문자는 한 번 통과하면 평소처럼 이용합니다.")}
+      description={t("공격을 받을 때 모든 방문자에게 브라우저 확인을 거쳐 봇을 걸러 냅니다.")}
     >
       {s.under_attack_active && ua ? (
         <div className="grid gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3">
@@ -310,7 +313,7 @@ function WAFSection({ s, busy, patch }: { s: EdgeSettingsT; busy: string | null;
     setManaged(w.managed_rules);
   };
   return (
-    <Item label={t("방화벽(WAF)")} keywords="waf firewall ip block allow rate limit 차단 허용 요청 제한" description={t("엣지에서 IP 차단, 클라이언트 IP별 요청 제한, 흔한 공격 패턴(경로 조작, SQL 주입, XSS, Log4Shell, 스캐너) 차단을 적용합니다.")}>
+    <Item label={t("방화벽(WAF)")} keywords="waf firewall ip block allow rate limit 차단 허용 요청 제한 sql xss log4shell" description={t("IP 차단, IP별 요청 제한, 흔한 공격 패턴 차단을 엣지에서 적용합니다.")}>
       <form
         className="grid gap-4"
         onSubmit={(e) => {
@@ -333,25 +336,26 @@ function WAFSection({ s, busy, patch }: { s: EdgeSettingsT; busy: string | null;
             <IPListError bad={badDeny} />
           </label>
         </div>
-        <div className="grid gap-3">
-          <ToggleCard checked={rlOn} onChange={setRlOn} label={t("요청 제한 사용")} />
-          {rlOn && (
-            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
-              <Input size="sm" mono className={cx(FIELD, "w-24 tabular-nums")} inputMode="numeric" aria-label={t("허용 요청 수")} invalid={reqInvalid} value={rlReq} onChange={(e) => setRlReq(e.target.value)} />
-              <span>{t("회 /")}</span>
-              <Select aria-label={t("창 길이")} size="sm" className="w-28" value={rlWin} onChange={(e) => setRlWin(e.target.value)}>
-                {(WINDOWS.some((o) => o.value === rlWin) ? WINDOWS : [...WINDOWS, { value: rlWin, label: t("{seconds}초", { seconds: rlWin }) }]).map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
-              <span className="text-xs text-gray-500">{t("클라이언트 IP(IPv6는 /64)마다, 넘으면 429")}</span>
-              {reqInvalid && <span className="basis-full text-xs text-red-600">{t("요청 수는 1부터 1,000,000 사이의 정수입니다")}</span>}
-            </div>
-          )}
-          {rlOn && !reqInvalid && <p className="text-xs text-gray-500">{t("클라이언트 IP 하나가 {window} 동안 {count}회를 넘게 요청하면 429로 거절합니다.", { count: Number(rlReq).toLocaleString(), window: (WINDOWS.find((o) => o.value === rlWin)?.label ?? t("{seconds}초", { seconds: rlWin })) })}</p>}
-          <ToggleCard checked={managed} onChange={setManaged} label={t("관리형 규칙으로 흔한 공격 요청 차단")} />
+        <div className="grid gap-4">
+          <ToggleRow dense label={t("요청 제한")} checked={rlOn} onChange={setRlOn}>
+            {rlOn && (
+              <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+                <Input size="sm" mono className={cx(FIELD, "w-24 tabular-nums")} inputMode="numeric" aria-label={t("허용 요청 수")} invalid={reqInvalid} value={rlReq} onChange={(e) => setRlReq(e.target.value)} />
+                <span>{t("회 /")}</span>
+                <Select aria-label={t("창 길이")} size="sm" className="w-28" value={rlWin} onChange={(e) => setRlWin(e.target.value)}>
+                  {(WINDOWS.some((o) => o.value === rlWin) ? WINDOWS : [...WINDOWS, { value: rlWin, label: t("{seconds}초", { seconds: rlWin }) }]).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+                <span className="text-xs text-gray-500">{t("클라이언트 IP(IPv6는 /64)마다, 넘으면 429")}</span>
+                {reqInvalid && <span className="basis-full text-xs text-red-600">{t("요청 수는 1부터 1,000,000 사이의 정수입니다")}</span>}
+              </div>
+            )}
+            {rlOn && !reqInvalid && <p className="mt-2 text-xs text-gray-500">{t("클라이언트 IP 하나가 {window} 동안 {count}회를 넘게 요청하면 429로 거절합니다.", { count: Number(rlReq).toLocaleString(), window: (WINDOWS.find((o) => o.value === rlWin)?.label ?? t("{seconds}초", { seconds: rlWin })) })}</p>}
+          </ToggleRow>
+          <ToggleRow dense label={t("관리형 규칙")} description={t("흔한 공격 패턴의 요청을 차단합니다.")} checked={managed} onChange={setManaged} />
         </div>
         {dirty && (
           <div className="flex flex-wrap gap-2">
@@ -453,7 +457,7 @@ function RulesSection({ s, busy, save, lastError }: { s: EdgeSettingsT; busy: st
     <Item
       label={t("엣지 규칙")}
       keywords="edge rules redirect rewrite header block 리다이렉트 헤더 차단"
-      description={t("서비스에 닿기 전에 조건(IP, 호스트, 경로, 헤더, 메서드)에 맞는 요청을 차단, 리다이렉트, 브라우저 확인하거나 캐시를 재정의합니다. 규칙은 위에서부터 차례로 적용되며, 화살표로 순서를 바꿉니다.")}
+      description={t("조건에 맞는 요청을 차단, 리다이렉트하거나 캐시를 바꿉니다. 위에서부터 차례로 적용됩니다.")}
     >
       {rules.length > 0 ? (
         <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200">
@@ -882,15 +886,9 @@ function ActionParams({
             </Select>
           </div>
           {toHost && (
-            <div className="flex flex-wrap gap-4 text-sm text-gray-600">
-              <label className="flex items-center gap-2">
-                <Toggle checked={p.preserve_path !== false} onChange={(v) => setParam("preserve_path", v ? undefined : false)} label={t("경로 유지")} />
-                {t("경로 유지")}
-              </label>
-              <label className="flex items-center gap-2">
-                <Toggle checked={p.preserve_query !== false} onChange={(v) => setParam("preserve_query", v ? undefined : false)} label={t("쿼리 유지")} />
-                {t("쿼리 유지")}
-              </label>
+            <div className="flex flex-wrap gap-4">
+              <InlineToggle label={t("경로 유지")} checked={p.preserve_path !== false} onChange={(v) => setParam("preserve_path", v ? undefined : false)} />
+              <InlineToggle label={t("쿼리 유지")} checked={p.preserve_query !== false} onChange={(v) => setParam("preserve_query", v ? undefined : false)} />
             </div>
           )}
         </div>
@@ -899,10 +897,7 @@ function ActionParams({
     case "cache_override":
       return (
         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
-          <label className="flex items-center gap-2">
-            <Toggle checked={!!p.bypass} onChange={(v) => setP(() => (v ? { bypass: true } : { ttl_seconds: 3600 }))} label={t("캐시 우회")} />
-            {t("캐시 우회")}
-          </label>
+          <InlineToggle label={t("캐시 우회")} checked={!!p.bypass} onChange={(v) => setP(() => (v ? { bypass: true } : { ttl_seconds: 3600 }))} />
           {!p.bypass && (
             <>
               <Input size="sm" mono className={cx(FIELD, "w-28")} aria-label={t("캐시 기간(초)")} value={p.ttl_seconds ?? ""} onChange={(e) => setParam("ttl_seconds", num(e.target.value))} />

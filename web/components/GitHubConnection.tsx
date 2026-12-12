@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Unplug, Webhook } from "lucide-react";
@@ -12,15 +13,13 @@ import { t, tr } from "@/lib/i18n";
 import { BrandIcon } from "@/components/ServiceIcon";
 import { Button, Card, CopyField, ErrorBox, Input, Spinner, errorMessage } from "@/components/ui";
 
-/** 통합 › GitHub 연결: 내 OAuth 승인으로 받은 토큰으로 비공개 저장소를 클론하고 커밋 상태를 올리고 웹훅을 만든다(사용자별 연결). */
+/** 계정 › GitHub 연결: 내 OAuth 승인으로 받은 토큰으로 비공개 저장소를 클론하고 커밋 상태를 올리고 웹훅을 만든다(사용자별 연결). */
 export function GitHubConnectionCard(_props: { canAdmin?: boolean } = {}) {
   const qc = useQueryClient();
   const params = useSearchParams();
   const router = useRouter();
   const conn = useQuery({ queryKey: qk.githubConnection, queryFn: api.githubConnection, staleTime: 30_000 });
   const [busy, setBusy] = useState(false);
-  const [repo, setRepo] = useState("");
-  const [hookBusy, setHookBusy] = useState(false);
 
   // OAuth 콜백이 ?github=connected|error&message=… 로 돌려보낸다. 한 번 알리고 주소에서 지운다.
   useEffect(() => {
@@ -47,7 +46,7 @@ export function GitHubConnectionCard(_props: { canAdmin?: boolean } = {}) {
           <BrandIcon name="github" className="size-5" /> {t("GitHub 연결")}
         </span>
       }
-      description={t("내 GitHub 계정을 연결하면 내가 소유한 프로젝트가 비공개 저장소를 클론하고, 커밋에 배포 상태를 표시하고, 저장소에 웹훅을 자동으로 만들 수 있습니다. 이 연결은 당신 계정에만 적용됩니다.")}
+      description={t("비공개 저장소 클론, 커밋 배포 상태 표시, 저장소 웹훅 만들기에 쓰는 내 GitHub 계정입니다.")}
     >
       {conn.error ? (
         <ErrorBox error={conn.error} />
@@ -139,45 +138,68 @@ export function GitHubConnectionCard(_props: { canAdmin?: boolean } = {}) {
               </ol>
             </div>
           )}
-
-          {(c.connected || c.source === "env") && (
-            <form
-              className="space-y-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!repo.trim()) return;
-                setHookBusy(true);
-                try {
-                  const r = await api.githubWebhook(repo.trim());
-                  toast(t("{repo}: 웹훅을 {action}", { repo: r.repo, action: r.created ? t("만들었습니다") : t("업데이트했습니다") }), "success");
-                  setRepo("");
-                } catch (err) {
-                  toast(errorMessage(err), "error");
-                } finally {
-                  setHookBusy(false);
-                }
-              }}
-            >
-              <div className="text-sm font-semibold">{t("저장소 웹훅 만들기")}</div>
-              <p className="text-sm text-gray-500">
-                {t("push, pull request, CI 이벤트를 Aven으로 보내는 웹훅을 저장소에 만듭니다. 이미 있으면 설정을 맞춥니다.")}
-                {!c.secret_configured && (
-                  <span className="text-warn">
-                    {" "}
-                    {tr("서버에 {name}이 없어 만들 수 없습니다.", { name: <span className="font-mono">AVEN_GITHUB_WEBHOOK_SECRET</span> })}
-                  </span>
-                )}
-              </p>
-              <div className="flex gap-2">
-                <Input mono value={repo} onChange={(e) => setRepo(e.target.value)} placeholder={t("owner/repo 또는 https://github.com/owner/repo")} />
-                <Button type="submit" loading={hookBusy} disabled={!c.secret_configured || !repo.trim()}>
-                  <Webhook className="size-4" /> {t("만들기")}
-                </Button>
-              </div>
-            </form>
-          )}
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * "저장소 웹훅 만들기" in project settings › 통합 › GitHub 웹훅: creates the Aven webhook on a repository (or fixes its settings)
+ * with the user's GitHub connection. Without one it points to the account page, where the connection lives.
+ */
+export function RepoWebhookForm() {
+  const conn = useQuery({ queryKey: qk.githubConnection, queryFn: api.githubConnection, staleTime: 30_000 });
+  const [repo, setRepo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const c = conn.data;
+  if (!c) return null;
+  if (!c.connected && c.source !== "env")
+    return (
+      <p className="text-sm text-gray-600">
+        {tr("{link}에서 GitHub를 연결하면 저장소 웹훅을 자동으로 만들 수 있습니다.", {
+          link: (
+            <Link href="/account/?section=integrations" className="text-pink-600 hover:underline">
+              {t("계정 설정")}
+            </Link>
+          ),
+        })}
+      </p>
+    );
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!repo.trim()) return;
+        setBusy(true);
+        try {
+          const r = await api.githubWebhook(repo.trim());
+          toast(t("{repo}: 웹훅을 {action}", { repo: r.repo, action: r.created ? t("만들었습니다") : t("업데이트했습니다") }), "success");
+          setRepo("");
+        } catch (err) {
+          toast(errorMessage(err), "error");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="text-sm font-semibold">{t("저장소 웹훅 만들기")}</div>
+      <p className="text-sm text-gray-600">
+        {t("push, pull request, CI 이벤트를 Aven으로 보내는 웹훅을 저장소에 만듭니다. 이미 있으면 설정을 맞춥니다.")}
+        {!c.secret_configured && (
+          <span className="text-warn">
+            {" "}
+            {tr("서버에 {name}이 없어 만들 수 없습니다.", { name: <span className="font-mono">AVEN_GITHUB_WEBHOOK_SECRET</span> })}
+          </span>
+        )}
+      </p>
+      <div className="flex gap-2">
+        <Input mono value={repo} onChange={(e) => setRepo(e.target.value)} placeholder={t("owner/repo 또는 https://github.com/owner/repo")} />
+        <Button type="submit" loading={busy} disabled={!c.secret_configured || !repo.trim()}>
+          <Webhook className="size-4" /> {t("만들기")}
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Check, ChevronDown, Clock, Cloud, Code, Flag, Flame, Globe, Hammer, HardDrive, Network, Plus, RotateCcw, Search, Server, Trash2, X, Zap, ServerCog } from "lucide-react";
+import { Check, ChevronDown, Cloud, Code, Flame, Globe, Hammer, HardDrive, Network, Plus, Search, Server, Trash2, X, Zap, ServerCog } from "lucide-react";
 import {
   api,
   type Builder,
@@ -14,14 +14,13 @@ import {
   type ServiceInstance,
   type Volume,
 } from "@/lib/api";
-import { qk, useBackupSchedule, useBackups, useCanvas, useCaps, useEnvVolumes, useNodes, useRegistries } from "@/lib/queries";
-import { refsIn } from "@/lib/refs";
+import { qk, useCaps, useEnvVolumes, useNodes, useRegistries } from "@/lib/queries";
 import { t, tr } from "@/lib/i18n";
 import { PermFieldset } from "../Perm";
 import { imageHost } from "../nodes/RegistriesView";
 import { NODE_STATUS } from "../nodes/NodesView";
 import { cronError, describeCron } from "@/lib/cron";
-import { fmtBytes, fmtRelative, fmtTime } from "@/lib/format";
+import { fmtBytes, fmtRelative } from "@/lib/format";
 import { useStaged, type SettingsPatch } from "@/lib/staged";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import type { ServiceActions } from "@/lib/useServiceActions";
@@ -30,9 +29,9 @@ import { PrivateNetworking } from "./networking/PrivateNetworking";
 import { OutboundIPv6, StaticOutboundIPs } from "./networking/OutboundIPv6";
 import { useNetworkingView } from "./networking/useNetworkingView";
 import { EdgeSettings } from "./EdgeSettings";
-import { BuildSecretsEditor, DbBackups, DeployKeyPanel } from "./MigrationSettings";
+import { BuildSecretsEditor, DeployKeyPanel } from "./MigrationSettings";
 import { ImageUpdateSettings } from "./ImageUpdateSettings";
-import { AddButton, CARD, Changed, FIELD, Hint, PrimaryNotice, SettingItem as Item, ToggleCard } from "./settings/primitives";
+import { AddButton, CARD, Changed, FIELD, Hint, PrimaryNotice, SettingItem as Item } from "./settings/primitives";
 import { ServerConfigSettings } from "./settings/ServerConfig";
 import { ReplicaLimits } from "./settings/ReplicaLimits";
 import { ImageSourceCard, RepoSourceCard, BranchCard, SourceRow } from "./settings/SourceCard";
@@ -40,9 +39,9 @@ import { DangerZone } from "./settings/DangerZone";
 import { CronHint } from "./settings/CronHint";
 import { TypeToConfirm } from "./settings/TypeToConfirm";
 import { useScrollSpy, useSettingsFilter } from "./settings/nav";
-import { Button, ErrorBox, IconButton, Input, LABEL_CLS, Menu, MenuItem, Select, Spinner, Textarea, Toggle, cx, useConfirm } from "../ui";
+import { Button, ErrorBox, IconButton, Input, LABEL_CLS, Menu, MenuItem, Select, Spinner, Textarea, cx, useConfirm } from "../ui";
 
-type SectionId = "server" | "source" | "networking" | "edge" | "scaling" | "build" | "deploy" | "volumes" | "flags" | "danger";
+type SectionId = "server" | "source" | "networking" | "edge" | "scaling" | "build" | "deploy" | "volumes" | "danger";
 
 const SECTIONS: { id: SectionId; title: string; icon: ReactNode; keywords: string }[] = [
   // aven-server 자신(self 서비스)에만 있다: env 파일의 서버 설정.
@@ -54,7 +53,6 @@ const SECTIONS: { id: SectionId; title: string; icon: ReactNode; keywords: strin
   { id: "build", title: t("빌드"), icon: <Hammer />, keywords: "build" },
   { id: "deploy", title: t("배포"), icon: <Cloud />, keywords: "deploy" },
   { id: "volumes", title: t("볼륨|plural"), icon: <HardDrive />, keywords: "volume volumes storage" },
-  { id: "flags", title: t("기능 플래그"), icon: <Flag />, keywords: "feature flags" },
   { id: "danger", title: t("위험"), icon: <Flame />, keywords: "danger" },
 ];
 
@@ -95,70 +93,6 @@ function Reveal({ has, label, children }: { has: boolean; label: string; childre
 const strOrNull = (s: string) => (s.trim() ? s : null);
 
 
-/* ── service name ────────────────────────────────────────────────────── */
-function ServiceName({ svc, env }: { svc: CanvasService; env: Environment }) {
-  const qc = useQueryClient();
-  const [name, setName] = useState(svc.name);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => setName(svc.name), [svc.name]);
-  const canvas = useCanvas(env.id);
-  const dirty = name.trim() !== svc.name;
-  // Same rule as the server (nameRe, and "shared" is the shared-variables scope).
-  const reserved = name.trim() === "shared";
-  const invalid = !!name.trim() && (reserved || !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(name.trim()));
-  const taken = dirty && (canvas.data?.services ?? []).some((s) => s.id !== svc.id && s.name === name.trim());
-  // References the server rewrites on rename (in this environment; other environments are rewritten too).
-  const refCount = useMemo(() => {
-    let n = 0;
-    for (const s of canvas.data?.services ?? [])
-      if (s.id !== svc.id) for (const v of Object.values(s.instance.variables)) n += refsIn(v).filter((r) => r.ns === svc.name).length;
-    return n;
-  }, [canvas.data, svc.id, svc.name]);
-  return (
-    <Item
-      label={t("서비스 이름")}
-      keywords="name service rename"
-      description={
-        <>
-          {tr("모든 환경에 적용되고 비공개 도메인도 바뀝니다. 다른 서비스에 저장된 {ref} 참조는 새 이름으로 자동으로 고쳐지지만, 아직 적용하지 않은 변경과 코드 속 주소는 직접 고치세요.", {
-            ref: <span className="font-mono">{"${{"}{t("이름.변수")}{"}}"}</span>,
-          })}
-        </>
-      }
-    >
-      <form
-        className="flex gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!dirty || invalid || taken || !name.trim()) return;
-          setBusy(true);
-          setError(null);
-          try {
-            await api.updateService(svc.id, { name: name.trim() });
-            await qc.invalidateQueries({ queryKey: qk.canvas(env.id) });
-            await qc.invalidateQueries({ queryKey: ["project"] });
-          } catch (err) {
-            setError(err);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Input size="sm" mono className={FIELD} invalid={invalid} value={name} onChange={(e) => setName(e.target.value.toLowerCase())} aria-label={t("서비스 이름")} />
-        <Button type="submit" disabled={!dirty || invalid || taken || !name.trim()} loading={busy}>
-          {t("저장")}
-        </Button>
-      </form>
-      {invalid && (
-        <Hint tone="danger">{reserved ? t("shared는 공유 변수 참조에 쓰는 이름이라 쓸 수 없습니다.") : t("소문자, 숫자, 하이픈(-)으로 40자까지 쓸 수 있고, 하이픈으로 시작하거나 끝날 수 없습니다.")}</Hint>
-      )}
-      {taken && <Hint tone="danger">{t("{name} 서비스가 이미 있습니다.", { name: name.trim() })}</Hint>}
-      {dirty && !invalid && !taken && refCount > 0 && <Hint>{t("이 환경의 다른 서비스에서 참조 {count}개가 새 이름으로 바뀝니다.", { count: refCount })}</Hint>}
-      {error ? <ErrorBox className="mt-2" error={error} /> : null}
-    </Item>
-  );
-}
 /* ── networking ──────────────────────────────────────────────────────── */
 function useSyncedText<T>(value: T, toText: (v: T) => string, parse: (t: string) => T) {
   const [text, setText] = useState(() => toText(value));
@@ -187,7 +121,7 @@ function Networking({ svc, env, inst, draft, stage }: { svc: CanvasService; env:
       <OutboundIPv6 svc={svc} env={env} view={view} />
       <StaticOutboundIPs view={view} />
 
-      <Item label={t("포트")} keywords="port listen" badge={<Changed on={stage.changed("port")} />} description={t("앱이 컨테이너 안에서 listen하는 포트입니다. 비워 두면 PORT 변수(기본 8080)를 씁니다. 도메인마다 다른 포트로 보내려면 도메인의 수정에서 고르세요.")}>
+      <Item label={t("포트")} keywords="port listen" badge={<Changed on={stage.changed("port")} />} description={t("앱이 listen하는 포트입니다. 비워 두면 PORT 변수(기본 8080)를 씁니다.")}>
         <Input
           size="sm"
           mono
@@ -211,137 +145,6 @@ function Networking({ svc, env, inst, draft, stage }: { svc: CanvasService; env:
 
 
 /* ── volumes ─────────────────────────────────────────────────────────── */
-function Backups({ vol, bare }: { vol: Volume; bare?: boolean }) {
-  const qc = useQueryClient();
-  const backups = useBackups(vol.id);
-  const schedule = useBackupSchedule(vol.id);
-  const { confirm, node } = useConfirm();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [cron, setCron] = useState("");
-  const [keep, setKeep] = useState("7");
-  const [saved, setSaved] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  if (schedule.data && !loaded) {
-    setLoaded(true);
-    setCron(schedule.data.cron ?? "");
-    setKeep(String(schedule.data.keep));
-  }
-  const run = async (key: string, fn: () => Promise<unknown>) => {
-    setBusy(key);
-    setError(null);
-    try {
-      await fn();
-      await qc.invalidateQueries({ queryKey: qk.backups(vol.id) });
-      await qc.invalidateQueries({ queryKey: qk.backupSchedule(vol.id) });
-      return true;
-    } catch (e) {
-      setError(e);
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  };
-  const cronErr = cron.trim() ? cronError(cron) : null;
-  return (
-    <div className={bare ? undefined : "border-t border-gray-200 px-4 py-3"}>
-      <div className="flex items-center justify-between gap-2">
-        <span className={cx("text-sm font-semibold text-gray-600", bare && "sr-only")}>{t("백업")}</span>
-        <Button size="sm" className="ml-auto" onClick={() => run("now", () => api.createBackup(vol.id))} loading={busy === "now"}>
-          <Archive className="size-3.5" /> {t("지금 백업")}
-        </Button>
-      </div>
-      {backups.isPending ? (
-        <div className="flex justify-center py-3">
-          <Spinner />
-        </div>
-      ) : !backups.data?.length ? (
-        bare ? (
-          <div className="flex flex-col items-center justify-center pt-8">
-            <span className="icon-container icon-40 mb-5 text-2xl text-gray-600">
-              <Clock />
-            </span>
-            <p className="text-base font-semibold">{t("백업이 없습니다")}</p>
-            <p className="text-base text-gray-600">{t("이 서비스의 볼륨에는 아직 백업이 없습니다.")}</p>
-          </div>
-        ) : (
-          <div className="py-3 text-sm text-gray-500">{t("아직 백업이 없습니다.")}</div>
-        )
-      ) : (
-        <ul className="mt-2 divide-y divide-gray-200 rounded-md border border-gray-200">
-          {backups.data.map((b) => (
-            <li key={b.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-              <span
-                className={cx(
-                  "size-2 shrink-0 rounded-full",
-                  b.status === "done" ? "bg-green-600" : b.status === "running" ? "animate-soft-pulse bg-yellow-600" : "bg-red-600",
-                )}
-              />
-              <span className="w-[120px] shrink-0 tabular-nums text-foreground/90" title={fmtTime(b.created_at)}>
-                {fmtRelative(b.created_at)}
-              </span>
-              <span className="min-w-0 flex-1 truncate tabular-nums text-gray-500" title={b.error ?? undefined}>
-                {b.status === "running" ? t("백업 중…") : b.status === "failed" ? <span className="text-danger">{t("실패: {error}", { error: b.error ?? "" })}</span> : fmtBytes(b.size_bytes)}
-              </span>
-              {b.status === "done" && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    confirm({
-                      title: t("백업에서 복원"),
-                      message: t("{time} 백업으로 볼륨을 덮어씁니다. 서비스를 멈추고 복원한 뒤 다시 배포합니다. 그 이후의 데이터는 사라집니다.", { time: fmtTime(b.created_at) }),
-                      confirmLabel: t("복원"),
-                      danger: true,
-                      run: () => run(`restore-${b.id}`, () => api.restoreBackup(b.id)),
-                    })
-                  }
-                >
-                  <RotateCcw className="size-3.5" /> {t("복원")}
-                </Button>
-              )}
-              <IconButton
-                size="sm"
-                label={t("백업 삭제")}
-                disabled={b.status === "running"}
-                onClick={() =>
-                  confirm({ title: t("백업 삭제"), message: t("이 백업 파일을 지웁니다."), confirmLabel: t("삭제"), danger: true, run: () => run(`del-${b.id}`, () => api.deleteBackup(b.id)) })
-                }
-              >
-                <Trash2 className="size-3.5" />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form
-        className="mt-3 flex flex-wrap items-end gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (cronErr) return;
-          const ok = await run("sched", () => api.setBackupSchedule(vol.id, { cron: cron.trim() || null, keep: Math.max(1, Number(keep) || 7) }));
-          setSaved(ok);
-        }}
-      >
-        <label className="min-w-[180px] flex-1">
-          <span className={LABEL_CLS}>{t("자동 백업 일정 (크론, 비우면 끔)")}</span>
-          <Input size="sm" mono className={FIELD} invalid={!!cronErr} value={cron} onChange={(e) => (setCron(e.target.value), setSaved(false))} placeholder="0 4 * * *" />
-        </label>
-        <label className="w-[90px]">
-          <span className={LABEL_CLS}>{t("보관 개수")}</span>
-          <Input size="sm" mono className={cx(FIELD, "tabular-nums")} inputMode="numeric" value={keep} onChange={(e) => (setKeep(e.target.value.replace(/[^0-9]/g, "")), setSaved(false))} />
-        </label>
-        <Button type="submit" loading={busy === "sched"} disabled={!!cronErr || saved}>
-          {saved ? <><Check /> {t("저장됨")}</> : t("일정 저장")}
-        </Button>
-        <CronHint expr={cron} empty={t("자동 백업이 꺼져 있습니다.")} count={2} className="basis-full" />
-      </form>
-      {error ? <ErrorBox className="mt-2" error={error} /> : null}
-      {node}
-    </div>
-  );
-}
-export { VolumeBackupsTab } from "./BackupsTab";
 /** 크기 상한이 있으면 사용량 막대를 보여준다(90% 이상 경고, 100% 이상 위험). */
 function VolumeUsage({ vol }: { vol: Volume }) {
   if (vol.size_limit_mb == null) return null;
@@ -454,10 +257,9 @@ function VolumeCard({ vol, env }: { vol: Volume; env: Environment }) {
         <Button type="submit" disabled={!limitChanged} loading={busy === "limit"}>
           {t("저장")}
         </Button>
-        <Hint className="!mt-0 basis-full">{t("알림용 상한입니다. 90%와 100%를 넘으면 이벤트를 남기지만, 쓰기를 막지는 않습니다.")}</Hint>
+        <Hint className="!mt-0 basis-full">{t("넘어도 쓰기를 막지 않고 알림만 보냅니다.")}</Hint>
       </form>
       {error ? <ErrorBox className="mx-4 mb-3" error={error} /> : null}
-      <Backups vol={vol} />
       {node}
     </div>
   );
@@ -480,7 +282,7 @@ function DetachedVolumes({ svc, env }: { svc: CanvasService; env: Environment })
     }
   };
   return (
-    <Item label={t("연결되지 않은 볼륨")} description={t("이 환경에서 어떤 서비스에도 연결되지 않은 볼륨입니다. 연결하면 다음 배포부터 마운트됩니다.")}>
+    <Item label={t("연결되지 않은 볼륨")} description={t("어떤 서비스에도 연결되지 않은 볼륨입니다. 연결하면 다음 배포부터 마운트됩니다.")}>
       <ul className="divide-y divide-gray-200 rounded-md border border-gray-200">
         {detached.map((v) => (
           <li key={v.id} className="flex items-center gap-3 px-3 py-2 text-sm">
@@ -857,7 +659,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
         label={t("레플리카 제한")}
         keywords="replica limits resource limits memory cpu vcpu 자원 제한 메모리 코어"
         badge={<Changed on={stage.changed("memory_limit_mb") || stage.changed("cpu_limit")} />}
-        description={t("레플리카마다 쓸 수 있는 최대 vCPU와 메모리를 정합니다. 노드 한도까지 올리면 제한하지 않습니다.")}
+        description={t("레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리입니다.")}
       >
         <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} />
       </Item>
@@ -865,17 +667,16 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
       <Item
         label={t("자동 확장")}
         keywords="autoscale autoscaling hpa cpu memory rps 메모리"
-        description={t("CPU·메모리·요청 수가 목표를 넘으면 레플리카를 늘리고, 줄어들면 천천히 줄입니다(30초마다 평가). 저장하면 바로 적용됩니다.")}
-      >
-        <ToggleCard
-          checked={form.enabled}
-          label={t("자동 확장 사용")}
-          disabled={busy === "auto" || !!draft.cron_schedule}
-          onChange={(v) => {
+        description={t("부하가 목표를 넘으면 레플리카를 늘리고, 줄면 천천히 줄입니다.")}
+        toggle={{
+          checked: form.enabled,
+          disabled: busy === "auto" || !!draft.cron_schedule,
+          onChange: (v) => {
             setForm({ ...form, enabled: v });
             if (!v && autoOn) saveAutoscale(false);
-          }}
-        />
+          },
+        }}
+      >
         {draft.cron_schedule && <Hint>{t("cron 서비스는 자동 확장하지 않습니다.")}</Hint>}
         {svc.volumes.length > 0 && form.enabled && <Hint tone="warn">{t("볼륨이 붙은 서비스는 자동 확장하지 않습니다(설정은 저장되지만 평가를 건너뜁니다).")}</Hint>}
         {autoOn && st && (
@@ -978,7 +779,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
   const isRepo = svc.source_type === "repo";
   // aven-server 자신(self 서비스)은 소스와 빌드만 정한다. 나머지는 컨테이너 스펙(코드)과 env 파일이 정한다.
   const self = !!inst.self;
-  const sections = SECTIONS.filter((s) => ((s.id !== "build" && s.id !== "flags") || isRepo) && (self ? s.id === "server" || s.id === "source" || s.id === "build" : s.id !== "server"));
+  const sections = SECTIONS.filter((s) => (s.id !== "build" || isRepo) && (self ? s.id === "server" || s.id === "source" || s.id === "build" : s.id !== "server"));
   const { isVisible, empty } = useSettingsFilter(body, q);
   const { active, jump } = useScrollSpy(body, sections.map((s) => s.id));
   const cronErr = draft.cron_schedule ? cronError(draft.cron_schedule) : null;
@@ -1055,11 +856,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     <RepoSourceCard url={draft.repo_url ?? ""} onUrl={(v) => stage.set("repo_url", strOrNull(v))} />
                   </Item>
                   {/^(git@|ssh:\/\/)/.test(draft.repo_url ?? "") && (
-                    <Item label="SSH deploy key" keywords="ssh key 키" description={t("비공개 저장소를 SSH(git@…)로 클론할 때 쓰는 서비스 전용 키입니다. 개인키는 암호화되어 서버에만 있고 화면에 나오지 않습니다.")}>
+                    <Item label="SSH deploy key" keywords="ssh key 키" description={t("SSH로 비공개 저장소를 클론할 때 쓰는 이 서비스의 키입니다.")}>
                       <DeployKeyPanel svc={svc} />
                     </Item>
                   )}
-                  <Item label={t("루트 디렉터리")} keywords="root directory monorepo 모노레포" badge={<Changed on={stage.changed("root_dir")} />} description={t("빌드와 배포 명령을 실행할 디렉터리입니다. 모노레포라면 이 서비스의 하위 폴더를 지정하세요.")}>
+                  <Item label={t("루트 디렉터리")} keywords="root directory monorepo 모노레포" badge={<Changed on={stage.changed("root_dir")} />} description={t("모노레포라면 이 서비스의 폴더를 지정하세요.")}>
                     <Reveal has={!!draft.root_dir && draft.root_dir !== "/"} label={t("루트 디렉터리 추가")}>
                       {(focus) => <Input autoFocus={focus} mono invalid={rootDirErr} value={draft.root_dir} onChange={(e) => stage.set("root_dir", e.target.value || "/")} placeholder="/" aria-label={t("루트 디렉터리")} />}
                     </Reveal>
@@ -1072,13 +873,14 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     label={t("CI 대기")}
                     keywords="wait for ci checks github actions"
                     badge={<Changed on={stage.changed("wait_for_ci")} />}
-                    description={t("GitHub에서 CI가 통과할 때까지 배포를 기다립니다. 웹훅에 Check suites 또는 Workflow runs 이벤트가 필요하고, CI가 실패하면 배포를 건너뜁니다.")}
+                    description={t("GitHub CI를 통과한 커밋만 배포합니다.")}
+                    toggle={{ checked: draft.wait_for_ci ?? false, onChange: (v) => stage.set("wait_for_ci", v) }}
                   >
-                    <ToggleCard checked={draft.wait_for_ci ?? false} onChange={(v) => stage.set("wait_for_ci", v)} label={t("CI 대기 사용")} />
+                    {draft.wait_for_ci && <Hint className="!mt-0">{t("웹훅에 Check suites 또는 Workflow runs 이벤트가 필요합니다.")}</Hint>}
                   </Item>
                 </>
               ) : svc.source_type === "function" ? (
-                <Item label={t("소스")} keywords="function code bun" description={t("function 코드는 코드 탭에서 고칩니다. 배포할 때 oven/bun 이미지로 빌드합니다.")}>
+                <Item label={t("소스")} keywords="function code bun" description={t("코드는 코드 탭에서 고칩니다.")}>
                   <SourceRow icon={<Code />} title="index.ts (Bun)" actions={null} />
                 </Item>
               ) : (
@@ -1099,7 +901,6 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   )}
                 </Item>
               )}
-              <ServiceName svc={svc} env={env} />
             </Section>
             {!self && (
               <>
@@ -1136,7 +937,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   label={t("빌드 위치")}
                   keywords="build node 노드 원격"
                   badge={<Changed on={stage.changed("build_node")} />}
-                  description={t("원격 노드에 배포하는 서비스를 어디서 빌드할지 정합니다. aven 서버 노드에서 빌드하면 이미지를 압축해 배포 노드로 보냅니다.")}
+                  description={t("원격 노드에 배포할 때 어디서 빌드할지 정합니다.")}
                 >
                   <Select aria-label={t("빌드 위치")} value={draft.build_node ?? ""} onChange={(e) => stage.set("build_node", e.target.value as "" | "local")}>
                     <option value="">{t("배포 노드")}</option>
@@ -1148,7 +949,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   label={t("감시 경로")}
                   keywords="watch paths gitignore"
                   badge={<Changed on={stage.changed("watch_paths")} />}
-                  description={t("gitignore 형식 패턴입니다. 푸시가 이 경로를 건드리지 않으면 새 배포를 건너뜁니다.")}
+                  description={t("푸시가 이 경로를 건드릴 때만 배포합니다(gitignore 형식).")}
                 >
                   <Reveal has={draft.watch_paths.length > 0} label={t("패턴 추가")}>
                     {(focus) => (
@@ -1168,38 +969,46 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   </Reveal>
                 </Item>
                 {!self && (
+                  <Item
+                    label={t("빌드 건너뛰기")}
+                    keywords="skipped builds skip build cache feature flag 캐시 재사용"
+                    badge={<Changed on={stage.changed("skip_builds")} />}
+                    description={t("같은 커밋을 이미 빌드했다면 그 이미지를 다시 씁니다.")}
+                    toggle={{ checked: draft.skip_builds ?? false, onChange: (v) => stage.set("skip_builds", v) }}
+                  />
+                )}
+                {!self && (
                 <Item
                   label={t("빌드 비밀")}
                   keywords="build secrets buildkit secret 변수"
                   badge={<Changed on={stage.changed("build_secrets")} />}
-                  description={
-                    <>
-                      {tr("선택한 변수는 BuildKit {flag}으로만 빌드에 전달됩니다. Dockerfile에서는 {run}으로 읽으세요.", {
-                        flag: <span className="font-mono">--secret</span>,
-                        run: <span className="font-mono">RUN --mount=type=secret,id={t("시크릿 이름")}</span>,
-                      })}
-                    </>
-                  }
+                  description={t("고른 변수를 이미지에 남기지 않고 빌드에만 넘깁니다.")}
                 >
                   <BuildSecretsEditor value={draft.build_secrets ?? []} variableNames={Object.keys(inst.variables)} onChange={(v) => stage.set("build_secrets", v.length ? v : [])} />
+                  {(draft.build_secrets ?? []).length > 0 && (
+                    <Hint>
+                      {tr("Dockerfile에서는 {run}으로 읽으세요.", {
+                        run: <span className="font-mono">RUN --mount=type=secret,id={t("시크릿 이름")}</span>,
+                      })}
+                    </Hint>
+                  )}
                 </Item>
                 )}
-                <Item label={t("설정 파일")} keywords="config as code aven.json keel.json railway.json">
-                  <p className="text-sm text-gray-600">
-                    {tr("저장소에 {aven} 또는 {railway}이 있으면 배포할 때 그 값이 여기 설정보다 우선합니다. {keel}도 계속 적용됩니다.", {
-                      aven: <span className="font-mono text-foreground">aven.json</span>,
-                      railway: <span className="font-mono text-foreground">railway.json</span>,
-                      keel: <span className="font-mono text-foreground">keel.json</span>,
-                    })}
-                  </p>
-                </Item>
+                <Item
+                  label={t("설정 파일")}
+                  keywords="config as code aven.json keel.json railway.json"
+                  description={tr("저장소의 {aven}이나 {railway}이 여기 설정보다 우선합니다.", {
+                    aven: <span className="font-mono text-foreground">aven.json</span>,
+                    railway: <span className="font-mono text-foreground">railway.json</span>,
+                  })}
+                />
               </Section>
             )}
             {!self && (
               <>
                 <Section id="deploy">
                   <div className="flex flex-col">
-                    <Item label={t("사용자 지정 시작 명령")} keywords="custom start command cmd entrypoint" badge={<Changed on={stage.changed("start_command")} />} description={t("새 배포를 시작할 때 실행할 명령입니다. 이미지의 기본 CMD 대신 씁니다.")}>
+                    <Item label={t("사용자 지정 시작 명령")} keywords="custom start command cmd entrypoint" badge={<Changed on={stage.changed("start_command")} />} description={t("이미지의 기본 CMD 대신 실행할 명령입니다.")}>
                       <Reveal has={!!draft.start_command} label={t("시작 명령")}>
                         {(focus) => (
                           <Input autoFocus={focus} mono value={draft.start_command ?? ""} onChange={(e) => stage.set("start_command", strOrNull(e.target.value))} placeholder="npm run start" aria-label={t("시작 명령")} />
@@ -1213,22 +1022,19 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     keywords="teardown overlap draining sigterm zero downtime 무중단 오버랩 드레이닝 배포 전환"
                     badge={<Changed on={stage.changed("overlap_seconds") || stage.changed("draining_seconds")} />}
                     description={t("새 배포가 시작될 때 이전 배포를 어떻게 끝낼지 정합니다.")}
+                    toggle={{
+                      checked: teardownOn || teardownOpen,
+                      onChange: (v) => {
+                        setTeardownOpen(v);
+                        if (!v) {
+                          stage.set("overlap_seconds", 0);
+                          stage.set("draining_seconds", null);
+                        }
+                      },
+                    }}
                   >
-                    <div className="flex flex-col space-y-2">
-                      <ToggleCard
-                        checked={teardownOn || teardownOpen}
-                        label={t("티어다운 설정 사용")}
-                        onChange={(v) => {
-                          setTeardownOpen(v);
-                          if (!v) {
-                            stage.set("overlap_seconds", 0);
-                            stage.set("draining_seconds", null);
-                          }
-                        }}
-                      />
-                    </div>
                     {(teardownOn || teardownOpen) && (
-                      <div className="mt-4 grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-2 gap-4">
                         <label className="block">
                           <span className={LABEL_CLS}>{t("오버랩 (0~600초)")}</span>
                           <Input
@@ -1261,7 +1067,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                       </div>
                     )}
                   </Item>
-                  <Item label={t("크론 일정")} keywords="cron schedule job 작업 예약" badge={<Changed on={stage.changed("cron_schedule")} />} description={t("지정한 크론 일정에 따라 서비스를 실행합니다. 시각은 UTC 기준입니다.")}>
+                  <Item label={t("크론 일정")} keywords="cron schedule job 작업 예약" badge={<Changed on={stage.changed("cron_schedule")} />} description={t("크론 일정에 맞춰 서비스를 실행합니다(UTC).")}>
                     <Reveal has={!!draft.cron_schedule} label={t("일정 추가")}>
                       {(focus) => (
                         <>
@@ -1301,7 +1107,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     label={t("헬스체크 경로")}
                     keywords="healthcheck health check path http tcp timeout 헬스체크"
                     badge={<Changed on={stage.changed("healthcheck_type") || stage.changed("healthcheck_path") || stage.changed("healthcheck_timeout_s")} />}
-                    description={t("배포가 끝나기 전에 호출해 새 배포가 살아 있는지 확인하는 엔드포인트입니다. 응답이 없으면 이전 배포가 계속 서비스합니다.")}
+                    description={t("새 배포가 여기에 응답해야 트래픽을 넘깁니다.")}
                   >
                     {draft.healthcheck_type === "none" ? (
                       <AddButton onClick={() => stage.set("healthcheck_type", "http")}>{t("헬스체크 경로")}</AddButton>
@@ -1344,11 +1150,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     label={t("서버리스")}
                     keywords="serverless sleep idle 슬립 유휴"
                     badge={<Changed on={stage.changed("sleep_when_idle") || stage.changed("sleep_after_s")} />}
-                    description={t("요청이 없으면 컨테이너를 0개로 줄였다가 트래픽이 오면 다시 띄웁니다. 잠든 동안 들어온 요청은 기다렸다가 컨테이너가 깨어나면 처리합니다(최대 30초).")}
+                    description={t("요청이 없으면 멈췄다가 다음 요청이 오면 다시 띄웁니다.")}
+                    toggle={{ checked: draft.sleep_when_idle, onChange: (v) => stage.set("sleep_when_idle", v) }}
                   >
-                    <ToggleCard checked={draft.sleep_when_idle} onChange={(v) => stage.set("sleep_when_idle", v)} label={t("서버리스 사용")} />
                     {draft.sleep_when_idle && (
-                      <label className="mt-3 flex items-center gap-2 text-sm text-gray-600">
+                      <label className="flex items-center gap-2 text-sm text-gray-600">
                         <Input
                           size="sm"
                           mono
@@ -1397,53 +1203,28 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                       </Menu>
                     </div>
                     {draft.restart_policy === "on_failure" && (
-                      <div className="mt-4">
-                        <header className="mb-3 grid gap-1">
-                          <p className="text-sm text-gray-600">{t("오류로 멈췄을 때 서비스를 다시 시작할 최대 횟수입니다.")}</p>
-                        </header>
-                        <Input
-                          mono
-                          inputMode="numeric"
-                          className="tabular-nums"
-                          invalid={retriesErr}
-                          value={String(draft.restart_max_retries)}
-                          onChange={(e) => stage.set("restart_max_retries", Number(e.target.value.replace(/[^0-9]/g, "").slice(0, 3)))}
-                          aria-label={t("최대 재시작 횟수")}
-                        />
+                      <>
+                        <label className="mt-3 flex items-center gap-2 text-sm text-gray-600">
+                          {t("최대 재시작 횟수")}
+                          <Input
+                            size="sm"
+                            mono
+                            inputMode="numeric"
+                            className={cx(FIELD, "w-[72px] tabular-nums")}
+                            invalid={retriesErr}
+                            value={String(draft.restart_max_retries)}
+                            onChange={(e) => stage.set("restart_max_retries", Number(e.target.value.replace(/[^0-9]/g, "").slice(0, 3)))}
+                            aria-label={t("최대 재시작 횟수")}
+                          />
+                        </label>
                         {retriesErr && <Hint tone="danger">{t("재시작 횟수는 0부터 100 사이여야 합니다.")}</Hint>}
-                      </div>
+                      </>
                     )}
                   </Item>
                 </Section>
                 <Section id="volumes">
                   <Volumes svc={svc} env={env} />
-                  {svc.source_type === "database" && svc.database_kind && ["postgres", "mysql", "mariadb", "redis", "mongo"].includes(svc.database_kind) && (
-                    <Item
-                      label={t("데이터베이스 백업")}
-                      keywords="database backup dump restore s3 pg_dump mysqldump 덤프 복원"
-                      description={t("pg_dump, mysqldump, RDB, mongodump로 만드는 논리 백업입니다(볼륨 스냅샷과 별개). 로컬 또는 S3 호환 저장소에 저장하고, 같은 DB나 다른 DB 서비스에 복원할 수 있습니다.")}
-                    >
-                      <DbBackups svc={svc} env={env} />
-                    </Item>
-                  )}
                 </Section>
-                {isRepo && (
-                  <Section id="flags">
-                    <div data-setting="" data-keywords="skipped builds skip build cache feature flag 캐시 재사용" className="grid gap-6">
-                      <div className="group relative">
-                        <label className="flex w-full items-center space-x-4">
-                          <Toggle checked={draft.skip_builds ?? false} onChange={(v) => stage.set("skip_builds", v)} label={t("빌드 건너뛰기")} />
-                          <span data-setting-head="" className="grid w-full cursor-pointer select-none gap-1">
-                            <span className="flex items-center gap-2 text-base font-semibold">
-                              {t("빌드 건너뛰기")} <Changed on={stage.changed("skip_builds")} />
-                            </span>
-                            <span className="text-sm text-gray-600">{t("같은 소스 코드를 이전 배포에서 이미 빌드했다면 빌드 단계를 건너뜁니다. 배포 메뉴에서 강제로 다시 빌드할 수 있습니다.")}</span>
-                          </span>
-                        </label>
-                      </div>
-                    </div>
-                  </Section>
-                )}
                 <Section id="danger" danger>
                   <DangerZone svc={svc} env={env} actions={actions} running={running} />
                 </Section>

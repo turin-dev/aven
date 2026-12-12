@@ -820,7 +820,7 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
       {node}
       <Card
         title={t("작업 공간 · {name}", { name: cur.name })}
-        description={t("이 작업 공간의 멤버십과 프로젝트 접근을 관리합니다. 인스턴스 운영 역할은 별도로 관리합니다.")}
+        description={t("이 작업 공간의 멤버십과 프로젝트 접근을 관리합니다.")}
         action={
           canManage && (
             <Button variant="outline" size="sm" onClick={() => (setName(cur.name), setRenaming(true))}>

@@ -7,7 +7,7 @@ import { ALERT_METRICS, api, type AlertMetric, type AlertRule, type AlertRuleInp
 import { qk, useAlertRules, useCaps } from "@/lib/queries";
 import { t, tr } from "@/lib/i18n";
 import { fmtRelative, fmtTime } from "@/lib/format";
-import { Button, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Select, Spinner, Toggle, cx, errorMessage, useConfirm } from "./ui";
+import { Button, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Select, Spinner, ToggleRow, cx, errorMessage, useConfirm } from "./ui";
 import { toast } from "@/lib/uiState";
 
 const STATE_LABEL: Record<AlertRule["last_state"], string> = { ok: t("정상"), pending: t("대기"), firing: t("발생") };
@@ -221,10 +221,7 @@ function RuleDialog({
             </Select>
           </Field>
         </div>
-        <div className="flex items-center gap-3">
-          <Toggle checked={d.enabled} onChange={(v) => set({ enabled: v })} label={t("사용")} />
-          <span className="text-sm text-gray-600">{t("사용")}</span>
-        </div>
+        <ToggleRow dense label={t("사용")} checked={d.enabled} onChange={(v) => set({ enabled: v })} />
         <RulePreview d={d} envs={envs} services={services} />
         <ErrorBox error={error} />
       </div>

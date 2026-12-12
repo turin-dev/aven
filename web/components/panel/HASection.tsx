@@ -10,7 +10,7 @@ import { fmtBytes } from "@/lib/format";
 import { toast } from "@/lib/uiState";
 import { HA_ENGINE_LABEL, HA_ROLE_LABEL, haApi, haKeys, useHAStatus, type HACluster, type HAMember, type HASelector } from "@/lib/ha";
 import { lock } from "../Perm";
-import { Button, Card, CopyField, ErrorBox, LABEL_CLS, Segmented, Spinner, Toggle, cx, errorMessage, useConfirm } from "../ui";
+import { Button, Card, CopyField, ErrorBox, LABEL_CLS, Segmented, Spinner, ToggleRow, cx, errorMessage, useConfirm } from "../ui";
 import { t, tr } from "@/lib/i18n";
 import { useTypedConfirm } from "./dataKit";
 
@@ -352,26 +352,22 @@ function ClusterOverview({
 
       <div className="mt-5 divide-y divide-gray-200 rounded-lg border border-gray-200 bg-secondaryBg">
         {(cluster.aven_failover ?? cluster.keel_failover) && (
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <div>
-              <div className="text-sm font-medium">{t("자동 failover")}</div>
-              <div className="mt-0.5 text-sm text-gray-500">{t("끄면 주 노드가 멈춰도 Aven이 replica를 승격하지 않습니다(직접 주 노드로 만들어야 합니다).")}</div>
-            </div>
-            <Toggle
-              label={t("자동 failover")}
-              checked={cluster.auto_failover}
-              disabled={!canEdit}
-              onChange={setFailover}
-            />
-          </div>
+          <ToggleRow
+            className="px-4 py-3"
+            label={t("자동 failover")}
+            description={t("주 노드가 멈추면 Aven이 replica를 주 노드로 승격합니다.")}
+            checked={cluster.auto_failover}
+            disabled={!canEdit}
+            onChange={setFailover}
+          />
         )}
         {replicaSel !== undefined && cluster.replica_options.length > 0 && (
           <ReplicaScale cluster={cluster} canEdit={canEdit} onScale={scale} count={replicas.length} />
         )}
         <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <div className="text-sm font-medium">{t("단독으로 되돌리기")}</div>
-            <div className="mt-0.5 text-sm text-gray-500">
+          <div className="grid gap-1">
+            <div className="text-sm font-semibold">{t("단독으로 되돌리기")}</div>
+            <div className="text-sm text-gray-600">
               {rootIsPrimary
                 ? t("원본 서비스만 남기고 클러스터 서비스를 지웁니다.")
                 : t("원본 서비스({name})가 주 노드일 때만 되돌릴 수 있습니다. 먼저 원본을 주 노드로 만드세요.", { name: root?.name ?? "root" })}
@@ -495,9 +491,9 @@ function ReplicaScale({ cluster, count, canEdit, onScale }: { cluster: HACluster
   const options = cluster.replica_options.includes(count) ? cluster.replica_options : [...cluster.replica_options, count].sort((a, b) => a - b);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div>
-        <div className="text-sm font-medium">{t("replica 수")}</div>
-        <div className="mt-0.5 text-sm text-gray-500">{t("늘리면 새 replica가 주 노드에서 복제를 시작합니다. 줄이면 번호가 큰 replica부터 지웁니다(볼륨은 남김).")}</div>
+      <div className="grid gap-1">
+        <div className="text-sm font-semibold">{t("replica 수")}</div>
+        <div className="text-sm text-gray-600">{t("늘리면 새 replica가 주 노드에서 복제를 시작합니다. 줄이면 번호가 큰 replica부터 지웁니다(볼륨은 남김).")}</div>
       </div>
       <div className="flex items-center gap-2">
         <Segmented label={t("replica 수")} value={String(n)} onChange={(v) => setN(Number(v))} options={options.map((o) => ({ value: String(o), label: String(o) }))} />

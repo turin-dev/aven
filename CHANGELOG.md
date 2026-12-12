@@ -21,6 +21,22 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Pull request branches are named `dev/YYYY-MM-feature-name` (epic branches `epic/YYYY[-MM]-name` for the owner and maintainers), titles follow Conventional Commits, and pull requests are squash-merged. CI checks the branch name and title. See [CONTRIBUTING.md](CONTRIBUTING.md). (#52)
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)
+- Service Settings tab: on/off settings show their switch on the title row, descriptions are one line, the connection examples under Private networking stay folded until you open them, and Skip builds sits in the Build section. Database dump backups moved to the Backups tab. (#64)
+- On/off settings look the same across the dashboard: PR environments, guardrails, 2FA and SAML enforcement, maintenance mode and announcements, Cloudflare, node details, high availability, the firewall and dialogs use the Settings tab's row, with the switch at the end of the title row and a one-line description. Options and notes that only apply while a setting is on, such as the maintenance message or the fork PR warning, appear once it is on. (#64)
+- Backups tab: volume snapshots, point-in-time recovery and database dumps share one layout. Database dumps use the same schedule editor as volume backups (an empty cron turns the schedule off; the storage location is chosen there too) and the same backup list, with restore, restore into another database, download and delete in a ⋮ menu. (#64)
+- Project, account and admin settings: descriptions are one line, and longer details are folded until opened, such as the manual GitHub webhook steps, the Infrastructure as Code apply rules and how resource limits are counted. The registry settings are one card. (#64)
+- Settings → Integrations → GitHub webhook can create the webhook on a repository (with the GitHub connection from Account settings). The project notification webhook from before notification channels moved to Settings → Notification channels and only shows for projects that still have one. (#64)
+
+### Removed
+
+- The service name field in a service's Settings tab. Rename a service by clicking its name at the top of the service panel. (#64)
+- The volume backup list and schedule under Settings → Volumes, which repeated the Backups tab, and the Feature flags section of the Settings tab (its only setting, Skip builds, is under Build). (#64)
+- The GitHub connection card in project Settings → Integrations, which repeated Account settings → GitHub connection. (#64)
+
+### Fixed
+
+- Dashboard canvas: opening a service pans its card into the part of the canvas the service panel leaves visible, instead of leaving it under the panel. Moving from one service to another keeps the panel in place (it no longer fades out and slides in again) and stays on the Variables, Metrics or Settings tab. The staged-changes banner fits the narrow canvas beside the panel and follows window resizes instead of being cut off. (#64)
+- Project cards: the dot grid fades out above the status line at the bottom of a card, so the environment, service count and last deploy time are readable instead of sitting on the dots. (#64)
 
 ### Upgrade notes
 

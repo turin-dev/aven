@@ -64,6 +64,51 @@ export function lerpView(a: View, b: View, t: number): View {
   return { z, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
 
+/**
+ * Shift that brings the screen span [a0, a1] inside [0, size], keeping up to `margin` free on both sides (less when the
+ * space is tight). A span longer than `size` keeps its start in view, which for a card is the side with its icon and name.
+ */
+function shiftInto(a0: number, a1: number, size: number, margin: number): number {
+  const m = Math.max(0, Math.min(margin, (size - (a1 - a0)) / 2));
+  if (a0 < m || a1 - a0 > size) return m - a0;
+  if (a1 > size - m) return size - m - a1;
+  return 0;
+}
+
+/**
+ * The view panned (same zoom) just enough that rect `r` shows inside a w×h viewport with up to `margin` px around it.
+ * `avoid` lists screen rects drawn over the canvas (the zoom toolbar); the rect steps beside the nearest free side of
+ * each one when that still fits in the viewport.
+ */
+export function revealView(v: View, r: Rect, w: number, h: number, opts: { margin?: number; avoid?: Rect[] } = {}): View {
+  const margin = opts.margin ?? 48;
+  const gap = 12;
+  const rw = r.w * v.z;
+  const rh = r.h * v.z;
+  const x0 = r.x * v.z + v.x;
+  const y0 = r.y * v.z + v.y;
+  let dx = shiftInto(x0, x0 + rw, w, margin);
+  let dy = shiftInto(y0, y0 + rh, h, margin);
+  for (const a of opts.avoid ?? []) {
+    const x = x0 + dx;
+    const y = y0 + dy;
+    if (x >= a.x + a.w + gap || a.x >= x + rw + gap || y >= a.y + a.h + gap || a.y >= y + rh + gap) continue;
+    const step = [
+      { dx: a.x + a.w + gap - x, dy: 0 },
+      { dx: a.x - gap - rw - x, dy: 0 },
+      { dx: 0, dy: a.y + a.h + gap - y },
+      { dx: 0, dy: a.y - gap - rh - y },
+    ]
+      .filter((s) => x + s.dx >= 0 && x + s.dx + rw <= w && y + s.dy >= 0 && y + s.dy + rh <= h)
+      .sort((s, t) => Math.abs(s.dx) + Math.abs(s.dy) - Math.abs(t.dx) - Math.abs(t.dy))[0];
+    if (step) {
+      dx += step.dx;
+      dy += step.dy;
+    }
+  }
+  return { ...v, x: v.x + dx, y: v.y + dy };
+}
+
 export const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export const snapTo = (n: number, grid: number) => Math.round(n / grid) * grid;

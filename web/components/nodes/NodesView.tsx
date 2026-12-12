@@ -189,7 +189,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
               <div>
                 <h4 className="text-sm font-semibold text-foreground">{t("어떤 기계인가요?")}</h4>
                 <p className="mt-0.5 text-xs text-gray-500">
-                  {t("집 PC나 사무실 서버도 리전이 될 수 있습니다. 클라우드 콘솔에는 없는 전기요금, 회선 같은 사정을 적어 두면 노드 목록에 함께 보입니다. 모두 선택이고 나중에 노드 메뉴 › 기계 정보에서 고칠 수 있습니다.")}
+                  {t("전기요금, 회선 같은 사정을 적어 두면 노드 목록에 함께 보입니다. 모두 선택이고 나중에 고칠 수 있습니다.")}
                 </p>
               </div>
               <NodeTraitsFields draft={traits} onChange={setTraits} />
@@ -1157,7 +1157,7 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
             {offline > 0 && <span className="ml-2 text-sm font-normal text-danger">{t("연결 끊김 {count}개", { count: offline })}</span>}
           </h3>
           <p className="mt-1 text-sm text-gray-600">
-            {t("서비스를 배포할 수 있는 서버입니다. 서비스마다 설정 › 배포에서 노드를 고릅니다. 두 노드 모두 사설 주소(Tailscale/WireGuard)가 있으면 다른 노드의 서비스도 같은 환경 안에서 비공개 주소로 연결됩니다(노드 간 사설 네트워크).")}
+            {t("서비스를 배포할 수 있는 서버입니다.")}
           </p>
         </div>
         <Button variant="primary" size="sm" onClick={() => setAdding(true)} {...lock(admin)}>
