@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -160,8 +161,9 @@ type Manager struct {
 	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
 	localDrv   Driver
 	localProxy func(ctx context.Context, routes []proxy.Route) error
-	selfDrv    selfDocker // 테스트용: upgrader 컨테이너를 다루는 docker 명령
-	selfID     string     // 대시보드에서 정한 self 서비스(settings.self_service). mu로 보호한다
+	selfDrv    selfDocker   // 테스트용: upgrader 컨테이너를 다루는 docker 명령
+	selfMu     sync.RWMutex // protects the self service designation through the start of an update handoff
+	selfID     string       // 대시보드에서 정한 self 서비스(settings.self_service)
 }
 
 var (
@@ -261,7 +263,7 @@ type EnqueueOpts struct {
 	ReqSpec      *store.Spec       // pending_changes 비교 기준. nil이면 Spec
 	VarsRaw      map[string]string // nil이면 인스턴스 현재 변수
 	Source       string            // "upload:<path>"
-	Commit       *node.Commit      // rollback/redeploy 때 원래 커밋 정보
+	Commit       *node.Commit      // checkout pin for github/self-update, original commit metadata for image redeploys
 	Branch       *string
 	BuilderUsed  *string
 	ChangedFiles []string
@@ -579,9 +581,37 @@ func (m *Manager) notifyStatus(d *store.Deployment) {
 	m.StatusHook(*d)
 }
 
+// The release Dockerfile passes VERSION through make recipes and linker flags.
+// For tags with shell or make metacharacters use the Dockerfile’s Git SHA fallback.
+var buildVersionTag = regexp.MustCompile(`^[\p{L}\p{N}._+/@-]+$`)
+
+var fullCommitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+
+// checkoutSHA selects the requested revision before a clone can replace the deployment's commit metadata.
+func checkoutSHA(d *store.Deployment) (string, error) {
+	sha := ""
+	if d.CommitSHA != nil {
+		sha = *d.CommitSHA
+	}
+	switch d.Trigger {
+	case TriggerSelfUpdate:
+		if !fullCommitSHA.MatchString(sha) || strings.Trim(sha, "0") == "" {
+			return "", errors.New("self-update requires a full Git commit SHA")
+		}
+		return strings.ToLower(sha), nil
+	case "github":
+		return sha, nil
+	default:
+		return "", nil
+	}
+}
+
 // setCommit은 clone한 커밋을 배포에 기록한다. 배포에 SHA가 없었으면(수동 배포 등) 이제야 commit status를 올릴 수 있으므로
 // 진행 중 상태를 한 번 알린다(initializing 때는 SHA가 없어 건너뛰었으니, 안 하면 GitHub에 끝 상태만 올라간다).
-func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Commit) {
+func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Commit, pin string) error {
+	if fullCommitSHA.MatchString(pin) && !strings.EqualFold(c.SHA, pin) {
+		return fmt.Errorf("expected Git commit %s, checked out %q", pin, c.SHA)
+	}
 	hadSHA := d.CommitSHA != nil
 	d.CommitSHA, d.CommitMessage, d.CommitAuthor = strPtr(c.SHA), strPtr(c.Message), strPtr(c.Author)
 	br := d.Spec.Branch
@@ -590,6 +620,7 @@ func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Co
 	if !hadSHA && d.CommitSHA != nil {
 		m.notifyStatus(d)
 	}
+	return nil
 }
 
 func strPtr(s string) *string {
@@ -838,6 +869,18 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	b.Printf("배포 %s 시작 (service=%s, environment=%s, trigger=%s)", d.ID, t.Service.Name, t.Env.Name, d.Trigger)
 	m.setStatus(ctx, d, b, store.DepInitializing)
 	self := m.isSelf(t)
+	if d.Trigger == TriggerSelfUpdate {
+		if !self || t.Service.ID != d.ServiceID {
+			return errSelfUpdateTarget
+		}
+		if t.Service.SourceType != "repo" || d.Image != nil || d.Source != "" {
+			return errors.New("self-update requires a build from the configured Git repository")
+		}
+	}
+	pin, err := checkoutSHA(d)
+	if err != nil {
+		return err
+	}
 	if self {
 		if err := m.checkSelfPlacement(d); err != nil {
 			return err
@@ -883,7 +926,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 			return err
 		}
 	} else if d.Image == nil && remote && !buildHere && t.Service.SourceType == "repo" {
-		if err := m.remoteBuild(ctx, t, d, b, drv.(*remoteDriver)); err != nil {
+		if err := m.remoteBuild(ctx, t, d, b, drv.(*remoteDriver), pin); err != nil {
 			return err
 		}
 	} else if d.Image == nil {
@@ -905,17 +948,15 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 			b.Printf("git clone %s (%s)", *d.Spec.RepoURL, d.Spec.Branch)
 			var c *node.Commit
 			err := stage(ctx, m.Timeouts.Clone, "clone", func(ctx context.Context) (err error) {
-				sha := ""
-				if d.Trigger == "github" && d.CommitSHA != nil {
-					sha = *d.CommitSHA
-				}
-				c, err = m.cloneRepo(ctx, t.Service.ID, *d.Spec.RepoURL, d.Spec.Branch, sha, filepath.Join(dir, "src"), b)
+				c, err = m.cloneRepo(ctx, t.Service.ID, *d.Spec.RepoURL, d.Spec.Branch, pin, filepath.Join(dir, "src"), b)
 				return err
 			})
 			if err != nil {
 				return err
 			}
-			m.setCommit(ctx, d, c)
+			if err := m.setCommit(ctx, d, c, pin); err != nil {
+				return err
+			}
 			b.Printf("commit %s %q by %s", short(c.SHA), c.Message, c.Author)
 			srcDir = filepath.Join(dir, "src")
 		default: // image | database
@@ -1305,6 +1346,15 @@ func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deplo
 		line, flush := limitedLog(b.Line)
 		err = stage(ctx, m.Timeouts.Build, "build", func(ctx context.Context) error {
 			plain, secrets := node.SplitSecrets(buildVars, d.Spec.BuildSecrets)
+			if d.Trigger == TriggerSelfUpdate {
+				// VERSION in this build is the published tag, even if the service defines its own VERSION.
+				if buildVersionTag.MatchString(d.Spec.Branch) {
+					plain["VERSION"] = d.Spec.Branch
+				} else {
+					delete(plain, "VERSION")
+				}
+				delete(secrets, "VERSION")
+			}
 			if len(secrets) > 0 {
 				b.Printf("build secrets: %s (BuildKit --secret)", strings.Join(sortedNames(secrets), ", "))
 			}

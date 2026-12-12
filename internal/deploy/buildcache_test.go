@@ -66,6 +66,23 @@ func TestBuildCacheKeyTracksSourceAndBuildInputs(t *testing.T) {
 	}
 }
 
+func TestSelfUpdateDockerfileCacheKeyIncludesReleaseTag(t *testing.T) {
+	d := &store.Deployment{CommitSHA: strPtr(strings.Repeat("a", 40)), Spec: store.Spec{Branch: "v1.0.0"}}
+	key := func() string { return buildCacheKey(d, "dockerfile", nil) }
+	d.Trigger = "manual"
+	ordinary := key()
+	d.Trigger = TriggerSelfUpdate
+	first := key()
+	d.Spec.Branch = "v1.0.1"
+	if first == ordinary || first == key() || key() == ordinary {
+		t.Fatal("a branch build and two releases at the same SHA must have distinct Dockerfile cache keys")
+	}
+	d.Trigger = "github"
+	if key() != ordinary {
+		t.Fatal("a regular repo build's cache key changed with its branch")
+	}
+}
+
 func TestBuildTimeVarsIgnoresInjectedAndUndeclaredArgs(t *testing.T) {
 	d := &store.Deployment{
 		VarsRaw: map[string]string{"API_URL": "${{shared.API}}", "RUNTIME_ONLY": "x", "NPM_TOKEN": "t"},

@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { selectWorkspaceID, rememberedSelection } from "./workspaceSelection";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { api, isTerminal, type CanvasData, type Deployment, type ID, type MetricRange, type ProjectRole, type TemplateListQuery, type UsageGroupBy } from "./api";
 
 const POLL = 3000;
@@ -194,6 +194,18 @@ export function useDeployments(sid: ID, eid: ID) {
     enabled: !!sid && !!eid,
     refetchInterval: (q) => (depsBusy(q.state.data) ? POLL : IDLE_POLL),
   });
+}
+
+export function useSelfService(enabled = true) {
+  return useQuery({ queryKey: qk.selfService, queryFn: api.selfService, enabled, refetchInterval: 60_000 });
+}
+
+export async function checkSelfRelease(qc: QueryClient) {
+  const checked = await api.checkSelfUpdate();
+  await qc.cancelQueries({ queryKey: qk.selfService });
+  qc.setQueryData(qk.selfService, checked);
+  if (checked.environment_id) void qc.invalidateQueries({ queryKey: qk.canvas(checked.environment_id) });
+  return checked;
 }
 
 export function useImageUpdates(sid: ID, eid: ID) {

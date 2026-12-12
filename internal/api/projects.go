@@ -416,7 +416,7 @@ func (s *Server) deleteEnvResources(ctx context.Context, env *store.Environment)
 	return s.Deploy.DeleteEnvironment(ctx, env)
 }
 
-// populateEnvironment는 새 환경에 모든 서비스의 인스턴스를 만든다.
+// populateEnvironment는 새 환경에 서비스 인스턴스를 만든다.
 // src가 있으면 설정·변수·공유 변수를 복사하고(볼륨 데이터는 복사하지 않음), 없으면 소스만 가져온 기본 설정으로 만든다.
 func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env *store.Environment, src *store.Environment, o forkOpts) error {
 	policies, err := s.accessPolicies(ctx) // 공개 네트워킹 guardrail이 켜져 있으면 도메인·TCP 프록시를 자동으로 만들지 않는다
@@ -446,6 +446,10 @@ func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env 
 		}
 	}
 	for _, svc := range svcs {
+		// self 인스턴스가 있는 환경은 보호되므로 PR이 닫힐 때 지울 수 없다.
+		if env.Kind == store.EnvPreview && svc.ID == s.selfServiceID() {
+			continue
+		}
 		orig, err := s.Store.GetInstanceFor(ctx, svc.ID, from.ID)
 		if err != nil && err != store.ErrNotFound {
 			return err

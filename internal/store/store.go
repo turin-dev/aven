@@ -1211,6 +1211,15 @@ func (s *Store) LatestDeployment(ctx context.Context, instanceID string) (*Deplo
 	return scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments WHERE instance_id=? ORDER BY created_at DESC LIMIT 1`, instanceID))
 }
 
+// PendingServiceDeployment finds queued or running work in any environment of the service.
+// Enqueue supersedes an older deployment still waiting for CI.
+func (s *Store) PendingServiceDeployment(ctx context.Context, serviceID string) (*Deployment, error) {
+	return scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments
+		WHERE instance_id IN (SELECT id FROM instances WHERE service_id=?)
+		AND status NOT IN ('live','failed','crashed','cancelled','removed','skipped','waiting')
+		ORDER BY created_at DESC LIMIT 1`, serviceID))
+}
+
 // ListUnfinished는 서버 재시작 시 정리해야 할, 끝나지 않은 배포를 돌려준다.
 // waiting(CI 대기) 배포는 시작한 적이 없으므로 넣지 않는다: 재시작 후에도 CI 결과 webhook을 기다린다.
 func (s *Store) ListUnfinished(ctx context.Context) ([]*Deployment, error) {

@@ -850,8 +850,11 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		trigger := s.deployTrigger(ctx, in)
-		if _, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: trigger}); err != nil {
+		if s.Deploy.IsSelfService(c.svc.ID) {
+			if s.manualSelfDeploy(w, r, in.ID, false) == nil {
+				return
+			}
+		} else if _, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: s.deployTrigger(ctx, in)}); err != nil {
 			s.storeErr(w, err)
 			return
 		}

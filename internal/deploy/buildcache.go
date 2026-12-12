@@ -19,6 +19,7 @@ import (
 // buildCacheInputs는 빌드 결과를 정하는 입력이다. JSON으로 직렬화해 해시하며 값 자체는 저장하지 않는다.
 type buildCacheInputs struct {
 	CommitSHA      string            `json:"commit_sha"`
+	ReleaseTag     string            `json:"release_tag,omitempty"`
 	RootDir        string            `json:"root_dir"`
 	Builder        string            `json:"builder"`
 	DockerfilePath string            `json:"dockerfile_path"`
@@ -39,6 +40,9 @@ func buildCacheKey(d *store.Deployment, builder string, vars map[string]string) 
 	sort.Strings(secrets)
 	in := buildCacheInputs{CommitSHA: *d.CommitSHA, RootDir: d.Spec.RootDir, Builder: builder,
 		DockerfilePath: d.Spec.DockerfilePath, BuildSecrets: secrets, Variables: vars}
+	if d.Trigger == TriggerSelfUpdate {
+		in.ReleaseTag = d.Spec.Branch // also baked into Dockerfile builds as VERSION
+	}
 	if in.Variables == nil {
 		in.Variables = map[string]string{}
 	}

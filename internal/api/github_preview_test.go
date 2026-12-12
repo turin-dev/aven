@@ -20,6 +20,7 @@ import (
 	"github.com/turin-dev/aven/internal/catalog"
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/events"
+	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -190,6 +191,127 @@ func (f *ghFixture) envByName(name string) *store.Environment {
 		}
 	}
 	return nil
+}
+
+func TestGitHubPushSkipsSelfServiceAndExistingCIWait(t *testing.T) {
+	f := newGHFixture(t)
+	self, _ := f.st.GetInstanceFor(f.ctx, f.web.ID, f.prod.ID)
+	other, _ := f.st.GetInstanceFor(f.ctx, f.other.ID, f.prod.ID)
+	other.RepoURL = self.RepoURL // Both instances already have auto_deploy enabled on main.
+	if err := f.st.UpdateInstanceConfig(f.ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	oldSHA := sha('a')
+	wait, err := f.mgr.Enqueue(f.ctx, self, deploy.EnqueueOpts{Trigger: "github", Status: store.DepWaiting, Commit: &nodeCommit{SHA: oldSHA}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.mgr.SetSelfService(f.ctx, self.ServiceID); err != nil {
+		t.Fatal(err)
+	}
+	code, out := f.hook("push", pushPayload("main", sha('b'), "acme/app"))
+	deps, _ := out["deployments"].([]any)
+	ordinary, err := f.st.LatestDeployment(f.ctx, other.ID)
+	if err != nil || code != 202 || ordinary.Status != store.DepQueued || len(deps) != 1 {
+		t.Fatalf("push should deploy only the ordinary service: %d %v, deployment=%+v err=%v", code, out, ordinary, err)
+	}
+	code, out = f.hook("workflow_run", map[string]any{"action": "completed", "repository": ghRepoJSON("acme/app"),
+		"workflow_run": map[string]any{"head_sha": oldSHA, "conclusion": "success"}})
+	d, err := f.st.GetDeployment(f.ctx, wait.ID)
+	if err != nil || code != 202 || d.Status != store.DepSkipped || d.FinishedAt == nil || len(f.queued()) != 1 {
+		t.Fatalf("CI should skip the old self deployment: %d %v, deployment=%+v err=%v", code, out, d, err)
+	}
+}
+
+func TestPRPreviewSkipsSelfService(t *testing.T) {
+	for _, mode := range []string{"full", "focused"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newGHFixture(t)
+			f.mgr.Cfg.SelfServiceID = f.other.ID
+			f.patchProject(`{"pr_environments":{"enabled":true,"focused":` + strconv.FormatBool(mode == "focused") + `}}`)
+			code, out := f.hook("pull_request", prPayload("opened", 1, "feature", sha('a'), "acme/other", "acme/other"))
+			if code != 202 || f.envByName("pr-1") != nil {
+				t.Fatalf("PR matching self alone: %d %v", code, out)
+			}
+
+			web, _ := f.st.GetInstanceFor(f.ctx, f.web.ID, f.prod.ID)
+			web.Variables["API_URL"] = "${{other.URL}}" // A focused preview would also select self as a dependency.
+			if err := f.st.UpdateInstanceConfig(f.ctx, web); err != nil {
+				t.Fatal(err)
+			}
+			code, out = f.hook("pull_request", prPayload("opened", 2, "feature", sha('b'), "acme/app", "acme/app"))
+			env := f.envByName("pr-2")
+			if code != 202 || env == nil {
+				t.Fatalf("ordinary service preview: %d %v", code, out)
+			}
+			// An older preview may already track the PR branch for this service.
+			other := &store.Instance{ServiceID: f.other.ID, EnvironmentID: env.ID}
+			other.RepoURL, other.Branch = web.RepoURL, "feature"
+			if err := f.st.CreateInstance(f.ctx, other); err != nil {
+				t.Fatal(err)
+			}
+			code, out = f.hook("pull_request", prPayload("synchronize", 2, "feature", sha('c'), "acme/app", "acme/app"))
+			if code != 202 {
+				t.Fatalf("synchronize: %d %v", code, out)
+			}
+			if d, err := f.st.LatestDeployment(f.ctx, other.ID); err != store.ErrNotFound {
+				t.Fatalf("self preview deployment=%+v err=%v", d, err)
+			}
+			web, _ = f.st.GetInstanceFor(f.ctx, f.web.ID, env.ID)
+			if d, err := f.st.LatestDeployment(f.ctx, web.ID); err != nil || d.Status != store.DepQueued || d.CommitSHA == nil || *d.CommitSHA != sha('c') {
+				t.Fatalf("ordinary preview deployment=%+v err=%v", d, err)
+			}
+		})
+	}
+}
+
+func TestMixedPRPreviewClosesWithoutCopyingSelfService(t *testing.T) {
+	f := newGHFixture(t)
+	if err := f.mgr.SetSelfService(f.ctx, f.other.ID); err != nil {
+		t.Fatal(err)
+	}
+	staging := &store.Environment{ProjectID: f.p.ID, Name: "staging"}
+	if err := f.srv.forkEnvironment(f.ctx, f.p, staging, f.prod, forkOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GetInstanceFor(f.ctx, f.other.ID, staging.ID); err != nil {
+		t.Fatalf("standard copy should include self: %v", err)
+	}
+	f.patchProject(`{"pr_environments":{"enabled":true}}`)
+	pr := prPayload("opened", 8, "feature", sha('a'), "acme/app", "acme/app")
+	code, out := f.hook("pull_request", pr)
+	env := f.envByName("pr-8")
+	if code != 202 || env == nil {
+		t.Fatalf("open mixed preview: %d %v", code, out)
+	}
+	if _, err := f.st.GetInstanceFor(f.ctx, f.other.ID, env.ID); err != store.ErrNotFound {
+		t.Errorf("preview self instance: got %v, want not found", err)
+	}
+	ordinary, err := f.st.ListInstancesByEnv(f.ctx, env.ID)
+	if err != nil || len(ordinary) != 2 {
+		t.Errorf("expected web and db in the preview, got %d instances: %v", len(ordinary), err)
+	}
+
+	// Route PR close through the deployment manager, including its self-service guard.
+	fixtureProxy(t, f)
+	f.mgr.Logs, err = logbook.NewRegistry(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.srv.envOps = nil
+	pr["action"] = "closed"
+	code, out = f.hook("pull_request", pr)
+	if _, err := f.st.GetEnvironment(f.ctx, env.ID); code != 202 || err != store.ErrNotFound {
+		t.Fatalf("close mixed preview: %d %v, environment lookup: %v", code, out, err)
+	}
+	for _, in := range ordinary {
+		if _, err := f.st.GetInstance(f.ctx, in.ID); err != store.ErrNotFound {
+			t.Errorf("preview instance %s after close: %v", in.ID, err)
+		}
+	}
+	if err := f.mgr.DeleteEnvironment(f.ctx, f.prod); err != deploy.ErrSelfInUse {
+		t.Fatalf("delete self service's base environment: got %v, want ErrSelfInUse", err)
+	}
 }
 
 func TestPRPreviewLifecycle(t *testing.T) {

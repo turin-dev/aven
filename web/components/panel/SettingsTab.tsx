@@ -866,18 +866,22 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     </Reveal>
                     {rootDirErr && <Hint tone="danger">{t("경로에 ..을 쓸 수 없습니다.")}</Hint>}
                   </Item>
-                  <Item label={t("{env}에 연결된 브랜치", { env: env.name })} keywords="branch git auto deploy push webhook 자동 배포 웹훅" badge={<Changed on={stage.changed("branch") || stage.changed("auto_deploy")} />}>
-                    <BranchCard branch={draft.branch} autoDeploy={draft.auto_deploy} onBranch={(v) => stage.set("branch", v)} onAutoDeploy={(v) => stage.set("auto_deploy", v)} />
-                  </Item>
-                  <Item
-                    label={t("CI 대기")}
-                    keywords="wait for ci checks github actions"
-                    badge={<Changed on={stage.changed("wait_for_ci")} />}
-                    description={t("GitHub CI를 통과한 커밋만 배포합니다.")}
-                    toggle={{ checked: draft.wait_for_ci ?? false, onChange: (v) => stage.set("wait_for_ci", v) }}
-                  >
-                    {draft.wait_for_ci && <Hint className="!mt-0">{t("웹훅에 Check suites 또는 Workflow runs 이벤트가 필요합니다.")}</Hint>}
-                  </Item>
+                  {!self && (
+                    <>
+                      <Item label={t("{env}에 연결된 브랜치", { env: env.name })} keywords="branch git auto deploy push webhook 자동 배포 웹훅" badge={<Changed on={stage.changed("branch") || stage.changed("auto_deploy")} />}>
+                        <BranchCard branch={draft.branch} autoDeploy={draft.auto_deploy} onBranch={(v) => stage.set("branch", v)} onAutoDeploy={(v) => stage.set("auto_deploy", v)} />
+                      </Item>
+                      <Item
+                        label={t("CI 대기")}
+                        keywords="wait for ci checks github actions"
+                        badge={<Changed on={stage.changed("wait_for_ci")} />}
+                        description={t("GitHub CI를 통과한 커밋만 배포합니다.")}
+                        toggle={{ checked: draft.wait_for_ci ?? false, onChange: (v) => stage.set("wait_for_ci", v) }}
+                      >
+                        {draft.wait_for_ci && <Hint className="!mt-0">{t("웹훅에 Check suites 또는 Workflow runs 이벤트가 필요합니다.")}</Hint>}
+                      </Item>
+                    </>
+                  )}
                 </>
               ) : svc.source_type === "function" ? (
                 <Item label={t("소스")} keywords="function code bun" description={t("코드는 코드 탭에서 고칩니다.")}>
@@ -945,29 +949,31 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   </Select>
                 </Item>
                 )}
-                <Item
-                  label={t("감시 경로")}
-                  keywords="watch paths gitignore"
-                  badge={<Changed on={stage.changed("watch_paths")} />}
-                  description={t("푸시가 이 경로를 건드릴 때만 배포합니다(gitignore 형식).")}
-                >
-                  <Reveal has={draft.watch_paths.length > 0} label={t("패턴 추가")}>
-                    {(focus) => (
-                      <Textarea
-                        autoFocus={focus}
-                        mono
-                        rows={3}
-                        value={watchText}
-                        placeholder={"src/**\npackage.json"}
-                        aria-label={t("감시 경로")}
-                        onChange={(e) => {
-                          setWatchText(e.target.value);
-                          stage.set("watch_paths", parseLines(e.target.value));
-                        }}
-                      />
-                    )}
-                  </Reveal>
-                </Item>
+                {!self && (
+                  <Item
+                    label={t("감시 경로")}
+                    keywords="watch paths gitignore"
+                    badge={<Changed on={stage.changed("watch_paths")} />}
+                    description={t("푸시가 이 경로를 건드릴 때만 배포합니다(gitignore 형식).")}
+                  >
+                    <Reveal has={draft.watch_paths.length > 0} label={t("패턴 추가")}>
+                      {(focus) => (
+                        <Textarea
+                          autoFocus={focus}
+                          mono
+                          rows={3}
+                          value={watchText}
+                          placeholder={"src/**\npackage.json"}
+                          aria-label={t("감시 경로")}
+                          onChange={(e) => {
+                            setWatchText(e.target.value);
+                            stage.set("watch_paths", parseLines(e.target.value));
+                          }}
+                        />
+                      )}
+                    </Reveal>
+                  </Item>
+                )}
                 {!self && (
                   <Item
                     label={t("빌드 건너뛰기")}

@@ -195,6 +195,7 @@ export const TRIGGER_LABEL: Record<string, string> = {
   cli: "CLI",
   template: t("템플릿|item"),
   image_update: t("이미지 업데이트"),
+  "self-update": t("릴리스 설치"),
 };
 
 export const TEXT_TONE: Record<Tone, string> = {

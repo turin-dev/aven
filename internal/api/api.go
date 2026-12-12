@@ -60,6 +60,9 @@ type Server struct {
 	AgentBinDir string
 	// DisableSelfService is set when the server binary is managed by a native service instead of its own container.
 	DisableSelfService bool
+	selfCheckMu        sync.Mutex // one GitHub release lookup at a time
+	selfUpdateMu       sync.Mutex // serialize selection, cached results and deployment requests
+	serverConfigMu     sync.Mutex // serialize read-modify-write patches to the env file
 
 	// CA는 agent 인증서를 발급/검증하는 aven 내부 CA다(nil이면 agent enroll/connect는 503).
 	CA *agentpki.CA
@@ -546,10 +549,14 @@ func (s *Server) Handler() http.Handler {
 		h("POST /api/owner/self-service", ownerOnly(), selfServiceUnavailable)
 		h("DELETE /api/owner/self-service", ownerOnly(), selfServiceUnavailable)
 		h("POST /api/owner/self-service/check", ownerOnly(), selfServiceUnavailable)
+		h("POST /api/owner/self-service/update", ownerOnly(), selfServiceUnavailable)
+		h("PUT /api/owner/self-service/channel", ownerOnly(), selfServiceUnavailable)
 	} else {
 		h("POST /api/owner/self-service", ownerOnly(), s.createSelfService)
 		h("DELETE /api/owner/self-service", ownerOnly(), s.deleteSelfService)
 		h("POST /api/owner/self-service/check", ownerOnly(), s.checkSelfUpdateNow)
+		h("POST /api/owner/self-service/update", ownerOnly(), s.applySelfUpdate)
+		h("PUT /api/owner/self-service/channel", ownerOnly(), s.putSelfUpdateChannel)
 	}
 	h("GET /api/owner/server-config", ownerOnly(), s.getServerConfig)
 	h("PUT /api/owner/server-config", ownerOnly(), s.putServerConfig)

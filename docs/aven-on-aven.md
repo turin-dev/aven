@@ -7,7 +7,7 @@ A fresh install puts this service on the canvas for the server owner (project `a
 ## How it works
 
 - `aven-server` runs as a Docker container named `aven-server` instead of a systemd service. The container uses the host network, host PID namespace and `/var/run/docker.sock`, and it is privileged, because the server manages the host itself: it listens on host addresses, adds per-domain IPv6 addresses, writes egress rules and reads container ports from `/proc`. The container spec is fixed in code (`internal/selfhost`); a service's own settings cannot change it.
-- The self service is a normal repo service with a Dockerfile build (the repository's `Dockerfile`). Building, logs, GitHub webhooks and watch paths work as usual.
+- The self service builds the Dockerfile at the published release tag using the project’s GitHub connection. The deployment records the tag and commit and has its own build log.
 - When a self-service deployment has its image, Aven does not start containers for it. It starts a one-shot `aven-selfupgrade` container from the **new** image, which:
   1. renames the running `aven-server` to `aven-server-prev` and stops it (the database is never opened by two servers at once),
   2. starts a new `aven-server` from the new image and waits until its health check (`aven-server selfhost health`, which calls `/healthz`) passes,
@@ -16,8 +16,9 @@ A fresh install puts this service on the canvas for the server owner (project `a
 - Before the swap Aven waits up to 15 minutes for other running deployments to finish. Deployments still running after that fail when the server restarts, as with any restart.
 - The dashboard and API are unavailable for the few seconds of the swap. Your services keep running: `aven-proxy` and the app containers are not touched.
 - The dashboard treats it as a special service: the panel shows only Deployments and Settings (source and build), deployments show only details and build logs, and the canvas menu offers open, settings, deploy, rollback and copy. The card shows the running version.
-- **Update checks.** Every 30 minutes (and a minute after start) Aven compares the newest commit of the service's branch with the running deployment through the GitHub API, using the project's GitHub connection. When it is behind, the canvas card gets a pink dot, the service panel lists the new commits with **Update** (deploys the branch head) and **Check now** (`POST /api/owner/self-service/check`), and the activity feed gets one `aven.update_available` event per new version. Updates are never applied automatically.
-- **Server settings.** The service's Settings tab starts with *Server settings*: the `AVEN_*` values of the env file, grouped (general, network, GitHub, mail, advanced), secrets shown only as set/unset (`GET/PUT /api/owner/server-config`, server owners only). Saving writes the file and nothing else; values that differ from the running server are marked *pending* and apply when aven-server is deployed again (**Save and deploy** redeploys the current image, so no build is needed). If that deployment rolls back, the env file is restored to the copy the last healthy server started with (`AVEN_DATA/selfhost-env.good`), so a bad value cannot stick. Data paths and the values the container overrides (`AVEN_DATA`, `AVEN_GATEWAY_SECRET_FILE`, `AVEN_AGENT_BIN_DIR`, `AVEN_RAILPACK_BIN`, `AVEN_SELF_*` file/service) are read-only. The container mounts the env file's directory read-write for this.
+- **Release channels.** In server settings, choose **Stable** (the default) for published regular releases or **Prerelease** for published prereleases. The selection takes effect immediately. Aven checks one minute after startup and then every 30 minutes. It selects the most recently published release in that channel. A fork needs a published GitHub release in the chosen channel.
+- **Review and deploy.** Open the self service on the canvas, check for updates and review the tag and release notes. Confirming queues that tag’s exact commit. A newer check or a channel change can invalidate an open review. Open the deployment to follow the build and see the outcome when the dashboard reconnects.
+- **Server settings.** Edit the dashboard address, access settings, network and integrations in the service’s Settings tab. Advanced settings include custom environment keys and fixed paths. Secrets show whether a value is set. Saving writes the modified fields to the env file. Pending changes apply on the next server deployment. **Save and deploy** reuses the current image when one exists. A rollback restores the last healthy env file from `AVEN_DATA/selfhost-env.good`. The owner API is `GET/PUT /api/owner/server-config`. The container mounts the env directory read-write. Data paths and container-managed values such as `AVEN_DATA`, `AVEN_GATEWAY_SECRET_FILE`, `AVEN_AGENT_BIN_DIR` and `AVEN_SELF_SERVICE` are read-only in the form.
 - The self service cannot be stopped, restarted, scaled or put to sleep from Aven (`409`). It always runs one replica on the server's own node. Use `docker` on the host for manual operations.
 
 ## Requirements
@@ -29,13 +30,13 @@ A fresh install puts this service on the canvas for the server owner (project `a
 
 ## Setup from the dashboard
 
-1. **The aven project.** On a fresh install (no services yet) Aven creates a workspace `Aven` with a project `aven` and a service `aven-server` on first start: repository `https://github.com/turin-dev/aven`, branch `main`, Dockerfile build, the server's own node, one replica, no domain, automatic deploys off (upgrade by pressing deploy; turning it on with a GitHub webhook replaces the server on every push). On an existing install, open *Admin → Owner · 초기 설정* and press **캔버스에 Aven 추가** under *Aven을 캔버스에서 관리* (`POST /api/owner/self-service`, optional body `{"repo_url", "branch"}`). To use your fork, change the repository in the service settings.
+1. **The aven project.** On a fresh install (no services yet) Aven creates a workspace `Aven` with a project `aven` and a service `aven-server` on first start: repository `https://github.com/turin-dev/aven`, branch `main`, Dockerfile build, the server's own node, one replica, no domain, automatic deploys off. On an existing install, open *Admin → Owner · 초기 설정* and press **캔버스에 Aven 추가** under *Aven을 캔버스에서 관리* (`POST /api/owner/self-service`, optional body `{"repo_url", "branch"}`). To use your fork, change the repository in the service settings.
 
    The dedicated workspace keeps the service out of the default workspace's members and resource limits (the self service runs no containers, so the workspace has no limits). The project is visible only to server owners, even to admins of its workspace: deploying it runs code as root on the host. While it is the self service, the service, its environment and its project cannot be deleted (`409`).
 
 2. **Deploy** `aven-server` from the canvas. The canvas card carries the Aven mark and the service panel explains what a deployment does.
    - If the server still runs as the systemd unit, the first deployment builds the image and then moves the server into the `aven-server` container: it starts a transient unit (`systemd-run`, `aven-selfbootstrap-<deployment>`) that runs `aven-server selfhost bootstrap`, which stops and disables the systemd unit and starts the container. If the container does not become healthy, bootstrap removes it, restarts the systemd unit, and that server marks the deployment as failed.
-   - Once the server runs as the container, every deployment (push, redeploy, rollback to an earlier deployment) swaps it as described above.
+   - Once the server runs as the container, every deployment (release update, redeploy, rollback to an earlier deployment) swaps it as described above.
 
 3. **Stop managing Aven** with **해제** in the same checklist item (`DELETE /api/owner/self-service`). The project and service stay as ordinary ones and deploying them no longer replaces the server. The server keeps running however it runs now.
 
@@ -46,7 +47,7 @@ Settings:
 | `AVEN_SELF_SERVICE` | | Pins the self service by ID. Overrides the dashboard, which then cannot change it. |
 | `AVEN_SELF_PROJECT` | | `off` skips creating the aven project on a fresh install. |
 | `AVEN_SELF_REPO`, `AVEN_SELF_BRANCH` | `https://github.com/turin-dev/aven`, `main` | Source of the project created on first start or from the checklist. |
-| `AVEN_SELF_UPDATE_INTERVAL` | `30m` | How often to check the repository branch for new commits (`off` disables). |
+| `AVEN_SELF_UPDATE_INTERVAL` | `30m` | How often to check the selected release channel (`off` disables). |
 | `AVEN_SELF_ENV_FILE` | `/etc/aven/aven.env` | Env file passed to the container. |
 
 ## Manual bootstrap

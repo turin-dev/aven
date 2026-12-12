@@ -65,6 +65,8 @@ func (s *Server) putServerConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "바꿀 설정이 없습니다")
 		return
 	}
+	s.serverConfigMu.Lock()
+	defer s.serverConfigMu.Unlock()
 	path := s.serverConfigFile()
 	if !selfhost.Writable(path) {
 		writeErr(w, 409, "이 서버는 "+path+"를 고칠 수 없습니다(읽기 전용). aven-server를 한 번 다시 배포하면 고칠 수 있습니다")

@@ -266,7 +266,7 @@ Instance roles grant no membership in any workspace, including `ws_default`. Wor
 Status values, ownership checks, ACME gating, node ingress, the TCP proxy on remote nodes, private names and outbound IPv6 are in "Networking" at the end of this document.
 
 ### Deployments
-- `POST /services/{sid}/instances/{eid}/deploy` `{force_build?: boolean}` → `202 Deployment` (deploys the latest commit; image services pull again)
+- `POST /services/{sid}/instances/{eid}/deploy` `{force_build?: boolean}` → `202 Deployment` (repo services build the latest commit, image services pull again and the Aven self service builds the selected release)
 - `POST /deployments/{did}/redeploy` → `202 Deployment` (redeploys with the same image and current variables)
 - `POST /deployments/{did}/rollback` → `202 Deployment` (restores that deployment's image **and its variable snapshot**)
 - `POST /deployments/{did}/cancel` → `204`
@@ -279,6 +279,15 @@ Status values, ownership checks, ACME gating, node ingress, the TCP proxy on rem
   - `event: log` `data: {"t": RFC3339, "replica": string, "stream": "stdout"|"stderr", "msg": string}` (**JSON**, includes the timestamp)
 - `GET  /deployments/{did}/cron-runs` → `CronRun[]`
 - `POST /services/{sid}/instances/{eid}/cron/run` → `202 CronRun` (run now)
+
+#### Aven on Aven releases
+
+These endpoints require a server owner session. Release operations are available on servers that support container self-upgrades.
+
+- `GET /owner/self-service` returns the configured service and its `update`. The channel defaults to `stable`. `status` is `unchecked`, `available`, `current`, `empty` or `error`. A successful match includes `release` (`tag`, `name`, `notes`, `url`, `published_at`), `latest.sha` and `instance_id`.
+- `PUT /owner/self-service/channel` accepts `{"channel":"stable"}` or `{"channel":"prerelease"}` and returns the updated view. The choice persists across restarts and invalidates the previous review.
+- `POST /owner/self-service/check` returns the updated view. It selects the most recently published regular release or prerelease in the chosen channel and resolves its tag to a full Git commit. An empty channel returns `empty`. A failed upstream lookup returns `error` with details in `update.error`.
+- `POST /owner/self-service/update` accepts `{instance_id, channel, tag, sha}` from the reviewed result and returns `202 Deployment` with trigger `self-update`. Repeating a request for the same in-progress deployment returns its ID. A stale review or another active deployment returns `409`. The deployment detail and build-log endpoints above track its progress.
 
 #### Skipped builds
 
