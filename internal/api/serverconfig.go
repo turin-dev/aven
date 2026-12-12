@@ -11,7 +11,7 @@ import (
 	"github.com/turin-dev/aven/internal/selfhost"
 )
 
-// 서버 설정: aven-server 자신의 env 파일(KEEL_*)을 대시보드에서 보고 고친다(서버 owner 전용, docs/selfhost.md).
+// 서버 설정: aven-server 자신의 env 파일(KEEL_*)을 대시보드에서 보고 고친다(서버 owner 전용, docs/aven-on-aven.md).
 // 고친 값은 파일에만 쓰고, aven-server(self 서비스)를 다시 배포할 때 적용된다. 교체가 실패하면 파일도 되돌린다.
 
 type serverConfigView struct {

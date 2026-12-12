@@ -15,7 +15,8 @@
 ## Reference
 
 - [Self-hosting guide](self-hosting.md): install, DNS, what the installer changes, backups and restore, upgrades, uninstall, troubleshooting
-- [Aven on Aven](selfhost.md): let Aven manage and upgrade its own server
+- [Aven on Aven](aven-on-aven.md) for managing and upgrading the server from its canvas
+- [Changelog and upgrade notes](../CHANGELOG.md)
 - [CLI reference](cli.md)
 - [HTTP API](api-v1.md) and [GraphQL API](graphql.md)
 - [Permissions and workspaces](permissions.md)

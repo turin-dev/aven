@@ -15,7 +15,8 @@
 ## 참고 문서
 
 - [셀프 호스팅 가이드](self-hosting.ko.md): 설치, DNS, 설치 스크립트가 바꾸는 파일, 백업과 복원, 업그레이드, 제거, 문제 해결
-- [Aven on Aven](selfhost.ko.md): Aven이 자기 서버를 관리하고 업그레이드하기
+- [Aven on Aven](aven-on-aven.ko.md)에서 캔버스로 서버를 관리하고 업그레이드하는 방법 확인
+- [변경 기록과 업그레이드 안내](../CHANGELOG.md)
 - [CLI 안내](cli.md)
 - [HTTP API](api-v1.md)와 [GraphQL API](graphql.md)
 - [권한과 작업 공간](permissions.md)

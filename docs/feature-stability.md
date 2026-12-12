@@ -36,6 +36,6 @@
 | Feature flags | Stable | `internal/api/featureflags_test.go`, `sdk/index.test.ts` |
 | Sandboxes | Stable | `internal/api/sandboxes_test.go` |
 | Dokploy import | Stable | `cmd/aven/importdokploy_test.go` |
-| Aven on Aven (self-upgrade) | Stable | [docs/selfhost.md](selfhost.md), `internal/deploy/selfhost_test.go`, `internal/api/selfservice_test.go` |
+| Aven on Aven (self-upgrade) | Stable | [docs/aven-on-aven.md](aven-on-aven.md), `internal/deploy/selfhost_test.go`, `internal/api/selfservice_test.go` |
 | AI assistant (bring your own model) | Experimental | Settings and tool calls are documented in [docs/api-v1.md](api-v1.md). That page lists limits, including logs sent to the model without redaction, and no service creation. |
 | Web dashboard | Experimental | English and Korean UI sources and the [screenshots](screenshots.md) are in the tree. `web/` has no automated component or end-to-end tests. |

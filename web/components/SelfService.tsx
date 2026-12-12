@@ -13,9 +13,9 @@ import { STATUS_LABEL } from "./StatusBadge";
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw, Undo2 } from "lucide-react";
 import { fmtRelative } from "@/lib/format";
 
-// Aven on Aven: aven-server 자신을 캔버스의 서비스로 다룬다(GET/POST/DELETE /api/owner/self-service, docs/selfhost.md).
+// Aven on Aven: aven-server 자신을 캔버스의 서비스로 다룬다(GET/POST/DELETE /api/owner/self-service, docs/aven-on-aven.md).
 
-export const SELFHOST_GUIDE_URL = "https://github.com/turin-dev/aven/blob/main/docs/selfhost.md";
+export const SELFHOST_GUIDE_URL = "https://github.com/turin-dev/aven/blob/main/docs/aven-on-aven.md";
 
 const Mono = ({ children }: { children: string }) => <span className="font-mono text-xs">{children}</span>;
 

@@ -8,7 +8,7 @@
 
 **Do I need GitHub?** No. You can deploy Docker images, Compose files, templates and local directories (`aven up`). GitHub is needed for push-to-deploy and preview environments.
 
-**How do I upgrade?** Run the install script again, or let Aven upgrade itself from its own canvas ([Aven on Aven](selfhost.md)). The script keeps `/etc/aven/aven.env`, copies `aven.db` (and `keel.db` if that file is still the database) to `/var/lib/aven/backups/` after stopping the server, and keeps the old binary as `/usr/local/bin/aven-server.prev`. Migrations run on start. Copy `master.key` somewhere else yourself: the script does not. Putting the previous binary back without the database copy can fail if a migration already ran. The steps are in the [self-hosting guide](self-hosting.md#8-backups-and-upgrades).
+**How do I upgrade?** For a systemd install, rerun the installer. It keeps the env file, stops the server and copies the database files into `backups/` under the data directory. The previous binary is kept as `/usr/local/bin/aven-server.prev`. Back up `master.key` separately. A rollback after a migration needs the matching database and binary. If the server runs on its own canvas, deploy the `aven-server` service from [Aven on Aven](aven-on-aven.md). For agent self-updates and rollback steps, see [Backups and upgrades](self-hosting.md#8-backups-and-upgrades).
 
 **Can I move from Railway or Dokploy?** Aven reads `railway.json` / `railway.toml` and answers Railway-shaped GraphQL queries, and `aven import dokploy` recreates a Dokploy installation's services, variables, domains and volumes. Data is not copied: move database contents with your usual dump and restore tools.
 

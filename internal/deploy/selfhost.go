@@ -17,7 +17,7 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// self 서비스(KEEL_SELF_SERVICE): Aven이 자기 자신(aven-server)을 빌드하고 배포한다(docs/selfhost.md).
+// self 서비스(KEEL_SELF_SERVICE): Aven이 자기 자신(aven-server)을 빌드하고 배포한다(docs/aven-on-aven.md).
 // 빌드까지는 보통 서비스와 같고, 컨테이너를 띄우는 대신 aven-selfupgrade 컨테이너가 aven-server 컨테이너를 교체한다.
 // 이 배포는 컨테이너를 갖지 않으므로 reconcile·scale·sleep 대상이 아니다.
 
@@ -127,7 +127,7 @@ func (m *Manager) IsSelfService(serviceID string) bool {
 }
 
 // ErrSelfService는 컨테이너를 다루는 작업(중지, 재시작, scale, sleep)을 self 서비스에 하려 할 때의 오류다.
-var ErrSelfService = errors.New("aven-server 자신(self 서비스)은 중지·재시작·scale·sleep할 수 없습니다. 다시 배포하거나 호스트에서 docker로 다루세요(docs/selfhost.md)")
+var ErrSelfService = errors.New("aven-server 자신(self 서비스)은 중지·재시작·scale·sleep할 수 없습니다. 다시 배포하거나 호스트에서 docker로 다루세요(docs/aven-on-aven.md)")
 
 // ErrSelfInUse는 self 서비스(또는 그것을 담은 환경·프로젝트)를 지우려 할 때의 오류다. 먼저 self 서비스 지정을 해제해야 한다.
 var ErrSelfInUse = errors.New("aven-server 자신(self 서비스)이 들어 있어 지울 수 없습니다. 먼저 어드민 › Owner · 초기 설정에서 Aven 관리를 해제하세요")
@@ -150,7 +150,7 @@ func (m *Manager) selfDeploy(ctx context.Context, t *Target, d *store.Deployment
 	unit := ""
 	if !selfhost.Active() {
 		if unit = sd.Unit(); unit == "" {
-			return errors.New("aven-server가 self 컨테이너로도 systemd 서비스로도 돌고 있지 않아 스스로 교체할 수 없습니다(docs/selfhost.md의 bootstrap). 이미지는 빌드됐습니다: " + *d.Image)
+			return errors.New("aven-server가 self 컨테이너로도 systemd 서비스로도 돌고 있지 않아 스스로 교체할 수 없습니다(docs/aven-on-aven.md의 bootstrap). 이미지는 빌드됐습니다: " + *d.Image)
 		}
 	}
 	envFile := m.selfEnvFile()

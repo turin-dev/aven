@@ -44,7 +44,7 @@
 - `aven import dokploy` moves an existing Dokploy installation.
 
 **Aven on Aven**
-- The server manages itself: `aven-server` appears on the server owner's canvas, checks its repository for updates and upgrades itself from a deployment, with an automatic rollback if the new version is not healthy. Server settings are edited from the same panel. See [Aven on Aven](selfhost.md).
+- The server manages itself: `aven-server` appears on the server owner's canvas, checks its repository for updates and upgrades itself from a deployment, with an automatic rollback if the new version is not healthy. Server settings are edited from the same panel. See [Aven on Aven](aven-on-aven.md).
 
 ## How this was built
 

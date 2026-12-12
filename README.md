@@ -6,7 +6,7 @@ Deploy apps and databases on your own server from one dashboard. Runs on Docker,
 
 ![Aven demo: add an environment variable and watch the new deployment go live](docs/assets/demo.gif)
 
-[Quick start](#quick-start) · [Website](https://aven.turin.my) · [Docs](docs/overview.md)
+[Quick start](#quick-start) · [Live dashboard demo](https://aven.turin.my) · [Docs](docs/overview.md)
 
 - **Deploy** from a Git repository, Docker image, Compose file, or local directory.
 - **Connect** Postgres or Redis and add HTTPS to your domains from the same dashboard.
@@ -14,7 +14,9 @@ Deploy apps and databases on your own server from one dashboard. Runs on Docker,
 
 ## Quick start
 
-For Linux, start with an amd64 or arm64 server with systemd and Docker. You can start locally without a domain; public HTTPS needs DNS and reachable ports. The [install guide](docs/self-hosting.md) explains what the installer changes and the privileges it needs.
+For Linux, use an amd64 or arm64 server with systemd and Docker. Without a domain, open `http://localhost:7070` on the server. For public HTTPS, point DNS at the server and open ports 80 and 443.
+
+On a first main-server install, the [installer](install-server.sh) checks the proxy ports, memory, free disk space and Docker version. The [install guide](docs/self-hosting.md) covers privileges, the files it changes and how `--uninstall` preserves the main server’s settings and data.
 
 [Linux installation walkthrough](docs/quick-start.md) · [Windows host](docs/windows-native.md) · [CLI reference](docs/cli.md)
 
@@ -22,6 +24,7 @@ For Linux, start with an amd64 or arm64 server with systemd and Docker. You can 
 
 - [Comparison](#comparison) · [Feature stability](#feature-stability) · [FAQ](docs/faq.md)
 - [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [Permissions](docs/permissions.md)
+- [Aven on Aven](docs/aven-on-aven.md) · [Changelog and upgrade notes](CHANGELOG.md)
 
 ### Comparison
 
