@@ -34,12 +34,12 @@ func edgeOn() *edge.Settings {
 func TestBuildRoutesEdgeHostsThroughEngine(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	routes := []Route{
-		{Hosts: []string{"cdn.example.com"}, Upstreams: []string{"keel-web-1:8080", "keel-web-2:8080"}, InstanceID: "ins_1", Edge: edgeOn(), TrustProto: true,
+		{Hosts: []string{"cdn.example.com"}, Upstreams: []string{"aven-web-1:8080", "aven-web-2:8080"}, InstanceID: "ins_1", Edge: edgeOn(), TrustProto: true,
 			Auth: &BasicAuth{User: "u", Hash: "$2a$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyzABCDE"}},
-		{Hosts: []string{"cdn.example.com"}, Path: "/api/*", Upstreams: []string{"keel-api-1:3000"}, InstanceID: "ins_1", Edge: edgeOn()},
-		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"keel-plain-1:80"}},
+		{Hosts: []string{"cdn.example.com"}, Path: "/api/*", Upstreams: []string{"aven-api-1:3000"}, InstanceID: "ins_1", Edge: edgeOn()},
+		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"aven-plain-1:80"}},
 		{Hosts: []string{"old.example.com"}, Redirect: &Redirect{To: "cdn.example.com"}, InstanceID: "ins_1", Edge: edgeOn()},
-		{Hosts: []string{"off.example.com"}, Upstreams: []string{"keel-off-1:80"}, InstanceID: "ins_3", Edge: func() *edge.Settings { s := edge.DefaultSettings(); return &s }()},
+		{Hosts: []string{"off.example.com"}, Upstreams: []string{"aven-off-1:80"}, InstanceID: "ins_3", Edge: func() *edge.Settings { s := edge.DefaultSettings(); return &s }()},
 	}
 	// 엔진이 없으면 엣지 설정을 무시한다(지금과 같은 설정).
 	plain, _ := c.Build(routes)
@@ -64,7 +64,7 @@ func TestBuildRoutesEdgeHostsThroughEngine(t *testing.T) {
 	ob, _ := json.Marshal(origin.Routes)
 	os := string(ob)
 	// origin 서버는 cdn 호스트의 경로 규칙과 replica를 그대로 갖고, basic auth는 다시 하지 않는다.
-	for _, want := range []string{`"host":["cdn.example.com"]`, `"dial":"keel-web-1:8080"`, `"dial":"keel-api-1:3000"`, `"round_robin"`, `"X-Forwarded-For":["{http.request.header.X-Aven-Client-Ip}"]`, `"delete":["X-Aven-Client-Ip","X-Aven-Client-Proto"]`} {
+	for _, want := range []string{`"host":["cdn.example.com"]`, `"dial":"aven-web-1:8080"`, `"dial":"aven-api-1:3000"`, `"round_robin"`, `"X-Forwarded-For":["{http.request.header.X-Aven-Client-Ip}"]`, `"delete":["X-Aven-Client-Ip","X-Aven-Client-Proto"]`} {
 		if !strings.Contains(os, want) {
 			t.Errorf("origin missing %s: %s", want, os)
 		}
@@ -77,13 +77,13 @@ func TestBuildRoutesEdgeHostsThroughEngine(t *testing.T) {
 	main := cfg.Apps.HTTP.Servers["aven"]
 	mb, _ := json.Marshal(main.Routes)
 	ms := string(mb)
-	for _, want := range []string{`"dial":"unix//run/aven/edge.sock"`, `"X-Aven-Client-Ip":["{http.request.client_ip}"]`, `"X-Aven-Client-Proto":["{http.request.header.X-Forwarded-Proto}"]`, `"authentication"`, `"dial":"keel-plain-1:80"`, `"dial":"keel-off-1:80"`} {
+	for _, want := range []string{`"dial":"unix//run/aven/edge.sock"`, `"X-Aven-Client-Ip":["{http.vars.client_ip}"]`, `"X-Aven-Client-Proto":["{http.request.header.X-Forwarded-Proto}"]`, `"authentication"`, `"dial":"aven-plain-1:80"`, `"dial":"aven-off-1:80"`} {
 		if !strings.Contains(ms, want) {
 			t.Errorf("main missing %s", want)
 		}
 	}
 	// cdn 호스트의 컨테이너는 main 서버에 직접 나오지 않는다(엔진을 거친다).
-	if strings.Contains(ms, "keel-web-1:8080") || strings.Contains(ms, "keel-api-1:3000") {
+	if strings.Contains(ms, "aven-web-1:8080") || strings.Contains(ms, "aven-api-1:3000") {
 		t.Errorf("edge host upstream leaked into the main server: %s", ms)
 	}
 	if !strings.Contains(s, `"Location":["https://cdn.example.com{http.request.uri}"]`) {
@@ -99,7 +99,7 @@ func TestApplyConfiguresEngineFirst(t *testing.T) {
 	c := New(Config{TLS: TLSOff, AdminPort: 1}) // 닿지 않는 admin: Apply는 실패하지만 엔진은 먼저 설정된다
 	sink := &fakeEdge{}
 	c.SetEdge(sink)
-	c.Apply(context.Background(), []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}, InstanceID: "ins_a", Edge: edgeOn()}})
+	c.Apply(context.Background(), []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}, InstanceID: "ins_a", Edge: edgeOn()}})
 	if sink.got["a.example.com"].InstanceID != "ins_a" {
 		t.Fatalf("engine not configured: %+v", sink.got)
 	}

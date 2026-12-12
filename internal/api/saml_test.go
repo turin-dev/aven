@@ -99,7 +99,7 @@ func newSAMLTestFixture(t *testing.T) *samlTestFixture {
 	}
 	cfg := &store.SAMLConfig{
 		MetadataXML: string(metadataXML),
-		Domains:     []store.VerifiedDomain{{Domain: "example.com", Token: "keel-sso=verified", Verified: true}},
+		Domains:     []store.VerifiedDomain{{Domain: "example.com", Token: "aven-sso=verified", Verified: true}},
 		DefaultRole: store.RoleMember,
 	}
 	if err := st.SaveSAMLConfig(ctx, cfg); err != nil {
@@ -416,13 +416,22 @@ func TestNormalizeSAMLDomain(t *testing.T) {
 }
 
 func TestSAMLDomainUpdatesPreserveVerification(t *testing.T) {
-	previous := []store.VerifiedDomain{{Domain: "example.com", Token: "proof", Verified: true}}
-	got, err := updateSAMLVerifiedDomains(previous, []string{"EXAMPLE.com", "new.example.org"})
+	previous := []store.VerifiedDomain{
+		{Domain: "example.com", Token: "aven-sso=proof", Verified: true},
+		{Domain: "verified.example.org", Token: "keel-sso=old", Verified: true},
+		{Domain: "pending.example.org", Token: "keel-sso=pending"},
+	}
+	got, err := updateSAMLVerifiedDomains(previous, []string{"EXAMPLE.com", "verified.example.org", "pending.example.org", "new.example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || !got[0].Verified || got[0].Token != "proof" || got[1].Verified || !strings.HasPrefix(got[1].Token, "keel-sso=") {
+	if len(got) != 4 || got[0] != previous[0] || !got[1].Verified || got[2].Verified || got[3].Verified {
 		t.Fatalf("domain update lost proof state: %+v", got)
+	}
+	for _, d := range got {
+		if !strings.HasPrefix(d.Token, "aven-sso=") {
+			t.Errorf("%s has a noncanonical verification challenge", d.Domain)
+		}
 	}
 }
 

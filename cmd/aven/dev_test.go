@@ -45,22 +45,22 @@ func TestParseDevArgs(t *testing.T) {
 
 func testTargets() map[string]devHostTarget {
 	return map[string]devHostTarget{
-		"postgres.development.keel.internal": {host: "localhost", fromPort: 5432, toPort: 55432},
-		"api.development.keel.internal":      {host: "localhost", fromPort: 8080, toPort: 18080},
+		"postgres.development.aven.internal": {host: "localhost", fromPort: 5432, toPort: 55432},
+		"api.development.aven.internal":      {host: "localhost", fromPort: 8080, toPort: 18080},
 	}
 }
 
 func TestRewriteDevHosts(t *testing.T) {
 	targets := testTargets()
 	cases := map[string]string{
-		"postgresql://u:p@postgres.development.keel.internal:5432/app?host=postgres.development.keel.internal": "postgresql://u:p@localhost:55432/app?host=localhost",
-		"api.development.keel.internal":                                    "localhost",
-		"API.Development.keel.internal:8080":                               "localhost:18080",
-		"http://api.development.keel.internal:9090/metrics":                "http://localhost:9090/metrics",
-		"api.development.keel.internal,api.development.keel.internal:8080": "localhost,localhost:18080",
+		"postgresql://u:p@postgres.development.aven.internal:5432/app?host=postgres.development.aven.internal": "postgresql://u:p@localhost:55432/app?host=localhost",
+		"api.development.aven.internal":                                    "localhost",
+		"API.Development.aven.internal:8080":                               "localhost:18080",
+		"http://api.development.aven.internal:9090/metrics":                "http://localhost:9090/metrics",
+		"api.development.aven.internal,api.development.aven.internal:8080": "localhost,localhost:18080",
 		// 다른 호스트의 일부는 바꾸지 않는다.
-		"https://remote.example.com/postgres.development.keel.internal.example": "https://remote.example.com/postgres.development.keel.internal.example",
-		"xapi.development.keel.internal":                                        "xapi.development.keel.internal",
+		"https://remote.example.com/postgres.development.aven.internal.example": "https://remote.example.com/postgres.development.aven.internal.example",
+		"xapi.development.aven.internal":                                        "xapi.development.aven.internal",
 	}
 	for in, want := range cases {
 		if got := rewriteDevHosts(in, targets); got != want {
@@ -70,8 +70,8 @@ func TestRewriteDevHosts(t *testing.T) {
 }
 
 func TestRewriteDevHostsKeepsURLStructure(t *testing.T) {
-	input := "redis://default:p%40ss@redis.production.keel.internal:6379/0"
-	got := rewriteDevHosts(input, map[string]devHostTarget{"redis.production.keel.internal": {host: "localhost", fromPort: 6379, toPort: 16379}})
+	input := "redis://default:p%40ss@redis.production.aven.internal:6379/0"
+	got := rewriteDevHosts(input, map[string]devHostTarget{"redis.production.aven.internal": {host: "localhost", fromPort: 6379, toPort: 16379}})
 	parsed, err := url.Parse(got)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestDevProcessPlanKeepsSecretsOutOfDockerArgs(t *testing.T) {
 		volumes:       []devVolume{{ID: "vol_data", MountPath: "/var/lib/postgresql/data"}},
 	}
 	l := &link{ProjectID: "prj_1", Project: "sample", EnvironmentID: "env_1", Environment: "development"}
-	plan, err := devProcessPlan(t.TempDir(), l, []*devService{item}, "/usr/bin/docker", "keel-dev-development-1")
+	plan, err := devProcessPlan(t.TempDir(), l, []*devService{item}, "/usr/bin/docker", "aven-dev-development-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,14 +144,16 @@ func TestDevProcessPlanKeepsSecretsOutOfDockerArgs(t *testing.T) {
 	args := strings.Join(plan[0].args, " ")
 	for _, want := range []string{
 		"-e POSTGRES_PASSWORD ", "127.0.0.1:15432:5432/tcp", "source=aven-dev-vol-data,target=/var/lib/postgresql/data",
-		"--network keel-dev-development-1", "--network-alias postgres.development.aven.internal", "--network-alias postgres.development.keel.internal", "--network-alias postgres ",
+		"--network aven-dev-development-1", "--network-alias postgres.development.aven.internal", "--network-alias postgres ",
 		"--label aven.dev.project=prj_1", "--label aven.dev.environment=env_1", "--label aven.dev.service=svc_db",
-		"--label keel.dev.project=prj_1", "--label keel.dev.environment=env_1", "--label keel.dev.service=svc_db",
 		"--entrypoint /bin/sh", "postgres:17-alpine -c postgres -c log_statement=all", "-e DOCKER_HOST_HINT=x",
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("docker args missing %q: %s", want, args)
 		}
+	}
+	if strings.Count(args, "--network-alias ") != 2 || strings.Count(args, "--label ") != 3 {
+		t.Errorf("unexpected Docker aliases or labels: %s", args)
 	}
 	if strings.Contains(args, "local-secret") {
 		t.Fatalf("secret in args: %s", args)
@@ -198,24 +200,24 @@ func TestDevProcessPlanRepoService(t *testing.T) {
 	if plan[0].container || plan[0].dir != filepath.Join(base, "api") || plan[0].args[len(plan[0].args)-1] != "npm run dev" {
 		t.Fatalf("plan=%+v", plan[0])
 	}
-	if !strings.Contains(strings.Join(plan[0].env, "\n"), "KEEL_SERVICE_NAME=api") {
-		t.Fatal("KEEL_* link variables missing")
+	if !strings.Contains(strings.Join(plan[0].env, "\n"), "AVEN_SERVICE_NAME=api") {
+		t.Fatal("AVEN_* link variables missing")
 	}
 }
 
 func TestRewriteDevVariablesForLocalAndDockerServices(t *testing.T) {
-	dbURL := "postgresql://postgres:secret@postgres.development.keel.internal:5432/app"
-	apiURL := "http://api.development.keel.internal:8080"
+	dbURL := "postgresql://postgres:secret@postgres.development.aven.internal:5432/app"
+	apiURL := "http://api.development.aven.internal:8080"
 	services := []*devService{
 		{
 			service:   svcRef{ID: "svc_api", Name: "api", SourceType: "repo"},
-			instance:  devInstance{PrivateDomain: "api.development.keel.internal"},
-			vars:      map[string]string{"DATABASE_URL": dbURL, "PGHOST": "postgres.development.keel.internal"},
+			instance:  devInstance{PrivateDomain: "api.development.aven.internal"},
+			vars:      map[string]string{"DATABASE_URL": dbURL, "PGHOST": "postgres.development.aven.internal"},
 			localPort: 18080, containerPort: 8080,
 		},
 		{
 			service:       svcRef{ID: "svc_pg", Name: "postgres", SourceType: "database"},
-			instance:      devInstance{PrivateDomain: "postgres.development.keel.internal"},
+			instance:      devInstance{PrivateDomain: "postgres.development.aven.internal"},
 			vars:          map[string]string{"DATABASE_URL": dbURL, "API_URL": apiURL},
 			containerVars: map[string]string{"DATABASE_URL": dbURL, "API_URL": apiURL},
 			localPort:     15432, containerPort: 5432,
@@ -375,22 +377,22 @@ func TestLoadDevServices(t *testing.T) {
 		fmt.Fprint(w, `[{"id":"vol_1","service_instance_id":"in_pg","name":"pg-data","mount_path":"/var/lib/postgresql/data"},{"id":"vol_2","service_instance_id":null,"mount_path":"/x"}]`)
 	})
 	mux.HandleFunc("GET /api/services/svc_api/instances/env_1", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"id":"in_api","private_domain":"api.dev.keel.internal","root_dir":"/","start_command":null,"port":null}`)
+		fmt.Fprint(w, `{"id":"in_api","private_domain":"api.dev.aven.internal","root_dir":"/","start_command":null,"port":null}`)
 	})
 	mux.HandleFunc("GET /api/services/svc_web/instances/env_1", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"id":"in_web","private_domain":"web.dev.keel.internal","root_dir":"/web","start_command":"npm start","port":3000}`)
+		fmt.Fprint(w, `{"id":"in_web","private_domain":"web.dev.aven.internal","root_dir":"/web","start_command":"npm start","port":3000}`)
 	})
 	mux.HandleFunc("GET /api/services/svc_pg/instances/env_1", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"id":"in_pg","private_domain":"postgres.dev.keel.internal","image":"postgres:17-alpine","root_dir":"","start_command":null,"port":null}`)
+		fmt.Fprint(w, `{"id":"in_pg","private_domain":"postgres.dev.aven.internal","image":"postgres:17-alpine","root_dir":"","start_command":null,"port":null}`)
 	})
 	for _, id := range []string{"svc_api", "svc_web", "svc_pg"} {
 		mux.HandleFunc("GET /api/services/"+id+"/instances/env_1/variables/resolved", func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, `{"DATABASE_URL":{"value":"postgresql://u:p@postgres.dev.keel.internal:5432/db"},"TOKEN":{"value":"","sealed":true}}`)
+			fmt.Fprint(w, `{"DATABASE_URL":{"value":"postgresql://u:p@postgres.dev.aven.internal:5432/db"},"TOKEN":{"value":"","sealed":true}}`)
 		})
 	}
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "test")
+	t.Setenv("AVEN_TOKEN", "test")
 	c := &config{URL: srv.URL}
 	l := &link{ProjectID: "prj_1", EnvironmentID: "env_1", Environment: "dev"}
 	p := &project{ID: "prj_1", Services: []svcRef{

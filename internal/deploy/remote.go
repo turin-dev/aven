@@ -122,15 +122,14 @@ func (m *Manager) removeEnvNetwork(ctx context.Context, envID string) {
 	if err := m.SyncMesh(ctx); err != nil {
 		m.log().Warn("mesh sync before network removal", "err", err)
 	}
-	for _, name := range []string{EnvNetwork(envID), LegacyEnvNetwork(envID)} {
-		if err := m.Docker.RemoveNetwork(ctx, name, proxy.ContainerName, proxy.LegacyContainerName); err != nil {
-			m.log().Warn("remove network", "network", name, "err", err)
-		}
-		for _, n := range m.remoteNodes(ctx) {
-			if m.nodeOnline(n.ID) {
-				if err := m.driverForNode(n.ID).RemoveNetwork(ctx, name); err != nil {
-					m.log().Warn("remove network", "node", n.ID, "network", name, "err", err)
-				}
+	name := EnvNetwork(envID)
+	if err := m.Docker.RemoveNetwork(ctx, name, proxy.ContainerName); err != nil {
+		m.log().Warn("remove network", "network", name, "err", err)
+	}
+	for _, n := range m.remoteNodes(ctx) {
+		if m.nodeOnline(n.ID) {
+			if err := m.driverForNode(n.ID).RemoveNetwork(ctx, name); err != nil {
+				m.log().Warn("remove network", "node", n.ID, "network", name, "err", err)
 			}
 		}
 	}
@@ -170,6 +169,12 @@ func (m *Manager) applyConfig(ctx context.Context, t *Target, d *store.Deploymen
 	changed, err := cfg.Apply(&d.Spec)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
+	}
+	if d.Trigger == TriggerSelfUpdate {
+		// The release's multiRegionConfig can introduce extra nodes after the initial placement check.
+		if err := m.checkSelfPlacement(d); err != nil {
+			return err
+		}
 	}
 	b.Printf("%s 설정을 적용합니다: %s", name, strings.Join(changed, ", "))
 	if d.Spec.CronSchedule != nil && *d.Spec.CronSchedule != "" {
@@ -242,6 +247,9 @@ func (m *Manager) applyRegion(ctx context.Context, t *Target, d *store.Deploymen
 		b.Printf("WARN: deploy.region=%s: 맞는 노드가 모두 연결되어 있지 않아 무시합니다", region)
 		return nil
 	}
+	if d.Trigger == TriggerSelfUpdate {
+		return errSelfPlacement
+	}
 	cur, err := m.Store.GetInstance(ctx, t.Instance.ID)
 	if err != nil {
 		return err
@@ -266,7 +274,7 @@ func (m *Manager) applyRegion(ctx context.Context, t *Target, d *store.Deploymen
 }
 
 // remoteBuild는 대상 노드에서 소스를 받고 이미지를 만든다(레지스트리 불필요).
-func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver) error {
+func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, pin string) error {
 	if d.Spec.RepoURL == nil || *d.Spec.RepoURL == "" {
 		return errors.New("repo_url이 설정되지 않았습니다")
 	}
@@ -274,11 +282,7 @@ func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deploymen
 	b.Printf("git clone %s (%s) — 노드 %s에서", repo, d.Spec.Branch, d.NodeID)
 	var res *agentprotocol.FetchResult
 	err := stage(ctx, m.Timeouts.Clone, "clone", func(ctx context.Context) (err error) {
-		sha := ""
-		if d.Trigger == "github" && d.CommitSHA != nil {
-			sha = *d.CommitSHA
-		}
-		req := agentprotocol.FetchRequest{Repo: repo, Branch: d.Spec.Branch, SHA: sha,
+		req := agentprotocol.FetchRequest{Repo: repo, Branch: d.Spec.Branch, SHA: pin,
 			Token: m.githubTokenFor(ctx, t.Service.ID, repo), RootDir: d.Spec.RootDir}
 		if key, kh := m.sshKeyFor(ctx, t.Service.ID, repo, b); key != "" {
 			req.SSHKey, req.KnownHosts = key, kh
@@ -298,7 +302,9 @@ func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deploymen
 		cancel()
 	}()
 	c := res.Commit
-	m.setCommit(ctx, d, &c)
+	if err := m.setCommit(ctx, d, &c, pin); err != nil {
+		return err
+	}
 	b.Printf("commit %s %q by %s", short(c.SHA), c.Message, c.Author)
 	return m.remoteBuildWorkspace(ctx, t, d, b, rd, res)
 }

@@ -5,29 +5,28 @@
 #
 # Options:
 #   --server URL        aven-server URL (https:// only)
-#   --token TOKEN       one-time join token (or env AVEN_JOIN_TOKEN, else KEEL_JOIN_TOKEN, or prompted)
+#   --token TOKEN       one-time join token (or env AVEN_JOIN_TOKEN, or prompted)
 #   --ca-file PATH      PEM CA certificate to trust for the server (private CA)
-#   --env KEY=VALUE     extra agent setting (KEY must start with AVEN_ or KEEL_). A KEEL_ key is stored as AVEN_. Repeatable.
+#   --env KEY=VALUE     extra AVEN_ agent setting. Repeatable.
 #   --reenroll          forget the saved node credentials and join again with --token
 #
 # The join token is never put on the agent's command line or in the unit file: it goes into
-# /etc/keel-agent/agent.env (root, 0600) and is removed from there once the agent has enrolled.
+# /etc/aven-agent/agent.env (root, 0600) and is removed from there once the agent has enrolled.
 # Re-running the script upgrades the binary and rewrites the unit; saved credentials are kept. The agent generates its own
-# private key at enrollment (credentials.json, root 0600) and gets a keel-CA certificate; a node enrolled by an older agent
+# private key at enrollment (credentials.json, root 0600) and gets an Aven CA certificate; a node enrolled by an older agent
 # upgrades itself to a certificate on the agent's next start.
 set -eu
 
 BIN=/usr/local/bin/aven-agent
-CONF_DIR=/etc/keel-agent
+CONF_DIR=/etc/aven-agent
 ENV_FILE=$CONF_DIR/agent.env
 CA_DEST=$CONF_DIR/ca.pem
-DATA_DIR=/var/lib/keel-agent
+DATA_DIR=/var/lib/aven-agent
 CRED=$DATA_DIR/credentials.json
-# Keep the established unit name so upgrades replace the running Keel agent in place.
-UNIT=/etc/systemd/system/keel-agent.service
+UNIT=/etc/systemd/system/aven-agent.service
 
 SERVER=""
-TOKEN="${AVEN_JOIN_TOKEN:-${KEEL_JOIN_TOKEN:-}}"
+TOKEN="${AVEN_JOIN_TOKEN:-}"
 CA_FILE=""
 REENROLL=0
 EXTRA=""
@@ -37,6 +36,22 @@ NL='
 say() { printf 'aven-agent: %s\n' "$*"; }
 die() { printf 'aven-agent: error: %s\n' "$*" >&2; exit 1; }
 
+add_env() {
+	case "$1" in
+		*"$NL"*) die "--env requires a single KEY=VALUE" ;;
+		*=*) ;;
+		*) die "--env needs KEY=VALUE" ;;
+	esac
+	key=${1%%=*}
+	case "$key" in
+		AVEN_SERVER_URL|AVEN_JOIN_TOKEN|AVEN_CA_FILE) die "--env cannot set $key" ;;
+		AVEN_*) ;;
+		*) die "--env key must start with AVEN_: $key" ;;
+	esac
+	case "$key" in *[!A-Z0-9_]*) die "invalid --env key: $key" ;; esac
+	EXTRA="$EXTRA$1$NL"
+}
+
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--server) [ $# -ge 2 ] || die "--server needs a value"; SERVER=$2; shift 2 ;;
@@ -45,8 +60,8 @@ while [ $# -gt 0 ]; do
 		--token=*) TOKEN=${1#*=}; shift ;;
 		--ca-file) [ $# -ge 2 ] || die "--ca-file needs a value"; CA_FILE=$2; shift 2 ;;
 		--ca-file=*) CA_FILE=${1#*=}; shift ;;
-		--env) [ $# -ge 2 ] || die "--env needs KEY=VALUE"; EXTRA="$EXTRA$2$NL"; shift 2 ;;
-		--env=*) EXTRA="$EXTRA${1#*=}$NL"; shift ;;
+		--env) [ $# -ge 2 ] || die "--env needs KEY=VALUE"; add_env "$2"; shift 2 ;;
+		--env=*) add_env "${1#*=}"; shift ;;
 		--reenroll) REENROLL=1; shift ;;
 		-h|--help) echo "usage: install-agent.sh --server https://... [--token TOKEN] [--ca-file PEM] [--env AVEN_X=V]... [--reenroll]"; exit 0 ;;
 		*) die "unknown option: $1" ;;
@@ -70,8 +85,14 @@ SERVER=${SERVER%/}
 case "$SERVER" in *[!]A-Za-z0-9.:/_[-]*) die "--server contains unexpected characters" ;; esac
 case "$TOKEN" in *[!A-Za-z0-9]*) die "the join token has unexpected characters" ;; esac
 
-command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] || die "systemd is required"
+# Both units use the same binary. Check before writing files or reenrolling.
+old_unit=keel-agent.service
+old_enabled=$(systemctl is-enabled "$old_unit" 2>/dev/null) || old_enabled=""
+if systemctl is-active --quiet "$old_unit" 2>/dev/null || [ "$old_enabled" = enabled ] || [ "$old_enabled" = enabled-runtime ]; then
+	die "$old_unit uses $BIN. Run 'systemctl disable --now $old_unit', move the config and CA from /etc/keel-agent/ into $CONF_DIR/ and the data (including credentials.json) from /var/lib/keel-agent/ into $DATA_DIR/, update agent.env to use AVEN_ settings and paths, then retry."
+fi
+command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v docker >/dev/null 2>&1 || die "Docker is required (for example: curl -fsSL https://get.docker.com | sh)"
 docker info >/dev/null 2>&1 || die "Docker is installed but not running"
 
@@ -86,14 +107,13 @@ if [ -n "$CA_FILE" ]; then
 		cp "$CA_FILE" "$CA_DEST.tmp" && mv -f "$CA_DEST.tmp" "$CA_DEST"
 	fi
 	chmod 644 "$CA_DEST"
-elif [ -f "$ENV_FILE" ] && grep -q -e '^AVEN_CA_FILE=' -e '^KEEL_CA_FILE=' "$ENV_FILE" && [ -f "$CA_DEST" ]; then
+elif [ -f "$ENV_FILE" ] && grep -q '^AVEN_CA_FILE=' "$ENV_FILE" && [ -f "$CA_DEST" ]; then
 	CA_FILE=$CA_DEST # keep the CA from an earlier run
 fi
 set -- --proto =https --tlsv1.2 -fsSL --retry 3
 [ -n "$CA_FILE" ] && set -- "$@" --cacert "$CA_DEST"
 
 if [ "$REENROLL" -eq 1 ]; then
-	systemctl stop keel-agent 2>/dev/null || true
 	systemctl stop aven-agent 2>/dev/null || true
 	rm -f "$CRED"
 fi
@@ -121,7 +141,7 @@ fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
-URL="$SERVER/downloads/aven-agent-linux-$ARCH"
+URL="$SERVER/downloads/aven-agent-v2-linux-$ARCH"
 say "downloading $URL"
 curl "$@" -o "$TMP/aven-agent" "$URL" || die "download failed"
 curl "$@" -o "$TMP/aven-agent.sha256" "$URL.sha256" || die "checksum download failed"
@@ -143,21 +163,12 @@ say "installed $BIN"
 # Env file: managed keys are rewritten, other lines (e.g. settings added by hand) are kept.
 : > "$TMP/agent.env"
 if [ -f "$ENV_FILE" ]; then
-	grep -v -e '^AVEN_SERVER_URL=' -e '^AVEN_JOIN_TOKEN=' -e '^AVEN_CA_FILE=' \
-		-e '^KEEL_SERVER_URL=' -e '^KEEL_JOIN_TOKEN=' -e '^KEEL_CA_FILE=' "$ENV_FILE" >> "$TMP/agent.env" || true
+	grep -v -e '^AVEN_SERVER_URL=' -e '^AVEN_JOIN_TOKEN=' -e '^AVEN_CA_FILE=' "$ENV_FILE" >> "$TMP/agent.env" || true
 fi
 printf '%s' "$EXTRA" | while IFS= read -r kv; do
 	[ -n "$kv" ] || continue
 	key=${kv%%=*}
-	case "$key" in
-		AVEN_SERVER_URL|AVEN_JOIN_TOKEN|AVEN_CA_FILE|KEEL_SERVER_URL|KEEL_JOIN_TOKEN|KEEL_CA_FILE)
-			die "--env cannot set $key" ;;
-		AVEN_*|KEEL_*) ;;
-		*) die "--env key must start with AVEN_ (KEEL_ is still accepted): $key" ;;
-	esac
-	case "$key" in *[!A-Z0-9_]*) die "invalid --env key: $key" ;; esac
-	case "$key" in KEEL_*) key="AVEN_${key#KEEL_}" ;; esac
-	grep -v -e "^${key}=" -e "^KEEL_${key#AVEN_}=" "$TMP/agent.env" > "$TMP/agent.env.2" || true
+	grep -v "^${key}=" "$TMP/agent.env" > "$TMP/agent.env.2" || true
 	mv -f "$TMP/agent.env.2" "$TMP/agent.env"
 	printf '%s=%s\n' "$key" "${kv#*=}" >> "$TMP/agent.env"
 done
@@ -179,7 +190,7 @@ Wants=network-online.target docker.service
 
 [Service]
 Type=simple
-EnvironmentFile=/etc/keel-agent/agent.env
+EnvironmentFile=/etc/aven-agent/agent.env
 # Auto-update rollback: aven-agent leaves aven-agent.prev and aven-agent.update-pending when it replaces itself and
 # removes both once the new binary connects. On the fourth start, record the failed digest before restoring the old binary.
 ExecStartPre=-/bin/sh -c 'umask 077; f=/usr/local/bin/aven-agent; m=$$f.update-pending; [ -f "$$m" ] || exit 0; { read -r n; read -r digest || :; } < "$$m"; case "$$n" in ""|*[!0-9]*) n=0;; esac; n=$$((n + 1)); if [ "$$n" -gt 3 ] && [ -f "$$f.prev" ]; then printf "%%s\n" "$$digest" > "$$f.update-rejected" && mv -f "$$f.prev" "$$f" && rm -f "$$m" && echo "aven-agent: the updated binary did not come up; restored the previous one" >&2; else printf "%%s\n%%s\n" "$$n" "$$digest" > "$$m"; fi'
@@ -191,31 +202,27 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 chmod 644 "$UNIT.tmp"
-# Retire any unit created by an intermediate Aven build before enabling the compatible unit.
-systemctl stop aven-agent 2>/dev/null || true
-systemctl disable aven-agent >/dev/null 2>&1 || true
-systemctl stop keel-agent 2>/dev/null || true
 mv -f "$UNIT.tmp" "$UNIT"
 systemctl daemon-reload
-systemctl enable keel-agent >/dev/null 2>&1 || die "systemctl enable keel-agent failed"
-systemctl restart keel-agent || die "aven-agent did not start (journalctl -u keel-agent)"
+systemctl enable aven-agent >/dev/null 2>&1 || die "systemctl enable aven-agent failed"
+systemctl restart aven-agent || die "aven-agent did not start (journalctl -u aven-agent)"
 
 if [ -n "$TOKEN" ]; then
 	say "waiting for the agent to join"
 	i=0
 	while [ ! -s "$CRED" ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
 	# The token is single-use; drop it from the env file once it has been exchanged.
-	grep -v -e '^AVEN_JOIN_TOKEN=' -e '^KEEL_JOIN_TOKEN=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
+	grep -v '^AVEN_JOIN_TOKEN=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
 	chmod 600 "$ENV_FILE.tmp"
 	mv -f "$ENV_FILE.tmp" "$ENV_FILE"
-	[ -s "$CRED" ] || die "the agent did not join within 60s (journalctl -u keel-agent); the token may be invalid or expired"
+	[ -s "$CRED" ] || die "the agent did not join within 60s (journalctl -u aven-agent); the token may be invalid or expired"
 	say "joined"
 fi
-# A crash right after start (e.g. Docker or keel-proxy problems) shows up as automatic restarts.
+# A crash right after start (e.g. Docker or aven-proxy problems) shows up as automatic restarts.
 sleep 8
-restarts=$(systemctl show -p NRestarts --value keel-agent 2>/dev/null || echo 0)
-if ! systemctl is-active --quiet keel-agent || [ "${restarts:-0}" != 0 ]; then
-	journalctl -u keel-agent -n 5 --no-pager 2>/dev/null || true
-	die "aven-agent is not running steadily (journalctl -u keel-agent)"
+restarts=$(systemctl show -p NRestarts --value aven-agent 2>/dev/null || echo 0)
+if ! systemctl is-active --quiet aven-agent || [ "${restarts:-0}" != 0 ]; then
+	journalctl -u aven-agent -n 5 --no-pager 2>/dev/null || true
+	die "aven-agent is not running steadily (journalctl -u aven-agent)"
 fi
 say "aven-agent is running"

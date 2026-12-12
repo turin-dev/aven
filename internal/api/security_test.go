@@ -49,6 +49,13 @@ func TestGatewaySecretTrustLogic(t *testing.T) {
 	if gotHdr.Get(GatewayHeader) != "" {
 		t.Error("gateway secret header not stripped")
 	}
+	good["X-Keel-Gateway"] = good[GatewayHeader]
+	for _, h := range []http.Handler{gw, ViaTrustedProxy(inner)} {
+		do(h, "@", good)
+		if !gotSecure || gotIP != "203.0.113.9" || gotHdr.Get(GatewayHeader) != "" || gotHdr.Get("X-Keel-Gateway") != "" {
+			t.Error("trusted request with both gateway headers failed to preserve forwarded headers or strip credentials")
+		}
+	}
 	// 다른 컨테이너가 gateway에 직접 붙어 위조: 비밀 없음
 	forged := map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-For": "172.70.1.1", "Cf-Connecting-Ip": "203.0.113.9"}
 	do(gw, "@", forged)
@@ -57,6 +64,16 @@ func TestGatewaySecretTrustLogic(t *testing.T) {
 	}
 	if gotHdr.Get("X-Forwarded-Proto") != "" || gotHdr.Get("Cf-Connecting-Ip") != "" || gotHdr.Get("X-Forwarded-For") != "" {
 		t.Error("forwarded headers not stripped from an untrusted request")
+	}
+	forged["X-Keel-Gateway"] = good[GatewayHeader]
+	for _, current := range []string{"", "wrong"} {
+		if current != "" {
+			forged[GatewayHeader] = current
+		}
+		do(gw, "@", forged)
+		if gotSecure || gotIP != "unknown" || gotHdr.Get("X-Forwarded-Proto") != "" || gotHdr.Get(GatewayHeader) != "" || gotHdr.Get("X-Keel-Gateway") != "" {
+			t.Error("retired gateway credential established trust or reached downstream")
+		}
 	}
 	// 틀린 비밀 / 길이가 다른 비밀
 	for _, v := range []string{"wrong", "s3cret-s3cret-s3cret-s3cret-s3cre", "s3cret-s3cret-s3cret-s3cret-s3cret-x", ""} {
@@ -103,7 +120,7 @@ func TestClientIPSelection(t *testing.T) {
 	if got := ip("@", map[string]string{"X-Forwarded-For": "2606:4700::1", "Cf-Connecting-Ip": "2001:db8:6b:1943:aaaa::1"}, true); got != "2001:db8:6b:1943::/64" {
 		t.Errorf("ipv6 /64 bucket: %s", got)
 	}
-	// KEEL_TRUSTED_PROXIES의 주소에서 온 TCP 연결
+	// AVEN_TRUSTED_PROXIES의 주소에서 온 TCP 연결
 	if got := ip("10.1.2.3:4000", map[string]string{"X-Forwarded-For": "198.51.100.5"}, false); got != "198.51.100.5" {
 		t.Errorf("trusted TCP proxy: %s", got)
 	}

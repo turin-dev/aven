@@ -29,7 +29,7 @@
                     {
                       "handle": [
                         {
-                          "body": "aven-domain-check=6bfd88b2b8cdbce8a8a5abbf250241b3\nkeel-domain-check=6bfd88b2b8cdbce8a8a5abbf250241b3",
+                          "body": "aven-domain-check=6bfd88b2b8cdbce8a8a5abbf250241b3",
                           "handler": "static_response",
                           "headers": {
                             "Cache-Control": [
@@ -45,8 +45,7 @@
                       "match": [
                         {
                           "path": [
-                            "/.well-known/aven/domain-check",
-                            "/.well-known/keel/domain-check"
+                            "/.well-known/aven/domain-check"
                           ]
                         }
                       ],
@@ -59,7 +58,7 @@
                   "stream_close_delay": "30m",
                   "upstreams": [
                     {
-                      "dial": "keel-intra-eeee5555-1:3000"
+                      "dial": "aven-intra-eeee5555-1:3000"
                     }
                   ]
                 }
@@ -81,7 +80,7 @@
                     {
                       "handle": [
                         {
-                          "body": "aven-domain-check=ba8697614fcca5a7760e268c2086fd54\nkeel-domain-check=ba8697614fcca5a7760e268c2086fd54",
+                          "body": "aven-domain-check=ba8697614fcca5a7760e268c2086fd54",
                           "handler": "static_response",
                           "headers": {
                             "Cache-Control": [
@@ -97,8 +96,7 @@
                       "match": [
                         {
                           "path": [
-                            "/.well-known/aven/domain-check",
-                            "/.well-known/keel/domain-check"
+                            "/.well-known/aven/domain-check"
                           ]
                         }
                       ],
@@ -111,7 +109,7 @@
                   "stream_close_delay": "30m",
                   "upstreams": [
                     {
-                      "dial": "keel-solo-dddd4444-1:3000"
+                      "dial": "aven-solo-dddd4444-1:3000"
                     }
                   ]
                 }
@@ -133,7 +131,7 @@
                     {
                       "handle": [
                         {
-                          "body": "aven-domain-check=d34f3f712eae2e159b1471924695e413\nkeel-domain-check=d34f3f712eae2e159b1471924695e413",
+                          "body": "aven-domain-check=d34f3f712eae2e159b1471924695e413",
                           "handler": "static_response",
                           "headers": {
                             "Cache-Control": [
@@ -149,8 +147,7 @@
                       "match": [
                         {
                           "path": [
-                            "/.well-known/aven/domain-check",
-                            "/.well-known/keel/domain-check"
+                            "/.well-known/aven/domain-check"
                           ]
                         }
                       ],
@@ -168,7 +165,7 @@
                           "stream_close_delay": "30m",
                           "upstreams": [
                             {
-                              "dial": "keel-api-bbbb2222-1:8080"
+                              "dial": "aven-api-bbbb2222-1:8080"
                             }
                           ]
                         }
@@ -190,7 +187,7 @@
                           "stream_close_delay": "30m",
                           "upstreams": [
                             {
-                              "dial": "keel-web-aaaa1111-2:3000"
+                              "dial": "aven-web-aaaa1111-2:3000"
                             }
                           ]
                         }
@@ -217,7 +214,7 @@
                     {
                       "handle": [
                         {
-                          "body": "aven-domain-check=6cbf0d7bbe30620c6b76ddb949b9d90a\nkeel-domain-check=6cbf0d7bbe30620c6b76ddb949b9d90a",
+                          "body": "aven-domain-check=6cbf0d7bbe30620c6b76ddb949b9d90a",
                           "handler": "static_response",
                           "headers": {
                             "Cache-Control": [
@@ -233,8 +230,7 @@
                       "match": [
                         {
                           "path": [
-                            "/.well-known/aven/domain-check",
-                            "/.well-known/keel/domain-check"
+                            "/.well-known/aven/domain-check"
                           ]
                         }
                       ],
@@ -247,7 +243,7 @@
                   "stream_close_delay": "30m",
                   "upstreams": [
                     {
-                      "dial": "keel-pr-cccc3333-1:3000"
+                      "dial": "aven-pr-cccc3333-1:3000"
                     }
                   ]
                 }

@@ -68,8 +68,6 @@ const en: Record<string, string> = {
   "인터넷 어디서나 이 주소로 접속할 수 있습니다. HTTP가 아닌 TCP(데이터베이스 등)를 그대로 전달하므로 서비스 자체의 비밀번호와 TLS로 보호하세요.":
     "Anyone on the internet can connect to this address. Raw TCP (databases and the like) is passed through as is, so protect it with the service's own password and TLS.",
   "주소 복사": "Copy address",
-  "IPv6 주소가 있는 외부 서버에는 IPv6로, 나머지는 IPv4로 연결합니다. 외부 API가 IPv6에서 이상하게 동작할 때만 끄세요.":
-    "Servers with an IPv6 address are reached over IPv6, everything else over IPv4. Turn this off only if an external API misbehaves over IPv6.",
 
   // Network diagnostics
   "이 이미지에는 getent나 nslookup이 없어 DNS를 확인하지 못했습니다.": "This image has neither getent nor nslookup, so DNS could not be checked.",

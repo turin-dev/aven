@@ -22,7 +22,7 @@ func TestDumpToolsNeverPutSecretsInScript(t *testing.T) {
 		{"mongo", map[string]string{"MONGOUSER": "m", "MONGOPASSWORD": "pw$ecret"}, "archive.gz", []string{"mongodump", "--archive", "--gzip"}},
 	}
 	for _, c := range cases {
-		tool, err := dumpTool(c.kind, "svc.production.keel.internal", 0, c.vars)
+		tool, err := dumpTool(c.kind, "svc.production.aven.internal", 0, c.vars)
 		if err != nil {
 			t.Fatalf("%s: %v", c.kind, err)
 		}
@@ -46,7 +46,7 @@ func TestDumpToolsNeverPutSecretsInScript(t *testing.T) {
 		if !found {
 			t.Errorf("%s: password not passed via env: %v", c.kind, tool.Env)
 		}
-		if tool.Env["DBHOST"] != "svc.production.keel.internal" || tool.Env["DBPORT"] != fmtPort(c.kind) {
+		if tool.Env["DBHOST"] != "svc.production.aven.internal" || tool.Env["DBPORT"] != fmtPort(c.kind) {
 			t.Errorf("%s: host/port env %v", c.kind, tool.Env)
 		}
 	}

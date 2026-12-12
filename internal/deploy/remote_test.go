@@ -82,7 +82,7 @@ func TestRemoteExportReassemblesChunksInOrder(t *testing.T) {
 	h := &fakeHub{export: data}
 	d := &remoteDriver{hub: h, node: "nod_a"}
 	var out bytes.Buffer
-	if err := d.ExportVolume(context.Background(), "keel-vol-abcdefgh", "ignored", &out); err != nil {
+	if err := d.ExportVolume(context.Background(), "aven-vol-abcdefgh", "ignored", &out); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(out.Bytes(), data) {
@@ -94,7 +94,7 @@ func TestRemoteImportUploadsInChunksWithinLimit(t *testing.T) {
 	data := bytes.Repeat([]byte("z"), 2*agentprotocol.MaxChunkBytes+17)
 	h := &fakeHub{}
 	d := &remoteDriver{hub: h, node: "nod_a"}
-	if err := d.ImportVolume(context.Background(), "keel-vol-abcdefgh", "x", bytes.NewReader(data)); err != nil {
+	if err := d.ImportVolume(context.Background(), "aven-vol-abcdefgh", "x", bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
 	var got []byte
@@ -126,7 +126,7 @@ func mustJSON(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 func TestRemoteImportAbortsWhenFinishFails(t *testing.T) {
 	h := &fakeHub{failOp: agentprotocol.OpUploadFinish}
 	d := &remoteDriver{hub: h, node: "nod_a"}
-	if err := d.ImportVolume(context.Background(), "keel-vol-abcdefgh", "x", strings.NewReader("data")); err == nil {
+	if err := d.ImportVolume(context.Background(), "aven-vol-abcdefgh", "x", strings.NewReader("data")); err == nil {
 		t.Fatal("import succeeded")
 	}
 	if h.calls[len(h.calls)-1] != agentprotocol.OpUploadAbort {
@@ -190,7 +190,7 @@ func testBook(t *testing.T) *logbook.Book {
 }
 
 func TestCopyVolumesLeavesSourceUntouchedOnFailure(t *testing.T) {
-	v := &store.Volume{ID: "vol_1", Name: "data", DockerName: "keel-vol-abcdefgh"}
+	v := &store.Volume{ID: "vol_1", Name: "data", DockerName: "aven-vol-abcdefgh"}
 	m := &Manager{}
 	old, d := &store.Deployment{NodeID: "nod_a"}, &store.Deployment{ID: "dep_abcdefgh", NodeID: "nod_b"}
 	for name, mk := range map[string]func() (*memDriver, *memDriver){
@@ -217,7 +217,7 @@ func TestCopyVolumesLeavesSourceUntouchedOnFailure(t *testing.T) {
 }
 
 func TestCopyVolumesCopiesDataAndReportsOldLocation(t *testing.T) {
-	v := &store.Volume{ID: "vol_1", Name: "data", DockerName: "keel-vol-abcdefgh"}
+	v := &store.Volume{ID: "vol_1", Name: "data", DockerName: "aven-vol-abcdefgh"}
 	from := &memDriver{vols: map[string][]byte{v.DockerName: bytes.Repeat([]byte("d"), 3<<20)}}
 	to := &memDriver{vols: map[string][]byte{v.DockerName: nil}}
 	m := &Manager{}

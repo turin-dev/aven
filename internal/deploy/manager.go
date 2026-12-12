@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -20,7 +21,6 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentpki"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/config"
 	"github.com/turin-dev/aven/internal/cronx"
 	"github.com/turin-dev/aven/internal/events"
@@ -51,7 +51,7 @@ type Config struct {
 	BaseDomain     string
 	PublicIPv4     string
 	PublicIPv6     string
-	TCPProxyDomain string // KEEL_TCP_PROXY_DOMAIN. 비우면 base domain → 노드 hostname → IPv6 → IPv4
+	TCPProxyDomain string // AVEN_TCP_PROXY_DOMAIN. 비우면 base domain → 노드 hostname → IPv6 → IPv4
 	NodeHostname   string
 	ProxyBind      string // TCP proxy publish 주소. 비우면 IPv4+IPv6 모두
 	GitHubToken    string
@@ -59,36 +59,36 @@ type Config struct {
 	GitHubClientID     string
 	GitHubClientSecret string
 	GitHubOAuthBase    string // 기본 https://github.com
-	// ExternalUpstreams는 로컬 keel-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다(KEEL_EXTERNAL_UPSTREAMS).
+	// ExternalUpstreams는 로컬 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다(AVEN_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string
-	// ProxyNetworks는 로컬 keel-proxy를 더 붙일 docker 네트워크다(KEEL_PROXY_NETWORKS, 외부 upstream이 사는 네트워크).
+	// ProxyNetworks는 로컬 aven-proxy를 더 붙일 docker 네트워크다(AVEN_PROXY_NETWORKS, 외부 upstream이 사는 네트워크).
 	ProxyNetworks []string
-	// SelfHost/SelfUpstream/SelfHeaders: aven-server 자신(KEEL_PUBLIC_URL의 호스트)으로 가는 로컬 proxy 라우트.
-	// keel-proxy와 공유하는 볼륨 안 unix socket으로 보내고, 게이트웨이 비밀 헤더를 덮어써서 전달 헤더를 믿게 한다.
+	// SelfHost/SelfUpstream/SelfHeaders: aven-server 자신(AVEN_PUBLIC_URL의 호스트)으로 가는 로컬 proxy 라우트.
+	// aven-proxy와 공유하는 볼륨 안 unix socket으로 보내고, 게이트웨이 비밀 헤더를 덮어써서 전달 헤더를 믿게 한다.
 	SelfHost         string
 	SelfUpstream     string
 	SelfHeaders      map[string]string
 	Railpack         string // railpack 바이너리 경로
 	RailpackFrontend string // BuildKit frontend 이미지
-	WakeAddr         string // keel-proxy가 잠든 서비스 요청을 보낼 wake handler 주소(host:port)
+	WakeAddr         string // aven-proxy가 잠든 서비스 요청을 보낼 wake handler 주소(host:port)
 	WakeSecret       string // 로컬 TCP wake handler의 요청 인증 비밀(Windows host)
 	TCPPortMin       int
 	TCPPortMax       int
 	// TCPAllowDefault is the client allowlist of TCP proxies that have none of their own
 	// (AVEN_TCP_PORT_ALLOW_CIDRS, normalized). Empty admits everyone.
 	TCPAllowDefault []string
-	// PrivateAddress는 로컬 노드의 사설 주소(KEEL_PRIVATE_ADDRESS, Tailscale/WireGuard)다. mesh gateway가 여기서만 listen한다.
+	// PrivateAddress는 로컬 노드의 사설 주소(AVEN_PRIVATE_ADDRESS, Tailscale/WireGuard)다. mesh gateway가 여기서만 listen한다.
 	PrivateAddress string
-	Mesh           string // KEEL_MESH: on | off | auto(기본: 사설 IP가 있으면 켠다)
-	MeshPort       int    // KEEL_MESH_PORT(기본 7443)
-	// IPv6Pool은 로컬 노드의 도메인별 공개 IPv6 풀(KEEL_IPV6_POOL, CIDR)이다. 있으면 저장된 노드 값보다 우선한다.
+	Mesh           string // AVEN_MESH: on | off | auto(기본: 사설 IP가 있으면 켠다)
+	MeshPort       int    // AVEN_MESH_PORT(기본 7443)
+	// IPv6Pool은 로컬 노드의 도메인별 공개 IPv6 풀(AVEN_IPV6_POOL, CIDR)이다. 있으면 저장된 노드 값보다 우선한다.
 	IPv6Pool string
-	// IPv6Iface는 도메인 주소를 붙일 로컬 인터페이스(KEEL_IPV6_IFACE)다. 비우면 PublicIPv6를 가진 인터페이스나 IPv6 기본 경로의 인터페이스.
+	// IPv6Iface는 도메인 주소를 붙일 로컬 인터페이스(AVEN_IPV6_IFACE)다. 비우면 PublicIPv6를 가진 인터페이스나 IPv6 기본 경로의 인터페이스.
 	IPv6Iface    string
-	OTLPEndpoint string // KEEL_OTLP_ENDPOINT: 컨테이너가 span을 보낼 OTLP/HTTP 주소(기본 DefaultOTLPEndpoint)
-	// SelfServiceID는 aven-server 자신을 빌드·배포하는 서비스(KEEL_SELF_SERVICE)다. 비우면 self 배포를 쓰지 않는다(docs/aven-on-aven.md).
+	OTLPEndpoint string // AVEN_OTLP_ENDPOINT: 컨테이너가 span을 보낼 OTLP/HTTP 주소(기본 DefaultOTLPEndpoint)
+	// SelfServiceID는 aven-server 자신을 빌드·배포하는 서비스(AVEN_SELF_SERVICE)다. 비우면 self 배포를 쓰지 않는다(docs/aven-on-aven.md).
 	SelfServiceID string
-	// SelfEnvFile은 aven-server 컨테이너에 넘길 env 파일(AVEN_SELF_ENV_FILE, 기본 compat.DefaultEnvFile: 예전 설치는 /etc/keel)이다.
+	// SelfEnvFile은 aven-server 컨테이너에 넘길 env 파일(AVEN_SELF_ENV_FILE, 기본 platform.DefaultEnvFile)이다.
 	SelfEnvFile string
 	// CloudflareAPI는 Cloudflare API 주소다(AVEN_CLOUDFLARE_API_URL, 비우면 https://api.cloudflare.com/client/v4).
 	CloudflareAPI string
@@ -97,7 +97,7 @@ type Config struct {
 type Manager struct {
 	Store    *store.Store
 	Docker   *node.Docker // 로컬 노드
-	Proxy    *proxy.Caddy // 로컬 노드의 keel-proxy
+	Proxy    *proxy.Caddy // 로컬 노드의 aven-proxy
 	Agents   AgentCaller  // 원격 노드 연결(nil이면 원격 노드 없음)
 	Logs     *logbook.Registry
 	Events   *events.Bus
@@ -158,11 +158,12 @@ type Manager struct {
 	ipv6St      ipv6State         // 도메인별 공개 IPv6 반영 상태(ipv6addr.go)
 	cfSt        cloudflareState   // Cloudflare 연동(cloudflare.go)
 
-	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 keel-proxy 대신 라우트를 넘긴다.
+	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
 	localDrv   Driver
 	localProxy func(ctx context.Context, routes []proxy.Route) error
-	selfDrv    selfDocker // 테스트용: upgrader 컨테이너를 다루는 docker 명령
-	selfID     string     // 대시보드에서 정한 self 서비스(settings.self_service). mu로 보호한다
+	selfDrv    selfDocker   // 테스트용: upgrader 컨테이너를 다루는 docker 명령
+	selfMu     sync.RWMutex // protects the self service designation through the start of an update handoff
+	selfID     string       // 대시보드에서 정한 self 서비스(settings.self_service)
 }
 
 var (
@@ -262,7 +263,7 @@ type EnqueueOpts struct {
 	ReqSpec      *store.Spec       // pending_changes 비교 기준. nil이면 Spec
 	VarsRaw      map[string]string // nil이면 인스턴스 현재 변수
 	Source       string            // "upload:<path>"
-	Commit       *node.Commit      // rollback/redeploy 때 원래 커밋 정보
+	Commit       *node.Commit      // checkout pin for github/self-update, original commit metadata for image redeploys
 	Branch       *string
 	BuilderUsed  *string
 	ChangedFiles []string
@@ -270,7 +271,22 @@ type EnqueueOpts struct {
 	Error        string
 
 	// ImageUpdateID가 있으면 이 배포를 이미지 업데이트 기록(image_updates)에 연결한다.
-	ImageUpdateID string
+	ImageUpdateID    string
+	restoreVariables bool
+}
+
+// EnqueueRollback restores the target's variable snapshot only if its rollback
+// deployment can be recorded. The worker sees both changes after commit.
+func (m *Manager) EnqueueRollback(ctx context.Context, in *store.Instance, target *store.Deployment) (*store.Deployment, error) {
+	if target.InstanceID != in.ID || target.Image == nil || !target.Status.Succeeded() {
+		return nil, errors.New("rollback requires a successful deployment of this instance")
+	}
+	vars := target.VarsRaw
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	return m.Enqueue(ctx, in, EnqueueOpts{Trigger: "rollback", Image: target.Image, Spec: &target.Spec, ReqSpec: &target.ReqSpec,
+		VarsRaw: vars, Commit: CommitOf(target), Branch: target.Branch, BuilderUsed: target.BuilderUsed, restoreVariables: true})
 }
 
 // Enqueue는 새 배포를 만들고 인스턴스 큐에 넣는다.
@@ -351,7 +367,22 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 		now := time.Now().UTC()
 		d.FinishedAt = &now
 	}
-	if err := m.Store.CreateDeployment(ctx, d); err != nil {
+	if o.restoreVariables {
+		err = m.Store.Tx(ctx, func(tx *store.Store) error {
+			current, err := tx.GetInstance(ctx, in.ID)
+			if err != nil {
+				return err
+			}
+			current.Variables = d.VarsRaw
+			if err := tx.UpdateInstanceConfig(ctx, current); err != nil {
+				return err
+			}
+			return tx.CreateDeployment(ctx, d)
+		})
+	} else {
+		err = m.Store.CreateDeployment(ctx, d)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if o.ImageUpdateID != "" {
@@ -550,9 +581,37 @@ func (m *Manager) notifyStatus(d *store.Deployment) {
 	m.StatusHook(*d)
 }
 
+// The release Dockerfile passes VERSION through make recipes and linker flags.
+// For tags with shell or make metacharacters use the Dockerfile’s Git SHA fallback.
+var buildVersionTag = regexp.MustCompile(`^[\p{L}\p{N}._+/@-]+$`)
+
+var fullCommitSHA = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+
+// checkoutSHA selects the requested revision before a clone can replace the deployment's commit metadata.
+func checkoutSHA(d *store.Deployment) (string, error) {
+	sha := ""
+	if d.CommitSHA != nil {
+		sha = *d.CommitSHA
+	}
+	switch d.Trigger {
+	case TriggerSelfUpdate:
+		if !fullCommitSHA.MatchString(sha) || strings.Trim(sha, "0") == "" {
+			return "", errors.New("self-update requires a full Git commit SHA")
+		}
+		return strings.ToLower(sha), nil
+	case "github":
+		return sha, nil
+	default:
+		return "", nil
+	}
+}
+
 // setCommit은 clone한 커밋을 배포에 기록한다. 배포에 SHA가 없었으면(수동 배포 등) 이제야 commit status를 올릴 수 있으므로
 // 진행 중 상태를 한 번 알린다(initializing 때는 SHA가 없어 건너뛰었으니, 안 하면 GitHub에 끝 상태만 올라간다).
-func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Commit) {
+func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Commit, pin string) error {
+	if fullCommitSHA.MatchString(pin) && !strings.EqualFold(c.SHA, pin) {
+		return fmt.Errorf("expected Git commit %s, checked out %q", pin, c.SHA)
+	}
 	hadSHA := d.CommitSHA != nil
 	d.CommitSHA, d.CommitMessage, d.CommitAuthor = strPtr(c.SHA), strPtr(c.Message), strPtr(c.Author)
 	br := d.Spec.Branch
@@ -561,6 +620,7 @@ func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Co
 	if !hadSHA && d.CommitSHA != nil {
 		m.notifyStatus(d)
 	}
+	return nil
 }
 
 func strPtr(s string) *string {
@@ -796,7 +856,7 @@ func stage(parent context.Context, timeout time.Duration, name string, f func(ct
 }
 
 func (m *Manager) imageRepo(svcID string) string {
-	return "keel/" + strings.ReplaceAll(svcID, "_", "-")
+	return "aven/" + strings.ReplaceAll(svcID, "_", "-")
 }
 
 // stoppedContainers는 recreate 전략에서 먼저 멈춘 이전 배포의 컨테이너와 그 노드 드라이버다.
@@ -809,6 +869,18 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	b.Printf("배포 %s 시작 (service=%s, environment=%s, trigger=%s)", d.ID, t.Service.Name, t.Env.Name, d.Trigger)
 	m.setStatus(ctx, d, b, store.DepInitializing)
 	self := m.isSelf(t)
+	if d.Trigger == TriggerSelfUpdate {
+		if !self || t.Service.ID != d.ServiceID {
+			return errSelfUpdateTarget
+		}
+		if t.Service.SourceType != "repo" || d.Image != nil || d.Source != "" {
+			return errors.New("self-update requires a build from the configured Git repository")
+		}
+	}
+	pin, err := checkoutSHA(d)
+	if err != nil {
+		return err
+	}
 	if self {
 		if err := m.checkSelfPlacement(d); err != nil {
 			return err
@@ -854,7 +926,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 			return err
 		}
 	} else if d.Image == nil && remote && !buildHere && t.Service.SourceType == "repo" {
-		if err := m.remoteBuild(ctx, t, d, b, drv.(*remoteDriver)); err != nil {
+		if err := m.remoteBuild(ctx, t, d, b, drv.(*remoteDriver), pin); err != nil {
 			return err
 		}
 	} else if d.Image == nil {
@@ -876,17 +948,15 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 			b.Printf("git clone %s (%s)", *d.Spec.RepoURL, d.Spec.Branch)
 			var c *node.Commit
 			err := stage(ctx, m.Timeouts.Clone, "clone", func(ctx context.Context) (err error) {
-				sha := ""
-				if d.Trigger == "github" && d.CommitSHA != nil {
-					sha = *d.CommitSHA
-				}
-				c, err = m.cloneRepo(ctx, t.Service.ID, *d.Spec.RepoURL, d.Spec.Branch, sha, filepath.Join(dir, "src"), b)
+				c, err = m.cloneRepo(ctx, t.Service.ID, *d.Spec.RepoURL, d.Spec.Branch, pin, filepath.Join(dir, "src"), b)
 				return err
 			})
 			if err != nil {
 				return err
 			}
-			m.setCommit(ctx, d, c)
+			if err := m.setCommit(ctx, d, c, pin); err != nil {
+				return err
+			}
 			b.Printf("commit %s %q by %s", short(c.SHA), c.Message, c.Author)
 			srcDir = filepath.Join(dir, "src")
 		default: // image | database
@@ -948,7 +1018,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		b.Printf("로컬 빌드 이미지 %s를 지웠습니다(노드 %s에 있습니다)", shipped, d.NodeID)
 	}
 	if self {
-		// 컨테이너를 띄우는 대신 keel-selfupgrade가 aven-server 컨테이너를 교체한다. 성공하면 여기로 돌아오지 않는다.
+		// 컨테이너를 띄우는 대신 aven-selfupgrade가 aven-server 컨테이너를 교체한다. 성공하면 여기로 돌아오지 않는다.
 		return m.selfDeploy(ctx, t, d, b)
 	}
 
@@ -1006,7 +1076,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		line, flush := limitedLog(b.Line)
 		err := stage(ctx, m.Timeouts.PreDeploy, "pre-deploy", func(ctx context.Context) error {
 			spec := m.runSpec(t, d, 0)
-			spec.Name = "keel-predeploy-" + strings.TrimPrefix(d.ID, "dep_")[:8]
+			spec.Name = "aven-predeploy-" + strings.TrimPrefix(d.ID, "dep_")[:8]
 			spec.Labels[node.LabelRole] = node.RolePreDeploy
 			spec.Aliases = nil
 			spec.Restart = ""
@@ -1243,7 +1313,7 @@ func (m *Manager) build(ctx context.Context, t *Target, d *store.Deployment, b *
 // srcDir는 소스 전체(clone 위치)이고 root는 그 안의 root_dir이다. 링크로 srcDir 밖의 파일을 읽지 않는다(srcpath.go).
 // d는 읽기만 한다(placement의 다른 노드 빌드와 동시에 불릴 수 있다). 실제로 쓴 builder를 돌려준다.
 func errRailpackMissing() error {
-	return fmt.Errorf("railpack을 찾을 수 없습니다 (%s)", compat.Describe("RAILPACK_BIN"))
+	return errors.New("railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN)")
 }
 
 func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, srcDir, root, workDir, builder, image string) (string, error) {
@@ -1276,6 +1346,15 @@ func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deplo
 		line, flush := limitedLog(b.Line)
 		err = stage(ctx, m.Timeouts.Build, "build", func(ctx context.Context) error {
 			plain, secrets := node.SplitSecrets(buildVars, d.Spec.BuildSecrets)
+			if d.Trigger == TriggerSelfUpdate {
+				// VERSION in this build is the published tag, even if the service defines its own VERSION.
+				if buildVersionTag.MatchString(d.Spec.Branch) {
+					plain["VERSION"] = d.Spec.Branch
+				} else {
+					delete(plain, "VERSION")
+				}
+				delete(secrets, "VERSION")
+			}
 			if len(secrets) > 0 {
 				b.Printf("build secrets: %s (BuildKit --secret)", strings.Join(sortedNames(secrets), ", "))
 			}
@@ -1682,7 +1761,9 @@ func (m *Manager) retire(ctx context.Context, depID string, b *logbook.Book, alr
 	}
 	// 다른 노드로 옮겨졌다면 이전 노드의 TCP 포워더(공개 포트를 잡고 있다)도 지운다.
 	if in, err := m.Store.GetInstance(ctx, old.InstanceID); err == nil && in.TCPProxy != nil && nodeKey(old.NodeID) != m.homeNode(ctx, in) && m.nodeOnline(old.NodeID) {
-		m.driverFor(old).Remove(ctx, tcpName(in.ID), 1)
+		if err := removeTCPProxy(ctx, m.driverFor(old), in.ID); err != nil {
+			m.log().Warn("remove TCP proxy", "node", old.NodeID, "instance", in.ID, "err", err)
+		}
 	}
 	all := old.AllContainers()
 	if len(all) == 0 {

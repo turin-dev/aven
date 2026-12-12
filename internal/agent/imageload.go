@@ -87,7 +87,7 @@ func checkArchive(names []string, want string) error {
 	return nil
 }
 
-// loadImage는 업로드된 아카이브(이름은 keelImageRe로만 받는다: postgres:16 같은 다른 이미지를 덮어쓸 수 없다)를 검사한 뒤 docker load로 읽고, 이미지가 생겼는지 확인한다.
+// loadImage는 업로드된 아카이브(이름은 avenImageRe로만 받는다: postgres:16 같은 다른 이미지를 덮어쓸 수 없다)를 검사한 뒤 docker load로 읽고, 이미지가 생겼는지 확인한다.
 func (h *Handler) loadImage(ctx context.Context, f *os.File, image string) error {
 	names, err := archiveImages(f)
 	if err != nil {

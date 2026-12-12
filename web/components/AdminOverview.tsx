@@ -5,11 +5,12 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Building2, CheckCircle2, CircleAlert, Crown, Folder, Mail, Pause, Play, RefreshCw, Server, Trash2, Users } from "lucide-react";
 import { api, type AdminWorkspace, type OwnerHold, type OwnerHoldScope, type PreviousOwnerAction, type Project, type SelfServiceStatus } from "@/lib/api";
-import { qk, useMe, useNodes, useProjects, useSystem } from "@/lib/queries";
-import { canvasHref } from "@/lib/nav";
+import { qk, useMe, useNodes, useProjects, useSelfService, useSystem } from "@/lib/queries";
+import { selfServiceHref } from "@/lib/nav";
 import { fmtBytes, fmtRelative } from "@/lib/format";
 import { diskLevel } from "@/lib/metrics";
 import { HealthItem, NodeHealthRow, ProblemEventList, useRecentProblems, type HealthState } from "./nodes/NodeHealth";
+import { SelfUpdateFlow } from "./SelfUpdate";
 import { useSetupStatus } from "./SetupChecklist";
 import { dateLocale, t, tr } from "@/lib/i18n";
 import { Button, Card, Dialog, ErrorBox, Input, Select, Spinner, cx, errorMessage } from "./ui";
@@ -35,7 +36,7 @@ export function AdminOverview() {
   const sys = useSystem();
   const nodes = useNodes();
   const setup = useSetupStatus(owner);
-  const self = useQuery({ queryKey: qk.selfService, queryFn: api.selfService, enabled: owner, staleTime: 60_000 });
+  const self = useSelfService(owner);
   const problems = useRecentProblems(!!data);
   const projects = data?.workspaces.reduce((n, w) => n + w.projects, 0) ?? 0;
   const services = data?.workspaces.reduce((n, w) => n + w.services, 0) ?? 0;
@@ -56,7 +57,7 @@ export function AdminOverview() {
   for (const n of lowDisk) attention.push({ key: `disk-${n.id}`, tone: diskLevel(n.disk_free_bytes) === "danger" ? "bad" : "warn", text: t("노드 {name}의 디스크 여유가 {free}뿐입니다.", { name: n.name, free: fmtBytes(n.disk_free_bytes) }), href: "/admin/?section=nodes" });
   if (unhealthy > 0) attention.push({ key: "unhealthy", tone: "warn", text: t("배포 실패·실행 오류 상태인 서비스가 {count}개 있습니다.", { count: unhealthy }), href: "/admin/?section=workspaces" });
   if (owner && setup.data && !setup.data.complete) attention.push({ key: "setup", tone: "warn", text: t("초기 설정 필수 항목이 {count}개 남았습니다.", { count: setup.data.required - setup.data.required_done }), href: "/admin/?section=setup" });
-  if (owner && update?.error) attention.push({ key: "update-error", tone: "warn", text: t("업데이트를 확인하지 못했습니다: {error}", { error: update.error }), href: "/admin/?section=setup" });
+  if (owner && self.data && update?.status === "error" && update.error) attention.push({ key: "update-error", tone: "warn", text: t("업데이트를 확인하지 못했습니다: {error}", { error: update.error }), href: selfServiceHref(self.data) });
 
   const dockerState: HealthState = !s ? "unknown" : s.docker === "ok" ? "ok" : "bad";
   const proxyState: HealthState = !s ? "unknown" : s.proxy === "ok" ? "ok" : "bad";
@@ -145,7 +146,7 @@ export function AdminOverview() {
         </div>
         <Card
           title={t("노드 사용량")}
-          description={t("최근 1시간 지표의 마지막 값입니다. 75% 이상은 노란색, 90% 이상은 빨간색으로 표시합니다.")}
+          description={t("최근 1시간 지표의 마지막 값입니다.")}
           action={<Link href="/admin/?section=nodes" className="text-sm text-pink-600 hover:underline">{t("서버 노드")}</Link>}
           flush
         >
@@ -156,6 +157,7 @@ export function AdminOverview() {
           )}
         </Card>
       </>}
+      {owner && <ErrorBox error={self.error} />}
       {owner && self.data && <SelfUpdateSummary data={self.data} />}
     </div>
   );
@@ -163,33 +165,12 @@ export function AdminOverview() {
 
 /** Owner-only: running version and the result of the last update check (Aven on Aven). */
 function SelfUpdateSummary({ data }: { data: SelfServiceStatus }) {
-  const u = data.update;
-  const href = data.enabled && data.service_id
-    ? canvasHref({ svc: data.service_id }, { project: data.project_id, env: data.environment_id, ws: data.workspace_id })
-    : "/admin/?section=setup";
-  const checked = u?.checked_at && !u.checked_at.startsWith("0001") ? fmtRelative(u.checked_at) : null;
   return (
-    <Card title={t("Aven 업데이트")} description={t("지금 버전 {version}", { version: data.server.version || t("개발 빌드") })}>
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        {!data.enabled ? (
-          <span className="text-gray-600">{t("캔버스에서 Aven을 관리하면 새 버전을 확인하고 대시보드에서 업데이트할 수 있습니다.")}</span>
-        ) : !u ? (
-          <span className="text-gray-600">{t("아직 업데이트를 확인하지 않았습니다")}</span>
-        ) : u.available ? (
-          <span className="flex items-center gap-2 font-medium">
-            <span className="size-2 rounded-full bg-pink-500" aria-hidden />
-            {u.behind ? t("새 버전이 있습니다 · 커밋 {count}개", { count: u.behind }) : t("새 버전이 있습니다")}
-          </span>
-        ) : u.error ? (
-          <span className="text-danger">{t("업데이트를 확인하지 못했습니다: {error}", { error: u.error })}</span>
-        ) : (
-          <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-success" aria-hidden />{t("최신 버전입니다")}</span>
-        )}
-        {checked && <span className="text-xs text-gray-500">{t("{when} 확인", { when: checked })}</span>}
-        <Link href={href} className="ml-auto text-sm text-pink-600 hover:underline">
-          {data.enabled ? t("캔버스에서 열기") : t("초기 설정 열기")}
-        </Link>
-      </div>
+    <Card title={t("Aven 업데이트")} description={t("지금 버전 {version}", { version: data.server.version || t("개발 빌드") })}
+      action={<Link href={selfServiceHref(data)} className="text-sm text-pink-600 hover:underline">{data.enabled ? t("캔버스에서 열기") : t("초기 설정 열기")}</Link>}>
+      {data.enabled && data.service_id && data.environment_id
+        ? <SelfUpdateFlow key={data.service_id + ":" + data.environment_id} self={data} />
+        : <p className="text-sm text-gray-600">{t("캔버스에서 Aven을 관리하면 게시된 GitHub 릴리스를 확인하고 설치할 수 있습니다.")}</p>}
     </Card>
   );
 }

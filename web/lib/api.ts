@@ -429,15 +429,19 @@ export type ServiceInstance = {
 /** How the running aven-server is run: container = swapped by deployments; systemd = the next deployment moves it into a container. */
 export type SelfServerInfo = {
   mode: "container" | "systemd" | "process"; unit?: string; image?: string; version: string;
-  /** Result of the last update check (new commits on the repository branch). */
-  update_available?: boolean; update_behind?: number;
+  /** Result of the last published release check. */
+  update_available?: boolean;
 };
-export type SelfUpdateCommit = { sha: string; message: string; author: string; at: string };
-/** Last automatic update check of the aven-server repository (every 30 minutes by default). */
+export type ReleaseChannel = "stable" | "prerelease";
+export type SelfUpdateRelease = { tag: string; name: string; notes: string; url: string; published_at: string };
+export type SelfUpdateTarget = { instance_id: ID; channel: ReleaseChannel; tag: string; sha: string };
+/** The published release on the selected channel and its resolved Git commit. */
 export type SelfUpdate = {
-  checked_at: string; repo: string; branch: string; latest?: SelfUpdateCommit; current_sha?: string;
-  /** Commits ahead of the running deployment (0 when unknown). */
-  behind: number; commits?: SelfUpdateCommit[]; error?: string; available: boolean; interval: string;
+  status: "unchecked" | "available" | "current" | "empty" | "error";
+  instance_id: ID;
+  channel: ReleaseChannel; release?: SelfUpdateRelease;
+  checked_at: string; repo: string; branch: string; latest?: { sha: string }; current_sha?: string; current_tag?: string;
+  error?: string; available: boolean; interval: string;
 };
 /** One AVEN_* setting of aven-server itself (GET /api/owner/server-config). Secret values are never sent. */
 export type ServerConfigEntry = {
@@ -636,7 +640,7 @@ export type DeploymentStatus =
   | "removed"
   | "skipped";
 
-export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template";
+export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template" | "self-update";
 
 export type Replica = {
   name: string;
@@ -1637,22 +1641,20 @@ export const INJECTED_VARS = [
   "AVEN_TCP_PROXY_DOMAIN",
   "AVEN_TCP_PROXY_PORT",
   "AVEN_VOLUME_MOUNT_PATH",
-  // Copied from AVEN_* so existing ${{KEEL_*}} references keep resolving.
-  "KEEL_SERVICE_NAME",
-  "KEEL_SERVICE_ID",
-  "KEEL_ENVIRONMENT_NAME",
-  "KEEL_ENVIRONMENT_ID",
-  "KEEL_PROJECT_NAME",
-  "KEEL_PROJECT_ID",
-  "KEEL_PRIVATE_DOMAIN",
-  "KEEL_PUBLIC_DOMAIN",
-  "KEEL_DEPLOYMENT_ID",
-  "KEEL_GIT_COMMIT_SHA",
-  "KEEL_GIT_BRANCH",
-  "KEEL_TCP_PROXY_DOMAIN",
-  "KEEL_TCP_PROXY_PORT",
-  "KEEL_VOLUME_MOUNT_PATH",
 ] as const;
+
+/** Values Aven injects that the dashboard can fill in itself; the rest are known names with values set at deploy. */
+export function previewInjectedVars(s: CanvasService, env: Environment): Record<string, string | undefined> {
+  return {
+    ...Object.fromEntries(INJECTED_VARS.map((k) => [k, undefined])),
+    AVEN_SERVICE_NAME: s.name,
+    AVEN_SERVICE_ID: s.id,
+    AVEN_ENVIRONMENT_NAME: env.name,
+    AVEN_ENVIRONMENT_ID: env.id,
+    AVEN_PUBLIC_DOMAIN: s.instance.domains?.[0]?.host || undefined,
+    PORT: String(s.instance.port ?? 8080),
+  };
+}
 
 export class ApiError extends Error {
   status: number;
@@ -1862,6 +1864,8 @@ export const api = {
   createSelfService: (body: { repo_url?: string; branch?: string } = {}) => request<SelfServiceStatus>("POST", "/owner/self-service", body),
   unlinkSelfService: () => request<SelfServiceStatus>("DELETE", "/owner/self-service"),
   checkSelfUpdate: () => request<SelfServiceStatus>("POST", "/owner/self-service/check"),
+  installSelfUpdate: (target: SelfUpdateTarget) => request<Deployment>("POST", "/owner/self-service/update", target),
+  setSelfUpdateChannel: (channel: ReleaseChannel) => request<SelfServiceStatus>("PUT", "/owner/self-service/channel", { channel }),
   serverConfig: () => request<ServerConfig>("GET", "/owner/server-config"),
   updateServerConfig: (body: { set?: Record<string, string>; unset?: string[] }) => request<ServerConfig>("PUT", "/owner/server-config", body),
   /** Server owner: active users with a GitHub connection (to assign someone else's connection to a project). */

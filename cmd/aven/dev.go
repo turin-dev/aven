@@ -1,7 +1,7 @@
 package main
 
 // repo 서비스는 start command로 로컬 프로세스를, image/database 서비스는 로컬 Docker 컨테이너를 띄운다.
-// 사설 네트워크 호스트(<service>.<env>.keel.internal)는 localhost(Docker 안에서는 host.docker.internal)로 바꾼다.
+// 사설 네트워크 호스트(<service>.<env>.aven.internal)는 localhost(Docker 안에서는 host.docker.internal)로 바꾼다.
 
 import (
 	"errors"
@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/turin-dev/aven/internal/platform"
 )
 
 type devOptions struct {
@@ -296,23 +298,11 @@ func closeDevPorts(listeners []net.Listener) {
 	}
 }
 
-// addDevHost는 host와, 같은 이름의 .keel.internal / .aven.internal 짝을 같은 대상으로 넣는다.
-func addDevHost(m map[string]devHostTarget, host string, t devHostTarget) {
-	host = strings.ToLower(host)
-	m[host] = t
-	switch {
-	case strings.HasSuffix(host, ".aven.internal"):
-		m[strings.TrimSuffix(host, ".aven.internal")+".keel.internal"] = t
-	case strings.HasSuffix(host, ".keel.internal"):
-		m[strings.TrimSuffix(host, ".keel.internal")+".aven.internal"] = t
-	}
-}
-
 func devPrivateDomain(s *devService, environment string) string {
 	if host := strings.TrimSpace(s.instance.PrivateDomain); host != "" {
 		return host
 	}
-	return s.service.Name + "." + environment + ".aven.internal"
+	return platform.PrivateHost(s.service.Name, environment)
 }
 
 // devHostTarget은 사설 호스트를 바꿀 대상이다. host:<from>은 host:<to>가 되고, 다른 포트는 그대로 둔다.
@@ -325,7 +315,7 @@ type devHostTarget struct {
 var devHostToken = regexp.MustCompile(`[A-Za-z0-9_.-]+(?::[0-9]+)?`)
 
 // rewriteDevHosts는 value 안의 호스트 이름(정확히 같은 토큰만, 대소문자 무시)을 targets로 바꾼다.
-// "postgres.dev.keel.internal:5432"처럼 포트가 붙으면 그 포트도 로컬 포트로 바꾼다.
+// "postgres.dev.aven.internal:5432"처럼 포트가 붙으면 그 포트도 로컬 포트로 바꾼다.
 func rewriteDevHosts(value string, targets map[string]devHostTarget) string {
 	if len(targets) == 0 {
 		return value
@@ -352,10 +342,9 @@ func devRewrites(services []*devService, environment string) (local, container m
 	local, container = map[string]devHostTarget{}, map[string]devHostTarget{}
 	for _, s := range services {
 		host := strings.ToLower(devPrivateDomain(s, environment))
-		localTarget := devHostTarget{host: "localhost", fromPort: s.containerPort, toPort: s.localPort}
-		addDevHost(local, host, localTarget)
+		local[host] = devHostTarget{host: "localhost", fromPort: s.containerPort, toPort: s.localPort}
 		if !s.container() {
-			addDevHost(container, host, devHostTarget{host: "host.docker.internal", fromPort: s.containerPort, toPort: s.localPort})
+			container[host] = devHostTarget{host: "host.docker.internal", fromPort: s.containerPort, toPort: s.localPort}
 		}
 	}
 	return local, container

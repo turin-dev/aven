@@ -1,7 +1,7 @@
 // Package agent는 원격 노드에서 도는 aven-agent의 요청 처리기다.
 //
 // 서버가 보낼 수 있는 작업은 agentprotocol의 Op* 목록(allowlist)뿐이고, 각 작업은 엄격하게 검사한다:
-//   - 컨테이너는 keel.managed=true 라벨이 있는 것만 조회/중지/삭제한다(keel-proxy 제외).
+//   - 컨테이너는 aven.managed=true 라벨이 있는 것만 조회/중지/삭제한다(aven-proxy 제외).
 //   - container.run 스펙은 알 수 없는 필드를 거부한다(privileged, cap_add, host network, bind mount, docker.sock 등은 스펙에 표현 자체가 불가).
 //     이름·이미지·네트워크·볼륨·라벨·재시작 정책은 정해진 형식만 받는다. 포트 publish는 받지 않는다.
 //   - 빌드는 이 노드에서 한다(source.fetch → image.build → source.cleanup). 저장소는 https/ssh만, file:// 금지.
@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/netlog"
 	"github.com/turin-dev/aven/internal/node"
@@ -69,7 +68,7 @@ type Docker interface {
 	NetworkInfo(ctx context.Context, name string) (*node.NetworkInfo, error)
 }
 
-// Proxy는 이 노드의 keel-proxy(Caddy)다.
+// Proxy는 이 노드의 aven-proxy(Caddy)다.
 type Proxy interface {
 	Apply(ctx context.Context, routes []proxy.Route) error
 	Connect(ctx context.Context, network string) error
@@ -84,7 +83,7 @@ type Handler struct {
 	RailpackFrontend string
 	Version          string
 	IPv4, IPv6       string
-	// IPv6Iface는 도메인별 IPv6 주소를 붙일 인터페이스다(KEEL_IPV6_IFACE, 비우면 공인 IPv6/기본 경로의 인터페이스).
+	// IPv6Iface는 도메인별 IPv6 주소를 붙일 인터페이스다(AVEN_IPV6_IFACE, 비우면 공인 IPv6/기본 경로의 인터페이스).
 	IPv6Iface string
 	Private   string
 	DataDir   string // 디스크 여유 공간을 잴 경로
@@ -96,7 +95,7 @@ type Handler struct {
 	// 라우트는 aven 컨테이너와 이 목록만 upstream으로 쓸 수 있다.
 	ExternalUpstreams []string
 	NodeID            string
-	// NetLog는 DNS/flow 로그 수집기다(nil이면 꺼짐, KEEL_NETWORK_LOGS=off).
+	// NetLog는 DNS/flow 로그 수집기다(nil이면 꺼짐, AVEN_NETWORK_LOGS=off).
 	NetLog *netlog.Collector
 
 	rpMu         sync.Mutex
@@ -116,20 +115,20 @@ type Handler struct {
 }
 
 var (
-	containerRe  = regexp.MustCompile(`^(?:aven|keel)-[a-z0-9][a-z0-9-]{0,120}$`)
-	networkRe    = regexp.MustCompile(`^(?:aven|keel)-(env_[a-zA-Z0-9]{4,64}|sbx-[a-z0-9-]{4,64})$`)
-	volumeRe     = regexp.MustCompile(`^(?:aven|keel)-vol-[a-zA-Z0-9]{4,64}$`)
+	containerRe  = regexp.MustCompile(`^aven-[a-z0-9][a-z0-9-]{0,120}$`)
+	networkRe    = regexp.MustCompile(`^aven-(env_[a-zA-Z0-9]{4,64}|sbx-[a-z0-9-]{4,64})$`)
+	volumeRe     = regexp.MustCompile(`^aven-vol-[a-zA-Z0-9]{4,64}$`)
 	imageRe      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@+-]{0,254}$`)
-	keelImageRe  = regexp.MustCompile(`^(?:aven|keel)/[a-z0-9-]{1,80}:[a-z0-9-]{1,80}$`)
-	keelRepoRe   = regexp.MustCompile(`^(?:aven|keel)/[a-z0-9-]{1,80}$`)
-	labelKeyRe   = regexp.MustCompile(`^(?:aven|keel)\.[a-z0-9._-]{1,40}$`)
+	avenImageRe  = regexp.MustCompile(`^aven/[a-z0-9-]{1,80}:[a-z0-9-]{1,80}$`)
+	avenRepoRe   = regexp.MustCompile(`^aven/[a-z0-9-]{1,80}$`)
+	labelKeyRe   = regexp.MustCompile(`^aven\.[a-z0-9._-]{1,40}$`)
 	labelValRe   = regexp.MustCompile(`^[a-zA-Z0-9_.:/@+=-]{0,200}$`)
 	hostLabelRe  = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
 	envKeyRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,255}$`)
 	restartRe    = regexp.MustCompile(`^(|no|always|unless-stopped|on-failure(:[0-9]{1,4})?)$`)
 	mountPathRe  = regexp.MustCompile(`^/[a-zA-Z0-9._/@+-]{0,250}$`)
 	workspaceRe  = regexp.MustCompile(`^[a-f0-9]{24}$`)
-	upstreamRe   = regexp.MustCompile(`^(?:aven|keel)-[a-z0-9][a-z0-9-]{0,120}:[0-9]{1,5}$`)
+	upstreamRe   = regexp.MustCompile(`^aven-[a-z0-9][a-z0-9-]{0,120}:[0-9]{1,5}$`)
 	cpusRe       = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,3})?$`)
 	routePathRe  = regexp.MustCompile(`^/[A-Za-z0-9/._~*%:@!$&'()+,;=-]{0,255}$`)
 	redirectToRe = regexp.MustCompile(`^(https?://)?[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9/._~%:@!$&'()+,;=?#-]*)?$`)
@@ -139,17 +138,17 @@ var (
 	checkTokenRe = regexp.MustCompile(`^[0-9a-f]{32}$`) // Route.CheckToken(Store.DomainToken: HMAC 앞 32자 hex)
 )
 
-// 샌드박스: 전용 네트워크(keel-sbx-<id>)와 fork/checkpoint 이미지(keel/sandbox:*).
+// 샌드박스: 전용 네트워크(aven-sbx-<id>)와 fork/checkpoint 이미지(aven/sandbox:*).
 var (
 	sandboxIDRe    = regexp.MustCompile(`^sbx_[a-z2-7]{13}$`)
-	sandboxImageRe = regexp.MustCompile(`^(?:aven|keel)/sandbox:[a-z0-9-]{4,80}$`)
+	sandboxImageRe = regexp.MustCompile(`^aven/sandbox:[a-z0-9-]{4,80}$`)
 )
 
 // 컨테이너 run에 허용하는 역할. tcpproxy(포트 publish)와 proxy는 받지 않는다.
 var runRoles = map[string]bool{node.RoleApp: true, node.RoleSandbox: true}
 var runOnceRoles = map[string]bool{node.RolePreDeploy: true, node.RoleCron: true}
 
-// 서버가 다룰 수 있는 컨테이너 역할(keel-proxy는 agent만 관리한다).
+// 서버가 다룰 수 있는 컨테이너 역할(aven-proxy는 agent만 관리한다).
 var actionRoles = map[string]bool{node.RoleApp: true, node.RolePreDeploy: true, node.RoleCron: true, node.RoleHelper: true, node.RoleTCPProxy: true, node.RoleSandbox: true}
 
 func decodeStrict(b []byte, v any) error {
@@ -176,7 +175,7 @@ func checkLabels(labels map[string]string) error {
 	return nil
 }
 
-// ValidateRunSpec은 서버가 보낸 컨테이너 스펙을 검사한다. roles는 허용하는 keel.role 값이다.
+// ValidateRunSpec은 서버가 보낸 컨테이너 스펙을 검사한다. roles는 허용하는 aven.role 값이다.
 func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	if !containerRe.MatchString(s.Name) {
 		return fmt.Errorf("container name %q is not allowed", s.Name)
@@ -185,7 +184,7 @@ func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 		return fmt.Errorf("image %q is not allowed", s.Image)
 	}
 	if s.Labels[node.LabelManaged] != "true" {
-		return errors.New("container must be labeled keel.managed=true")
+		return errors.New("container must be labeled aven.managed=true")
 	}
 	if !roles[s.Labels[node.LabelRole]] {
 		return fmt.Errorf("container role %q is not allowed", s.Labels[node.LabelRole])
@@ -245,9 +244,6 @@ func (h *Handler) managed(ctx context.Context, name string) (exists bool, err er
 	if !containerRe.MatchString(name) {
 		return false, fmt.Errorf("container name %q is not allowed", name)
 	}
-	if strings.HasPrefix(name, "keel-") {
-		compat.NoteLegacyResource("container-prefix", "container prefix keel-", "container prefix aven-")
-	}
 	st, err := h.Docker.InspectMany(ctx, []string{name})
 	if err != nil {
 		return false, err
@@ -257,7 +253,7 @@ func (h *Handler) managed(ctx context.Context, name string) (exists bool, err er
 		return false, nil
 	}
 	if c.Labels[node.LabelManaged] != "true" || !actionRoles[c.Labels[node.LabelRole]] {
-		return true, fmt.Errorf("container %s is not a keel-managed workload", name)
+		return true, fmt.Errorf("container %s is not an Aven-managed workload", name)
 	}
 	return true, nil
 }
@@ -360,8 +356,8 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := decodeStrict(payload, &r); err != nil {
 			return nil, err
 		}
-		if !keelRepoRe.MatchString(r.Repo) {
-			return nil, errors.New("only keel/ image repositories can be listed")
+		if !avenRepoRe.MatchString(r.Repo) {
+			return nil, errors.New("only aven/ image repositories can be listed")
 		}
 		return h.Docker.ImagesByRepo(ctx, r.Repo), nil
 
@@ -370,8 +366,8 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := decodeStrict(payload, &r); err != nil {
 			return nil, err
 		}
-		if !keelImageRe.MatchString(r.Image) {
-			return nil, errors.New("only keel-built images can be removed")
+		if !avenImageRe.MatchString(r.Image) {
+			return nil, errors.New("only aven-built images can be removed")
 		}
 		h.Docker.RemoveImage(ctx, r.Image)
 		return nil, nil
@@ -387,19 +383,16 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := checkLabels(r.Labels); err != nil {
 			return nil, err
 		}
-		slug := strings.ReplaceAll(r.Labels[node.LabelSandbox], "_", "-")
-		if id := r.Labels[node.LabelSandbox]; id != "" || strings.HasPrefix(r.Name, "aven-sbx-") || strings.HasPrefix(r.Name, "keel-sbx-") {
-			if strings.HasPrefix(r.Name, "keel-sbx-") {
-				compat.NoteLegacyResource("sandbox-prefix", "sandbox network prefix keel-sbx-", "sandbox network prefix aven-sbx-")
-			}
-			if !sandboxIDRe.MatchString(id) || (r.Name != "aven-sbx-"+slug && r.Name != "keel-sbx-"+slug) || r.Labels[node.LabelProject] == "" || r.Labels[node.LabelEnv] == "" {
+		if id := r.Labels[node.LabelSandbox]; id != "" || strings.HasPrefix(r.Name, "aven-sbx-") {
+			slug := strings.ReplaceAll(id, "_", "-")
+			if !sandboxIDRe.MatchString(id) || r.Name != "aven-sbx-"+slug || r.Labels[node.LabelProject] == "" || r.Labels[node.LabelEnv] == "" {
 				return nil, errors.New("invalid sandbox network labels")
 			}
 		}
 		if err := h.Docker.EnsureNamedNetwork(ctx, r.Name, r.Labels); err != nil {
 			return nil, err
 		}
-		// 샌드박스 전용 네트워크에는 keel-proxy를 붙이지 않는다(밖에서 들어오는 경로 없음).
+		// 샌드박스 전용 네트워크에는 aven-proxy를 붙이지 않는다(밖에서 들어오는 경로 없음).
 		if r.Labels[node.LabelSandbox] != "" {
 			return nil, nil
 		}
@@ -413,7 +406,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if !networkRe.MatchString(r.Name) {
 			return nil, fmt.Errorf("network %q is not allowed", r.Name)
 		}
-		return nil, h.Docker.RemoveNetwork(ctx, r.Name, proxy.ContainerName, proxy.LegacyContainerName)
+		return nil, h.Docker.RemoveNetwork(ctx, r.Name, proxy.ContainerName)
 
 	case agentprotocol.OpVolumeEnsure, agentprotocol.OpVolumeRemove:
 		var r agentprotocol.VolumeRequest
@@ -685,7 +678,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 			if ev.Labels[node.LabelManaged] != "true" || !containerRe.MatchString(ev.Name) {
 				return
 			}
-			stream(agentprotocol.EventChunk{Action: ev.Action, Name: ev.Name, Labels: keelLabels(ev.Labels), Exit: ev.Exit})
+			stream(agentprotocol.EventChunk{Action: ev.Action, Name: ev.Name, Labels: avenLabels(ev.Labels), Exit: ev.Exit})
 		})
 		if err == nil {
 			err = errors.New("docker events ended")
@@ -705,7 +698,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 			return nil, err
 		}
 		w := &chunkWriter{ctx: ctx, stream: stream}
-		if err := h.Docker.ExportVolume(ctx, r.Name, "keel-export-"+id[:12], w); err != nil {
+		if err := h.Docker.ExportVolume(ctx, r.Name, "aven-export-"+id[:12], w); err != nil {
 			return nil, err
 		}
 		return agentprotocol.VolumeExportResult{Bytes: w.n}, nil
@@ -822,7 +815,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		}
 		if h.NetLog == nil {
 			// 수집기가 꺼진 노드: 상태만 알리고 연결을 열어 둔다(서버가 5초마다 다시 시도하지 않게).
-			stream(netlog.Event{Kind: "status", Status: &netlog.Status{Node: h.NodeID, Error: "network logs are disabled on this node (KEEL_NETWORK_LOGS=off)"}})
+			stream(netlog.Event{Kind: "status", Status: &netlog.Status{Node: h.NodeID, Error: "network logs are disabled on this node (AVEN_NETWORK_LOGS=off)"}})
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
@@ -844,7 +837,7 @@ func checkNames(names []string) ([]string, error) {
 	return names, nil
 }
 
-// ValidateRoutes는 keel-proxy 라우트를 검사한다. upstream은 aven 컨테이너 이름:포트만 허용한다.
+// ValidateRoutes는 aven-proxy 라우트를 검사한다. upstream은 aven 컨테이너 이름:포트만 허용한다.
 func ValidateRoutes(routes []proxy.Route) error { return ValidateRoutesWith(routes, nil) }
 
 // ValidateRoutesWith는 ValidateRoutes에 노드가 허용한 외부 upstream(external)을 더한다.
@@ -960,11 +953,11 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 	if err != nil {
 		return nil, err
 	}
-	if !keelImageRe.MatchString(r.Image) {
-		return nil, errors.New("build image tag must be keel/<service>:<deployment>")
+	if !avenImageRe.MatchString(r.Image) {
+		return nil, errors.New("build image tag must be aven/<service>:<deployment>")
 	}
 	if r.Labels[node.LabelManaged] != "true" {
-		return nil, errors.New("build must be labeled keel.managed=true")
+		return nil, errors.New("build must be labeled aven.managed=true")
 	}
 	if err := checkLabels(r.Labels); err != nil {
 		return nil, err

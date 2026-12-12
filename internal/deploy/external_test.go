@@ -19,7 +19,7 @@ func TestSyncProxyExternalUpstreams(t *testing.T) {
 	in.Domains = []store.Domain{
 		{Host: "dash.example.com", Kind: "custom", Upstream: "grafana-1:3000"},
 		{Host: "mailu-api.example.com", Kind: "custom", Upstream: "mailu-front-1:80", UpstreamPaths: []string{"/api/v1"}},
-		{Host: "evil.example.com", Kind: "custom", Upstream: "keel-proxy-admin:2019"}, // 허용 목록 밖
+		{Host: "evil.example.com", Kind: "custom", Upstream: "aven-proxy-admin:2019"}, // 허용 목록 밖
 	}
 	if err := f.st.UpdateInstanceConfig(ctx, in); err != nil {
 		t.Fatal(err)
@@ -45,8 +45,8 @@ func TestSyncProxySelfRoute(t *testing.T) {
 	f := newScaleFixture(t)
 	var got []proxy.Route
 	f.m.localProxy = func(_ context.Context, rs []proxy.Route) error { got = rs; return nil }
-	f.m.Cfg.SelfHost, f.m.Cfg.SelfUpstream = "aven.example.com", "unix//run/keel/keel-server.sock"
-	f.m.Cfg.SelfHeaders = map[string]string{"X-Keel-Gateway": "s3cret"}
+	f.m.Cfg.SelfHost, f.m.Cfg.SelfUpstream = "aven.example.com", "unix//run/aven/aven-server.sock"
+	f.m.Cfg.SelfHeaders = map[string]string{"X-Aven-Gateway": "s3cret"}
 	f.m.SyncProxy(ctx)
 	var self *proxy.Route
 	for i := range got {
@@ -54,7 +54,7 @@ func TestSyncProxySelfRoute(t *testing.T) {
 			self = &got[i]
 		}
 	}
-	if self == nil || self.Upstreams[0] != "unix//run/keel/keel-server.sock" || self.SetHeaders["X-Keel-Gateway"] != "s3cret" {
+	if self == nil || self.Upstreams[0] != "unix//run/aven/aven-server.sock" || self.SetHeaders["X-Aven-Gateway"] != "s3cret" {
 		t.Fatalf("self route: %+v", self)
 	}
 	// 서비스 도메인이 같은 호스트를 쓰면 aven 자신은 라우팅하지 않는다(서비스를 덮어쓰지 않는다).

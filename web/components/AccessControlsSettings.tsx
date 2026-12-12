@@ -10,7 +10,7 @@ import { api, type AccessGroup, type AccessGroupInput, type Environment, type ID
 import { qk, useCaps, useMe } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
-import { Avatar, Button, Card, CenterSpinner, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, Select, Toggle, cx, useConfirm } from "./ui";
+import { Avatar, Button, Card, CenterSpinner, Dialog, EmptyState, ErrorBox, Field, Hint, IconButton, Input, Menu, MenuItem, Select, Toggle, ToggleRow, cx, useConfirm } from "./ui";
 
 const ROLE_LABEL: Record<ProjectRole, string> = { admin: "Admin", member: "Member", viewer: "Viewer" };
 const roleBadge = "rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600";
@@ -326,21 +326,15 @@ export function AccessGroupsSettings({ wsid }: { wsid: ID }) {
       <GroupDialog wsid={wsid} group={editing} onClose={() => setEditing(null)} />
       <Card
         title={t("접근 그룹 적용")}
-        description={t("그룹은 사람 집합과 프로젝트 집합에 프로젝트 역할 하나를 줍니다. 꺼져 있는 동안에도 그룹을 만들고 고칠 수 있으며, 켜야 접근에 반영됩니다.")}
-        action={
-          controls.data && (
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-gray-600">{enabled ? t("켜짐") : t("꺼짐")}</span>
-              <Toggle checked={enabled} onChange={toggleEnforcement} disabled={busy} label={t("접근 그룹 적용")} />
-            </div>
-          )
-        }
+        description={t("그룹이 준 프로젝트 역할을 실제 접근 권한에 반영합니다.")}
+        toggle={controls.data ? { checked: enabled, onChange: toggleEnforcement, disabled: busy, label: t("접근 그룹 적용") } : undefined}
       >
+        {controls.data && !enabled && <Hint className="!mt-0">{t("꺼져 있어도 그룹은 만들고 고칠 수 있습니다.")}</Hint>}
         <ErrorBox error={controls.error ?? error} />
       </Card>
       <Card
         title={t("그룹")}
-        description={t("작업 공간 Admin은 그룹과 관계없이 모든 프로젝트에 접근합니다. 사람과 프로젝트는 여러 그룹에 속할 수 있고, 같은 프로젝트에 여러 경로로 접근하면 가장 높은 역할이 적용됩니다.")}
+        description={t("사람과 프로젝트를 묶어 프로젝트 역할 하나를 줍니다. 여러 경로로 접근하면 가장 높은 역할이 적용됩니다.")}
         action={
           <Button variant="primary" size="sm" onClick={() => setEditing("new")}>
             <Plus className="size-3.5" /> {t("새 그룹")}
@@ -423,17 +417,29 @@ export function AccessGroupsSettings({ wsid }: { wsid: ID }) {
 
 /* ── Workspace → 가드레일 ────────────────────────────────────────────── */
 
-function PolicyRow({ title, scope, children, checked, onChange, disabled }: { title: string; scope: string; children: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+/** One guardrail: an on/off setting with its scope as a badge. `children` are notes that apply in the current state. */
+function PolicyRow({
+  title,
+  scope,
+  description,
+  children,
+  checked,
+  onChange,
+  disabled,
+}: {
+  title: string;
+  scope: string;
+  description: ReactNode;
+  children?: ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
-    <li className="flex items-start gap-4 px-4 py-4">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">{title}</span>
-          <span className={roleBadge}>{scope}</span>
-        </div>
-        <p className="mt-1 text-sm text-gray-600">{children}</p>
-      </div>
-      <Toggle checked={checked} onChange={onChange} disabled={disabled} label={title} />
+    <li className="px-4 py-4">
+      <ToggleRow label={title} badge={<span className={roleBadge}>{scope}</span>} description={description} checked={checked} onChange={onChange} disabled={disabled}>
+        {children}
+      </ToggleRow>
     </li>
   );
 }
@@ -468,30 +474,44 @@ export function GuardrailsSettings() {
           <PolicyRow
             title={t("생성 도메인 제한")}
             scope={t("Admin 외")}
+            description={t("서버 관리자가 아니면 서비스 도메인(AVEN_BASE_DOMAIN 아래)을 만들 수 없습니다.")}
             checked={d.restrict_generated_domains}
             disabled={busy}
             onChange={(v) => void update({ restrict_generated_domains: v })}
           >
-            {t("서버 관리자가 아니면 서비스 도메인(AVEN_BASE_DOMAIN 아래)을 만들 수 없습니다. 켜져 있는 동안 템플릿 서비스와 새 환경에는 누구에게도 도메인이 자동 생성되지 않습니다. 사용자 지정 도메인과 비공개 네트워크는 그대로입니다.")}
+            {d.restrict_generated_domains && <Hint className="!mt-0">{t("템플릿 서비스와 새 환경에도 도메인이 자동으로 생기지 않습니다. 사용자 지정 도메인과 비공개 네트워크는 그대로입니다.")}</Hint>}
           </PolicyRow>
-          <PolicyRow title={t("TCP 프록시 제한")} scope={t("Admin 외")} checked={d.restrict_tcp_proxy} disabled={busy} onChange={(v) => void update({ restrict_tcp_proxy: v })}>
-            {t("서버 관리자가 아니면 공개 TCP 프록시를 만들 수 없습니다. 켜져 있는 동안 데이터베이스와 새 환경에 TCP 프록시가 자동으로 생기지 않습니다.")}
+          <PolicyRow
+            title={t("TCP 프록시 제한")}
+            scope={t("Admin 외")}
+            description={t("서버 관리자가 아니면 공개 TCP 프록시를 만들 수 없습니다.")}
+            checked={d.restrict_tcp_proxy}
+            disabled={busy}
+            onChange={(v) => void update({ restrict_tcp_proxy: v })}
+          >
+            {d.restrict_tcp_proxy && <Hint className="!mt-0">{t("데이터베이스와 새 환경에도 TCP 프록시가 자동으로 생기지 않습니다.")}</Hint>}
           </PolicyRow>
           <PolicyRow
             title={t("승인된 출처에서만 배포")}
             scope={t("Admin 포함 모두")}
+            description={t("승인된 GitHub 조직의 저장소만 배포합니다.")}
             checked={d.restrict_deployment_sources}
             disabled={busy || (!d.restrict_deployment_sources && orgs.length === 0)}
             onChange={(v) => void update({ restrict_deployment_sources: v })}
           >
-            {t("승인된 GitHub 조직의 저장소만 배포합니다. 다른 저장소(개인 저장소 포함), Docker 이미지, Function, Compose 이미지, 사용자 템플릿, CLI 업로드(aven up)는 막고 내장 데이터베이스(공식 이미지)는 허용합니다. 새 배포·새 서비스·소스 변경에 적용되며 기존 배포는 그대로입니다.")}
-            {!d.restrict_deployment_sources && orgs.length === 0 && ` ${t("먼저 아래에서 조직을 하나 이상 추가하세요.")}`}
+            {d.restrict_deployment_sources ? (
+              <Hint className="!mt-0">
+                {t("다른 저장소(개인 저장소 포함), Docker 이미지, Function, Compose 이미지, 사용자 템플릿, CLI 업로드(aven up)는 막고 내장 데이터베이스(공식 이미지)는 허용합니다. 새 배포·새 서비스·소스 변경에 적용되며 기존 배포는 그대로입니다.")}
+              </Hint>
+            ) : (
+              orgs.length === 0 && <Hint className="!mt-0">{t("먼저 아래에서 조직을 하나 이상 추가하세요.")}</Hint>
+            )}
           </PolicyRow>
         </ul>
       </Card>
       <Card
         title={t("승인된 출처")}
-        description={t("저장소 URL의 소유자(github.com/<조직>/…)를 대소문자 구분 없이 비교합니다. 정책이 켜져 있는 동안 마지막 조직은 지울 수 없습니다.")}
+        description={t("배포를 허용할 GitHub 조직입니다. 저장소 URL의 소유자(github.com/<조직>/…)와 대소문자 구분 없이 비교합니다.")}
       >
         <form
           className="flex gap-2"

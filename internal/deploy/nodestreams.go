@@ -15,7 +15,7 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// 원격 노드가 연결돼 있는 동안 agent가 이 노드의 keel-proxy access log와 docker 이벤트를 서버로 흘려보낸다.
+// 원격 노드가 연결돼 있는 동안 agent가 이 노드의 aven-proxy access log와 docker 이벤트를 서버로 흘려보낸다.
 // 서버는 로컬 노드와 같은 허브/핸들러(HTTPLogHub, onContainerEvent)에 넣는다. 그래서 HTTP 로그 조회와
 // sleeping 유휴 판정, crash 감지가 노드와 상관없이 같은 방식으로 동작한다.
 

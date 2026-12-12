@@ -2,7 +2,7 @@
 //
 // aven-server 컨테이너("aven-server")는 호스트 네트워크·PID 네임스페이스와 docker.sock을 쓰는 특권 컨테이너다.
 // 이 스펙은 코드에 고정되어 있고 사용자 서비스의 RunSpec으로는 표현할 수 없다(agent도 거부한다).
-// self 서비스(KEEL_SELF_SERVICE)의 배포는 이미지를 만든 뒤 컨테이너를 띄우는 대신 upgrader 컨테이너
+// self 서비스(AVEN_SELF_SERVICE)의 배포는 이미지를 만든 뒤 컨테이너를 띄우는 대신 upgrader 컨테이너
 // ("aven-selfupgrade", 새 이미지)에 넘긴다. upgrader는 이전 aven-server를 멈추고 새 이미지로 다시 띄운 뒤
 // 헬스체크가 통과하지 않으면 이전 컨테이너로 되돌린다. SQLite를 두 프로세스가 동시에 열지 않도록 항상 멈춘 뒤에 띄운다.
 package selfhost
@@ -15,7 +15,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"net"
 	"net/http"
 	"os"
@@ -30,14 +30,11 @@ const (
 	PrevName      = "aven-server-prev" // 교체 중 멈춰 둔 이전 aven-server(실패하면 되살린다)
 	UpgraderName  = "aven-selfupgrade" // 교체를 맡는 일회성 컨테이너(새 이미지)
 
-	EnvActive       = "AVEN_SELFHOST"   // 컨테이너 안에서 "1"
-	LegacyEnvActive = "KEEL_SELFHOST"   // 예전 설치가 넣는 이름
-	EnvImage        = "AVEN_SELF_IMAGE" // 컨테이너가 도는 이미지
-	LegacyEnvImage  = "KEEL_SELF_IMAGE"
-	LabelSelf       = "aven.self"
-	LegacyLabelSelf = "keel.self"
+	EnvActive = "AVEN_SELFHOST"   // 컨테이너 안에서 "1"
+	EnvImage  = "AVEN_SELF_IMAGE" // 컨테이너가 도는 이미지
+	LabelSelf = "aven.self"
 
-	DefaultEnvFile = "/etc/aven/aven.env"
+	DefaultEnvFile = platform.EnvFile
 	DefaultUnit    = "aven-server" // bootstrap이 대신하는 systemd 유닛
 	// BinDir은 이미지 안에서 aven-server, railpack, agent·CLI 다운로드가 있는 곳이다(Dockerfile).
 	BinDir     = "/usr/local/bin"
@@ -46,29 +43,29 @@ const (
 )
 
 // Active는 aven-server가 self 컨테이너 안에서 도는지 알려준다.
-func Active() bool { return compat.Env("SELFHOST") == "1" }
+func Active() bool { return os.Getenv(EnvActive) == "1" }
 
 // Image는 지금 도는 self 컨테이너의 이미지다(컨테이너가 아니면 "").
 func Image() string {
 	if !Active() {
 		return ""
 	}
-	return compat.Env("SELF_IMAGE")
+	return os.Getenv(EnvImage)
 }
 
 // Paths는 aven-server 컨테이너에 같은 경로로 마운트하는 호스트 경로다.
 type Paths struct {
-	DataDir    string // KEEL_DATA(SQLite, 키, 로그, 빌드 작업 디렉터리)
+	DataDir    string // AVEN_DATA(SQLite, 키, 로그, 빌드 작업 디렉터리)
 	EnvFile    string // aven.env(docker --env-file로 읽는다: 따옴표를 벗기지 않으니 값에 따옴표를 쓰지 않는다)
-	DockerRoot string // docker info의 DockerRootDir(keel-proxy와 공유하는 볼륨 안 unix socket을 만든다)
+	DockerRoot string // docker info의 DockerRootDir(aven-proxy와 공유하는 볼륨 안 unix socket을 만든다)
 }
 
 func (p Paths) withDefaults() Paths {
 	if p.DataDir == "" {
-		p.DataDir = compat.DefaultDataDir()
+		p.DataDir = platform.DefaultDataDir()
 	}
 	if p.EnvFile == "" {
-		p.EnvFile = compat.DefaultEnvFile()
+		p.EnvFile = platform.DefaultEnvFile()
 	}
 	if p.DockerRoot == "" {
 		p.DockerRoot = "/var/lib/docker"
@@ -88,21 +85,21 @@ func RunArgs(image string, p Paths) []string {
 		// 네트워크 로그(raw socket), 컨테이너 포트 감지(/proc/<pid>/net), 호스트 지표.
 		"--network", "host", "--pid", "host", "--uts", "host", "--privileged",
 		"--env-file", p.EnvFile,
-		"-e", EnvActive + "=1", "-e", LegacyEnvActive + "=1",
-		"-e", EnvImage + "=" + image, "-e", LegacyEnvImage + "=" + image,
-		"-e", "AVEN_DATA=" + p.DataDir, "-e", "KEEL_DATA=" + p.DataDir,
+		"-e", EnvActive + "=1",
+		"-e", EnvImage + "=" + image,
+		"-e", "AVEN_DATA=" + p.DataDir,
 		// env 파일의 호스트 경로 대신 이미지에 든 railpack과 다운로드 바이너리를 쓴다.
-		"-e", "AVEN_RAILPACK_BIN=" + BinDir + "/railpack", "-e", "KEEL_RAILPACK_BIN=" + BinDir + "/railpack",
-		"-e", "AVEN_AGENT_BIN_DIR=" + BinDir, "-e", "KEEL_AGENT_BIN_DIR=" + BinDir,
+		"-e", "AVEN_RAILPACK_BIN=" + BinDir + "/railpack",
+		"-e", "AVEN_AGENT_BIN_DIR=" + BinDir,
 		"-v", DockerSock + ":" + DockerSock,
 		"-v", p.DataDir + ":" + p.DataDir,
 		// 읽기·쓰기: 대시보드의 서버 설정이 env 파일을 고친다(internal/selfhost/envfile.go).
 		"-v", envDir + ":" + envDir,
 		"-v", volumes + ":" + volumes,
-		"-v", "/root/.docker:/root/.docker", // buildx builder(keel-railpack)와 docker 설정
-		// 빌드 이미지의 keel.managed=true 라벨을 덮어쓴다: reconcile·이벤트 감시가 이 컨테이너를 앱으로 보지 않게.
-		"--label", "aven.managed=false", "--label", "keel.managed=false",
-		"--label", LabelSelf + "=server", "--label", LegacyLabelSelf + "=server",
+		"-v", "/root/.docker:/root/.docker", // buildx builder(aven-railpack)와 docker 설정
+		// 빌드 이미지의 aven.managed=true 라벨을 덮어쓴다: reconcile·이벤트 감시가 이 컨테이너를 앱으로 보지 않게.
+		"--label", "aven.managed=false",
+		"--label", LabelSelf + "=server",
 		"--stop-timeout", "30",
 		"--log-opt", "max-size=50m", "--log-opt", "max-file=5",
 		"--health-cmd", "aven-server selfhost health",
@@ -126,8 +123,8 @@ func UpgraderArgs(o UpgradeOpts) []string {
 	envDir := filepath.Dir(p.EnvFile)
 	return []string{"run", "-d", "--name", UpgraderName,
 		"--network", "host",
-		"--label", "aven.managed=false", "--label", "keel.managed=false",
-		"--label", LabelSelf + "=upgrader", "--label", LegacyLabelSelf + "=upgrader",
+		"--label", "aven.managed=false",
+		"--label", LabelSelf + "=upgrader",
 		"-v", DockerSock + ":" + DockerSock,
 		"-v", p.DataDir + ":" + p.DataDir,
 		"-v", envDir + ":" + envDir + ":ro",
@@ -435,9 +432,9 @@ func unitFromCgroup(s string) string {
 
 // ---------------- health ----------------
 
-// Health는 KEEL_LISTEN의 /healthz를 확인한다(컨테이너 HEALTHCHECK).
+// Health는 AVEN_LISTEN의 /healthz를 확인한다(컨테이너 HEALTHCHECK).
 func Health(ctx context.Context) error {
-	listen := compat.Env("LISTEN")
+	listen := platform.Env("LISTEN")
 	if listen == "" {
 		listen = "[::1]:7070"
 	}
@@ -450,7 +447,7 @@ func Health(ctx context.Context) error {
 	}
 	scheme := "http"
 	client := &http.Client{Timeout: 4 * time.Second}
-	if compat.Env("TLS_CERT") != "" {
+	if platform.Env("TLS_CERT") != "" {
 		scheme = "https"
 		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} // 자기 자신(로컬 주소)만 확인한다
 	}
@@ -485,8 +482,8 @@ func Main(args []string) int {
 	image := fs.String("image", "", "aven-server image")
 	dep := fs.String("deployment", "", "self service deployment id")
 	prev := fs.String("previous", "", "previous current deployment id")
-	data := fs.String("data", envOr("DATA", compat.DefaultDataDir()), "AVEN_DATA")
-	envFile := fs.String("env-file", compat.DefaultEnvFile(), "env file passed to the container")
+	data := fs.String("data", envOr("DATA", platform.DefaultDataDir()), "AVEN_DATA")
+	envFile := fs.String("env-file", platform.DefaultEnvFile(), "env file passed to the container")
 	dockerRoot := fs.String("docker-root", "", "docker data root (default: docker info)")
 	unit := fs.String("systemd-unit", DefaultUnit, "bootstrap: systemd unit to replace (empty: none)")
 	timeout := fs.Duration("timeout", 4*time.Minute, "health wait")
@@ -537,7 +534,7 @@ func Main(args []string) int {
 }
 
 func envOr(suffix, def string) string {
-	if v := compat.Env(suffix); v != "" {
+	if v := platform.Env(suffix); v != "" {
 		return v
 	}
 	return def

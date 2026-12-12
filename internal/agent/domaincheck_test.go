@@ -13,7 +13,7 @@ import (
 
 func TestValidateRoutesCheckToken(t *testing.T) {
 	r := func(tok string) []proxy.Route {
-		return []proxy.Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-web-abcdefgh-1:80"}, CheckToken: tok, Unverified: true}}
+		return []proxy.Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-web-abcdefgh-1:80"}, CheckToken: tok, Unverified: true}}
 	}
 	for _, ok := range []string{"", "0123456789abcdef0123456789abcdef"} {
 		if err := ValidateRoutes(r(ok)); err != nil {
@@ -48,7 +48,7 @@ func TestAgentTLSAskHoldsUnverifiedRoutes(t *testing.T) {
 		h.WakeHandler().ServeHTTP(w, r)
 		return w.Code
 	}
-	up := []string{"keel-web-abcdefgh-1:80"}
+	up := []string{"aven-web-abcdefgh-1:80"}
 	routes := []proxy.Route{
 		{Hosts: []string{"legacy.example.com"}, Upstreams: up},
 		{Hosts: []string{"new.example.com"}, Upstreams: up, Unverified: true},

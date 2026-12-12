@@ -18,10 +18,9 @@ import (
 // ---- 사용자, 초대, 세션, 2FA, API 토큰, 프로젝트 멤버, 감사 기록 ----
 
 const (
-	inviteTTL            = 7 * 24 * time.Hour
-	apiTokenPrefix       = "aven_"
-	legacyAPITokenPrefix = "keel_"
-	maxTokens            = 100
+	inviteTTL      = 7 * 24 * time.Hour
+	apiTokenPrefix = "aven_"
+	maxTokens      = 100
 )
 
 // audit은 작업 공간 수준 기록을 남긴다(실패해도 요청을 막지 않는다).
@@ -168,7 +167,7 @@ func (s *Server) patchMe(w http.ResponseWriter, r *http.Request) {
 	pwChanged := false
 	if body.NewPassword != nil {
 		if u.Builtin {
-			writeErr(w, 400, "기본 admin 계정의 비밀번호는 KEEL_ADMIN_PASSWORD 환경변수로 바꿉니다")
+			writeErr(w, 400, "기본 admin 계정의 비밀번호는 AVEN_ADMIN_PASSWORD 환경변수로 바꿉니다")
 			return
 		}
 		acct := "pw:" + u.ID
@@ -500,8 +499,8 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, mfaUserView{u, n})
 }
 
-// canManageUser: 서버 owner 계정(users.role=owner, 기본 계정, KEEL_SUPERADMINS)은 owner만 바꿀 수 있다.
-// KEEL_SUPERADMINS 계정은 DB 역할이 member여도 owner이므로 역할이 아니라 instanceOwner로 판단한다
+// canManageUser: 서버 owner 계정(users.role=owner, 기본 계정, AVEN_SUPERADMINS)은 owner만 바꿀 수 있다.
+// AVEN_SUPERADMINS 계정은 DB 역할이 member여도 owner이므로 역할이 아니라 instanceOwner로 판단한다
 // (그렇지 않으면 서버 관리자가 비밀번호나 2단계 인증을 초기화해 owner 계정을 가져갈 수 있다).
 func (s *Server) canManageUser(actor *principal, target *store.User) bool {
 	if s.instanceLevel(actor) >= lvOwner {
@@ -572,7 +571,7 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Password != nil {
 		if u.Builtin {
-			writeErr(w, 400, "기본 admin 계정의 비밀번호는 KEEL_ADMIN_PASSWORD 환경변수로 바꿉니다")
+			writeErr(w, 400, "기본 admin 계정의 비밀번호는 AVEN_ADMIN_PASSWORD 환경변수로 바꿉니다")
 			return
 		}
 		if err := checkPasswordPolicy(*body.Password); err != nil {
@@ -660,7 +659,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 
 // ---- invites ----
 
-// publicBase는 사용자에게 보여 줄 링크의 앞부분이다(KEEL_PUBLIC_URL, 없으면 요청 Host).
+// publicBase는 사용자에게 보여 줄 링크의 앞부분이다(AVEN_PUBLIC_URL, 없으면 요청 Host).
 func (s *Server) publicBase(r *http.Request) string {
 	if s.PublicURL != "" {
 		return strings.TrimRight(s.PublicURL, "/")
@@ -690,7 +689,7 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "올바른 이메일이 필요합니다")
 		return
 	}
-	// KEEL_SUPERADMINS의 이메일로 가입한 계정은 서버 owner가 된다. 초대 링크는 만든 사람에게 보이므로
+	// AVEN_SUPERADMINS의 이메일로 가입한 계정은 서버 owner가 된다. 초대 링크는 만든 사람에게 보이므로
 	// owner가 아닌 사람이 그 이메일로 초대를 만들면 스스로 가입해 서버 owner가 될 수 있다.
 	if s.SuperAdmins[email] && s.instanceLevel(actor) < lvOwner {
 		writeErr(w, 403, "이 이메일은 서버 owner 계정입니다. 서버 owner만 초대할 수 있습니다")
@@ -794,7 +793,7 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	link := s.publicBase(r) + "/invite/#token=" + tok
 	out := map[string]any{"invite": in, "token": tok, "url": link}
 	if body.SendEmail {
-		// 메일 링크는 요청 Host가 아니라 KEEL_PUBLIC_URL이 있으면 그것을 쓴다(publicBase).
+		// 메일 링크는 요청 Host가 아니라 AVEN_PUBLIC_URL이 있으면 그것을 쓴다(publicBase).
 		out["email_sent"] = false
 		if m := s.mailer(); m == nil {
 			out["email_error"] = "SMTP가 설정되지 않았습니다"

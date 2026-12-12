@@ -69,6 +69,7 @@ import type { Dashboard, Widget } from "../layouts";
 import type { BackupDestination, BackupDestinationInput } from "../api";
 import type { PostgresCheck, PostgresPooling, PostgresPoolingInput, PostgresUpgrade } from "../postgres";
 import type { EdgeCDN, EdgePatch, EdgeRuleset, EdgeSettings, EdgeWAF } from "../edge";
+import { reservedRuleHeader } from "@/components/panel/networking/validate";
 
 /* ── helpers ─────────────────────────────────────────────────────────── */
 
@@ -521,7 +522,7 @@ const RUNTIME: Record<string, string[]> = {
     "LOG:  checkpoint complete: wrote 42 buffers (0.3%); 0 WAL file(s) added",
     "LOG:  connection received: host=10.0.3.4 port=51234",
     "LOG:  connection authorized: user=postgres database=aven",
-    "LOG:  automatic vacuum of table \"keel.public.sessions\": index scans: 1",
+    "LOG:  automatic vacuum of table \"aven.public.sessions\": index scans: 1",
     "ERROR:  duplicate key value violates unique constraint \"users_email_key\"",
   ],
   redis: [
@@ -2858,7 +2859,7 @@ route("GET", "/services/{sid}/instances/{eid}/networking", ([sid, eid]) => {
   const env = getEnv(eid);
   const n = NODES.find((x) => x.id === inst.node_id);
   const dns = inst.private_dns_name || svc.name;
-  const aliases = [...new Set([svc.name, `${svc.name}.${env.name}.aven.internal`, `${svc.name}.${env.name}.keel.internal`, dns, `${dns}.${env.name}.aven.internal`, `${dns}.${env.name}.keel.internal`])];
+  const aliases = [...new Set([svc.name, `${svc.name}.${env.name}.aven.internal`, dns, `${dns}.${env.name}.aven.internal`])];
   const idx = S.instances.filter((i) => i.environment_id === eid).findIndex((i) => i.id === inst.id) + 2;
   return {
     detected_ports: detectedPorts(inst),
@@ -2874,7 +2875,7 @@ route("GET", "/services/{sid}/instances/{eid}/networking", ([sid, eid]) => {
       fqdn: `${dns}.${env.name}.aven.internal`,
       aliases,
       ipv4: Array.from({ length: Math.max(1, inst.replicas) }, (_, k) => `172.20.${(eid.length * 7) % 200}.${idx + k * 16}`),
-      ipv6: Array.from({ length: Math.max(1, inst.replicas) }, (_, k) => `fd4b:6565:6c00:${(eid.length * 13).toString(16)}::${(idx + k * 16).toString(16)}`),
+      ipv6: Array.from({ length: Math.max(1, inst.replicas) }, (_, k) => `fd8b:ca60:ccbd:${(eid.length * 13).toString(16)}::${(idx + k * 16).toString(16)}`),
       mesh_ports: inst.private_ports?.length ? inst.private_ports : [effectivePort(inst)],
     },
     outbound: {
@@ -4724,6 +4725,8 @@ route("PUT", "/services/{sid}/instances/{eid}/edge/rules", ([sid, eid], r) => {
   const b = (r.body ?? {}) as EdgeRuleset;
   if (b.version !== 1 || !Array.isArray(b.rules)) throw new HttpError(400, "ruleset must be {version: 1, rules: [...]}");
   if (b.rules.length > 100) throw new HttpError(400, "at most 100 rules");
+  const header = reservedRuleHeader(b.rules);
+  if (header) throw new HttpError(400, `${header} cannot be set by a rule`);
   e.rules = { version: 1, rules: b.rules.map((x) => ({ ...x, id: x.id ?? rid("r") })) };
   edgeEmit(sid, eid, `엣지 규칙 ${e.rules.rules.length}개 저장`);
   return edgeView(sid, eid);

@@ -70,12 +70,12 @@ func (p *fakeProxy) FollowAccessLogs(ctx context.Context, _ func(proxy.AccessLog
 
 func validSpec() node.RunSpec {
 	return node.RunSpec{
-		Name: "keel-web-abcdefgh-1", Image: "traefik/whoami:v1.10", Network: "keel-env_abcdefghijklm",
-		Aliases: []string{"web", "web.production.keel.internal"}, Restart: "on-failure:5",
+		Name: "aven-web-abcdefgh-1", Image: "traefik/whoami:v1.10", Network: "aven-env_abcdefghijklm",
+		Aliases: []string{"web", "web.production.aven.internal"}, Restart: "on-failure:5",
 		Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp, node.LabelInstance: "ins_abc",
 			node.LabelDeploy: "dep_abc", node.LabelReplica: "1"},
 		Env:    map[string]string{"PORT": "80"},
-		Mounts: []node.Mount{{Volume: "keel-vol-abcdefgh", Path: "/data"}},
+		Mounts: []node.Mount{{Volume: "aven-vol-abcdefgh", Path: "/data"}},
 	}
 }
 
@@ -98,7 +98,7 @@ func TestValidRunSpecAccepted(t *testing.T) {
 
 func TestSandboxNetworkAndRunAreIsolated(t *testing.T) {
 	const id = "sbx_abcdefghijkl2"
-	name := "keel-sbx-sbx-abcdefghijkl2"
+	name := "aven-sbx-sbx-abcdefghijkl2"
 	labels := map[string]string{node.LabelSandbox: id, node.LabelProject: "prj_test", node.LabelEnv: "env_test"}
 	f := &fakeDocker{states: map[string]*node.ContainerState{}}
 	p := &fakeProxy{}
@@ -131,19 +131,19 @@ func TestSandboxNetworkAndRunAreIsolated(t *testing.T) {
 }
 
 func TestSandboxCommitRequiresSandboxRole(t *testing.T) {
-	name := "keel-sbx-sbx-abcdefghijkl2"
+	name := "aven-sbx-sbx-abcdefghijkl2"
 	f := &fakeDocker{states: map[string]*node.ContainerState{
 		name: {Name: name, Running: true, Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleSandbox}},
 	}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
-	if _, err := handle(t, h, agentprotocol.OpSandboxCommit, agentprotocol.SandboxCommitRequest{Name: name, Image: "keel/sandbox:scp-test"}); err != nil {
+	if _, err := handle(t, h, agentprotocol.OpSandboxCommit, agentprotocol.SandboxCommitRequest{Name: name, Image: "aven/sandbox:scp-test"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.committed) != 1 {
 		t.Fatalf("commit calls: %v", f.committed)
 	}
 	f.states[name].Labels[node.LabelRole] = node.RoleApp
-	if _, err := handle(t, h, agentprotocol.OpSandboxCommit, agentprotocol.SandboxCommitRequest{Name: name, Image: "keel/sandbox:scp-other"}); err == nil {
+	if _, err := handle(t, h, agentprotocol.OpSandboxCommit, agentprotocol.SandboxCommitRequest{Name: name, Image: "aven/sandbox:scp-other"}); err == nil {
 		t.Fatal("non-sandbox container was committed")
 	}
 }
@@ -151,17 +151,21 @@ func TestSandboxCommitRequiresSandboxRole(t *testing.T) {
 func TestRunSpecRejections(t *testing.T) {
 	cases := map[string]func(s *node.RunSpec){
 		"unmanaged":       func(s *node.RunSpec) { delete(s.Labels, node.LabelManaged) },
+		"old container":   func(s *node.RunSpec) { s.Name = "keel-web-abcdefgh-1" },
+		"old network":     func(s *node.RunSpec) { s.Network = "keel-env_abcdefgh" },
+		"old volume":      func(s *node.RunSpec) { s.Mounts[0].Volume = "keel-vol-abcdefgh" },
+		"old label":       func(s *node.RunSpec) { s.Labels["keel.managed"] = "true" },
 		"proxy role":      func(s *node.RunSpec) { s.Labels[node.LabelRole] = "proxy" },
 		"tcpproxy role":   func(s *node.RunSpec) { s.Labels[node.LabelRole] = node.RoleTCPProxy },
 		"host network":    func(s *node.RunSpec) { s.Network = "host" },
-		"container netns": func(s *node.RunSpec) { s.Network = "container:keel-proxy" },
+		"container netns": func(s *node.RunSpec) { s.Network = "container:aven-proxy" },
 		"bridge":          func(s *node.RunSpec) { s.Network = "bridge" },
 		"docker socket": func(s *node.RunSpec) {
 			s.Mounts = []node.Mount{{Volume: "/var/run/docker.sock", Path: "/var/run/docker.sock"}}
 		},
 		"host path": func(s *node.RunSpec) { s.Mounts = []node.Mount{{Volume: "/", Path: "/host"}} },
 		"mount injection": func(s *node.RunSpec) {
-			s.Mounts = []node.Mount{{Volume: "keel-vol-abcd,type=bind,source=/", Path: "/x"}}
+			s.Mounts = []node.Mount{{Volume: "aven-vol-abcd,type=bind,source=/", Path: "/x"}}
 		},
 		"mount path comma": func(s *node.RunSpec) { s.Mounts[0].Path = "/data,readonly=false" },
 		"publish":          func(s *node.RunSpec) { s.Publish = []string{"80:80"} },
@@ -214,15 +218,15 @@ func TestUnknownOperationRejected(t *testing.T) {
 
 func TestContainerActionsOnlyOnManagedWorkloads(t *testing.T) {
 	f := &fakeDocker{states: map[string]*node.ContainerState{
-		"keel-web-abcdefgh-1": {Name: "keel-web-abcdefgh-1", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp}},
-		"keel-foreign":        {Name: "keel-foreign", Labels: map[string]string{}},
-		"keel-proxy":          {Name: "keel-proxy", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: "proxy"}},
+		"aven-web-abcdefgh-1": {Name: "aven-web-abcdefgh-1", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp}},
+		"aven-foreign":        {Name: "aven-foreign", Labels: map[string]string{}},
+		"aven-proxy":          {Name: "aven-proxy", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: "proxy"}},
 	}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
-	if _, err := handle(t, h, agentprotocol.OpContainerStop, agentprotocol.ContainerRequest{Name: "keel-web-abcdefgh-1", Grace: 5}); err != nil {
+	if _, err := handle(t, h, agentprotocol.OpContainerStop, agentprotocol.ContainerRequest{Name: "aven-web-abcdefgh-1", Grace: 5}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"keel-foreign", "keel-proxy", "dokploy-postgres", "../x"} {
+	for _, name := range []string{"aven-foreign", "aven-proxy", "dokploy-postgres", "../x"} {
 		for _, op := range []string{agentprotocol.OpContainerStop, agentprotocol.OpContainerRemove, agentprotocol.OpContainerStart, agentprotocol.OpContainerRestrt} {
 			if _, err := handle(t, h, op, agentprotocol.ContainerRequest{Name: name}); err == nil {
 				t.Fatalf("%s on %s allowed", op, name)
@@ -234,16 +238,16 @@ func TestContainerActionsOnlyOnManagedWorkloads(t *testing.T) {
 	}
 	// 이름이 같아도 aven 것이 아니면 run으로 덮어쓰지 않는다.
 	s := validSpec()
-	s.Name = "keel-foreign"
+	s.Name = "aven-foreign"
 	if _, err := handle(t, h, agentprotocol.OpContainerRun, agentprotocol.RunRequest{Spec: s}); err == nil {
 		t.Fatal("run replaced a foreign container")
 	}
 	// inspect는 aven 컨테이너가 아닌 것을 숨긴다.
-	res, err := handle(t, h, agentprotocol.OpContainerInspct, agentprotocol.NamesRequest{Names: []string{"keel-foreign", "keel-web-abcdefgh-1"}})
+	res, err := handle(t, h, agentprotocol.OpContainerInspct, agentprotocol.NamesRequest{Names: []string{"aven-foreign", "aven-web-abcdefgh-1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st := res.(map[string]*node.ContainerState); st["keel-foreign"] != nil || st["keel-web-abcdefgh-1"] == nil {
+	if st := res.(map[string]*node.ContainerState); st["aven-foreign"] != nil || st["aven-web-abcdefgh-1"] == nil {
 		t.Fatalf("inspect leaked: %v", st)
 	}
 }
@@ -251,17 +255,17 @@ func TestContainerActionsOnlyOnManagedWorkloads(t *testing.T) {
 func TestProxyRoutesValidated(t *testing.T) {
 	p := &fakeProxy{}
 	h := &Handler{Docker: &fakeDocker{}, Proxy: p}
-	ok := []proxy.Route{{Hosts: []string{"app.example.com"}, Upstreams: []string{"keel-web-abcdefgh-1:80"}}}
+	ok := []proxy.Route{{Hosts: []string{"app.example.com"}, Upstreams: []string{"aven-web-abcdefgh-1:80"}}}
 	if _, err := handle(t, h, agentprotocol.OpProxyApply, agentprotocol.ProxyRequest{Routes: ok}); err != nil || len(p.routes) != 1 {
 		t.Fatalf("valid routes: %v", err)
 	}
-	for _, up := range []string{"169.254.169.254:80", "[::1]:2019", "unix//var/run/docker.sock", "localhost:2019", "keel-web:80/x"} {
+	for _, up := range []string{"169.254.169.254:80", "[::1]:2019", "unix//var/run/docker.sock", "localhost:2019", "aven-web:80/x"} {
 		bad := []proxy.Route{{Hosts: []string{"app.example.com"}, Upstreams: []string{up}}}
 		if _, err := handle(t, h, agentprotocol.OpProxyApply, agentprotocol.ProxyRequest{Routes: bad}); err == nil {
 			t.Fatalf("upstream %q accepted", up)
 		}
 	}
-	bad := []proxy.Route{{Hosts: []string{"a b"}, Upstreams: []string{"keel-web-abcdefgh-1:80"}}}
+	bad := []proxy.Route{{Hosts: []string{"a b"}, Upstreams: []string{"aven-web-abcdefgh-1:80"}}}
 	if _, err := handle(t, h, agentprotocol.OpProxyApply, agentprotocol.ProxyRequest{Routes: bad}); err == nil {
 		t.Fatal("bad host accepted")
 	}
@@ -281,7 +285,7 @@ func TestSourceAndImageRestrictions(t *testing.T) {
 	if _, err := handle(t, h, agentprotocol.OpImageRemove, agentprotocol.ImageRequest{Image: "postgres:16"}); err == nil {
 		t.Fatal("removing non-aven image allowed")
 	}
-	if _, err := handle(t, h, agentprotocol.OpImageBuild, agentprotocol.BuildRequest{Workspace: "../../etc", Image: "keel/x:y",
+	if _, err := handle(t, h, agentprotocol.OpImageBuild, agentprotocol.BuildRequest{Workspace: "../../etc", Image: "aven/x:y",
 		Labels: map[string]string{node.LabelManaged: "true"}}); err == nil {
 		t.Fatal("workspace traversal accepted")
 	}

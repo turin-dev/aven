@@ -64,21 +64,28 @@ func TestClassification(t *testing.T) {
 			"argo.example.com":           {"104.16.1.4"},
 			"other.example.com":          {"192.0.2.10"},
 			"txt.example.com":            {"192.0.2.11"},
-			"keel-dns-check.example.org": {"192.0.2.154"},
+			"aven-dns-check.example.org": {"192.0.2.154"},
+			"keel-dns-check.other.org":   {"192.0.2.154"},
 		},
 		cname: map[string]string{"cname.example.com": "main.ingress.example.com", "argo.example.com": "abc.cfargotunnel.com"},
-		txt:   map[string][]string{"_keel-verify.txt.example.com": {"keel-verify=tok-txt.example.com"}},
-		fail:  map[string]error{"broken.example.com": &net.DNSError{Err: "server misbehaving", Name: "broken.example.com", IsTemporary: true}},
+		txt: map[string][]string{
+			"_aven-verify.txt.example.com":   {"aven-verify=tok-txt.example.com"},
+			"_aven-verify.other.example.com": {"keel-verify=tok-other.example.com"},
+			"_keel-verify.other.example.com": {"keel-verify=tok-other.example.com"},
+		},
+		fail: map[string]error{"broken.example.com": &net.DNSError{Err: "server misbehaving", Name: "broken.example.com", IsTemporary: true}},
 	}
 	var probed []string
 	cl := &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
 		probed = append(probed, r.URL.Host)
-		if r.URL.Path != CheckPath && r.URL.Path != LegacyCheckPath {
+		if r.URL.Path != CheckPath {
 			t.Errorf("probe path %s", r.URL.Path)
 		}
 		body := "nope"
 		if r.URL.Host == "cfok.example.com" {
 			body = CheckBody("tok-cfok.example.com")
+		} else if r.URL.Host == "cf.example.com" {
+			body = "keel-domain-check=" + tok(r.URL.Host)
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 	})}
@@ -102,6 +109,7 @@ func TestClassification(t *testing.T) {
 		{"missing.example.com", false, store.DNSPendingDNS, ProxyNone, "", ""},
 		{"broken.example.com", false, store.DNSError, ProxyNone, "", ""},
 		{"*.example.org", false, store.DNSActive, ProxyDirect, store.VerifyDNS, "A"},
+		{"*.other.org", false, store.DNSPendingDNS, ProxyNone, "", ""},
 	} {
 		tg := node
 		tg.Host, tg.Tunnel = tc.host, tc.tunnel

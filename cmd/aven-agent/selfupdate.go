@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 )
 
-// 자동 업데이트: aven-agent 바이너리는 aven-server 이미지 안에 함께 들어 있고 /downloads/aven-agent-linux-<arch>로 나간다.
+// 자동 업데이트: aven-agent 바이너리는 aven-server 이미지 안에 함께 들어 있고 /downloads/aven-agent-v2-linux-<arch>로 나간다.
 // 메인 서버가 새 버전으로 배포되면 서버가 재시작되면서 모든 agent 연결이 끊긴다. agent는 다시 연결하기 전에
 // 서버의 .sha256과 지금 실행 중인 바이너리를 비교하고, 다르면 새 바이너리를 받아 확인한 뒤 자기 파일을 바꾸고 종료한다.
 // systemd(Restart=always)가 새 바이너리로 다시 띄운다. 끊긴 상태에서만 바꾸므로 진행 중인 작업을 끊지 않는다.
@@ -62,7 +62,7 @@ type selfUpdater struct {
 var errNotServed = errors.New("not served")
 
 func newSelfUpdater(client *http.Client, server string, log *slog.Logger) *selfUpdater {
-	if strings.EqualFold(strings.TrimSpace(compat.Env("AGENT_AUTO_UPDATE")), "off") {
+	if strings.EqualFold(strings.TrimSpace(platform.Env("AGENT_AUTO_UPDATE")), "off") {
 		log.Info("agent auto-update is off (AVEN_AGENT_AUTO_UPDATE=off)")
 		return nil
 	}
@@ -106,7 +106,7 @@ func (u *selfUpdater) check(ctx context.Context, log *slog.Logger) (bool, error)
 		// A trial boot must connect or roll back before another update can replace its backup.
 		return false, nil
 	}
-	url := u.server + "/downloads/aven-agent-linux-" + runtime.GOARCH
+	url := u.server + "/downloads/aven-agent-v2-linux-" + runtime.GOARCH
 	pctx, pcancel := context.WithTimeout(ctx, checksumTimeout)
 	b, err := u.get(pctx, url+".sha256", 4096)
 	pcancel()

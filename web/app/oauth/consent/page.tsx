@@ -9,7 +9,7 @@ import { AuthShell } from "@/components/AuthKit";
 import { t, tr } from "@/lib/i18n";
 
 /**
- * OAuth 동의 화면: /oauth/consent/#request=keel_req_…
+ * OAuth 동의 화면: /oauth/consent/#request=aven_req_…
  * 요청 토큰은 fragment에 두어 서버 로그·Referer에 남지 않게 한다(/oauth/auth가 여기로 보낸다).
  */
 export default function OAuthConsentPage() {

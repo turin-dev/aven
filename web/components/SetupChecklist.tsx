@@ -10,9 +10,9 @@ import { qk, useSystem } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
 import { GitHubOnboarding } from "./GitHubOnboarding";
 import { SelfServiceSetupAction } from "./SelfService";
-import { Button, Card, CenterSpinner, CopyButton, CopyField, Dialog, ErrorBox, Toggle, cx } from "./ui";
+import { Button, Card, CenterSpinner, CopyButton, CopyField, Dialog, ErrorBox, ToggleRow, cx } from "./ui";
 import { t, tr } from "@/lib/i18n";
-import { readSession, writeSession } from "@/lib/legacyStorage";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 // 초기 설정 체크리스트(서버 owner 전용, GET /api/owner/setup). 완료 여부는 서버가 계산하고 문구는 여기서 id로 고른다.
 
@@ -210,7 +210,7 @@ export function SetupChecklist() {
     <div className="space-y-8">
       <Card
         title={<span className="flex items-center gap-2"><Rocket className="size-4 text-pink-500" />{t("초기 설정")}</span>}
-        description={t("새로 설치한 Aven 서버를 운영할 준비가 됐는지 확인합니다. 항목은 서버 설정을 읽어 자동으로 체크됩니다. 환경 변수를 바꾼 항목은 aven-server를 재시작해야 반영됩니다.")}
+        description={t("새로 설치한 Aven 서버를 운영할 준비가 됐는지 확인합니다.")}
         action={<Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" />{t("새로고침")}</Button>}
         footerNote={s?.complete ? t("필수 항목을 모두 마쳤습니다.") : undefined}
         footer={<a href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer"><Button size="sm"><BookOpen className="size-3.5" />{t("설치 가이드")}</Button></a>}
@@ -232,10 +232,13 @@ export function SetupChecklist() {
           </div>
         )}
         {s && (
-          <label className="flex items-center justify-between gap-4 text-sm">
-            <span>{t("로그인할 때 초기 설정 안내 띄우기")}<span className="block text-xs text-gray-500">{t("필수 항목이 남아 있는 동안 서버 owner에게 한 번씩 보여 줍니다.")}</span></span>
-            <Toggle checked={!s.dismissed} disabled={dismiss.busy} onChange={(on) => void dismiss.set(!on)} label={t("초기 설정 안내")} />
-          </label>
+          <ToggleRow
+            label={t("로그인할 때 초기 설정 안내 띄우기")}
+            description={t("필수 항목이 남아 있는 동안 서버 owner에게 한 번씩 보여 줍니다.")}
+            checked={!s.dismissed}
+            disabled={dismiss.busy}
+            onChange={(on) => void dismiss.set(!on)}
+          />
         )}
       </Card>
       <ErrorBox error={query.error} />
@@ -250,7 +253,6 @@ export function SetupChecklist() {
 /* ── 첫 로그인 안내 ─────────────────────────────────────────────────── */
 
 const laterKey = "aven.setup-onboarding.later";
-const legacyLaterKey = "keel.setup-onboarding.later";
 
 /**
  * 서버 owner가 로그인했을 때 필수 초기 설정이 남아 있으면 한 번 안내한다. "나중에"는 이 브라우저 세션 동안만,
@@ -262,22 +264,12 @@ export function FirstRunOnboarding({ me }: { me: Me | undefined }) {
   const eligible = !!me && me.auth === "session" && me.instance_owner === true && !me.mfa_setup_required && !me.view_as;
   const query = useSetupStatus(eligible);
   const dismiss = useDismiss();
-  const [later, setLater] = useState(() => {
-    try {
-      return readSession(laterKey, legacyLaterKey) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [later, setLater] = useState(() => readStorage(laterKey, "sessionStorage") === "1");
   const s = query.data;
   const open = eligible && !!s && !s.complete && !s.dismissed && !later && !pathname.startsWith("/admin") && !pathname.startsWith("/account");
   if (eligible && (query.isPending || open)) {
     const close = () => {
-      try {
-        writeSession(laterKey, "1");
-      } catch {
-        /* ignore */
-      }
+      writeStorage(laterKey, "1", "sessionStorage");
       setLater(true);
     };
     if (!s) return null;

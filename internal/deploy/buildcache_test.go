@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/store"
@@ -65,15 +66,32 @@ func TestBuildCacheKeyTracksSourceAndBuildInputs(t *testing.T) {
 	}
 }
 
+func TestSelfUpdateDockerfileCacheKeyIncludesReleaseTag(t *testing.T) {
+	d := &store.Deployment{CommitSHA: strPtr(strings.Repeat("a", 40)), Spec: store.Spec{Branch: "v1.0.0"}}
+	key := func() string { return buildCacheKey(d, "dockerfile", nil) }
+	d.Trigger = "manual"
+	ordinary := key()
+	d.Trigger = TriggerSelfUpdate
+	first := key()
+	d.Spec.Branch = "v1.0.1"
+	if first == ordinary || first == key() || key() == ordinary {
+		t.Fatal("a branch build and two releases at the same SHA must have distinct Dockerfile cache keys")
+	}
+	d.Trigger = "github"
+	if key() != ordinary {
+		t.Fatal("a regular repo build's cache key changed with its branch")
+	}
+}
+
 func TestBuildTimeVarsIgnoresInjectedAndUndeclaredArgs(t *testing.T) {
 	d := &store.Deployment{
 		VarsRaw: map[string]string{"API_URL": "${{shared.API}}", "RUNTIME_ONLY": "x", "NPM_TOKEN": "t"},
 		Spec:    store.Spec{BuildSecrets: []string{"NPM_TOKEN"}},
 	}
 	resolved := map[string]string{"API_URL": "https://api", "RUNTIME_ONLY": "x", "NPM_TOKEN": "t",
-		"KEEL_DEPLOYMENT_ID": "dep_1", "KEEL_ENVIRONMENT_ID": "env_1"}
+		"AVEN_DEPLOYMENT_ID": "dep_1", "AVEN_ENVIRONMENT_ID": "env_1"}
 	all := buildTimeVars(d, resolved, "")
-	if len(all) != 3 || all["API_URL"] != "https://api" || all["KEEL_DEPLOYMENT_ID"] != "" {
+	if len(all) != 3 || all["API_URL"] != "https://api" || all["AVEN_DEPLOYMENT_ID"] != "" {
 		t.Fatalf("railpack build vars: %v", all)
 	}
 	df := filepath.Join(t.TempDir(), "Dockerfile")
@@ -122,7 +140,7 @@ func TestBuildReusesRetainedImage(t *testing.T) {
 	if key == "" {
 		t.Fatal("expected a cache key")
 	}
-	img, bu := "keel/web:dep-prev", "dockerfile"
+	img, bu := f.m.imageRepo(f.svc.ID)+":dep-prev", "dockerfile"
 	prev.Image, prev.BuilderUsed, prev.BuildCacheKey, prev.Status = &img, &bu, key, store.DepRemoved
 	if err := f.st.UpdateDeployment(ctx, prev); err != nil {
 		t.Fatal(err)
@@ -177,5 +195,14 @@ func TestBuildReusesRetainedImage(t *testing.T) {
 	gone := repoDep(f, "abc123", map[string]string{"API_URL": "https://api"}, true)
 	if f.m.reuseBuild(ctx, tg, gone, book, key) || gone.Image != nil {
 		t.Fatal("pruned image must not be reused")
+	}
+	oldImage := "keel/" + strings.TrimPrefix(img, "aven/")
+	prev.Image = &oldImage
+	if err := f.st.UpdateDeployment(ctx, prev); err != nil {
+		t.Fatal(err)
+	}
+	f.local.images[oldImage] = true
+	if f.m.reuseBuild(ctx, tg, gone, book, key) {
+		t.Fatal("image from the old repository was reused")
 	}
 }

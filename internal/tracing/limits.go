@@ -8,7 +8,7 @@ import (
 )
 
 // 수신 한도. 요청 하나는 MaxRequestBytes와 MaxSpansPerRequest로, 저장량은 아래 창(RateWindow) 단위 한도로 막는다.
-// replica ID는 앱이 resource 속성(keel.replica.id)으로 정하므로 값을 바꿔 가며 replica 한도를 피할 수 있다.
+// replica ID는 앱이 resource 속성(aven.replica.id)으로 정하므로 값을 바꿔 가며 replica 한도를 피할 수 있다.
 // 그래서 토큰이 정한 서비스(서비스 × 환경) 전체에도 한도를 두고, 서비스 한도를 먼저 본다(replica 창이 무한히 늘지 않게).
 const (
 	// ReplicaByteLimit은 replica 하나가 RateWindow 동안 저장할 수 있는 span 크기(추정) 합이다.

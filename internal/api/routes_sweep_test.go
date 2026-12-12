@@ -17,7 +17,7 @@ func TestGETRoutesSweep(t *testing.T) {
 	skip := []string{
 		"stream", "/exec", "/shell", "http-logs", "build-logs", "deploy-logs", // SSE / WebSocket
 		"/api/system",              // needs the proxy admin API
-		"/api/owner/server-config", // reads /etc/keel
+		"/api/owner/server-config", // reads /etc/aven
 		"/api/github/oauth/start",  // needs an OAuth app
 	}
 	for _, sid := range []string{f.web.ID, f.db.ID} {

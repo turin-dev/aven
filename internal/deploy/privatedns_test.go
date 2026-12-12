@@ -15,13 +15,13 @@ import (
 )
 
 func TestPrivateAliases(t *testing.T) {
-	if got := PrivateAliases("db", "production", ""); !slices.Equal(got, []string{"db", "db.production.keel.internal", "db.production.aven.internal"}) {
+	if got := PrivateAliases("db", "production", ""); !slices.Equal(got, []string{"db", "db.production.aven.internal"}) {
 		t.Fatalf("no custom name: %v", got)
 	}
-	if got := PrivateAliases("db", "production", "db"); len(got) != 3 {
+	if got := PrivateAliases("db", "production", "db"); !slices.Equal(got, []string{"db", "db.production.aven.internal"}) {
 		t.Fatalf("same as service name: %v", got)
 	}
-	want := []string{"db", "db.production.keel.internal", "db.production.aven.internal", "pg", "pg.production.keel.internal", "pg.production.aven.internal"}
+	want := []string{"db", "db.production.aven.internal", "pg", "pg.production.aven.internal"}
 	if got := PrivateAliases("db", "production", "pg"); !slices.Equal(got, want) {
 		t.Fatalf("custom name: %v", got)
 	}
@@ -54,18 +54,18 @@ func TestRunSpecPrivateDNSAliases(t *testing.T) {
 	tg := &Target{Project: p, Env: env, Service: sv, Instance: in}
 	img := "postgres"
 	d := &store.Deployment{ID: "dep_12345678", Image: &img, Env: map[string]string{}}
-	old := []string{"db", PrivateDomain("db", env.Name), AvenPrivateDomain("db", env.Name)}
-	if got := m.runSpecNamed(tg, d, "keel-db-1", 0).Aliases; !slices.Equal(got, old) {
+	old := []string{"db", PrivateDomain("db", env.Name)}
+	if got := m.runSpecNamed(tg, d, "aven-db-1", 0).Aliases; !slices.Equal(got, old) {
 		t.Fatalf("without custom name: %v", got)
 	}
 	// 설정(in.Spec)만 바꾸면 반영되지 않는다: alias는 배포 스냅샷을 따른다.
 	in.Spec.PrivateDNSName = "pg"
-	if got := m.runSpecNamed(tg, d, "keel-db-1", 0).Aliases; !slices.Equal(got, old) {
+	if got := m.runSpecNamed(tg, d, "aven-db-1", 0).Aliases; !slices.Equal(got, old) {
 		t.Fatalf("staged name leaked into run spec: %v", got)
 	}
 	d.Spec.PrivateDNSName = "pg"
-	got := m.runSpecNamed(tg, d, "keel-db-1", 0).Aliases
-	if !slices.Equal(got, append(old, "pg", PrivateDomain("pg", env.Name), AvenPrivateDomain("pg", env.Name))) {
+	got := m.runSpecNamed(tg, d, "aven-db-1", 0).Aliases
+	if !slices.Equal(got, append(old, "pg", PrivateDomain("pg", env.Name))) {
 		t.Fatalf("with custom name: %v", got)
 	}
 }
@@ -94,7 +94,7 @@ func TestPrivateDomainVarFollowsLiveDeployment(t *testing.T) {
 		return in
 	}
 	db := mk("db", nil)
-	web := mk("web", map[string]string{"DB_HOST": "${{db.KEEL_PRIVATE_DOMAIN}}"})
+	web := mk("web", map[string]string{"DB_HOST": "${{db.AVEN_PRIVATE_DOMAIN}}"})
 	m := &Manager{Store: st}
 	resolve := func(in *store.Instance, ov *Override) map[string]string {
 		t.Helper()
@@ -129,7 +129,7 @@ func TestPrivateDomainVarFollowsLiveDeployment(t *testing.T) {
 	}
 	// db 자신의 새 배포(override)는 자기 스냅샷의 새 이름을 쓴다.
 	cur, _ := st.GetInstance(ctx, db.ID)
-	if v := resolve(db, &Override{InstanceID: db.ID, Spec: &cur.Spec})["KEEL_PRIVATE_DOMAIN"]; v != newHost {
+	if v := resolve(db, &Override{InstanceID: db.ID, Spec: &cur.Spec})["AVEN_PRIVATE_DOMAIN"]; v != newHost {
 		t.Fatalf("own deploy: %s", v)
 	}
 	// 새 이름으로 배포가 live가 되면 참조도 바뀐다.
@@ -142,8 +142,14 @@ func TestPrivateDomainVarFollowsLiveDeployment(t *testing.T) {
 	if v := resolve(web, nil)["DB_HOST"]; v != newHost {
 		t.Fatalf("after deploy: %s", v)
 	}
-	if v := resolve(db, nil)["KEEL_PRIVATE_DOMAIN"]; v != newHost {
+	resolved := resolve(db, nil)
+	if v := resolved["AVEN_PRIVATE_DOMAIN"]; v != newHost {
 		t.Fatalf("own var after deploy: %s", v)
+	}
+	for k := range resolved {
+		if strings.HasPrefix(k, "KEEL_") {
+			t.Errorf("unexpected injected variable %q", k)
+		}
 	}
 }
 
@@ -167,7 +173,7 @@ func TestDesiredMeshPrivateDNSAliases(t *testing.T) {
 		}
 	}
 	l := got[L]
-	if len(l.Imports) != 1 || !slices.Equal(l.Imports[0].Aliases, []string{"pg", "pg.production.aven.internal", "pg.production.keel.internal"}) {
+	if len(l.Imports) != 1 || !slices.Equal(l.Imports[0].Aliases, []string{"pg", "pg.production.aven.internal"}) {
 		t.Fatalf("local import aliases: %+v", l.Imports)
 	}
 	if a := got[A]; len(a.Imports) != 1 || a.Imports[0].Aliases != nil {

@@ -24,7 +24,7 @@ import (
 // 배치 규칙: 배포 노드(인스턴스 node_id = placement 첫 항목)가 주 노드다. 주 노드에서 먼저 빌드(또는 pull)하고,
 // 나머지 노드는 같은 커밋 SHA(업로드면 같은 tarball)로 각자 빌드한다(레지스트리가 없으므로). 모든 노드의 replica가
 // healthcheck를 통과해야 live가 되고, 하나라도 실패하면 모든 노드의 새 컨테이너를 지운다(이전 배포가 계속 서비스한다).
-// 각 노드의 keel-proxy는 자기 노드의 replica로만 보낸다(도메인 DNS가 노드들을 round-robin으로 가리킨다).
+// 각 노드의 aven-proxy는 자기 노드의 replica로만 보낸다(도메인 DNS가 노드들을 round-robin으로 가리킨다).
 
 // ErrScaleUnavailable은 지금 replica 수를 바꿀 수 없을 때다(배포 중, 중지됨, cron 등).
 var ErrScaleUnavailable = errors.New("cannot scale now")
@@ -155,12 +155,12 @@ func assignContainers(svc string, d *store.Deployment, plan []store.Placement) {
 	}
 }
 
-// replicaIndex는 컨테이너 이름(keel-<svc>-<dep8>-<n>)의 replica 번호(0부터)다. 모르면 0.
+// replicaIndex는 컨테이너 이름(aven-<svc>-<dep8>-<n>)의 replica 번호(0부터)다. 모르면 0.
 func replicaIndex(name string) int {
-	i := strings.LastIndex(name, "-")
-	if i < 0 {
+	if !strings.HasPrefix(name, "aven-") {
 		return 0
 	}
+	i := strings.LastIndexByte(name, '-')
 	n, err := strconv.Atoi(name[i+1:])
 	if err != nil || n < 1 {
 		return 0

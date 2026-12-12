@@ -34,7 +34,7 @@ func TestWhoamiLine(t *testing.T) {
 	}
 	var me meInfo
 	json.Unmarshal([]byte(`{"user":"Alice","email":"a@x.io","role":"member","token":{"name":"ci","scope":"environment","role":"member"}}`), &me)
-	if got := whoamiLine(me, "https://k", "KEEL_TOKEN"); got != "Alice <a@x.io> [member] @ https://k (KEEL_TOKEN, token ci environment/member)" {
+	if got := whoamiLine(me, "https://k", "AVEN_TOKEN"); got != "Alice <a@x.io> [member] @ https://k (AVEN_TOKEN, token ci environment/member)" {
 		t.Errorf("new server: %s", got)
 	}
 }

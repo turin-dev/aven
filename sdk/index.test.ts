@@ -1,7 +1,8 @@
 // Run: node --test sdk/index.test.ts (Node >= 22.18 strips TypeScript types natively).
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { createFlagClient, evaluateFlag, stableBucket, type FlagDefinition, type FlagSnapshot } from "./index.ts";
+import * as sandbox from "./sandbox/index.ts";
 
 const flag = (over: Partial<FlagDefinition>): FlagDefinition => ({
   id: "flag_1",
@@ -109,9 +110,9 @@ test("client caches the snapshot, polls with ETag, and types reads", async () =>
 
   const client = createFlagClient();
   assert.equal(client.getBoolean("checkout-v2", {}, true), true); // not synced yet → fallback
-  await client.init({ baseUrl: "https://aven.example.com/", token: "keel_x", scope: { environmentId: "env_1" }, pollIntervalMs: 0, fetch: fakeFetch });
+  await client.init({ baseUrl: "https://aven.example.com/", token: "aven_x", scope: { environmentId: "env_1" }, pollIntervalMs: 0, fetch: fakeFetch });
   assert.equal(calls[0].url, "https://aven.example.com/api/feature-flags?environment_id=env_1");
-  assert.equal(calls[0].headers.Authorization, "Bearer keel_x");
+  assert.equal(calls[0].headers.Authorization, "Bearer aven_x");
   assert.equal(client.projectId, "prj_1");
   assert.equal(client.getBoolean("checkout-v2", { key: "u", plan: "enterprise" }), true);
   assert.equal(client.getBoolean("checkout-v2", { key: "u", plan: "free" }, true), false); // configured default, not fallback
@@ -125,9 +126,9 @@ test("client caches the snapshot, polls with ETag, and types reads", async () =>
   assert.equal(client.getString("theme"), "classic"); // 304 keeps the cache
   client.close();
 
-  const account = createFlagClient({ baseUrl: "http://k", token: "keel_acct", scope: { projectId: "prj_1" }, pollIntervalMs: 0, fetch: fakeFetch });
+  const account = createFlagClient({ baseUrl: "https://aven.example.com", token: "aven_acct", scope: { projectId: "prj_1" }, pollIntervalMs: 0, fetch: fakeFetch });
   await account.init();
-  assert.equal(calls[2].url, "http://k/api/projects/prj_1/flags");
+  assert.equal(calls[2].url, "https://aven.example.com/api/projects/prj_1/flags");
 });
 
 test("re-init ignores a refresh that was still in flight for the old scope", async () => {
@@ -148,4 +149,75 @@ test("re-init ignores a refresh that was still in flight for the old scope", asy
   await first;
   assert.equal(client.projectId, "prj_new");
   client.close();
+});
+
+function useKeelEnvironment(t: TestContext) {
+  const previous = process.env;
+  process.env = {
+    KEEL_URL: "https://old.example.com",
+    KEEL_TOKEN: "old-project-token",
+    KEEL_API_TOKEN: "old-account-token",
+    KEEL_PROJECT_ID: "old-project",
+    KEEL_ENVIRONMENT_ID: "old-environment",
+  };
+  t.after(() => { process.env = previous; });
+  return process.env;
+}
+
+test("flags use only Aven environment settings for credentials, endpoint and scope", async (t) => {
+  const env = useKeelEnvironment(t);
+  const requests: Array<[string, string | null]> = [];
+  const client = createFlagClient({
+    pollIntervalMs: 0,
+    fetch: async (url, init) => {
+      requests.push([String(url), new Headers(init?.headers).get("Authorization")]);
+      return Response.json({ project_id: "prj_1", environment_id: "env_1", flags: [] });
+    },
+  });
+  t.after(() => client.close());
+
+  await assert.rejects(client.init(), /AVEN_URL is required$/);
+  env.AVEN_URL = "https://aven.example.com";
+  await assert.rejects(client.init(), /AVEN_API_TOKEN is required$/);
+  env.AVEN_API_TOKEN = "aven_account";
+  await assert.rejects(client.init(), /needs scope.projectId or AVEN_PROJECT_ID$/);
+  assert.deepEqual(requests, []);
+
+  env.AVEN_PROJECT_ID = "prj_1";
+  await client.init();
+  env.AVEN_TOKEN = "aven_project";
+  env.AVEN_ENVIRONMENT_ID = "env_2";
+  await client.init();
+  assert.deepEqual(requests, [
+    ["https://aven.example.com/api/projects/prj_1/flags", "Bearer aven_account"],
+    ["https://aven.example.com/api/feature-flags?environment_id=env_2", "Bearer aven_project"],
+  ]);
+});
+
+test("sandbox uses Aven options and environment and exposes the Aven client and errors", async (t) => {
+  const env = useKeelEnvironment(t);
+  const requests: Array<[string, string | null]> = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    requests.push([url, new Headers(init.headers).get("Authorization")]);
+    return Response.json([]);
+  });
+
+  await assert.rejects(sandbox.Sandbox.list(), /options.url or AVEN_URL\)/);
+  env.AVEN_URL = "https://aven.example.com/";
+  await assert.rejects(sandbox.Sandbox.list(), /options.token or AVEN_TOKEN\)/);
+  env.AVEN_TOKEN = "aven_member";
+  await assert.rejects(sandbox.Sandbox.list(), /options.environmentId or AVEN_ENVIRONMENT_ID\)/);
+  assert.deepEqual(requests, []);
+
+  env.AVEN_ENVIRONMENT_ID = "env_1";
+  assert.deepEqual(await sandbox.Sandbox.list(), []);
+  assert.deepEqual(await sandbox.Sandbox.list({ url: "https://other.example.com", token: "aven_other", environmentId: "env_2" }), []);
+  assert.deepEqual(requests, [
+    ["https://aven.example.com/api/environments/env_1/sandboxes", "Bearer aven_member"],
+    ["https://other.example.com/api/environments/env_2/sandboxes", "Bearer aven_other"],
+  ]);
+  assert.equal(new sandbox.AvenClient().requireEnvironment(), "env_1");
+  assert.ok(new sandbox.SandboxNotFoundError("missing") instanceof sandbox.AvenError);
+  assert.equal("KeelClient" in sandbox, false);
+  assert.equal("KeelError" in sandbox, false);
 });

@@ -15,7 +15,7 @@ import (
 // member/viewer는 project_members에 있는 프로젝트(와 접근 그룹이 켜져 있으면 그룹이 준 프로젝트)만 보이고, 그 프로젝트 역할(admin|member|viewer)을 따른다.
 // 제한된 환경(restricted)의 리소스는 프로젝트 admin만 접근한다(access_controls.go).
 // 인스턴스 역할은 운영 권한만 부여하고 작업 공간 멤버십은 별도로 확인한다.
-// 예외: 인스턴스 owner(KEEL_SUPERADMINS 포함)는 막히는 것이 없다. 모든 작업 공간에서 owner, 모든 프로젝트에서 admin이다
+// 예외: 인스턴스 owner(AVEN_SUPERADMINS 포함)는 막히는 것이 없다. 모든 작업 공간에서 owner, 모든 프로젝트에서 admin이다
 // (instanceOwner). 그 사람이 만든 API 토큰·OAuth 승인은 여전히 자기 범위와 역할로 좁혀진다.
 // API 토큰은 만든 사용자의 권한을 넘지 못하고(매 요청마다 min(사용자 권한, 토큰 역할)), 범위(instance|workspace|project|environment)
 // 밖의 리소스는 없는 것처럼(404) 보인다. environment 토큰은 그 환경의 리소스만 바꿀 수 있고 프로젝트 수준 리소스는 읽기만 한다.
@@ -57,7 +57,7 @@ const (
 type access struct {
 	Kind  accessKind
 	Level int
-	// NoToken이면 범위 있는 API 토큰(keel_)은 거부한다(사용자·멤버·토큰 관리). KEEL_API_TOKEN(owner)은 통과한다.
+	// NoToken이면 범위 있는 API 토큰(aven_)은 거부한다(사용자·멤버·토큰 관리). AVEN_API_TOKEN(owner)은 통과한다.
 	NoToken bool
 	// Cap은 인스턴스 라우트가 속한 어드민 기능이다(register가 채운다). 서버 owner가 서버 관리자에게 막을 수 있다(owner.go).
 	Cap string
@@ -235,7 +235,7 @@ func (s *Server) instanceLevel(p *principal) int {
 	return lv
 }
 
-// instanceOwner는 u가 활성 인스턴스 owner(users.role=owner 또는 KEEL_SUPERADMINS)인지다.
+// instanceOwner는 u가 활성 인스턴스 owner(users.role=owner 또는 AVEN_SUPERADMINS)인지다.
 // 인스턴스 owner는 멤버십과 무관하게 모든 작업 공간의 owner, 모든 프로젝트의 admin이다.
 func (s *Server) instanceOwner(u *store.User) bool {
 	return u != nil && !u.Disabled && (u.Role == store.RoleOwner || s.isSuperAdmin(u))
@@ -278,7 +278,7 @@ func (s *Server) userProjectLevel(ctx context.Context, u *store.User, pid string
 // projectLevel은 주체가 프로젝트 pid(환경 eid, 프로젝트 수준이면 "")에서 가진 권한이다(lvNone이면 보이지 않음).
 func (s *Server) projectLevel(ctx context.Context, p *principal, pid, eid string) (int, error) {
 	if p.Via == viaEnvToken {
-		return lvAdmin, nil // KEEL_API_TOKEN(운영 자동화)은 모든 작업 공간의 프로젝트에 접근한다
+		return lvAdmin, nil // AVEN_API_TOKEN(운영 자동화)은 모든 작업 공간의 프로젝트에 접근한다
 	}
 	lv, err := s.userProjectLevel(ctx, p.User, pid)
 	if err != nil || lv == lvNone {
@@ -492,7 +492,7 @@ func (s *Server) register(mux *http.ServeMux, pattern string, a access, f http.H
 	mux.Handle(pattern, s.requireAuth(s.authorize(a, res, s.requireMFA(f))))
 }
 
-// isSuperAdmin은 u가 KEEL_SUPERADMINS에 있는 활성 계정인지다(인스턴스 운영 owner, 작업 공간 멤버십은 별도).
+// isSuperAdmin은 u가 AVEN_SUPERADMINS에 있는 활성 계정인지다(인스턴스 운영 owner, 작업 공간 멤버십은 별도).
 func (s *Server) isSuperAdmin(u *store.User) bool {
 	return u != nil && !u.Disabled && s.SuperAdmins[store.NormalizeEmail(u.Email)]
 }

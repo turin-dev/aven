@@ -96,7 +96,7 @@ function Endpoints() {
     ["Revocation", d.data?.revocation_endpoint],
   ];
   return (
-    <Card title={t("엔드포인트")} description={t("OAuth 2.0 / OpenID Connect 라이브러리에는 Issuer(또는 Discovery URL)만 넣으면 됩니다. 토큰을 받으려면 PKCE(S256)를 쓰세요.")}>
+    <Card title={t("엔드포인트")} description={t("OAuth 2.0 / OpenID Connect 라이브러리에는 Issuer(또는 Discovery URL)만 넣으면 됩니다.")}>
       <ErrorBox error={d.error} className="mb-3" />
       <div className="grid gap-3">
         {rows.map(([label, value]) => (
@@ -118,7 +118,7 @@ export function OAuthAppsSection() {
     <>
       <Card
         title={t("OAuth 앱")}
-        description={t("\"Login with Aven\": 앱을 등록하면 사용자가 Aven 계정으로 로그인하고, 동의한 범위 안에서 앱이 Aven API를 쓸 수 있습니다. 앱의 권한은 승인한 scope와 사용자의 실제 Aven 역할 중 낮은 쪽을 따릅니다.")}
+        description={t("사용자가 Aven 계정으로 로그인하는 앱(\"Login with Aven\")을 등록합니다. 앱은 승인받은 범위와 그 사용자의 역할 안에서만 API를 씁니다.")}
       />
       {created && (
         <div className="mt-8 max-w-3xl space-y-3 rounded-lg border border-gray-200 bg-secondaryBg p-4">
@@ -244,7 +244,7 @@ function CreateOAuthAppDialog({ open, onClose, onCreated }: { open: boolean; onC
             <option value="public">{t("네이티브 앱 (public)")}</option>
           </Select>
         </Field>
-        <Field label="Redirect URI" required hint={t("한 줄에 하나씩. 인가 요청의 redirect_uri와 scheme·호스트·포트·경로까지 정확히 같아야 합니다. HTTP는 localhost만 허용합니다.")}>
+        <Field label="Redirect URI" required hint={t("한 줄에 하나씩, redirect_uri와 경로까지 정확히 같아야 합니다(HTTP는 localhost만).")}>
           <Textarea
             rows={3}
             mono
@@ -468,7 +468,7 @@ export function AuthorizedAppsSection() {
   return (
     <Card
       title={t("승인된 앱")}
-      description={t("Aven 계정으로 로그인을 허용한 앱입니다. 접근을 폐기하면 그 앱의 모든 토큰이 즉시 무효가 됩니다. 다시 연결하면 새로 동의를 받습니다.")}
+      description={t("Aven 계정으로 로그인을 허용한 앱입니다.")}
     >
       <ErrorBox error={apps.error} className="mb-4" />
       {apps.isPending ? (

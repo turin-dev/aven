@@ -10,7 +10,7 @@ import (
 
 func TestTracingAPI(t *testing.T) {
 	f, _ := authServer(t)
-	f.srv.Deploy = nil // proxy 동기화는 deploy 테스트가 다룬다(여기에는 keel-proxy가 없다)
+	f.srv.Deploy = nil // proxy 동기화는 deploy 테스트가 다룬다(여기에는 aven-proxy가 없다)
 	h := f.srv.Handler()
 	auth := withBearer("legacy-token")
 	inst := "/api/services/" + f.web.ID + "/instances/" + f.prod.ID + "/tracing"

@@ -248,10 +248,12 @@ export function StagedBar({
   ]);
   if (count === 0) return confirmNode;
 
-  const deployButton = (
+  // `hint` decides when the shortcut fits next to the label; the banner checks its own width (the canvas strip beside an
+  // open service pane can be narrow), the dialog the window's.
+  const deployButton = (hint: string) => (
     <Button variant="primary" onClick={() => run(true)} loading={busy === "apply"} disabled={blocked || busy === "save"} aria-keyshortcuts="Shift+Enter" {...lock(canEdit)}>
       {t("배포")}
-      <span className="ml-1 hidden text-xs font-medium text-pink-100 lg:inline dark:text-pink-800">⇧+Enter</span>
+      <span className={cx("ml-1 hidden text-xs font-medium text-pink-100 dark:text-pink-800", hint)}>⇧+Enter</span>
     </Button>
   );
 
@@ -261,12 +263,13 @@ export function StagedBar({
         role="region"
         aria-label={t("적용하지 않은 변경 사항")}
         className={cx(
-          "staged-changes-banner-shadow pointer-events-auto z-20 flex min-h-[52px] flex-col justify-center gap-2 rounded-md border border-pink-200 bg-[#FAF6FD] px-4 py-4 lg:min-w-[420px] lg:max-w-[620px] lg:py-2 dark:bg-[#130b19]",
+          // Never wider than the space it gets: beside an open service pane the canvas can be narrower than 420px.
+          "staged-changes-banner-shadow pointer-events-auto z-20 flex min-h-[52px] max-w-full flex-col justify-center gap-2 rounded-md border border-pink-200 bg-[#FAF6FD] px-4 py-4 lg:min-w-[min(420px,100%)] lg:max-w-[min(620px,100%)] lg:py-2 dark:bg-[#130b19]",
           className,
         )}
         style={style}
       >
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <span className="min-w-0 font-medium text-pink-600" aria-live="polite">
             {t("변경 사항 {count}개 적용", { count })}
             <span className="ml-1.5 text-xs font-normal text-gray-500">
@@ -274,11 +277,11 @@ export function StagedBar({
               {!anyLocal && <> · {t("저장됨 · 배포 전")}</>}
             </span>
           </span>
-          <div className="flex items-center space-x-2">
+          <div className="ml-auto flex items-center space-x-2">
             <Button variant="outline" onClick={() => setDetails(true)}>
               {t("세부 정보")}
             </Button>
-            {deployButton}
+            {deployButton("lg:@lg:inline")}
             <Menu
               label={t("변경 사항 작업")}
               trigger={(p) => (
@@ -352,7 +355,7 @@ export function StagedBar({
                 {t("저장만 하기")}
               </Button>
             )}
-            {deployButton}
+            {deployButton("lg:inline")}
           </>
         }
       >

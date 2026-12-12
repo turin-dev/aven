@@ -67,7 +67,7 @@ func newSelfFixture(t *testing.T) (*scaleFixture, *fakeSelfDocker) {
 	}
 	f.m.Cfg.SelfServiceID = f.svc.ID
 	f.m.Cfg.SelfEnvFile = filepath.Join(t.TempDir(), "aven.env")
-	os.WriteFile(f.m.Cfg.SelfEnvFile, []byte("KEEL_ADMIN_PASSWORD=password123\n"), 0o600)
+	os.WriteFile(f.m.Cfg.SelfEnvFile, []byte("AVEN_ADMIN_PASSWORD=password123\n"), 0o600)
 	sd := &fakeSelfDocker{exit: 1}
 	f.m.selfDrv = sd
 	return f, sd
@@ -144,9 +144,9 @@ func TestFinishSelfDeployMarksNewServerLive(t *testing.T) {
 	ctx := context.Background()
 	f, sd := newSelfFixture(t)
 	prev := f.live(t)
-	d := selfDeploying(t, f, "keel/self:new")
+	d := selfDeploying(t, f, "aven/self:new")
 	t.Setenv(selfhost.EnvActive, "1")
-	t.Setenv(selfhost.EnvImage, "keel/self:new")
+	t.Setenv(selfhost.EnvImage, "aven/self:new")
 	if err := f.m.Init(ctx); err != nil { // 새 aven-server가 시작한다
 		t.Fatal(err)
 	}
@@ -166,9 +166,9 @@ func TestFinishSelfDeployAppliesRollback(t *testing.T) {
 	ctx := context.Background()
 	f, sd := newSelfFixture(t)
 	prev := f.live(t)
-	d := selfDeploying(t, f, "keel/self:bad")
+	d := selfDeploying(t, f, "aven/self:bad")
 	// upgrader가 되돌리고 이전 이미지의 aven-server를 다시 띄웠다.
-	if err := selfhost.WriteResult(f.m.Cfg.DataDir, selfhost.Result{Deployment: d.ID, Previous: prev.ID, Image: "keel/self:bad", Error: "aven-server 헬스체크 실패", Log: []string{"boom"}}); err != nil {
+	if err := selfhost.WriteResult(f.m.Cfg.DataDir, selfhost.Result{Deployment: d.ID, Previous: prev.ID, Image: "aven/self:bad", Error: "aven-server 헬스체크 실패", Log: []string{"boom"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(selfhost.EnvActive, "1")
@@ -244,9 +244,9 @@ func TestSelfDeployBootstrapsFromSystemd(t *testing.T) {
 func TestSelfDeployRejectsQuotedEnvFile(t *testing.T) {
 	t.Setenv(selfhost.EnvActive, "1")
 	f, sd := newSelfFixture(t)
-	os.WriteFile(f.m.Cfg.SelfEnvFile, []byte("KEEL_ADMIN_PASSWORD=\"secret\"\n"), 0o600)
+	os.WriteFile(f.m.Cfg.SelfEnvFile, []byte("AVEN_ADMIN_PASSWORD=\"secret\"\n"), 0o600)
 	d := f.executeDeploy(t)
-	if d.Status != store.DepFailed || d.Error == nil || !strings.Contains(*d.Error, "KEEL_ADMIN_PASSWORD") || len(sd.runs) != 0 {
+	if d.Status != store.DepFailed || d.Error == nil || !strings.Contains(*d.Error, "AVEN_ADMIN_PASSWORD") || len(sd.runs) != 0 {
 		t.Fatalf("status %s err %v runs %v", d.Status, d.Error, sd.runs)
 	}
 }

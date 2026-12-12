@@ -7,7 +7,7 @@ import { api, type ResourceLimits, type WorkspaceResources } from "@/lib/api";
 import { qk, useMe } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
 import { t, dateLocale } from "@/lib/i18n";
-import { Button, Card, ErrorBox, Field, Input, Select, Spinner } from "./ui";
+import { Button, Card, Disclosure, ErrorBox, Field, Input, Select, Spinner } from "./ui";
 import { UsageMeter } from "./UsageLimit";
 
 const fmt = (n: number) => n.toLocaleString(dateLocale(), { maximumFractionDigits: 2 });
@@ -85,15 +85,17 @@ function ResourceLimitForm({ data }: { data: WorkspaceResources }) {
             </p>
           )}
           <p className="text-sm text-gray-600">{t("빈칸은 무제한, 0은 새 할당 금지입니다. 현재 할당량보다 낮은 한도는 저장할 수 없습니다.")}</p>
-          <div className="space-y-2 text-sm text-gray-600">
-            <p>{t("CPU·메모리는 서비스별 최대치로 계산합니다. 중지된 서비스도 포함하며, 자동 확장은 최대 개수로 계산합니다.")}</p>
-            <p>{t("빌드와 배포 교체 중의 임시 자원은 합산하지 않습니다.")}</p>
-            <p>{t("한도가 있는 작업 공간의 새 서비스는 기본 1코어·512 MiB, 새 볼륨은 1 GiB를 배정합니다. 작업 공간 한도가 더 작으면 그 값에 맞춥니다.")}</p>
-            <p>{t("볼륨은 설정된 용량의 합계를 제한합니다. 실제 파일 쓰기를 차단하지는 않습니다.")}</p>
-            {(data.allocated.unlimited_cpu > 0 || data.allocated.unlimited_memory > 0 || data.allocated.unlimited_volume > 0) && (
-              <p className="text-warn">{t("한도를 적용할 항목에 개별 제한이 없으면 먼저 서비스·볼륨 설정에서 지정하세요. 실행 중인 서비스는 재배포해야 적용됩니다.")}</p>
-            )}
-          </div>
+          {(data.allocated.unlimited_cpu > 0 || data.allocated.unlimited_memory > 0 || data.allocated.unlimited_volume > 0) && (
+            <p className="text-sm text-warn">{t("한도를 적용할 항목에 개별 제한이 없으면 먼저 서비스·볼륨 설정에서 지정하세요. 실행 중인 서비스는 재배포해야 적용됩니다.")}</p>
+          )}
+          <Disclosure label={t("계산 방법")}>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-gray-600 marker:text-gray-400">
+              <li>{t("CPU·메모리는 서비스별 최대치로 계산합니다. 중지된 서비스도 포함하며, 자동 확장은 최대 개수로 계산합니다.")}</li>
+              <li>{t("빌드와 배포 교체 중의 임시 자원은 합산하지 않습니다.")}</li>
+              <li>{t("한도가 있는 작업 공간의 새 서비스는 기본 1코어·512 MiB, 새 볼륨은 1 GiB를 배정합니다. 작업 공간 한도가 더 작으면 그 값에 맞춥니다.")}</li>
+              <li>{t("볼륨은 설정된 용량의 합계를 제한합니다. 실제 파일 쓰기를 차단하지는 않습니다.")}</li>
+            </ul>
+          </Disclosure>
           <ErrorBox error={error} />
         </div>
       </Card>

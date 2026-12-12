@@ -283,7 +283,7 @@ func TestReplicaIndexAndAssign(t *testing.T) {
 	if fmt.Sprint(d.Containers) != "[aven-web-abcdefgh-1 aven-web-abcdefgh-2]" || len(d.Extra) != 1 || d.Extra[0].Containers[0] != "aven-web-abcdefgh-3" {
 		t.Fatalf("%v %+v", d.Containers, d.Extra)
 	}
-	if replicaIndex("aven-web-abcdefgh-3") != 2 || replicaIndex("keel-web-abcdefgh-3") != 2 || replicaIndex("weird") != 0 {
+	if replicaIndex("aven-web-abcdefgh-3") != 2 || replicaIndex("keel-web-abcdefgh-3") != 0 || replicaIndex("weird") != 0 {
 		t.Fatal("replicaIndex")
 	}
 	if d.NodeOf("aven-web-abcdefgh-3") != "nod_b" || d.NodeOf("aven-web-abcdefgh-1") != "node_local" || len(d.AllContainers()) != 3 {

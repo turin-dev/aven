@@ -1349,7 +1349,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                           style={frameColor ? { borderColor: frameColor } : undefined}
                         >
                           {!admin && <EnvTab ws={ws} />}
-                          <div id="keel-scroll" className="h-full min-h-0 overflow-y-auto">
+                          <div id="aven-scroll" className="h-full min-h-0 overflow-y-auto">
                             {me.isPending ? (
                               <div className="dot-grid flex h-full items-center justify-center">
                                 <Spinner />

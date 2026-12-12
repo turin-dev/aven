@@ -40,15 +40,14 @@ func (s *Store) SetAgentModelSettings(ctx context.Context, cfg AgentModelSetting
 }
 
 type AgentThread struct {
-	ID            string    `json:"id"`
-	UserID        string    `json:"-"`
-	ProjectID     string    `json:"project_id,omitempty"`
-	Title         string    `json:"title"`
-	Messages      string    `json:"-"`
-	PendingCallID string    `json:"-"`
-	PendingAction string    `json:"-"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID        string    `json:"id"`
+	UserID    string    `json:"-"`
+	TokenID   string    `json:"-"`
+	ProjectID string    `json:"project_id,omitempty"`
+	Title     string    `json:"title"`
+	Messages  string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func (s *Store) CreateAgentThread(ctx context.Context, t *AgentThread) error {
@@ -63,32 +62,43 @@ func (s *Store) CreateAgentThread(ctx context.Context, t *AgentThread) error {
 	if t.Messages == "" {
 		t.Messages = "[]"
 	}
-	_, err := s.q.ExecContext(ctx, `INSERT INTO agent_threads (id,user_id,project_id,title,messages,pending_call_id,pending_action,created_at,updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?)`, t.ID, t.UserID, t.ProjectID, t.Title, t.Messages, t.PendingCallID, t.PendingAction, ts(t.CreatedAt), ts(t.UpdatedAt))
+	_, err := s.q.ExecContext(ctx, `INSERT INTO agent_threads (`+agentThreadCols+`) VALUES (?,?,?,?,?,?,?,?)`,
+		t.ID, t.UserID, t.TokenID, t.ProjectID, t.Title, t.Messages, ts(t.CreatedAt), ts(t.UpdatedAt))
 	return conflict(err)
 }
 
 func scanAgentThread(row scanner) (*AgentThread, error) {
 	var t AgentThread
 	var created, updated string
-	if err := row.Scan(&t.ID, &t.UserID, &t.ProjectID, &t.Title, &t.Messages, &t.PendingCallID, &t.PendingAction, &created, &updated); err != nil {
+	if err := row.Scan(&t.ID, &t.UserID, &t.TokenID, &t.ProjectID, &t.Title, &t.Messages, &created, &updated); err != nil {
 		return nil, notFound(err)
 	}
 	t.CreatedAt, t.UpdatedAt = parseTS(created), parseTS(updated)
 	return &t, nil
 }
 
-const agentThreadCols = `id,user_id,project_id,title,messages,pending_call_id,pending_action,created_at,updated_at`
+const agentThreadCols = `id,user_id,token_id,project_id,title,messages,created_at,updated_at`
 
 func (s *Store) GetAgentThread(ctx context.Context, userID, id string) (*AgentThread, error) {
 	return scanAgentThread(s.q.QueryRowContext(ctx, `SELECT `+agentThreadCols+` FROM agent_threads WHERE user_id=? AND id=?`, userID, id))
 }
 
-func (s *Store) ListAgentThreads(ctx context.Context, userID string, limit int) ([]*AgentThread, error) {
+// ListAgentThreads returns the user's newest threads matching the supplied project and token filters.
+func (s *Store) ListAgentThreads(ctx context.Context, userID string, limit int, projectID, tokenID string) ([]*AgentThread, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	rows, err := s.q.QueryContext(ctx, `SELECT `+agentThreadCols+` FROM agent_threads WHERE user_id=? ORDER BY updated_at DESC LIMIT ?`, userID, limit)
+	q := `SELECT ` + agentThreadCols + ` FROM agent_threads WHERE user_id=?`
+	args := []any{userID}
+	if projectID != "" {
+		q += ` AND project_id=?`
+		args = append(args, projectID)
+	}
+	if tokenID != "" {
+		q += ` AND token_id=?`
+		args = append(args, tokenID)
+	}
+	rows, err := s.q.QueryContext(ctx, q+` ORDER BY updated_at DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,27 +116,22 @@ func (s *Store) ListAgentThreads(ctx context.Context, userID string, limit int) 
 
 func (s *Store) SaveAgentThread(ctx context.Context, t *AgentThread) error {
 	t.UpdatedAt = time.Now().UTC()
-	return affected(s.q.ExecContext(ctx, `UPDATE agent_threads SET project_id=?,title=?,messages=?,pending_call_id=?,pending_action=?,updated_at=? WHERE id=? AND user_id=?`,
-		t.ProjectID, t.Title, t.Messages, t.PendingCallID, t.PendingAction, ts(t.UpdatedAt), t.ID, t.UserID))
-}
-
-// ClaimAgentAction atomically consumes a pending action so repeated confirmations cannot run it twice.
-func (s *Store) ClaimAgentAction(ctx context.Context, userID, threadID, callID string) (string, error) {
-	if userID == "" || threadID == "" || callID == "" {
-		return "", ErrNotFound
-	}
-	var action string
-	err := s.Tx(ctx, func(tx *Store) error {
-		if err := tx.q.QueryRowContext(ctx, `SELECT pending_action FROM agent_threads WHERE id=? AND user_id=? AND pending_call_id=?`, threadID, userID, callID).Scan(&action); err != nil {
-			return notFound(err)
-		}
-		res, err := tx.q.ExecContext(ctx, `UPDATE agent_threads SET pending_call_id='',pending_action='',updated_at=? WHERE id=? AND user_id=? AND pending_call_id=?`,
-			ts(time.Now().UTC()), threadID, userID, callID)
-		return affected(res, err)
-	})
-	return action, err
+	return affected(s.q.ExecContext(ctx, `UPDATE agent_threads SET project_id=?,title=?,messages=?,updated_at=? WHERE id=? AND user_id=?`,
+		t.ProjectID, t.Title, t.Messages, ts(t.UpdatedAt), t.ID, t.UserID))
 }
 
 func (s *Store) DeleteAgentThread(ctx context.Context, userID, id string) error {
-	return affected(s.q.ExecContext(ctx, `DELETE FROM agent_threads WHERE user_id=? AND id=?`, userID, id))
+	return s.Tx(ctx, func(tx *Store) error {
+		var active bool
+		err := tx.q.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM agent_runs WHERE thread_id=agent_threads.id AND `+activeAgentRunSQL+`
+		) FROM agent_threads WHERE user_id=? AND id=?`, userID, id).Scan(&active)
+		if err != nil {
+			return notFound(err)
+		}
+		if active {
+			return ErrConflict
+		}
+		return affected(tx.q.ExecContext(ctx, `DELETE FROM agent_threads WHERE user_id=? AND id=?`, userID, id))
+	})
 }

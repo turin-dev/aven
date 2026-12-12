@@ -23,7 +23,7 @@ import (
 
 //
 //   - Postgres: 켜면 DB 컨테이너 안에서 ALTER SYSTEM으로 archive_mode=on, archive_command(데이터 볼륨의
-//     keel-pitr/wal로 복사), archive_timeout=60을 설정하고, pg_hba.conf에 replication 줄을 더한 뒤(기준 백업용) 필요하면 재시작한다.
+//     aven-pitr/wal로 복사), archive_timeout=60을 설정하고, pg_hba.conf에 replication 줄을 더한 뒤(기준 백업용) 필요하면 재시작한다.
 //     매 분 활동이 있었으면 작은 트랜잭션(커밋 시각 표시)과 pg_switch_wal()로 세그먼트를 닫고, helper가 볼륨의 WAL을 읽어
 //     서버가 gzip으로 저장소에 올린 뒤 볼륨에서 지운다. 기준 백업은 하루에 한 번 pg_basebackup.
 //   - MySQL: 바이너리 로그(8.x 기본값)를 쓴다. 매 분 활성 binlog가 커졌으면 FLUSH BINARY LOGS로 닫고, 닫힌 binlog를
@@ -431,10 +431,10 @@ const pgSetupScript = `set -e
 mkdir -p "$PITR_DIR"
 chown postgres "$PITR_DIR" "$(dirname "$PITR_DIR")" 2>/dev/null || true
 H="$PGDATA/pg_hba.conf"
-if [ -f "$H" ] && ! grep -q 'keel-pitr' "$H"; then
+if [ -f "$H" ] && ! grep -q 'aven-pitr' "$H"; then
   m=$(grep -E '^[[:space:]]*host[[:space:]]+all[[:space:]]+all[[:space:]]+all[[:space:]]' "$H" | tail -n 1 | sed -E 's/.*[[:space:]]([a-z0-9-]+)[[:space:]]*$/\1/')
   [ -n "$m" ] || m=scram-sha-256
-  printf '\n# keel-pitr: base backups over the environment network\nhost replication all all %s\n' "$m" >> "$H"
+  printf '\n# aven-pitr: base backups over the environment network\nhost replication all all %s\n' "$m" >> "$H"
 fi
 psql -X -q -v ON_ERROR_STOP=1 <<SQL
 ALTER SYSTEM SET wal_level = 'replica';
@@ -685,7 +685,7 @@ func (m *Manager) pitrRunOut(ctx context.Context, pt *pitrTarget, req agentproto
 	if rd, ok := pt.drv.(*remoteDriver); ok {
 		return rd.dbBackup(ctx, req, w)
 	}
-	spec := m.toolSpec(pt.dbTarget, "keel-dbb-"+req.Job, tool)
+	spec := m.toolSpec(pt.dbTarget, "aven-dbb-"+req.Job, tool)
 	if req.Volume != "" {
 		spec.Env["DATADIR"] = req.MountPath
 		spec.Mounts = []node.Mount{{Volume: req.Volume, Path: req.MountPath, ReadOnly: req.Action == agentprotocol.PITRWAL}}
@@ -703,7 +703,7 @@ func (m *Manager) pitrRunIn(ctx context.Context, pt *pitrTarget, req agentprotoc
 		return rd.dbRestore(ctx, req, in)
 	}
 	tail := &tailBuf{}
-	spec := m.toolSpec(pt.dbTarget, "keel-dbr-"+req.Job, tool)
+	spec := m.toolSpec(pt.dbTarget, "aven-dbr-"+req.Job, tool)
 	if req.Volume != "" {
 		spec.Env["DATADIR"] = req.MountPath
 		spec.Mounts = []node.Mount{{Volume: req.Volume, Path: req.MountPath}}
@@ -811,7 +811,7 @@ func (m *Manager) pitrSyncPostgres(ctx context.Context, pt *pitrTarget, cfg *sto
 		}
 	}
 	if f[3] == "true" {
-		return errors.New("archive_command가 실패하고 있습니다(데이터 볼륨의 keel-pitr 디렉터리 권한/공간을 확인하세요)")
+		return errors.New("archive_command가 실패하고 있습니다(데이터 볼륨의 aven-pitr 디렉터리 권한/공간을 확인하세요)")
 	}
 	return nil
 }

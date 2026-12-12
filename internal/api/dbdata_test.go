@@ -66,7 +66,7 @@ func newDataFixture(t *testing.T) *dataFixture {
 		in := &store.Instance{ServiceID: sv.ID, EnvironmentID: f.prod.ID}
 		f.st.CreateInstance(f.ctx, in)
 		d := &store.Deployment{ServiceID: sv.ID, EnvironmentID: f.prod.ID, InstanceID: in.ID, Status: store.DepLive, Trigger: "manual",
-			NodeID: "nod_remote1", Containers: []string{"keel-" + kind + "-1"},
+			NodeID: "nod_remote1", Containers: []string{"aven-" + kind + "-1"},
 			Env: map[string]string{"PGUSER": "app", "PGPASSWORD": "pg-secret", "MYSQLPASSWORD": "my-secret", "REDISPASSWORD": "r-secret",
 				"MONGOUSER": "mongo", "MONGOPASSWORD": "m-secret"}}
 		if err := f.st.CreateDeployment(f.ctx, d); err != nil {
@@ -103,7 +103,7 @@ func TestDataTablesPostgres(t *testing.T) {
 	if strings.Contains(strings.Join(req.Cmd, " "), "pg-secret") || !strings.Contains(strings.Join(req.Env, " "), "PGPASSWORD=pg-secret") {
 		t.Errorf("secret handling: cmd=%v", req.Cmd)
 	}
-	if df.run.nodes[0] != "nod_remote1" || df.run.conts[0] != "keel-postgres-1" {
+	if df.run.nodes[0] != "nod_remote1" || df.run.conts[0] != "aven-postgres-1" {
 		t.Errorf("target %v %v", df.run.nodes, df.run.conts)
 	}
 }

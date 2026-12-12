@@ -120,7 +120,7 @@ func newBucketFixture(t *testing.T) *bucketFixture {
 		t.Fatal(err)
 	}
 	d := &store.Deployment{ServiceID: svc.ID, EnvironmentID: f.prod.ID, InstanceID: in.ID, Status: store.DepLive, Trigger: "manual",
-		NodeID: store.LocalNodeID, Containers: []string{"keel-files-1"}, Env: res.Vars}
+		NodeID: store.LocalNodeID, Containers: []string{"aven-files-1"}, Env: res.Vars}
 	if err := f.st.CreateDeployment(f.ctx, d); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func newBucketFixture(t *testing.T) *bucketFixture {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	bucketEndpointHook = func(_ context.Context, bt *bucketTarget) (string, error) {
-		if bt.container != "keel-files-1" || !store.IsLocalNode(bt.node) {
+		if bt.container != "aven-files-1" || !store.IsLocalNode(bt.node) {
 			return "", fmt.Errorf("unexpected target %s %s", bt.node, bt.container)
 		}
 		return srv.URL, nil
@@ -154,7 +154,7 @@ func TestBucketServiceVariables(t *testing.T) {
 	}
 	v := bf.dep.Env
 	host := bf.in.Domains[0].Host
-	if v["ENDPOINT"] != "http://files.production.keel.internal:9000" || v["PUBLIC_ENDPOINT"] != "https://"+host || v["REGION"] != "us-east-1" {
+	if v["ENDPOINT"] != "http://files.production.aven.internal:9000" || v["PUBLIC_ENDPOINT"] != "https://"+host || v["REGION"] != "us-east-1" {
 		t.Errorf("endpoints: %v", v)
 	}
 	if v["MINIO_ROOT_USER"] != v["ACCESS_KEY_ID"] || v["AWS_SECRET_ACCESS_KEY"] != v["SECRET_ACCESS_KEY"] || v["AWS_S3_BUCKET_NAME"] != v["BUCKET"] || v["AWS_ENDPOINT_URL"] != v["ENDPOINT"] || len(v["SECRET_ACCESS_KEY"]) != 32 {
@@ -321,7 +321,7 @@ func TestBucketInfoMasksCredentialsForViewer(t *testing.T) {
 	if v["masked"] != true || v["secret_access_key"] != MaskedValue || v["access_key_id"] != MaskedValue || strings.Contains(string(raw), bf.dep.Env["SECRET_ACCESS_KEY"]) {
 		t.Errorf("viewer info leaks credentials: %s", raw)
 	}
-	if v["bucket"] != bf.dep.Env["BUCKET"] || v["endpoint"] != "http://files.production.keel.internal:9000" {
+	if v["bucket"] != bf.dep.Env["BUCKET"] || v["endpoint"] != "http://files.production.aven.internal:9000" {
 		t.Errorf("viewer info: %v", v)
 	}
 }
@@ -330,7 +330,7 @@ func TestBucketRemoteNodeNeedsDomain(t *testing.T) {
 	bf := newBucketFixture(t)
 	bucketEndpointHook = nil
 	d := &store.Deployment{ServiceID: bf.svc.ID, EnvironmentID: bf.prod.ID, InstanceID: bf.in.ID, Status: store.DepLive, Trigger: "manual",
-		NodeID: "nod_remote1", Containers: []string{"keel-files-2"}, Env: bf.dep.Env}
+		NodeID: "nod_remote1", Containers: []string{"aven-files-2"}, Env: bf.dep.Env}
 	if err := bf.st.CreateDeployment(bf.ctx, d); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestBucketRemoteNodeNeedsDomain(t *testing.T) {
 	other := 9001
 	in.Domains = []store.Domain{{Host: "console.example.com", Kind: "custom", TargetPort: &other}, {Host: "files.example.com", Kind: "generated"}}
 	c := &instCtx{svc: bf.svc, env: bf.prod, p: bf.p, in: in}
-	ep, err := bf.srv.bucketEndpoint(bf.ctx, &bucketTarget{c: c, node: "nod_remote1", container: "keel-files-2"})
+	ep, err := bf.srv.bucketEndpoint(bf.ctx, &bucketTarget{c: c, node: "nod_remote1", container: "aven-files-2"})
 	if err != nil || ep != "https://files.example.com" {
 		t.Errorf("remote endpoint %q %v", ep, err)
 	}

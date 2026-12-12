@@ -8,7 +8,7 @@ import (
 )
 
 // Build에 들어오는 값 중 사용자가 정한 것(호스트, 경로, 리다이렉트 대상, upstream)은 API·agent에서 이미 검사하지만,
-// 설정 파일(railway.json, keel.json), IaC, import처럼 다른 경로로 들어온 값도 있으므로 Caddy JSON을 만들기 직전에 한 번 더 본다.
+// 설정 파일(railway.json, aven.json), IaC, import처럼 다른 경로로 들어온 값도 있으므로 Caddy JSON을 만들기 직전에 한 번 더 본다.
 // JSON 자체는 encoding/json이 만들어서 문법이 깨지지 않는다. 위험한 것은 Caddy placeholder다: host/path matcher,
 // Location 헤더, upstream dial 주소는 요청마다 {…}를 바꿔 넣으므로 "{http.request.header.Authorization}" 같은 값이
 // 들어가면 비밀 헤더가 리다이렉트로 새거나 모든 호스트와 맞거나 임의 주소로 연결된다. 그래서 중괄호, 공백·제어 문자를 막는다.

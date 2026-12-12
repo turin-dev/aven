@@ -66,7 +66,7 @@ func TestDecorateDomainRoutesHoldsOnlyNewUnverifiedHosts(t *testing.T) {
 		{Host: "dnsok.example.org", Kind: "custom"},
 		{Host: "txt.example.org", Kind: "custom"},
 		{Host: "*.wild.example.org", Kind: "custom"},
-		{Host: "app.keel.example.com", Kind: "generated"},
+		{Host: "app.aven.example.com", Kind: "generated"},
 		{Host: "plain.example.org", Kind: "custom", TLS: "off"},
 	})
 	// 마이그레이션이 legacy로 채운 호스트, DNS가 이 노드를 가리키는 호스트, TXT로 확인된 호스트
@@ -78,11 +78,11 @@ func TestDecorateDomainRoutesHoldsOnlyNewUnverifiedHosts(t *testing.T) {
 	var rs []proxy.Route
 	for _, d := range in.Domains {
 		kinds[d.Host] = d.Kind
-		rs = append(rs, proxy.Route{Hosts: []string{d.Host}, Upstreams: []string{"keel-web-abcdefgh-1:8080"}, TLS: proxy.TLSMode(d.TLS)})
+		rs = append(rs, proxy.Route{Hosts: []string{d.Host}, Upstreams: []string{"aven-web-abcdefgh-1:8080"}, TLS: proxy.TLSMode(d.TLS)})
 	}
 	// 경로 규칙 라우트(같은 호스트)와 aven-server 자신의 라우트(도메인 아님)
-	rs = append(rs, proxy.Route{Hosts: []string{"new.example.org"}, Path: "/api/*", Upstreams: []string{"keel-api-abcdefgh-1:8080"}})
-	rs = append(rs, proxy.Route{Hosts: []string{"aven.example.com"}, Upstreams: []string{"unix//run/keel/keel-server.sock"}, SetHeaders: map[string]string{"X": "y"}})
+	rs = append(rs, proxy.Route{Hosts: []string{"new.example.org"}, Path: "/api/*", Upstreams: []string{"aven-api-abcdefgh-1:8080"}})
+	rs = append(rs, proxy.Route{Hosts: []string{"aven.example.com"}, Upstreams: []string{"unix//run/aven/aven-server.sock"}, SetHeaders: map[string]string{"X": "y"}})
 	routes := map[string][]proxy.Route{store.LocalNodeID: rs}
 	m.decorateDomainRoutes(ctx, routes, kinds)
 
@@ -140,7 +140,7 @@ func TestDecorateDomainRoutesHoldsOnlyNewUnverifiedHosts(t *testing.T) {
 	slices.Sort(managed)
 	slices.Sort(onDemand)
 	// legacy·확인된·DNS가 맞는 호스트와 생성 도메인, aven 자신은 지금처럼 관리 정책. tls=off 호스트는 인증서가 없다.
-	if !slices.Equal(managed, []string{"app.keel.example.com", "aven.example.com", "dnsok.example.org", "legacy.example.org", "txt.example.org"}) {
+	if !slices.Equal(managed, []string{"app.aven.example.com", "aven.example.com", "dnsok.example.org", "legacy.example.org", "txt.example.org"}) {
 		t.Errorf("managed: %v", managed)
 	}
 	if !slices.Equal(onDemand, []string{"*.wild.example.org", "new.example.org"}) {
@@ -244,8 +244,8 @@ func TestApplyRemoteProxyOldAgentFallback(t *testing.T) {
 	ctx := context.Background()
 	const N = "nod_ccccccccccccc"
 	routes := []proxy.Route{
-		{Hosts: []string{"a.example.org"}, Upstreams: []string{"keel-web-abcdefgh-1:8080"}, CheckToken: "0123456789abcdef0123456789abcdef", Unverified: true},
-		{Hosts: []string{"b.example.org"}, Upstreams: []string{"keel-web-abcdefgh-1:8080"}},
+		{Hosts: []string{"a.example.org"}, Upstreams: []string{"aven-web-abcdefgh-1:8080"}, CheckToken: "0123456789abcdef0123456789abcdef", Unverified: true},
+		{Hosts: []string{"b.example.org"}, Upstreams: []string{"aven-web-abcdefgh-1:8080"}},
 	}
 	hasFields := func(rs []proxy.Route) bool {
 		for _, r := range rs {

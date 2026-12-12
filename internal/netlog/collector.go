@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 )
 
 // Docker는 수집기가 쓰는 docker 조회다(node.Docker가 만족한다).
@@ -29,8 +30,8 @@ type capture interface {
 }
 
 const (
-	envNetworkPrefix = "keel-env_"
-	labelMeshService = "keel.mesh.service" // mesh forwarder가 대신하는 서비스 이름(internal/mesh와 같은 값)
+	networkPrefix    = platform.Prefix + "-"
+	labelMeshService = "aven.mesh.service" // mesh forwarder가 대신하는 서비스 이름(internal/mesh와 같은 값)
 	ringSize         = 1024
 )
 
@@ -260,14 +261,14 @@ func (c *Collector) refresh(ctx context.Context) {
 	}
 	subnets, gateways := map[string][]netip.Prefix{}, map[string][]netip.Addr{}
 	for _, n := range nets {
-		if !strings.HasPrefix(n, envNetworkPrefix) {
+		if !strings.HasPrefix(n, networkPrefix+"env_") {
 			continue
 		}
 		info, err := c.Docker.NetworkInfo(ctx, n)
 		if err != nil {
 			continue
 		}
-		env := strings.TrimPrefix(n, "keel-")
+		env := strings.TrimPrefix(n, networkPrefix)
 		subnets[env], gateways[env] = info.Subnets, info.Gateways
 	}
 	managed, err := c.Docker.ListManaged(ctx)
@@ -288,7 +289,7 @@ func (c *Collector) refresh(ctx context.Context) {
 	for name, st := range states {
 		ep := endpointOf(name, st.Labels)
 		for env := range subnets {
-			for _, raw := range st.IP("keel-" + env) {
+			for _, raw := range st.IP(networkPrefix + env) {
 				a, err := netip.ParseAddr(raw)
 				if err != nil {
 					continue

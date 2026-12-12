@@ -51,7 +51,7 @@ func GenerateDeployKey(comment string) (*DeployKey, error) {
 // 호스트 키는 known_hosts에 고정한다: 이미 아는 호스트는 키가 다르면 거부하고, 모르는 호스트는 처음 본 키를 기록한다(accept-new).
 // 반환하는 knownHostsPath를 clone 뒤에 읽으면 새로 기록된 키를 얻는다.
 func SSHEnv(keyPEM, knownHosts string) (env []string, knownHostsPath string, cleanup func(), err error) {
-	dir, err := os.MkdirTemp("", "keel-ssh-")
+	dir, err := os.MkdirTemp("", "aven-ssh-")
 	if err != nil {
 		return nil, "", nil, err
 	}

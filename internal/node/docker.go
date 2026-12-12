@@ -1,6 +1,5 @@
 // Package node는 한 노드의 Docker 엔진을 다룬다.
 // docker/git CLI를 직접 호출하는 로컬 드라이버다. aven.managed=true 라벨이 없는 리소스는 절대 건드리지 않는다.
-// 예전 설치의 keel.managed 라벨도 같은 리소스로 읽는다.
 package node
 
 import (
@@ -15,95 +14,36 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/turin-dev/aven/internal/compat"
 )
 
 const (
-	NetworkName       = "aven" // proxy 기본 네트워크
-	LegacyNetworkName = "keel" // 예전 설치의 기본 네트워크
-	LabelManaged      = "aven.managed"
-	LabelProject      = "aven.project"
-	LabelEnv          = "aven.environment"
-	LabelService      = "aven.service"
-	LabelInstance     = "aven.instance"
-	LabelDeploy       = "aven.deployment"
-	LabelReplica      = "aven.replica"
-	LabelRole         = "aven.role" // app | cron | predeploy | tcpproxy | helper | proxy
-	LabelLegacyApp    = "aven.app"
-	LabelVolumeID     = "aven.volume"
-	LabelSandbox      = "aven.sandbox"
-	RoleApp           = "app"
-	RoleCron          = "cron"
-	RolePreDeploy     = "predeploy"
-	RoleTCPProxy      = "tcpproxy"
-	RoleHelper        = "helper"
-	RoleSandbox       = "sandbox"
-	RoleMeshProxy     = "meshproxy" // 다른 노드의 서비스로 가는 mesh forwarder(포트 publish 없음, agent/서버가 직접 관리)
-	HelperImage       = "busybox:stable"
-	TCPForwardImage   = "alpine/socat:1.8.0.3"
+	NetworkName     = "aven" // proxy 기본 네트워크
+	LabelManaged    = "aven.managed"
+	LabelProject    = "aven.project"
+	LabelEnv        = "aven.environment"
+	LabelService    = "aven.service"
+	LabelInstance   = "aven.instance"
+	LabelDeploy     = "aven.deployment"
+	LabelReplica    = "aven.replica"
+	LabelRole       = "aven.role" // app | cron | predeploy | tcpproxy | helper | proxy
+	LabelLegacyApp  = "aven.app"
+	LabelVolumeID   = "aven.volume"
+	LabelSandbox    = "aven.sandbox"
+	RoleApp         = "app"
+	RoleCron        = "cron"
+	RolePreDeploy   = "predeploy"
+	RoleTCPProxy    = "tcpproxy"
+	RoleHelper      = "helper"
+	RoleSandbox     = "sandbox"
+	RoleMeshProxy   = "meshproxy" // 다른 노드의 서비스로 가는 mesh forwarder(포트 publish 없음, agent/서버가 직접 관리)
+	HelperImage     = "busybox:stable"
+	TCPForwardImage = "alpine/socat:1.8.0.3"
 )
-
-// LegacyLabel is the keel.* spelling of an aven.* label key.
-func LegacyLabel(key string) string {
-	if strings.HasPrefix(key, "aven.") {
-		return "keel." + strings.TrimPrefix(key, "aven.")
-	}
-	return ""
-}
-
-// ReadLabel returns the aven.* label, or the keel.* label when the new one is absent.
-func ReadLabel(labels map[string]string, key string) string {
-	if labels == nil {
-		return ""
-	}
-	if v, ok := labels[key]; ok {
-		return v
-	}
-	if leg := LegacyLabel(key); leg != "" {
-		if v, ok := labels[leg]; ok {
-			if v != "" {
-				compat.NoteLegacyResource("label:"+leg, "label "+leg, "label "+key)
-			}
-			return v
-		}
-	}
-	return ""
-}
-
-// NormalizeLabels copies keel.* labels onto aven.* when the new key is absent,
-// so callers that index LabelManaged still see existing containers.
-func NormalizeLabels(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]string, len(in)+4)
-	for k, v := range in {
-		out[k] = v
-	}
-	for k, v := range in {
-		if !strings.HasPrefix(k, "keel.") {
-			continue
-		}
-		nk := "aven." + strings.TrimPrefix(k, "keel.")
-		if _, exists := out[nk]; exists {
-			continue
-		}
-		out[nk] = v
-		if v != "" {
-			compat.NoteLegacyResource("label:"+k, "label "+k, "label "+nk)
-		}
-	}
-	return out
-}
-
-func managedTrue(labels map[string]string) bool {
-	return ReadLabel(labels, LabelManaged) == "true"
-}
 
 type Docker struct {
 	Bin         string // 기본 "docker"
@@ -195,54 +135,12 @@ func (d *Docker) Version(ctx context.Context) string {
 
 // ---------------- networks ----------------
 
-// ActiveBridge is the proxy's default bridge: "aven", or "keel" when an
-// existing install still has that network and "aven" does not.
-func (d *Docker) ActiveBridge(ctx context.Context) string {
-	if d.networkExists(ctx, NetworkName) {
-		return NetworkName
-	}
-	if d.networkExists(ctx, LegacyNetworkName) {
-		compat.NoteLegacyResource("bridge", "docker network "+LegacyNetworkName, "docker network "+NetworkName)
-		return LegacyNetworkName
-	}
-	return NetworkName
-}
-
-func (d *Docker) networkExists(ctx context.Context, name string) bool {
-	_, err := run(ctx, nil, nil, d.bin(), "network", "inspect", name)
-	return err == nil
-}
-
 // EnsureNetwork는 IPv6가 켜진 aven bridge 네트워크를 만든다(이미 있으면 그대로 둔다).
 func (d *Docker) EnsureNetwork(ctx context.Context) error {
-	return d.EnsureNamedNetwork(ctx, d.ActiveBridge(ctx), nil)
-}
-
-// ResolveNetwork returns name when that network exists. When the caller asked
-// for an aven name and only the keel name exists, the keel name is returned
-// so new containers join the bridge existing installs already use.
-func (d *Docker) ResolveNetwork(ctx context.Context, name string) string {
-	if name == "" || name == "host" || name == "none" || strings.HasPrefix(name, "container:") {
-		return name
-	}
-	alt := compat.AltResource(name)
-	if alt == "" {
-		return name
-	}
-	if d.networkExists(ctx, name) {
-		return name
-	}
-	if d.networkExists(ctx, alt) {
-		if strings.HasPrefix(name, compat.Prefix+"-") || name == compat.Prefix {
-			compat.NoteLegacyResource("network:"+alt, "docker network "+alt, "docker network "+name)
-		}
-		return alt
-	}
-	return name
+	return d.EnsureNamedNetwork(ctx, NetworkName, nil)
 }
 
 func (d *Docker) EnsureNamedNetwork(ctx context.Context, name string, labels map[string]string) error {
-	name = d.ResolveNetwork(ctx, name)
 	if _, err := run(ctx, nil, nil, d.bin(), "network", "inspect", name); err == nil {
 		return nil
 	}
@@ -316,7 +214,7 @@ func ParseNetworkInfo(b []byte) (*NetworkInfo, error) {
 	if err := json.Unmarshal(bytes.TrimSpace(b), &res); err != nil {
 		return nil, fmt.Errorf("network inspect: bad output: %w", err)
 	}
-	if !managedTrue(res.Labels) {
+	if res.Labels[LabelManaged] != "true" {
 		return nil, errors.New("network is not managed by aven")
 	}
 	out := &NetworkInfo{}
@@ -340,7 +238,7 @@ func ParseNetworkInfo(b []byte) (*NetworkInfo, error) {
 	return out, nil
 }
 
-// objectManaged는 kind(network|volume) 리소스가 aven.managed 또는 keel.managed 인지다.
+// objectManaged는 kind(network|volume) 리소스의 aven.managed 라벨을 확인한다.
 // 리소스가 없으면 (false, err).
 func (d *Docker) objectManaged(ctx context.Context, kind, name string) (bool, error) {
 	s, err := run(ctx, nil, nil, d.bin(), kind, "inspect", "--format", "{{json .Labels}}", name)
@@ -351,26 +249,16 @@ func (d *Docker) objectManaged(ctx context.Context, kind, name string) (bool, er
 	if json.Unmarshal([]byte(strings.TrimSpace(s)), &labels) != nil {
 		return false, nil
 	}
-	return managedTrue(labels), nil
+	return labels[LabelManaged] == "true", nil
 }
 
 // ManagedNetworks는 aven 라벨이 붙은 네트워크 이름을 돌려준다.
 func (d *Docker) ManagedNetworks(ctx context.Context) ([]string, error) {
-	seen := map[string]bool{}
-	var out []string
-	for _, label := range []string{LabelManaged, LegacyLabel(LabelManaged)} {
-		s, err := run(ctx, nil, nil, d.bin(), "network", "ls", "--filter", "label="+label+"=true", "--format", "{{.Name}}")
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range splitLines(s) {
-			if !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
-		}
+	s, err := run(ctx, nil, nil, d.bin(), "network", "ls", "--filter", "label="+LabelManaged+"=true", "--format", "{{.Name}}")
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return splitLines(s), nil
 }
 
 func splitLines(s string) []string {
@@ -546,9 +434,7 @@ func (d *Docker) RailpackBuild(ctx context.Context, railpack, frontend, srcDir, 
 }
 
 // RailpackBuilder는 기본 builder로 railpack 빌드를 못 할 때 쓰는 docker-container driver buildx builder 이름이다.
-// 예전 설치의 keel-railpack builder가 있으면 그 이름을 그대로 쓴다.
 const RailpackBuilder = "aven-railpack"
-const legacyRailpackBuilder = "keel-railpack"
 
 // needsContainerBuilder는 기본(docker driver) builder가 railpack frontend의 merge op를 거부했는지 본다.
 // containerd image store를 쓰지 않는 daemon(Docker 28 이하, 업그레이드한 호스트)의 기본 builder가 그렇다.
@@ -557,14 +443,10 @@ func needsContainerBuilder(err error) bool {
 	return strings.Contains(s, "mergeop") || strings.Contains(s, "containerd image store")
 }
 
-// railpackBuilder는 aven-railpack를 쓰고, 없으면 예전 keel-railpack를 재사용한다. 둘 다 없으면 aven-railpack를 만든다.
+// railpackBuilder는 aven-railpack builder가 없으면 만든다.
 func (d *Docker) railpackBuilder(ctx context.Context) (string, error) {
 	if _, err := run(ctx, nil, nil, d.bin(), "buildx", "inspect", RailpackBuilder); err == nil {
 		return RailpackBuilder, nil
-	}
-	if _, err := run(ctx, nil, nil, d.bin(), "buildx", "inspect", legacyRailpackBuilder); err == nil {
-		compat.NoteLegacyResource("buildx-builder", legacyRailpackBuilder, RailpackBuilder)
-		return legacyRailpackBuilder, nil
 	}
 	if _, err := run(ctx, nil, nil, d.bin(), "buildx", "create", "--name", RailpackBuilder, "--driver", "docker-container"); err != nil {
 		// 동시에 다른 빌드가 만들었을 수 있다
@@ -643,7 +525,7 @@ func MatchAuth(image string, auths []RegistryAuth) *RegistryAuth {
 func (d *Docker) Pull(ctx context.Context, image string, auth *RegistryAuth, out func(string)) error {
 	var env []string
 	if auth != nil {
-		dir, err := os.MkdirTemp("", "keel-docker-config-")
+		dir, err := os.MkdirTemp("", "aven-docker-config-")
 		if err != nil {
 			return err
 		}
@@ -695,7 +577,7 @@ func (d *Docker) Tag(ctx context.Context, src, dst string) error {
 	return err
 }
 
-// ImagesByRepo는 repository 이름(예: keel/svc_x)의 이미지 태그 목록이다.
+// ImagesByRepo는 repository 이름(예: aven/svc_x)의 이미지 태그 목록이다.
 func (d *Docker) ImagesByRepo(ctx context.Context, repo string) []string {
 	s, err := run(ctx, nil, nil, d.bin(), "images", "--filter", "reference="+repo, "--format", "{{.Repository}}:{{.Tag}}")
 	if err != nil {
@@ -710,25 +592,16 @@ func (d *Docker) RemoveImage(ctx context.Context, image string) {
 
 // CommitSandbox snapshots a running Aven sandbox's writable layer into an internal image.
 func (d *Docker) CommitSandbox(ctx context.Context, container, image string) error {
-	tag := image
-	for _, p := range []string{"aven/sandbox:", "keel/sandbox:"} {
-		if strings.HasPrefix(image, p) {
-			if p == "keel/sandbox:" {
-				compat.NoteLegacyResource("image-prefix", "image "+p, "image aven/sandbox:")
-			}
-			tag = strings.TrimPrefix(image, p)
-			break
-		}
-	}
-	if len(tag) < 4 || len(tag) > 80 || strings.Trim(tag, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+	tag, ok := strings.CutPrefix(image, "aven/sandbox:")
+	if !ok || len(tag) < 4 || len(tag) > 80 || strings.Trim(tag, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 		return fmt.Errorf("invalid sandbox snapshot image")
 	}
 	st, err := d.Inspect(ctx, container)
 	if err != nil {
 		return err
 	}
-	if ReadLabel(st.Labels, LabelManaged) != "true" || ReadLabel(st.Labels, LabelRole) != RoleSandbox {
-		return fmt.Errorf("container %s is not a Aven sandbox", container)
+	if st.Labels[LabelManaged] != "true" || st.Labels[LabelRole] != RoleSandbox {
+		return fmt.Errorf("container %s is not an Aven sandbox", container)
 	}
 	if !st.Running {
 		return fmt.Errorf("sandbox %s is not running", container)
@@ -832,7 +705,6 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 
 // Run은 컨테이너를 백그라운드로 띄운다.
 func (d *Docker) Run(ctx context.Context, s RunSpec) error {
-	s.Network = d.ResolveNetwork(ctx, s.Network)
 	args, env := s.args(true)
 	_, err := run(ctx, env, nil, d.bin(), args...)
 	return err
@@ -840,7 +712,6 @@ func (d *Docker) Run(ctx context.Context, s RunSpec) error {
 
 // Create는 컨테이너를 만들기만 한다(시작하지 않음).
 func (d *Docker) Create(ctx context.Context, s RunSpec) error {
-	s.Network = d.ResolveNetwork(ctx, s.Network)
 	args, env := s.args(false)
 	args[0] = "create"
 	_, err := run(ctx, env, nil, d.bin(), args...)
@@ -894,21 +765,11 @@ type ContainerState struct {
 }
 
 // IP는 network에서 컨테이너 주소를 돌려준다(IPv6 우선).
-// 예전 설치의 네트워크 이름(keel-…)도 같은 환경으로 읽는다.
 func (c *ContainerState) IP(network string) []string {
-	if c == nil || c.IPs == nil {
+	if c == nil {
 		return nil
 	}
-	if ips := c.IPs[network]; len(ips) > 0 {
-		return ips
-	}
-	if alt := compat.AltResource(network); alt != "" {
-		if ips := c.IPs[alt]; len(ips) > 0 {
-			compat.NoteLegacyResource("network-prefix", "docker network "+alt, "docker network "+network)
-			return ips
-		}
-	}
-	return nil
+	return c.IPs[network]
 }
 
 var ErrNoContainer = errors.New("no such container")
@@ -970,7 +831,7 @@ func (d *Docker) InspectMany(ctx context.Context, names []string) (map[string]*C
 	}
 	for _, r := range res {
 		cs := &ContainerState{Name: strings.TrimPrefix(r.Name, "/"), Running: r.State.Running, Status: r.State.Status,
-			ExitCode: r.State.ExitCode, RestartCount: r.RestartCount, IPs: map[string][]string{}, Labels: NormalizeLabels(r.Config.Labels)}
+			ExitCode: r.State.ExitCode, RestartCount: r.RestartCount, IPs: map[string][]string{}, Labels: r.Config.Labels}
 		cs.StartedAt, _ = time.Parse(time.RFC3339Nano, r.State.StartedAt)
 		for _, mt := range r.Mounts {
 			if mt.Type == "volume" && mt.Name != "" {
@@ -1020,27 +881,25 @@ func (d *Docker) Restart(ctx context.Context, name string, graceSeconds int) err
 
 // ListManaged는 aven이 만든 컨테이너 이름 → 라벨 맵을 돌려준다.
 func (d *Docker) ListManaged(ctx context.Context) (map[string]map[string]string, error) {
+	s, err := run(ctx, nil, nil, d.bin(), "ps", "-a", "--filter", "label="+LabelManaged+"=true",
+		"--format", "{{.Names}}\t{{.Labels}}")
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]map[string]string{}
-	for _, label := range []string{LabelManaged, LegacyLabel(LabelManaged)} {
-		s, err := run(ctx, nil, nil, d.bin(), "ps", "-a", "--filter", "label="+label+"=true",
-			"--format", "{{.Names}}\t{{.Labels}}")
-		if err != nil {
-			return nil, err
+	for _, line := range strings.Split(s, "\n") {
+		name, labels, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
 		}
-		for _, line := range strings.Split(s, "\n") {
-			name, labels, ok := strings.Cut(line, "\t")
-			if !ok || out[name] != nil {
-				continue
+		m := map[string]string{}
+		for _, kv := range strings.Split(labels, ",") {
+			k, v, ok := strings.Cut(kv, "=")
+			if ok && strings.HasPrefix(k, "aven.") {
+				m[k] = v
 			}
-			m := map[string]string{}
-			for _, kv := range strings.Split(labels, ",") {
-				k, v, ok := strings.Cut(kv, "=")
-				if ok && (strings.HasPrefix(k, "aven.") || strings.HasPrefix(k, "keel.")) {
-					m[k] = v
-				}
-			}
-			out[name] = NormalizeLabels(m)
 		}
+		out[name] = m
 	}
 	return out, nil
 }
@@ -1130,10 +989,8 @@ type ContainerEvent struct {
 
 // Events는 aven 컨테이너의 die/start 이벤트를 넘긴다. ctx가 끝날 때까지 돈다.
 func (d *Docker) Events(ctx context.Context, out func(ContainerEvent)) error {
-	// Docker label filters are AND, so aven.managed and keel.managed cannot be
-	// requested together. Unmanaged events are dropped below.
 	cmd := exec.CommandContext(ctx, d.bin(), "events", "--filter", "type=container",
-		"--filter", "event=die", "--filter", "event=start", "--format", "{{json .}}")
+		"--filter", "label="+LabelManaged+"=true", "--filter", "event=die", "--filter", "event=start", "--format", "{{json .}}")
 	cmd.WaitDelay = 2 * time.Second
 	so, err := cmd.StdoutPipe()
 	if err != nil {
@@ -1153,8 +1010,8 @@ func (d *Docker) Events(ctx context.Context, out func(ContainerEvent)) error {
 		if json.Unmarshal(sc.Bytes(), &ev) != nil {
 			continue
 		}
-		a := NormalizeLabels(ev.Actor.Attributes)
-		if !managedTrue(a) {
+		a := ev.Actor.Attributes
+		if a[LabelManaged] != "true" {
 			continue
 		}
 		out(ContainerEvent{Action: ev.Action, Name: a["name"], Labels: a, Exit: a["exitCode"]})
@@ -1206,7 +1063,7 @@ func (d *Docker) VolumeSizes(ctx context.Context) (map[string]int64, error) {
 	}
 	out := map[string]int64{}
 	for _, v := range vols {
-		if strings.Contains(v.Labels, LabelManaged+"=true") || strings.Contains(v.Labels, LegacyLabel(LabelManaged)+"=true") {
+		if slices.Contains(strings.Split(v.Labels, ","), LabelManaged+"=true") {
 			out[v.Name] = ParseSize(v.Size)
 		}
 	}
@@ -1361,7 +1218,6 @@ func (d *Docker) VolumeMountpoint(ctx context.Context, name string) (string, err
 // stderr는 줄 단위로 넘긴다. 종료 코드를 돌려주고, ctx가 끝나도 컨테이너는 지운다.
 func (d *Docker) RunStream(ctx context.Context, s RunSpec, stdin io.Reader, stdout io.Writer, stderr func(string)) (int, error) {
 	s.Restart = ""
-	s.Network = d.ResolveNetwork(ctx, s.Network)
 	args, env := s.args(false)
 	pre := []string{"run", "--rm"}
 	if stdin != nil {

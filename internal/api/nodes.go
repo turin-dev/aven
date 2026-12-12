@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/metrics"
@@ -43,12 +42,12 @@ func (s *Server) localNode(w http.ResponseWriter, r *http.Request) (*store.Node,
 	n.Version = s.Version
 	n.DockerVersion = s.Deploy.Docker.Version(r.Context())
 	n.CPUCores = runtime.NumCPU()
-	applyLocalIngressEnv(&n.NodeIngress, s.localTCPProxyDomain()) // KEEL_INGRESS_MODE / KEEL_INGRESS_HOSTNAME / KEEL_TCP_PROXY_DOMAIN
+	applyLocalIngressEnv(&n.NodeIngress, s.localTCPProxyDomain()) // AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN
 	if s.Deploy.LocalIPv6PoolFromEnv() {
-		n.IPv6Pool = strings.TrimSpace(s.Deploy.Cfg.IPv6Pool) // KEEL_IPV6_POOL
+		n.IPv6Pool = strings.TrimSpace(s.Deploy.Cfg.IPv6Pool) // AVEN_IPV6_POOL
 	}
 	n.Address = store.NodeAddress{IPv4: nilIfEmpty(s.Deploy.Cfg.PublicIPv4), IPv6: nilIfEmpty(s.Deploy.Cfg.PublicIPv6)}
-	if p := strings.TrimSpace(s.Deploy.Cfg.PrivateAddress); p != "" { // KEEL_PRIVATE_ADDRESS(mesh가 쓰는 주소)
+	if p := strings.TrimSpace(s.Deploy.Cfg.PrivateAddress); p != "" { // AVEN_PRIVATE_ADDRESS(mesh가 쓰는 주소)
 		n.Address.Private = &p
 	} else if host := strings.TrimSpace(s.Deploy.Cfg.NodeHostname); host != "" {
 		n.Address.Private = &host
@@ -337,7 +336,7 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, n)
 }
 
-// checkPoolOverlap은 pool이 다른 노드의 풀(로컬 노드는 KEEL_IPV6_POOL 포함)과 겹치지 않는지 본다.
+// checkPoolOverlap은 pool이 다른 노드의 풀(로컬 노드는 AVEN_IPV6_POOL 포함)과 겹치지 않는지 본다.
 func (s *Server) checkPoolOverlap(ctx context.Context, nodeID string, pool netip.Prefix) error {
 	nodes, err := s.Store.ListNodes(ctx)
 	if err != nil {
@@ -399,7 +398,7 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validPublicURL(s.PublicURL) {
-		writeErr(w, 503, compat.Describe("PUBLIC_URL")+" must be an HTTPS URL before joining nodes")
+		writeErr(w, 503, "AVEN_PUBLIC_URL must be an HTTPS URL before joining nodes")
 		return
 	}
 	token, err := agentprotocol.Secret()

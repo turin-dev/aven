@@ -49,7 +49,7 @@ func (s *Store) DeleteSessionByID(ctx context.Context, id string) error {
 }
 
 // DeleteSessionsExceptOwners는 owner가 아닌(builtin 포함 owner는 남긴다) 모든 사용자의 세션을 지우고 지운 개수를 돌려준다.
-// keep에 있는 사용자(KEEL_SUPERADMINS 같은 환경변수 owner)의 세션도 남긴다.
+// keep에 있는 사용자(AVEN_SUPERADMINS 같은 환경변수 owner)의 세션도 남긴다.
 func (s *Store) DeleteSessionsExceptOwners(ctx context.Context, keep []string) (int64, error) {
 	q, args := `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role<>? AND builtin=0`, []any{RoleOwner}
 	q, args = notInIDs(q, args, keep)

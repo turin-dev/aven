@@ -15,6 +15,7 @@ import {
   parseResolved,
   parseTcpAllow,
   pathRuleProblems,
+  reservedRuleHeader,
   shortDuration,
 } from "./validate.ts";
 
@@ -65,7 +66,7 @@ test("isPort", () => {
 
 test("cleanDiagHost accepts names and addresses only", () => {
   assert.equal(cleanDiagHost(" Postgres "), "postgres");
-  assert.equal(cleanDiagHost("postgres.production.keel.internal"), "postgres.production.keel.internal");
+  assert.equal(cleanDiagHost("postgres.production.aven.internal"), "postgres.production.aven.internal");
   assert.equal(cleanDiagHost("https://api.example.com/health"), "api.example.com");
   assert.equal(cleanDiagHost("[fd00::1]"), "fd00::1");
   assert.equal(cleanDiagHost("10.0.0.5"), "10.0.0.5");
@@ -122,9 +123,21 @@ test("actionProblem", () => {
   assert.equal(actionProblem({ action: "cache_override", params: { ttl_seconds: 0 } }), "ttl");
   assert.equal(actionProblem({ action: "cache_override", params: { bypass: true } }), null);
   assert.equal(actionProblem({ action: "rewrite", params: { path: "//evil" } }), "rewrite_path");
-  assert.equal(actionProblem({ action: "set_header", params: { name: "X-Keel-Foo", value: "1" } }), "header_reserved");
   assert.equal(actionProblem({ action: "set_header", params: { name: "X Frame", value: "1" } }), "header_name");
   assert.equal(actionProblem({ action: "set_header", params: { name: "X-Frame-Options", value: "DENY" } }), null);
+});
+
+test("edge rules reserve both gateway header prefixes for request and response writes", () => {
+  for (const target of ["request", "response"]) {
+    const allowed = { action: "set_header", params: { target, name: "X-Frame-Options", value: "DENY" } };
+    assert.equal(actionProblem(allowed), null);
+    assert.equal(reservedRuleHeader([{ then: allowed }]), undefined);
+    for (const name of ["X-Aven-Client-IP", "x-aVeN-Edge", "X-Keel-Gateway", "x-kEeL-Edge", "HOST", "Connection", "Content-Length", "Transfer-Encoding"]) {
+      const action = { action: "set_header", params: { target, name, value: "1" } };
+      assert.equal(actionProblem(action), "header_reserved", name);
+      assert.equal(reservedRuleHeader([{ then: allowed }, { then: action }]), name);
+    }
+  }
 });
 
 test("shortDuration", () => {

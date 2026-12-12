@@ -19,7 +19,7 @@ type pidLister interface {
 }
 
 // portsListening은 ports.listening을 처리한다: 이 노드에서 instance의 app 컨테이너가 listen 중인 TCP 포트다.
-// 서버가 컨테이너 이름이나 PID를 정하지 못하게 instance id만 받고, 대상은 keel.managed 라벨이 있는 app 컨테이너로 agent가 고른다.
+// 서버가 컨테이너 이름이나 PID를 정하지 못하게 instance id만 받고, 대상은 aven.managed 라벨이 있는 app 컨테이너로 agent가 고른다.
 func (h *Handler) portsListening(ctx context.Context, r agentprotocol.PortsListeningRequest) (*agentprotocol.PortsListeningResult, error) {
 	if !instanceRe.MatchString(r.InstanceID) {
 		return nil, fmt.Errorf("instance %q is not allowed", r.InstanceID)

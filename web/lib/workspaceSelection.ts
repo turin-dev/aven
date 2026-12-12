@@ -1,5 +1,5 @@
 import type { Project, Workspace } from "./api";
-import { readStorage } from "./legacyStorage";
+import { readStorage, removeStorage, writeStorage } from "./storage";
 
 /** Resolve explicit links before remembered choices. Invalid explicit IDs never
  * silently open a different workspace or project. Shared by navigation and RBAC. */
@@ -18,20 +18,12 @@ export function selectWorkspaceID(
 }
 
 export function rememberedSelection(key: "workspace" | "project"): string | null {
-  if (typeof window === "undefined") return null;
-  return readStorage(`aven.${key}.v1`, `keel.${key}.v1`);
+  return readStorage(`aven.${key}.v1`);
 }
 
 /** Persist the last explicit choice so a reload without `?ws=`/`?project=` reopens it. */
 export function rememberSelection(key: "workspace" | "project", id: string | null) {
-  if (typeof window === "undefined") return;
-  try {
-    if (id) window.localStorage.setItem(`aven.${key}.v1`, id);
-    else {
-      window.localStorage.removeItem(`aven.${key}.v1`);
-      window.localStorage.removeItem(`keel.${key}.v1`);
-    }
-  } catch {
-    /* storage unavailable (private mode): selection lasts for this page view */
-  }
+  const storageKey = `aven.${key}.v1`;
+  if (id) writeStorage(storageKey, id);
+  else removeStorage(storageKey);
 }

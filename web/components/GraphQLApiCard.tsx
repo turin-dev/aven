@@ -15,7 +15,7 @@ export function GraphQLApiCard() {
     <Card
       className="mt-8"
       title="GraphQL API"
-      description={t("Railway Public API와 같은 모양의 GraphQL 엔드포인트입니다. 위의 API 토큰을 Authorization: Bearer 헤더로 보내면 REST API와 같은 권한으로 프로젝트, 서비스, 배포, 변수, 환경, 도메인, 볼륨을 다룰 수 있습니다.")}
+      description={t("API 토큰으로 쓰는 GraphQL 엔드포인트입니다(Railway Public API와 같은 모양).")}
       action={
         <a
           href="/graphql/v2"
