@@ -6,6 +6,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
 ### Added
 
 - Agents update themselves to the main server's agent binary before they reconnect (under systemd; `AVEN_AGENT_AUTO_UPDATE=off` turns it off). (#55)
@@ -17,8 +19,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
-- The dashboard AI assistant and `aven agent` now share durable runs. Close a client and reconnect to review completed steps, approve a pending change or stop the run. Existing conversations and pending approvals migrate automatically.
-- Aven on Aven follows published GitHub releases. Owners choose a stable or prerelease channel in server settings, review the release notes and deploy the selected tag. Deploy and a settings save with deploy rebuild the installed release; a new release is installed only from the review. The settings form groups common controls by purpose.
+- The dashboard AI assistant and `aven agent` now share durable runs. Close a client and reconnect to review completed steps, approve a pending change or stop the run. Existing conversations and pending approvals migrate automatically. (#67)
+- Aven on Aven follows published GitHub releases. Owners choose a stable or prerelease channel in server settings, review the release notes and deploy the selected tag. Deploy and a settings save with deploy rebuild the installed release; a new release is installed only from the review. The settings form groups common controls by purpose. (#69, #71)
 - Pull request branches are named `dev/YYYY-MM-feature-name` (epic branches `epic/YYYY[-MM]-name` for the owner and maintainers), titles follow Conventional Commits, and pull requests are squash-merged. CI checks the branch name and title. See [CONTRIBUTING.md](CONTRIBUTING.md). (#52)
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)
@@ -30,29 +32,24 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Removed
 
+- 0.5.0 removes Keel compatibility across the server, agents, CLI, SDK and dashboard. Platform settings use `AVEN_*`, managed Docker resources use Aven names and labels, and services publish `<service>.<env>.aven.internal`. Use `aven_session`, `aven_` scoped tokens and `X-Aven-*` headers in integrations. (#66)
 - The service name field in a service's Settings tab. Rename a service by clicking its name at the top of the service panel. (#64)
 - The volume backup list and schedule under Settings → Volumes, which repeated the Backups tab, and the Feature flags section of the Settings tab (its only setting, Skip builds, is under Build). (#64)
 - The GitHub connection card in project Settings → Integrations, which repeated Account settings → GitHub connection. (#64)
 
 ### Fixed
 
+- New proxy containers use three 20 MB log files when Docker defaults to the json-file or local logging driver. Other logging drivers retain their daemon configuration. (#65, #70)
+- Installer failure reports keep a release-candidate suffix on the Aven version (`v0.5.0-rc.3`), and a report counts as sent only when the receiver answers `201` with a report ID. (#63, #70)
 - Dashboard canvas: opening a service pans its card into the part of the canvas the service panel leaves visible, instead of leaving it under the panel. Moving from one service to another keeps the panel in place (it no longer fades out and slides in again) and stays on the Variables, Metrics or Settings tab. The staged-changes banner fits the narrow canvas beside the panel and follows window resizes instead of being cut off. (#64)
 - Project cards: the dot grid fades out above the status line at the bottom of a card, so the environment, service count and last deploy time are readable instead of sitting on the dots. (#64)
-
-### Removed
-
-- 0.5.0 removes Keel compatibility across the server, agents, CLI, SDK and dashboard. Platform settings use `AVEN_*`, managed Docker resources use Aven names and labels, and services publish `<service>.<env>.aven.internal`. Use `aven_session`, `aven_` scoped tokens and `X-Aven-*` headers in integrations.
-
-### Fixed
-
-- New proxy containers use three 20 MB log files when Docker defaults to the json-file or local logging driver. Other logging drivers retain their daemon configuration.
 
 ### Upgrade notes
 
 - Before installing 0.5.0, back up the control plane and application volumes, move legacy state and credentials to the Aven paths, and update repo config, private DNS references and integrations. Earlier Aven installers also used `keel-agent.service` on region nodes. Follow the [migration steps](docs/self-hosting.md#upgrading-from-keel) for the server and every node.
 - Open pre-upgrade AI conversations and pending approvals from the signed-in account. Each scoped API token gets its own agent thread history on upgrade.
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
-- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept. The old proxy is kept until the new one answers and is restarted if the replacement fails; when the proxy image cannot be pulled, the migration is skipped.
+- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept. The old proxy is kept until the new one answers and is restarted if the replacement fails; when the proxy image cannot be pulled, the migration is skipped. (#65, #70)
 
 ## [0.4.0] - 2026-11-27
 
@@ -147,7 +144,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 First public release of Aven, continuing the earlier Keel project.
 
-[Unreleased]: https://github.com/turin-dev/aven/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/turin-dev/aven/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/turin-dev/aven/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/turin-dev/aven/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/turin-dev/aven/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/turin-dev/aven/compare/v0.1.2...v0.2.0
