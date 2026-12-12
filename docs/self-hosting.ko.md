@@ -10,12 +10,12 @@ Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합�
 
 ## 1. 준비물
 
-설치 스크립트는 볼 수 있는 것을 확인하고, 80/443 포트, 메모리, 남은 디스크, Docker 버전도 점검합니다. 포트를 누가 쓰거나, 메모리가 512 MiB 미만이거나, 남은 디스크가 2 GiB 미만이면 `--skip-checks` 없이는 멈춥니다.
+처음 설치할 때 메모리, 남은 디스크 공간, Docker 엔진 버전을 점검합니다. 메인 서버에서는 프록시 포트도 점검합니다. 점검에 실패하면 기본적으로 호스트를 변경하기 전에 중단합니다. 터미널에서 계속 진행하도록 선택하거나 `--skip-checks`를 주면 실패해도 진행합니다. 무인 설치에서 `--yes`만 주면 실패한 점검에서 멈춥니다.
 
 - Linux, amd64(`x86_64`) 또는 arm64(`aarch64`), systemd(`systemctl`과 `/run/systemd/system`). `curl`, `tar`, 그리고 `sha256sum` 또는 `openssl`.
 - Docker: `docker` 명령이 있고, root로 `docker info`가 성공해야 합니다. `deploy/aven-server.service`에 `User=`가 없어서 `aven-server`는 root로 돕니다. 프록시 이미지는 `caddy:2-alpine`입니다. Docker가 없으면 설치 스크립트가 get.docker.com을 실행할 수 있습니다(`--install-docker`, 또는 물어볼 때 확인).
-- 메모리와 디스크는 검사하지 않습니다. `aven-server`는 프로세스 하나, 프록시는 컨테이너 하나이고, 앱과 데이터베이스는 컨테이너가 더 생깁니다. 데이터베이스 서비스는 Docker 볼륨을 씁니다. 제어 평면(`aven.db`, `master.key`, `session.key`, `logs/`)은 `AVEN_DATA`에 있으며 새 설치의 기본값은 `/var/lib/aven`입니다. 올릴 이미지와 볼륨을 담을 디스크를 두세요.
-- 호스트의 80/tcp, 443/tcp, 443/udp가 비어 있어야 합니다. 프록시가 셋을 모두 publish합니다. 443/udp는 HTTP/3입니다. API는 `AVEN_LISTEN`을 바꾸지 않으면 `127.0.0.1:7070`을 듣고, 그 포트는 publish하지 않습니다.
+- 총 메모리가 512 MiB 미만이거나 `/var/lib` 또는 Docker 데이터 경로가 있는 파일시스템의 여유 공간이 2 GiB 미만이면 점검에 실패합니다. Docker 경로는 확인할 수 있을 때 검사합니다. 최솟값을 충족해도 메모리가 약 1 GiB 미만이거나 디스크 여유 공간이 10 GiB 미만이면 경고합니다. 빌드, 이미지, 데이터베이스 볼륨에 쓸 공간도 확보하세요. 제어 평면 파일(`aven.db`, `master.key`, `session.key`, `logs/`)은 `AVEN_DATA`에 있으며 새 설치의 기본값은 `/var/lib/aven`입니다.
+- 프록시는 80/tcp, 443/tcp, 443/udp(HTTP/3)를 사용합니다. 메인 서버에서는 `ss`로 포트를 점검하며, 기존 `aven-proxy`나 `keel-proxy`가 사용 중인 것으로 확인된 포트는 허용합니다. `ss`가 없거나 Docker 버전이 오래됐거나 확인할 수 없으면 경고합니다. `AVEN_LISTEN`을 바꾸지 않으면 API의 수신 주소는 `127.0.0.1:7070`입니다.
 - 자동 TLS를 쓰려면 공인 IPv4 또는 IPv6와, 직접 관리하는 도메인이 필요합니다. [DNS](#2-dns)를 보세요. 도메인이 없으면 대시보드는 그 머신의 `http://localhost:7070`에 둘 수 있습니다.
 - 소스에서 빌드하려면 Go 1.26 이상, Node.js 20.9 이상과 npm, `make`.
 - Dockerfile 없이 서비스를 빌드하려면 서버에 [Railpack](https://github.com/railwayapp/railpack/releases)이 있어야 합니다. 설치 스크립트는 v0.42.0을 `/usr/local/bin/railpack`에 둘 수 있습니다. `aven-server`는 `AVEN_RAILPACK_BIN`이 있으면 그것을 쓰고, 없으면 `PATH`의 `railpack` 또는 `/usr/local/bin/railpack`을 찾습니다. 서버가 Railpack을 받아 오지는 않습니다. `aven-agent`는 설정이 `auto`일 때(agent 기본값) 지정된 릴리스를 처음 쓸 때 받습니다.
@@ -50,14 +50,14 @@ sh install-server.sh
 
 일반 사용자로 실행하면 스크립트가 `sudo`로 스스로를 다시 실행합니다. `sudo sh`로 파이프하면 sudo-rs(Ubuntu 25.10부터 기본 sudo)가 스크립트를 터미널의 백그라운드에 두어 질문을 할 수 없으므로, `--yes`가 없으면 안내를 출력하고 멈춥니다.
 
-터미널에서 실행하면 첫 설치를 대화형으로 진행합니다. 대시보드 주소(비워 두면 `http://localhost:7070`으로 설치), 생성 서비스 이름에 쓸 기본 도메인, Let's Encrypt 이메일(선택), `admin@local` 비밀번호(Enter를 누르면 생성)를 묻고, Docker나 Railpack이 없으면 설치할지 묻습니다. 마지막에 요약을 보여 주고, 확인하기 전에는 아무것도 바꾸지 않습니다. 잘못된 답은 다시 묻고, 업그레이드는 한 번만 확인합니다. 무인 설치는 설정을 옵션으로 넘기고 `--yes`를 붙입니다.
+터미널에서 실행하면 영어 또는 한국어를 선택한 뒤 메인 서버와 리전 서버 중 하나를 고릅니다. `--lang en`이나 `--lang ko`로 언어를 미리 지정할 수 있습니다. 새 메인 서버라면 대시보드 주소를 입력하거나 Enter를 눌러 `http://localhost:7070`을 사용하세요. 공개 URL을 쓰면 서비스용 기본 도메인을 지정하고, 원할 경우 Let’s Encrypt 이메일을 입력합니다. `admin@local` 비밀번호를 직접 입력하거나 Enter를 눌러 생성하세요. 설치 스크립트는 Docker와 Railpack이 없으면 설치할지 묻고, 사전 점검을 거친 뒤 요약을 보여 주고 확인을 받습니다. 업그레이드는 한 번만 확인합니다. 무인 설치에서는 설정과 함께 `--yes`를 주세요.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh \
   | sudo sh -s -- --yes --public-url https://aven.example.com --acme-email you@example.com
 ```
 
-스크립트는 root, systemd, amd64/arm64, `curl`, `tar`, 체크섬 도구, Docker를 확인합니다. 80과 443 포트는 경고만 합니다. `ss`로 TCP 리스너를 보고, 그래도 설치는 계속합니다. GitHub Releases에서 아키텍처에 맞는 릴리스를 받아 `checksums.txt`의 SHA-256을 확인합니다. `aven-server`, `aven` CLI, agent와 CLI 다운로드 파일을 설치하고, 건너뛰지 않았다면 Railpack도 설치합니다. 관리자 비밀번호와 웹훅 비밀값을 만들어 `/etc/aven/aven.env`에 쓰고, systemd unit을 설치해 시작한 뒤 `http://127.0.0.1:7070/api/cli/downloads`가 응답할 때까지 기다립니다(약 60초). 그다음 로그인 정보와 DNS 이름을 출력합니다. [켜졌는지 확인](#check-that-it-started)과 [첫 로그인](#7-첫-로그인과-온보딩)으로 넘어가세요.
+릴리스에서 설치할 때는 GitHub Releases에서 아키텍처에 맞는 파일을 받아 `checksums.txt`의 SHA-256과 대조합니다. `aven-server`, CLI, 배포용 에이전트와 CLI 파일을 설치하고 선택에 따라 Railpack도 설치합니다. 처음 설치하면 관리자 비밀번호와 새로 생성한 웹훅 비밀값을 `/etc/aven/aven.env`에 저장합니다. systemd 서비스를 시작하고 로컬 API가 응답할 때까지 약 60초 기다린 뒤, 공개 URL이 있으면 DNS와 HTTPS를 점검합니다. 마지막에 대시보드 주소와 로그인 정보를 출력합니다. [켜졌는지 확인](#check-that-it-started)과 [첫 로그인](#7-첫-로그인과-온보딩)을 참고하세요.
 
 | 옵션 | 뜻 |
 | --- | --- |
@@ -68,7 +68,11 @@ curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.
 | `--version TAG` | 최신 대신 특정 릴리스 설치 |
 | `--from-dir DIR` | `make all`로 빌드한 로컬 체크아웃에서 설치 |
 | `--install-docker` | Docker가 없으면 get.docker.com으로 설치 |
-| `--no-railpack`, `--no-start`, `--yes` | Railpack 건너뛰기, 서비스 시작 안 함, 묻지 않기 |
+| `--no-railpack`, `--no-start`, `--yes` | 각각 Railpack 설치 건너뛰기, 서비스 시작 건너뛰기, 질문 생략 |
+| `--lang en`, `--lang ko` | 설치 스크립트의 언어 선택 |
+| `--skip-checks` | 사전 점검 결과를 표시하고 실패해도 계속 진행 |
+| `--report`, `--no-report` | 실패 보고서를 묻지 않고 전송하거나 로컬에만 보관 |
+| `--uninstall`, `--uninstall --purge` | [Aven 제거](#uninstall-and-roll-back). 메인 서버에서 `--purge`를 추가하면 조건에 맞는 데이터도 삭제 |
 
 같은 명령을 다시 실행하면 **업그레이드**합니다. `/etc/aven/aven.env`는 그대로 두고, DB를 `/var/lib/aven/backups/`에 복사하고, 이전 바이너리를 `/usr/local/bin/aven-server.prev`로 남긴 뒤 서버를 재시작합니다. 실행 중인 서비스는 계속 돌아갑니다. 복사 범위는 아래 표와 같습니다. `master.key`는 복사하지 않습니다.
 
@@ -289,7 +293,13 @@ curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.
 
 ## 제거와 되돌리기
 
-`sh install-server.sh --uninstall`이 아래 절차를 대신하고 데이터는 남깁니다. `--uninstall --purge`는 터미널에서 `delete`를 입력하면 Aven 설정, 검증된 기본 또는 이전 경로의 데이터, 프록시 볼륨, `aven` 네트워크까지 지웁니다. 사용자 지정 데이터 경로는 남기고, 사용자 지정 다운로드 디렉터리에서는 Aven 바이너리만 지웁니다. 직접 하려면 아래가 설치 스크립트가 만든 메인 서버를 걷어 내는 절차입니다. 앱 볼륨은 지우지 않습니다. 데이터를 지울 생각일 때만 따로 지우세요.
+호스트에서 `sh install-server.sh --uninstall`을 실행하면 설치된 서버나 에이전트를 감지해 systemd 유닛, 바이너리, `aven-proxy` 컨테이너를 제거합니다. 메인 서버의 설정, 데이터, 프록시 볼륨은 남깁니다. 에이전트는 일반 제거만 해도 환경 파일, CA 인증서 사본, 노드 자격 증명을 지우므로 다시 등록할 때 새 토큰이 필요합니다. 사용자 지정 다운로드 디렉터리에서는 설치 스크립트가 관리하는 바이너리만 지웁니다. 앱 컨테이너와 볼륨, Docker, Railpack은 일반 제거와 전체 삭제 모두에서 보존합니다.
+
+메인 서버 데이터를 함께 지우려면 먼저 데이터 디렉터리 밖에 데이터베이스와 `master.key`를 백업하세요. `sh install-server.sh --uninstall --purge`는 Aven 설정 파일을 지우고 Docker에 프록시 볼륨과 `aven` 네트워크 제거를 요청합니다. 설정된 데이터 경로가 심볼릭 링크를 거치지 않는 `/var/lib/aven` 또는 `/var/lib/keel`이고 그 안에 일반 파일인 `aven.db` 또는 `keel.db`(심볼릭 링크 제외)가 있을 때만 해당 디렉터리를 삭제합니다. 사용자 지정 경로와 심볼릭 링크가 가리키는 디렉터리는 보존합니다. 서버가 컨테이너로 동작한다면 제거하기 전에 [systemd로 돌아가는 절차](aven-on-aven.ko.md#운영)를 확인하세요.
+
+터미널에서는 제거할지 확인하며, 메인 서버에서 `--purge`를 쓰면 `delete`도 직접 입력해야 합니다. 터미널 없이 제거하려면 `--yes`가 필요합니다. `--yes`를 주면 터미널에서도 두 확인 절차를 모두 건너뜁니다.
+
+메인 서버의 유닛, 바이너리, 프록시를 직접 제거하려면 아래 명령을 실행하세요.
 
 ```sh
 sudo systemctl disable --now aven-server
@@ -305,15 +315,13 @@ sudo systemctl daemon-reload
 ```sh
 sudo systemctl disable --now keel-agent
 sudo rm -f /usr/local/bin/aven-agent /etc/systemd/system/keel-agent.service
-sudo rm -rf /etc/keel-agent /var/lib/keel-agent
+sudo rm -f /etc/keel-agent/agent.env /etc/keel-agent/ca.pem /var/lib/keel-agent/credentials.json
 sudo systemctl daemon-reload
 ```
 
 agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `docker rm -f aven-proxy`로 지웁니다. agent가 서비스용으로 띄운 컨테이너는 직접 지우기 전까지 남습니다.
 
 제거하지 않고 업그레이드만 되돌리는 방법은 [업그레이드 되돌리기](#8-backups-and-upgrades)입니다.
-
-<a id="troubleshooting"></a>
 
 ## 10. Cloudflare(선택)
 
@@ -328,12 +336,14 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 
 여러 노드가 서비스하는 호스트는 노드끼리 80번 포트가 열려 있어야 합니다. 각 노드가 자기가 시작하지 않은 Let's Encrypt HTTP-01 확인 요청을 그 호스트를 서비스하는 다음 노드로 넘겨서, 노드마다 인증서를 받기 때문입니다.
 
+<a id="troubleshooting"></a>
+
 ## 문제 해결
 
-확인한 설치 단계가 실패하면 로컬 로그에서 알려진 원인을 확인합니다. 저장하거나 선택적으로 보내는 비공개 보고서에는 표준 버전 번호, 서버 역할, 실패 단계, CPU 아키텍처만 들어가며 원본 로그나 서버 식별 정보는 포함하지 않습니다.
+설치를 시작해 시스템을 변경하던 중 단계가 실패하면 로컬 로그에서 원인을 확인하고, 가능한 경우 `/var/log/aven-install-*.log`에 비공개 요약을 저장합니다. 요약에는 Aven과 Docker 버전, 서버 역할, 실패 단계, CPU 아키텍처만 기록합니다. 터미널에서는 보고서를 열어 보고 `report.aven.turin.my`로 보낼지 선택할 수 있습니다. `--report`를 주면 묻지 않고 전송하고 `--no-report`를 주면 로컬에만 보관합니다. 무인 실행의 기본값은 로컬 보관입니다.
 
-- **80 또는 443 포트를 쓰는 중.** 설치 스크립트 점검이 포트를 잡은 프로그램(`Port 80/tcp is used by nginx`)을 알려 주고 멈춥니다. `--skip-checks`로 진행하면 그다음 `aven-server`가 종료됩니다. `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 있습니다. `ss -Htlpn 'sport = :80'`과 443에 대한 같은 명령으로 리스너를 봅니다. 포트를 비우거나, 호스트의 다른 프록시가 80/443을 쓰면 `AVEN_HTTP_PORT`와 `AVEN_HTTPS_PORT`를 빈 포트로 두고 `AVEN_PROXY_BIND=127.0.0.1`로 하세요. 그 프록시가 TLS를 끝내면 `AVEN_TLS=off`로 두고 고른 포트로 전달하세요. `aven-server`를 재시작합니다.
-- **DNS가 퍼지지 않았거나 인증서가 안 나옴.** 설치는 인증서를 요청하지 않습니다. `getent`가 대시보드 호스트를 해석하지 못하면 설치 스크립트가 `<호스트> does not resolve yet`라고 경고합니다. DNS가 이 서버를 가리킨 뒤, 구체적 이름에 대한 첫 HTTPS 요청이 발급을 시작합니다. ACME 오류는 `docker logs aven-proxy`에 있습니다. `keel-proxy`가 실제로 돌 때만 `docker logs keel-proxy`를 보세요. 80과 443은 호스트 안에서만이 아니라 인터넷에서 닿아야 합니다. 이름이 다른 주소로 해석되거나, 이 호스트가 응답하지 않는 AAAA이면 그 주소를 쓰는 클라이언트의 챌린지가 실패합니다. `*.example.com` 자체에 대한 와일드카드 인증서는 없습니다.
+- **80 또는 443 포트를 쓰는 중.** 사전 점검에서 가능한 경우 포트를 사용 중인 프로그램을 표시합니다. 포트를 비운 뒤 다시 시도하세요. 점검을 무시하고 진행해도 포트가 계속 사용 중이면 `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 표시될 수 있습니다. TCP 리스너는 `ss -Htlnp`, UDP는 `ss -Hulnp`로 확인하세요. 다른 프록시가 80/443을 쓰면 `AVEN_HTTP_PORT`와 `AVEN_HTTPS_PORT`를 빈 포트로 두고 `AVEN_PROXY_BIND=127.0.0.1`로 설정하세요. 그 프록시가 TLS를 처리한다면 `AVEN_TLS=off`로 두고 선택한 포트로 전달하세요. `aven-server`를 재시작합니다.
+- **DNS가 퍼지지 않았거나 인증서가 발급되지 않는 경우.** 공개 URL로 처음 설치하면 대시보드 이름과 서비스 기본 도메인 아래의 임의 이름으로 DNS를 조회합니다. 대시보드 이름이 해석되면 최대 90초 동안 HTTPS 요청을 보내 인증서 발급을 시작하고 결과를 확인합니다. 점검 결과는 경고로 표시하며 설치는 유지합니다. NAT에서 헤어핀 라우팅이 지원되지 않으면 서버 안에서만 점검에 실패할 수 있으므로 외부 브라우저에서도 확인하세요. `docker logs aven-proxy`(이전 설치에서는 `keel-proxy`)에서 ACME 오류를 볼 수 있습니다. 인터넷에서 80번과 443번 포트에 닿아야 하며, A/AAAA 레코드가 실제로 응답하는 서버 주소를 가리켜야 합니다.
 - **Docker 권한, 또는 데몬이 멈춤.** 설치 스크립트는 root로 `docker info`를 실행합니다. 권한 실패는 `cannot use its socket`이라고 하고 `docker info` 출력을 붙입니다. 데몬이 멈춘 경우는 `not running`이라고 하고 같은 출력을 붙입니다. `systemctl status docker`로 "inactive"와 소켓 오류를 구분합니다. unit은 `aven-server`를 root로 실행합니다. 다른 사용자로 바이너리를 직접 시작하면, 그 사용자가 Docker 소켓을 열 수 없을 때 `docker is not reachable`과 `may this user use its socket?`으로 실패합니다. unit 파일이 구성하는 방식은 rootless Docker가 아닙니다.
 - **방화벽 또는 IPv6.** Docker로 포트를 publish해도 ufw의 INPUT 체인을 타지 않습니다. env 예시도 TCP 프록시 포트에 대해 같은 말을 합니다. 호스트 방화벽이 보게 하려면 `DOCKER-USER` 체인에 규칙을 넣어야 합니다. 머신 앞의 클라우드 보안 그룹은 별개이고 80/443을 막을 수 있습니다. 기본 publish는 `80:80`, `443:443`, `443/udp`이고 Docker가 바인드하는 모든 인터페이스입니다. 호스트에 동작하는 공인 IPv6가 없으면 그 주소의 AAAA를 알리지 마세요. 도메인별 IPv6 주소(`AVEN_IPV6_POOL`)는 선택이고, 첫 인증서에 필요하지 않습니다.
 - **agent가 연결되지 않음.** 새 머신에서 `systemctl status keel-agent`와 `journalctl -u keel-agent`를 보세요. `/var/lib/keel-agent/credentials.json`이 생기지 않으면 설치 스크립트는 `the agent did not join within 60s`로 끝나고, 토큰이 잘못됐거나 만료됐을 수 있다고 합니다. agent 로그는 `enrollment HTTP 401`입니다. 그 상태의 API 본문은 `invalid join token`(토큰이 64자가 아님) 또는 `invalid or expired join token`입니다. agent는 그 본문이 아니라 상태 코드만 기록합니다. 토큰을 새로 만드세요. agent가 있는 머신에서 넘긴 `https://` URL의 메인 서버에 닿아야 합니다(`curl -fsSI https://aven.example.com/install-agent.sh`). 리다이렉트는 따라가지 않습니다. agent 머신의 Docker는 `docker info`에 응답해야 합니다. 등록 이후 연결이 끊기면 `disconnected from server; containers keep running`이라고 기록하고 agent가 다시 시도합니다. 그 WebSocket이 돌아올 때까지 노드는 오프라인으로 보입니다. 이 연결을 위해 agent 머신에 들어오는 포트는 필요 없습니다.
@@ -343,7 +353,7 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 
 ## 알려진 한계
 
-README의 [기능 안정성](../README.ko.md#기능-안정성) 표와 코드에 맞춘 내용입니다.
+[기능 안정성](feature-stability.ko.md) 표와 코드에 맞춘 내용입니다.
 
 - 제어 평면은 메인 서버의 SQLite 데이터베이스 하나입니다. 이 트리에는 두 번째 제어 평면 복제본이 없습니다.
 - 이 트리에는 git receive-pack 서버가 없습니다. push 배포는 GitHub 웹훅입니다.
