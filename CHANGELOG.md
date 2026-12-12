@@ -43,11 +43,16 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 - 0.5.0 removes Keel compatibility across the server, agents, CLI, SDK and dashboard. Platform settings use `AVEN_*`, managed Docker resources use Aven names and labels, and services publish `<service>.<env>.aven.internal`. Use `aven_session`, `aven_` scoped tokens and `X-Aven-*` headers in integrations.
 
+### Fixed
+
+- New proxy containers use three 20 MB log files when Docker defaults to the json-file or local logging driver. Other logging drivers retain their daemon configuration.
+
 ### Upgrade notes
 
 - Before installing 0.5.0, back up the control plane and application volumes, move legacy state and credentials to the Aven paths, and update repo config, private DNS references and integrations. Earlier Aven installers also used `keel-agent.service` on region nodes. Follow the [migration steps](docs/self-hosting.md#upgrading-from-keel) for the server and every node.
 - Open pre-upgrade AI conversations and pending approvals from the signed-in account. Each scoped API token gets its own agent thread history on upgrade.
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
+- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept.
 
 ## [0.4.0] - 2026-11-27
 

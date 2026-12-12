@@ -988,6 +988,19 @@ diagnose() {
 
 # Build the portable report from fixed fields, never from command output or logs.
 # Use only a standard numeric version or an explicit placeholder.
+# report_aven_version is report_version for the Aven release: it also keeps a bounded SemVer pre-release
+# suffix (v0.5.0-rc.1), so failures of different release candidates can be told apart.
+report_aven_version() {
+	case "$1" in
+		''|*[!v0-9a-z.-]*) printf unknown; return ;;
+	esac
+	if [ "${#1}" -le 40 ] && printf '%s\n' "$1" | LC_ALL=C grep -xEq 'v?[0-9]{1,6}(\.[0-9]{1,6}){1,3}(-[0-9a-z]{1,10}(\.[0-9a-z]{1,10}){0,3})?'; then
+		printf '%s' "$1"
+	else
+		printf unknown
+	fi
+}
+
 report_version() {
 	case "$1" in
 		''|*[!v0-9.]*) printf unknown; return ;;
@@ -1015,7 +1028,7 @@ write_report() {
 		*) _rs=unknown ;;
 	esac
 	case "${ARCH:-}" in amd64|arm64) _ra=$ARCH ;; *) _ra=unknown ;; esac
-	_rv=$(report_version "${VERSION:-}") || return 1
+	_rv=$(report_aven_version "${VERSION:-}") || return 1
 	_rd=$(report_version "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)") || return 1
 	(umask 077 && printf 'aven install report\nversion: %s\nrole: %s\nstep: %s\narch: %s\ndocker: %s\n' \
 		"$_rv" "$_rr" "$_rs" "$_ra" "$_rd" >"$1")
@@ -1026,10 +1039,13 @@ send_report() {
 		http://localhost[:/]*|http://127.0.0.1[:/]*) _proto='=http,https' ;;
 		*) _proto='=https' ;;
 	esac
-	_rid=$(curl --proto "$_proto" --tlsv1.2 -fsS --max-time 20 -H 'Content-Type: text/plain; charset=utf-8' \
-		--data-binary "@$1" "$REPORT_URL" 2>"$TMP/report.err") || return 1
-	_rid=$(printf '%s' "$_rid" | head -n1 | tr -cd 'A-Za-z0-9')
-	[ -n "$_rid" ] || return 1
+	# The receiver answers 201 with the report ID (a lowercase ULID) as the only line. Anything else, such as a
+	# proxy or fallback page with 200, means the report was not stored.
+	_code=$(curl --proto "$_proto" --tlsv1.2 -sS --max-time 20 -H 'Content-Type: text/plain; charset=utf-8' \
+		-o "$TMP/report.res" -w '%{http_code}' --data-binary "@$1" "$REPORT_URL" 2>"$TMP/report.err") || return 1
+	[ "$_code" = 201 ] || return 1
+	_rid=$(tr -d '\r\n' <"$TMP/report.res")
+	printf '%s' "$_rid" | LC_ALL=C grep -Eqx '[0-9a-z]{26}' || return 1
 	printf '%s' "$_rid"
 }
 
