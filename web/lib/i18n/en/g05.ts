@@ -79,6 +79,7 @@ const en: Record<string, string> = {
   "일정 편집": "Edit schedule",
   "{cron} · {count}개 보관": "{cron} · keep {count}",
   "자동 백업 꺼짐": "Automatic backups off",
+  "DB 백업 설정을 불러오지 못했습니다. {error}": "Could not load database backup settings. {error}",
   "일정 (크론, 비우면 끔)": "Schedule (cron, leave empty to turn off)",
   "보관 개수": "Retention count",
   "{cron} · 보관 개수를 넘는 오래된 자동 백업은 지웁니다. 직접 만든 백업은 지우지 않습니다.": "{cron} · Automatic backups beyond the retention count are deleted. Manual backups are kept.",

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock, Download, MoreVertical, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { api, type Backup, type BackupDestination, type CanvasService, type DbBackup, type Environment, type Volume } from "@/lib/api";
 import { qk, useBackupSchedule, useBackups, useCanvas, useCaps } from "@/lib/queries";
+import { dbBackupSchedule } from "@/lib/dbBackupSchedule";
 import { cronError, describeCron, nextRuns } from "@/lib/cron";
 import { fmtBytes, fmtRelative, fmtTime } from "@/lib/format";
 import { lock, NO_PERM } from "../Perm";
@@ -466,13 +467,10 @@ function DbBackups({ svc, env }: { svc: CanvasService; env: Environment }) {
   const [cron, setCron] = useState("");
   const [keep, setKeep] = useState("7");
   const [dest, setDest] = useState("");
-  const c = cfg.data;
-  // The server keeps a valid cron even while the schedule is off, so "off" shows as an empty cron, like volume backups.
-  const savedCron = c?.enabled ? c.cron : "";
-  const savedKeep = c?.retention ?? 7;
-  const savedDest = c?.destination_id ?? "";
+  const saved = dbBackupSchedule(cfg);
+  // Close the draft on a failed refresh so the next edit starts with the reloaded settings.
+  if (!saved && editing) setEditing(false);
   const keepN = Math.max(1, Number(keep) || 7);
-  const dirty = cron.trim() !== savedCron || keepN !== savedKeep || dest !== savedDest;
   const list = backups.data ?? [];
   const running = list.some((b) => b.status === "running");
   const lastFailed = list[0]?.status === "failed" ? list[0] : undefined;
@@ -480,9 +478,10 @@ function DbBackups({ svc, env }: { svc: CanvasService; env: Environment }) {
   const destName = (id: string) => (id ? ((dests.data ?? []).find((d: BackupDestination) => d.id === id)?.name ?? id) : t("로컬"));
   const formId = "db-sched-" + svc.id;
   const edit = () => {
-    setCron(savedCron);
-    setKeep(String(savedKeep));
-    setDest(savedDest);
+    if (!saved) return;
+    setCron(saved.cron);
+    setKeep(String(saved.keep));
+    setDest(saved.dest);
     setAddDest(false);
     setEditing(true);
   };
@@ -558,19 +557,36 @@ function DbBackups({ svc, env }: { svc: CanvasService; env: Environment }) {
       description={t("볼륨 스냅샷과 따로 덤프 파일을 남겨, 이 DB나 다른 DB 서비스에 복원할 수 있습니다.")}
       action={
         <>
-          <Button variant="outline" onClick={() => run("now", () => api.createDbBackup(svc.id, env.id, savedDest))} loading={busy === "now"} disabled={running || cfg.isPending} {...lock(canEdit)}>
+          <Button
+            variant="outline"
+            onClick={saved ? () => run("now", () => api.createDbBackup(svc.id, env.id, saved.dest)) : undefined}
+            loading={busy === "now"}
+            disabled={!saved || running}
+            {...lock(canEdit)}
+          >
             {busy !== "now" && <Plus />} {t("백업")}
           </Button>
-          <Button variant="outline" onClick={() => (editing ? setEditing(false) : edit())} disabled={cfg.isPending} aria-expanded={editing} aria-controls={formId}>
+          <Button variant="outline" onClick={() => (editing ? setEditing(false) : edit())} disabled={!saved} aria-expanded={editing} aria-controls={formId}>
             <Clock /> {t("일정 편집")}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-y-3">
-        <ScheduleSummary cron={savedCron} keep={savedKeep} where={t("{dest}에 저장", { dest: destName(savedDest) })} list={list} />
+        {saved ? (
+          <ScheduleSummary cron={saved.cron} keep={saved.keep} where={t("{dest}에 저장", { dest: destName(saved.dest) })} list={list} />
+        ) : cfg.isError ? (
+          <div className="flex items-center gap-2">
+            <ErrorBox className="min-w-0 flex-1" error={t("DB 백업 설정을 불러오지 못했습니다. {error}", { error: cfg.error.message })} />
+            <Button size="sm" variant="outline" onClick={() => cfg.refetch()} loading={cfg.isFetching}>
+              {t("다시 시도")}
+            </Button>
+          </div>
+        ) : (
+          <Spinner />
+        )}
         {lastFailed && <LastFailed at={lastFailed.created_at} error={lastFailed.error} />}
-        {editing && (
+        {editing && saved && (
           <>
             <ScheduleForm
               id={formId}
@@ -580,7 +596,7 @@ function DbBackups({ svc, env }: { svc: CanvasService; env: Environment }) {
               setKeep={setKeep}
               note={(described) => t("{cron} · 성공한 백업은 직접 만든 것까지 최신 {count}개만 남깁니다.", { cron: described, count: keepN })}
               busy={busy === "sched"}
-              dirty={dirty}
+              dirty={cron.trim() !== saved.cron || keepN !== saved.keep || dest !== saved.dest}
               canEdit={canEdit}
               onCancel={() => setEditing(false)}
               onSave={async () => {
