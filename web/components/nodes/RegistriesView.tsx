@@ -33,15 +33,10 @@ export function RegistriesView({ pid }: { pid: string }) {
 
   return (
     <div className="max-w-3xl">
-      <div className="mb-5">
-        <h2 className="text-xl font-semibold">{t("레지스트리")}</h2>
-        <p className="mt-1 text-sm text-gray-600">
-          {t("비공개 이미지를 받을 때 쓰는 인증 정보입니다. 이미지 이름이 이 호스트로 시작하면 자동으로 사용합니다. 비밀번호는 저장한 뒤에는 다시 볼 수 없습니다.")}
-        </p>
-      </div>
       <Card
         flush
-        title={t("등록된 레지스트리")}
+        title={t("레지스트리")}
+        description={t("이미지 이름이 이 호스트로 시작하면 이 인증 정보로 비공개 이미지를 받습니다.")}
         action={
           <Button size="sm" variant="primary" disabled={busy} onClick={() => set([...cur, { key: `new:${nextKey++}`, host: "", username: "", password: "", storedHost: null }])}>
             <Plus className="size-3.5" /> {t("레지스트리 추가")}

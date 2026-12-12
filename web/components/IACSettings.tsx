@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ClipboardCheck, Copy, RefreshCw, ShieldCheck, Terminal, TriangleAlert } from "lucide-react";
+import { ArrowDownToLine, ClipboardCheck, Copy, RefreshCw, Terminal, TriangleAlert } from "lucide-react";
 import { api, type IACChange, type IACDefinition, type IACPlan } from "@/lib/api";
 import { qk } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
 import type { Workspace } from "@/lib/workspace";
-import { Button, Card, Dialog, ErrorBox, Spinner, Textarea, Toggle, useConfirm } from "@/components/ui";
+import { Button, Card, Dialog, Disclosure, ErrorBox, Spinner, Textarea, ToggleRow, useConfirm } from "@/components/ui";
 import { useUnsavedGuard } from "@/components/SettingsGuard";
 import { t, tr } from "@/lib/i18n";
 
@@ -89,7 +89,7 @@ function Ownership({ pid, eid, canAdmin }: { pid: string; eid: string; canAdmin:
   return (
     <Card
       title={t("Named partial 소유권")}
-      description={t("저장소마다 서비스를 나눠 관리할 때 partial 이름별로 어떤 서비스를 소유하는지 기록합니다. 해제는 소유권 기록만 지우며 서비스는 바꾸지 않습니다.")}
+      description={t("저장소마다 서비스를 나눠 관리할 때 partial별로 소유한 서비스를 기록합니다.")}
     >
       {q.isLoading ? (
         <div className="flex justify-center py-6"><Spinner /></div>
@@ -285,18 +285,15 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
       {confirmNode}
       <Card
         title={t("코드형 인프라")}
-        description={t("{env} 환경의 서비스, 설정, 변수를 하나의 정의로 관리합니다. 변경 사항을 미리 본 뒤 적용하면 일반 편집처럼 배포 대기 상태로 저장됩니다. 생략한 설정은 그대로 두고, 서비스에 변수 목록을 적으면 그 목록이 전부가 됩니다.", { env: env?.name ?? t("현재") })}
+        description={t("{env} 환경의 서비스, 설정, 변수를 하나의 정의로 관리합니다.", { env: env?.name ?? t("현재") })}
       />
 
       <Card
         title={t("CLI로 관리하기")}
-        description={tr("저장소의 {ts}(TypeScript, bun 또는 node로 실행) 또는 {json}·{yaml}로 관리하세요.{imp}로 현재 설정을 가져오고 {plan}, {apply}로 적용합니다.", {
+        description={tr("저장소의 {ts}, {json} 또는 {yaml}로 관리합니다.", {
           ts: <code className="font-mono">.aven/aven.ts</code>,
           json: <code className="font-mono">.aven/aven.json</code>,
           yaml: <code className="font-mono">.aven/aven.yaml</code>,
-          imp: <code className="font-mono"> aven config import</code>,
-          plan: <code className="font-mono">aven config plan</code>,
-          apply: <code className="font-mono">aven config apply</code>,
         })}
         action={
           <Button variant="outline" size="sm" onClick={copyCLI}>
@@ -314,7 +311,7 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
 
       <Card
         title={t("환경 정의")}
-        description={t("JSON 정의를 편집한 뒤 변경 사항을 미리 보고 적용하세요. partial을 적으면 그 partial이 소유한 서비스만 관리하고, 생략한 서비스 중 그 partial이 소유한 것만 삭제합니다.")}
+        description={t("JSON 정의를 고친 뒤 변경 사항을 미리 보고 적용합니다.")}
         action={
           <Button variant="outline" size="sm" onClick={reload} disabled={loading || !pid || !env}>
             <ArrowDownToLine /> {t("현재 설정 가져오기")}
@@ -352,6 +349,15 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
           </Button>
           {dirty && <span className="text-xs text-gray-500">{t("저장되지 않은 편집")}</span>}
         </div>
+        <Disclosure label={t("적용 규칙")} className="mt-4">
+          <ul className="list-disc space-y-1 pl-5 text-sm text-gray-600 marker:text-gray-400">
+            <li>{t("적용하면 일반 편집처럼 배포 대기 상태로 저장됩니다.")}</li>
+            <li>{t("생략한 설정은 그대로 두고, 서비스에 변수 목록을 적으면 그 목록이 전부가 됩니다.")}</li>
+            <li>{t("partial을 적으면 그 partial이 소유한 서비스만 관리하고, 생략한 서비스 중 그 partial이 소유한 것만 삭제합니다.")}</li>
+            <li>{t("변수 값은 보존 표시(preserve)로 내보내고 계획에서도 가려집니다. sealed 변수는 값을 바꿀 수 없습니다.")}</li>
+            <li>{t("배포할 때 서비스별로 aven.json·aven.toml·railway.json·railway.toml 순서로 찾고, 처음 찾은 파일의 값이 이 설정보다 우선합니다.")}</li>
+          </ul>
+        </Disclosure>
       </Card>
 
       {error ? <ErrorBox error={error} className="max-w-3xl" /> : null}
@@ -397,11 +403,6 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
 
       {pid && env && <Ownership key={env.id} pid={pid} eid={env.id} canAdmin={canAdmin} />}
 
-      <div className="flex max-w-3xl items-start gap-2 text-xs text-gray-500">
-        <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-        {t("변수 값은 보존 표시(preserve)로 내보내고 계획에서도 가려집니다. sealed 변수는 값을 바꿀 수 없습니다. 서비스별 aven.json·aven.toml·railway.json·railway.toml은 배포할 때 계속 이 설정 위에 적용됩니다.")}
-      </div>
-
       <Dialog
         open={confirmOpen}
         onClose={() => !applying && setConfirmOpen(false)}
@@ -424,10 +425,7 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
           </p>
           {plan?.destructive && <p className="font-medium text-danger">{t("서비스 삭제는 모든 환경에서 실행되며 서비스 데이터도 제거됩니다.")}</p>}
           {plan && plan.changes.length > 0 && <ChangeList plan={plan} />}
-          <label className="flex items-center gap-3 text-sm">
-            <Toggle checked={deployAfter} onChange={setDeployAfter} label={t("적용 후 배포")} />
-            {t("적용 후 바뀐 서비스를 바로 배포합니다 (끄면 배포 대기 상태로 저장만 합니다)")}
-          </label>
+          <ToggleRow label={t("적용 후 배포")} description={t("바뀐 서비스를 바로 배포합니다. 끄면 배포 대기 상태로 저장만 합니다.")} checked={deployAfter} onChange={setDeployAfter} />
         </div>
       </Dialog>
     </div>

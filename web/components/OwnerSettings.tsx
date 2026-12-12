@@ -7,7 +7,7 @@ import { api, type AdminCapID, type AnnouncementLevel, type OwnerOverview } from
 import { qk, useMe } from "@/lib/queries";
 import { fmtBytes, fmtRelative, fmtTime } from "@/lib/format";
 import { toast } from "@/lib/uiState";
-import { Button, Card, CenterSpinner, Dialog, ErrorBox, Input, Segmented, Select, Textarea, Toggle, cx, useConfirm } from "./ui";
+import { Button, Card, CenterSpinner, Dialog, ErrorBox, Input, Segmented, Select, Textarea, Toggle, ToggleRow, useConfirm } from "./ui";
 import { t, tr } from "@/lib/i18n";
 
 // 서버 owner 전용 관리(docs/permissions.md). 서버 관리자(admin)와 작업 공간 owner/admin에게는 보이지 않고, 서버도 세션 owner만 허용한다.
@@ -95,7 +95,7 @@ export function OwnerControl() {
     <div className="space-y-8">
       <Card
         title={<span className="flex items-center gap-2"><Crown className="size-4 text-pink-500" />{t("서버 owner 전용")}</span>}
-        description={t("서버 owner만 볼 수 있는 메뉴입니다. 서버 관리자와 작업 공간 owner·admin에게는 보이지 않으며, API 토큰으로는 호출할 수 없습니다.")}
+        description={t("서버 owner만 볼 수 있는 메뉴입니다. API 토큰으로는 호출할 수 없습니다.")}
         action={<Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" />{t("새로고침")}</Button>}
       />
       <ErrorBox error={query.error} />
@@ -123,18 +123,25 @@ function MaintenanceCard({ data }: { data: OwnerOverview }) {
   return (
     <Card
       title={<span className="flex items-center gap-2"><Wrench className="size-4" />{t("점검 모드")}</span>}
-      description={t("켜면 서버 owner가 아닌 모든 사용자의 변경 요청(배포, 설정 변경, 프로젝트 생성 등)이 503으로 거부됩니다. 조회와 실행 중인 서비스는 그대로입니다.")}
+      description={t("owner가 아닌 사용자의 배포와 설정 변경을 막습니다. 조회와 실행 중인 서비스는 그대로입니다.")}
+      toggle={{ label: t("점검 모드"), checked: enabled, onChange: setEnabled }}
       footer={<Button variant="primary" size="sm" loading={busy === "m"} disabled={!dirty}
         onClick={() => run("m", () => api.setMaintenance({ enabled, message, block_logins: blockLogins, pause_webhooks: pauseWebhooks }), enabled ? t("점검 모드 설정을 저장했습니다") : t("점검 모드를 껐습니다"))}>{t("저장")}</Button>}
       footerNote={m.enabled && m.started_at ? t("{time}부터 점검 중 · {by}", { time: fmtTime(m.started_at), by: m.started_by }) : undefined}
     >
-      <div className="space-y-4">
-        <label className="flex items-center justify-between gap-4 text-sm"><span className={cx("font-medium", enabled && "text-warn")}>{enabled ? t("점검 모드 켜짐") : t("점검 모드 꺼짐")}</span><Toggle checked={enabled} onChange={setEnabled} label={t("점검 모드")} /></label>
-        <Textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t("서버 점검 중입니다. 잠시 후 다시 시도해 주세요.")} aria-label={t("점검 안내 문구")} maxLength={500} />
-        <label className="flex items-center justify-between gap-4 text-sm"><span>{t("owner가 아닌 계정의 새 로그인·초대 수락 막기")}</span><Toggle checked={blockLogins} onChange={setBlockLogins} label={t("로그인 차단")} /></label>
-        <label className="flex items-center justify-between gap-4 text-sm"><span>{t("GitHub 웹훅 자동 배포 멈추기")}<span className="block text-xs text-gray-500">{t("멈춘 동안의 push는 다시 오지 않으니 점검 후 직접 배포하세요.")}</span></span><Toggle checked={pauseWebhooks} onChange={setPauseWebhooks} label={t("웹훅 배포 중지")} /></label>
-        <ErrorBox error={error} />
-      </div>
+      {(enabled || !!error) && (
+        <div className="space-y-4">
+          {/* The message and both options only apply while maintenance is on (internal/api/owner.go). */}
+          {enabled && (
+            <>
+              <Textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t("서버 점검 중입니다. 잠시 후 다시 시도해 주세요.")} aria-label={t("점검 안내 문구")} maxLength={500} />
+              <ToggleRow label={t("owner가 아닌 계정의 새 로그인·초대 수락 막기")} checked={blockLogins} onChange={setBlockLogins} />
+              <ToggleRow label={t("GitHub 웹훅 자동 배포 멈추기")} description={t("멈춘 동안의 push는 다시 오지 않으니 점검 후 직접 배포하세요.")} checked={pauseWebhooks} onChange={setPauseWebhooks} />
+            </>
+          )}
+          <ErrorBox error={error} />
+        </div>
+      )}
     </Card>
   );
 }
@@ -153,16 +160,22 @@ function AnnouncementCard({ data }: { data: OwnerOverview }) {
     <Card
       title={<span className="flex items-center gap-2"><Megaphone className="size-4" />{t("전체 공지")}</span>}
       description={t("로그인한 모든 사용자의 대시보드 위쪽에 배너로 보입니다.")}
+      toggle={{ label: t("공지 게시"), checked: enabled, onChange: setEnabled }}
       footer={<Button variant="primary" size="sm" loading={busy === "a"} disabled={!dirty || (enabled && !message.trim())}
         onClick={() => run("a", () => api.setAnnouncement({ enabled, message, level }), enabled ? t("공지를 게시했습니다") : t("공지를 내렸습니다"))}>{t("저장")}</Button>}
       footerNote={a.updated_at ? t("마지막 변경 {time}", { time: fmtRelative(a.updated_at) }) : undefined}
     >
-      <div className="space-y-4">
-        <label className="flex items-center justify-between gap-4 text-sm"><span className="font-medium">{t("공지 게시")}</span><Toggle checked={enabled} onChange={setEnabled} label={t("공지 게시")} /></label>
-        <Segmented label={t("공지 수준")} value={level} options={LEVELS} onChange={setLevel} />
-        <Textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t("예: 오늘 23시부터 10분간 Aven 서버를 재시작합니다.")} aria-label={t("공지 내용")} maxLength={500} />
-        <ErrorBox error={error} />
-      </div>
+      {(enabled || !!error) && (
+        <div className="space-y-4">
+          {enabled && (
+            <>
+              <Segmented label={t("공지 수준")} value={level} options={LEVELS} onChange={setLevel} />
+              <Textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t("예: 오늘 23시부터 10분간 Aven 서버를 재시작합니다.")} aria-label={t("공지 내용")} maxLength={500} />
+            </>
+          )}
+          <ErrorBox error={error} />
+        </div>
+      )}
     </Card>
   );
 }
@@ -278,7 +291,7 @@ function OwnersCard({ data }: { data: OwnerOverview }) {
     <>
       {node}
       <Card title={<span className="flex items-center gap-2"><Crown className="size-4" />{t("서버 owner")}</span>}
-        description={t("owner는 서버의 모든 작업 공간·프로젝트에 접근하고, 이 메뉴를 쓸 수 있습니다. 최소 한 명의 활성 owner가 항상 남아야 합니다.")} flush>
+        description={t("owner는 서버의 모든 작업 공간·프로젝트에 접근하고, 이 메뉴를 쓸 수 있습니다.")} flush>
         <ul className="divide-y divide-gray-200" aria-label={t("서버 owner 목록")}>
           {data.owners.map((o) => (
             <li key={o.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
@@ -301,17 +314,20 @@ function OwnersCard({ data }: { data: OwnerOverview }) {
       {data.superadmins.length > 0 && (
         <p className="-mt-4 text-xs text-gray-500">{t("AVEN_SUPERADMINS: {list} (환경변수로만 바꿀 수 있습니다)", { list: data.superadmins.join(", ") })}</p>
       )}
-      <Card title={t("owner 추가·소유권 이전")} description={t("다른 계정을 서버 owner로 만듭니다. '나는 owner로 남기'를 끄면 소유권을 넘기고 자신은 서버 관리자가 됩니다.")}
+      <Card title={t("owner 추가·소유권 이전")} description={t("다른 계정을 서버 owner로 만듭니다.")}
         footer={<Button variant="primary" size="sm" disabled={!picked} onClick={() => setConfirming(true)}>{stayOwner || !canStepDown ? t("owner로 지정") : t("소유권 넘기기")}</Button>}>
         <div className="space-y-4">
           <Select aria-label={t("새 owner")} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">{t("계정 선택")}</option>
             {candidates.map((u) => <option key={u.id} value={u.id}>{u.name ? `${u.name} (${u.email})` : u.email} · {u.role}</option>)}
           </Select>
-          <label className="flex items-center justify-between gap-4 text-sm">
-            <span>{t("나는 owner로 남기")}{!canStepDown && <span className="block text-xs text-gray-500">{t("기본 계정·AVEN_SUPERADMINS는 항상 owner입니다.")}</span>}</span>
-            <Toggle checked={stayOwner || !canStepDown} disabled={!canStepDown} onChange={setStayOwner} label={t("owner로 남기")} />
-          </label>
+          <ToggleRow
+            label={t("나는 owner로 남기")}
+            description={canStepDown ? t("끄면 소유권을 넘기고 나는 서버 관리자가 됩니다.") : t("기본 계정·AVEN_SUPERADMINS는 항상 owner입니다.")}
+            checked={stayOwner || !canStepDown}
+            disabled={!canStepDown}
+            onChange={setStayOwner}
+          />
           <ErrorBox error={error} />
         </div>
       </Card>
@@ -345,7 +361,7 @@ function AdminCapsCard({ data }: { data: OwnerOverview }) {
   const dirty = [...disabled].sort().join(",") !== [...initial].sort().join(",");
   return (
     <Card title={t("서버 관리자 권한 범위")}
-      description={t("서버 관리자(admin)가 쓸 수 있는 어드민 기능을 고릅니다. 끈 기능은 어드민 메뉴에서 사라지고 API도 403으로 막힙니다. owner에게는 적용되지 않습니다.")}
+      description={t("서버 관리자(admin)가 쓸 수 있는 어드민 기능을 고릅니다. owner에게는 적용되지 않습니다.")}
       footer={<Button variant="primary" size="sm" loading={busy === "caps"} disabled={!dirty} onClick={() => run("caps", () => api.setAdminCaps(disabled), t("권한 범위를 저장했습니다"))}>{t("저장")}</Button>}
       footerNote={disabled.length ? t("{count}개 기능 차단 중", { count: disabled.length }) : t("모든 기능 허용")}
       flush>
@@ -380,7 +396,7 @@ export function OwnerSessions() {
   return (
     <div className="space-y-8">
       {node}
-      <Card title={t("전체 세션·API 토큰")} description={t("모든 사용자의 로그인 세션과 API 토큰을 보고 끊습니다. 끊긴 사용자는 다시 로그인해야 합니다.")}>
+      <Card title={t("전체 세션·API 토큰")} description={t("모든 사용자의 로그인 세션과 API 토큰을 보고 끊습니다.")}>
         <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("이메일, 이름, IP, 토큰 이름으로 검색")} aria-label={t("세션·토큰 검색")} />
         <ErrorBox error={error ?? sessions.error ?? tokens.error} className="mt-3" />
       </Card>
@@ -447,9 +463,9 @@ export function OwnerBackups() {
     <div className="space-y-8">
       {node}
       <Card title={<span className="flex items-center gap-2"><HardDriveDownload className="size-4" />{t("Aven DB 백업")}</span>}
-        description={t("Aven 자체 데이터베이스(사용자, 프로젝트, 설정, 암호화된 변수)를 서버를 멈추지 않고 데이터 디렉터리의 backups/에 복사합니다. 배포 전 수동 백업도 여기에 보입니다.")}
+        description={t("Aven 자체 데이터베이스를 서버를 멈추지 않고 데이터 디렉터리의 backups/에 복사합니다.")}
         action={<Button variant="primary" size="sm" loading={busy === "create"} onClick={() => run("create", api.createAvenBackup, t("백업을 만들었습니다"))}>{t("지금 백업")}</Button>}>
-        <p className="text-xs text-gray-500">{t("백업 파일에는 비밀값이 암호화된 채 들어 있습니다. 복원하려면 같은 master.key가 필요합니다. 내려받은 파일은 안전하게 보관하세요.")}</p>
+        <p className="text-xs text-gray-500">{t("백업 파일의 비밀값은 암호화되어 있어, 복원하려면 같은 master.key가 필요합니다.")}</p>
         <ErrorBox error={error ?? backups.error} className="mt-3" />
       </Card>
       <Card title={t("백업 목록")} flush>

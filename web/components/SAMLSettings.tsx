@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type SAMLSettings as SAMLSettingsData, type WorkspaceRole } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
-import { Button, Card, CopyField, ErrorBox, Field, Input, Select, Spinner, Toggle, useConfirm } from "@/components/ui";
+import { Button, Card, CopyField, ErrorBox, Field, Hint, Input, Select, Spinner, useConfirm } from "@/components/ui";
 import { toast } from "@/lib/uiState";
 import { useUnsavedGuard } from "./SettingsGuard";
 import { t } from "@/lib/i18n";
@@ -149,7 +149,7 @@ export function SAMLSettings() {
   return (
     <form onSubmit={save}>
       {confirmNode}
-      <Card title="SAML Single Sign-On" description={t("조직의 Identity Provider(Okta, Entra ID, Google Workspace, Keycloak 등)로 인스턴스에 로그인합니다. IdP에 아래 서비스 제공자(SP) 정보를 등록하세요.")}>
+      <Card title="SAML Single Sign-On" description={t("조직의 IdP(Okta, Entra ID, Google Workspace, Keycloak 등)로 로그인합니다. 아래 SP 정보를 IdP에 등록하세요.")}>
         <div className="space-y-4">
           <Field label={t("SP 메타데이터 URL (Entity ID)")}>
             <CopyField value={data.sp_metadata_url} label={t("SP 메타데이터 URL")} />
@@ -161,7 +161,7 @@ export function SAMLSettings() {
         </div>
       </Card>
 
-      <Card title="Identity Provider" description={t("IdP 메타데이터 URL을 입력하거나 메타데이터 XML 파일을 업로드하세요. URL은 저장할 때마다 다시 가져옵니다.")}>
+      <Card title="Identity Provider" description={t("IdP 메타데이터 URL을 입력하거나 메타데이터 XML 파일을 업로드하세요.")}>
         <div className="space-y-4">
           <Field label={t("메타데이터 URL")}>
             <Input
@@ -239,7 +239,7 @@ export function SAMLSettings() {
         </div>
       </Card>
 
-      <Card title={t("검증된 이메일 도메인")} description={t("이 도메인의 이메일을 가진 사용자만 SSO로 로그인할 수 있습니다. 도메인을 추가하고 저장한 뒤 DNS TXT 레코드로 소유권을 확인하세요.")}>
+      <Card title={t("검증된 이메일 도메인")} description={t("이 도메인의 이메일을 가진 사용자만 SSO로 로그인합니다. 저장한 뒤 DNS TXT 레코드로 소유권을 확인하세요.")}>
         <div className="space-y-3">
           <div className="flex gap-2">
             <Input
@@ -293,7 +293,7 @@ export function SAMLSettings() {
         </div>
       </Card>
 
-      <Card title={t("자동 등록 (JIT)")} description={t("검증된 도메인의 새 사용자는 첫 SSO 로그인 때 이 역할로 인스턴스에 추가됩니다. 같은 이메일의 기존 사용자는 그 계정으로 로그인합니다.")}>
+      <Card title={t("자동 등록 (JIT)")} description={t("검증된 도메인의 새 사용자는 첫 SSO 로그인 때 이 역할로 추가됩니다.")}>
         <Field label={t("기본 인스턴스 역할")}>
           <Select value={defaultRole} onChange={(event) => setDefaultRole(event.target.value as WorkspaceRole)}>
             <option value="admin">Admin</option>
@@ -305,17 +305,17 @@ export function SAMLSettings() {
 
       <Card
         title={t("SAML SSO 적용")}
-        description={t("켜면 검증된 도메인의 사용자는 SAML로만 로그인할 수 있고, SAML로 로그인하지 않은 기존 세션은 즉시 다시 인증해야 합니다. admin@local 비상 계정과 API 토큰은 계속 쓸 수 있습니다.")}
-        action={<Toggle checked={enforceSSO} onChange={setEnforceSSO} label={t("멤버는 SAML SSO로 로그인해야 합니다")} disabled={!config.configured || !hasVerified} />}
+        description={t("검증된 도메인의 사용자는 SAML로만 로그인합니다.")}
+        toggle={{ checked: enforceSSO, onChange: setEnforceSSO, label: t("멤버는 SAML SSO로 로그인해야 합니다"), disabled: !config.configured || !hasVerified }}
       >
-        <p className="text-sm text-gray-600">
-          {t("켜려면 검증된 도메인 계정으로 SAML 로그인한 관리자여야 합니다.")}{" "}
+        <Hint className="!mt-0">
+          {enforceSSO ? t("admin@local 비상 계정과 API 토큰은 계속 쓸 수 있습니다.") : t("켜려면 검증된 도메인 계정으로 SAML 로그인한 관리자여야 합니다.")}{" "}
           {config.configured && hasVerified && (
             <a href={testLogin} className="text-pink-600 underline underline-offset-2">
               {t("SSO로 다시 로그인")}
             </a>
           )}
-        </p>
+        </Hint>
       </Card>
 
       <div className="mt-8 flex max-w-3xl flex-wrap items-center gap-3">

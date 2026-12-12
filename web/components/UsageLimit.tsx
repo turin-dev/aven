@@ -166,7 +166,7 @@ export function UsageLimitSettings({ project, canEdit }: { project: Project; can
             </div>
           </fieldset>
           <p className="text-sm text-gray-500">
-            {t("UTC 달력 월 기준이며 5분마다 아직 집계하지 않은 시간까지 포함해 검사합니다(초과량은 대략 5분치 사용량 이내). 모든 칸을 비우고 저장하면 한도를 끕니다.")}
+            {t("UTC 달력 월 기준으로 5분마다 검사합니다. 모든 칸을 비우고 저장하면 한도가 꺼집니다.")}
           </p>
           <ErrorBox error={error} />
         </div>

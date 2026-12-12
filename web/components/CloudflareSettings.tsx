@@ -7,7 +7,7 @@ import { api, type CloudflareHost, type CloudflareMode, type CloudflareSettings 
 import { qk, useNodes } from "@/lib/queries";
 import { fmtRelative } from "@/lib/format";
 import { toast } from "@/lib/uiState";
-import { Badge, Button, Card, CenterSpinner, ErrorBox, Field, Input, Notice, RowList, Segmented, Textarea, Toggle, useConfirm } from "./ui";
+import { Badge, Button, Card, CenterSpinner, ErrorBox, Field, Hint, Input, Notice, RowList, Segmented, Textarea, ToggleRow, useConfirm } from "./ui";
 import { SETUP_GUIDE_URL } from "./SetupChecklist";
 import { t, tr } from "@/lib/i18n";
 
@@ -82,8 +82,8 @@ function Connection({ s }: { s: Settings }) {
   };
   return (
     <Card title={<span className="flex items-center gap-2"><Cloud className="size-4" />Cloudflare</span>}
-      description={t("연동한 존 안의 서비스 도메인을, 그 서비스가 도는 노드로 Cloudflare에 맞춥니다. 여러 노드가 서비스하는 호스트는 Load Balancing으로 가까운 노드에 보내고, 쓸 수 없으면 DNS 레코드를 만듭니다.")}
-      action={s.has_token ? <Toggle label={t("연동 사용")} checked={s.enabled} disabled={busy !== null} onChange={(v) => run("enabled", () => api.setCloudflare({ enabled: v }), v ? t("Cloudflare 연동을 켰습니다") : t("Cloudflare 연동을 껐습니다"))} /> : undefined}>
+      description={t("연동한 존의 서비스 도메인을 그 서비스가 도는 노드로 Cloudflare에 맞춥니다.")}
+      toggle={s.has_token ? { label: t("연동 사용"), checked: s.enabled, disabled: busy !== null, onChange: (v) => void run("enabled", () => api.setCloudflare({ enabled: v }), v ? t("Cloudflare 연동을 켰습니다") : t("Cloudflare 연동을 껐습니다")) } : undefined}>
       <div className="space-y-3">
         <Field label={t("API 토큰")}
           hint={tr("필요한 권한: Zone · DNS · Edit, Zone · Load Balancers · Edit, Account · Load Balancing: Monitors and Pools · Edit. 토큰은 서버에 암호화해 저장하고 다시 보여 주지 않습니다. {guide}", {
@@ -129,21 +129,28 @@ function Options({ s }: { s: Settings }) {
             onChange={(v) => run("mode", () => api.setCloudflare({ mode: v }))}
             options={[{ value: "auto", label: t("자동") }, { value: "load_balancer", label: "Load Balancing" }, { value: "dns", label: t("DNS 레코드") }]} />
         </Field>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-sm font-medium">{t("Cloudflare 프록시(주황 구름)")}</div>
-            <p className="mt-1 text-xs text-gray-600">{t("켜면 방문자는 Cloudflare 엣지를 거칩니다. 노드의 인증서는 지금처럼 노드마다 받습니다. 끄면 DNS만 쓰고 TTL은 레코드 60초, 로드밸런서 30초입니다.")}</p>
-          </div>
-          <Toggle label={t("Cloudflare 프록시")} checked={s.proxied} disabled={busy !== null} onChange={(v) => run("proxied", () => api.setCloudflare({ proxied: v }))} />
-        </div>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-sm font-medium">{t("와일드카드 도메인")}</div>
-            <p className="mt-1 text-xs text-gray-600">{t("꺼 두면 *.example.com 같은 이름은 만들지 않습니다. 켜도 소유가 확인된 와일드카드만 동기화합니다.")}</p>
-          </div>
-          <Toggle label={t("와일드카드 도메인")} checked={s.wildcards} disabled={busy !== null} onChange={(v) => run("wildcards", () => api.setCloudflare({ wildcards: v }))} />
-        </div>
-        <Field label={t("관리할 존")} hint={t("한 줄에 하나씩 적습니다. 연동을 켜려면 존이 하나 이상 있어야 합니다. 존 밖의 도메인은 건드리지 않습니다.")}>
+        <ToggleRow
+          dense
+          label={t("Cloudflare 프록시")}
+          title={t("Cloudflare 프록시(주황 구름)")}
+          description={t("방문자가 Cloudflare 엣지를 거쳐 들어옵니다.")}
+          checked={s.proxied}
+          disabled={busy !== null}
+          onChange={(v) => void run("proxied", () => api.setCloudflare({ proxied: v }))}
+        >
+          <Hint className="!mt-0">{s.proxied ? t("노드의 인증서는 지금처럼 노드마다 받습니다.") : t("지금은 DNS만 씁니다. TTL은 레코드 60초, 로드밸런서 30초입니다.")}</Hint>
+        </ToggleRow>
+        <ToggleRow
+          dense
+          label={t("와일드카드 도메인")}
+          description={t("*.example.com 같은 와일드카드 이름도 동기화합니다.")}
+          checked={s.wildcards}
+          disabled={busy !== null}
+          onChange={(v) => void run("wildcards", () => api.setCloudflare({ wildcards: v }))}
+        >
+          {s.wildcards && <Hint className="!mt-0">{t("소유가 확인된 와일드카드만 동기화합니다.")}</Hint>}
+        </ToggleRow>
+        <Field label={t("관리할 존")} hint={t("한 줄에 하나씩 적습니다. 존 밖의 도메인은 건드리지 않습니다.")}>
           <Textarea mono rows={3} value={zones} onChange={(e) => setZones(e.target.value)} placeholder="example.com" />
         </Field>
         {dirty && <Button size="sm" variant="primary" loading={busy === "zones"} onClick={() => run("zones", () => api.setCloudflare({ zones: list }), t("존 목록을 저장했습니다"))}>{t("존 목록 저장")}</Button>}

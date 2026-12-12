@@ -18,7 +18,6 @@ import {
   Eye,
   EyeOff,
   Flag,
-  GitPullRequest,
   KeyRound,
   Layers,
   Pencil,
@@ -33,13 +32,13 @@ import {
   X,
 } from "lucide-react";
 import { api, NOTIFY_EVENTS, type Environment, type NotifyEvent, type PREnvironmentSettings } from "@/lib/api";
-import { qk, useCanvas, useCaps, useGithub, useMe, useSharedVariables } from "@/lib/queries";
+import { qk, useCanvas, useCaps, useGithub, useMe, useSharedVariables, useSystem } from "@/lib/queries";
 import { ProjectMembers, WorkspaceMembersSettings } from "@/components/MembersSettings";
 import { AccessGroupsSettings, EnvRestrictionToggle, ProjectAccessGroups, RestrictedBadge } from "@/components/AccessControlsSettings";
 import { lock, PermFieldset } from "@/components/Perm";
 import { NotificationChannels, UsageAlertSettings } from "@/components/NotificationSettings";
 import { UsageLimitSettings } from "@/components/UsageLimit";
-import { GitHubConnectionCard } from "@/components/GitHubConnection";
+import { RepoWebhookForm } from "@/components/GitHubConnection";
 import { IACSettings } from "@/components/IACSettings";
 import { RegistriesView } from "@/components/nodes/RegistriesView";
 import { MCPSettings } from "@/components/MCPSettings";
@@ -56,8 +55,10 @@ import {
   Card,
   CopyField,
   Dialog,
+  Disclosure,
   ErrorBox,
   Field,
+  Hint,
   IconButton,
   Input,
   LABEL_CLS,
@@ -68,7 +69,7 @@ import {
   useConfirm,
   useEscape,
   Spinner,
-  Toggle,
+  ToggleRow,
   cx,
 } from "@/components/ui";
 import { t, tr } from "@/lib/i18n";
@@ -157,7 +158,6 @@ const SEARCH: SearchEntry<SectionId>[] = [
   { section: "access-groups", title: t("접근 그룹 적용"), keywords: "access groups enforce rbac" },
   { section: "registries", title: t("레지스트리"), keywords: "docker registry credentials private image" },
   { section: "integrations", title: t("GitHub 웹훅"), keywords: "github webhook push deploy secret" },
-  { section: "integrations", title: t("알림 웹훅"), keywords: "notify webhook discord slack" },
   { section: "mcp", title: t("MCP 주소"), keywords: "mcp ai agent claude cursor vscode token" },
   { section: "mcp", title: t("연결 방식"), keywords: "mcp cli http token" },
   { section: "notifications", title: t("알림 채널"), keywords: "notification channel webhook slack discord email test" },
@@ -376,7 +376,7 @@ function ProjectWorkspaceGithub({ ws }: { ws: Workspace }) {
             <BrandIcon name="github" className="size-5" /> {t("GitHub 계정")}
           </span>
         }
-        description={t("비공개 저장소 클론과 커밋 상태 표시에 쓸 GitHub 계정입니다. 각 사용자가 자기 계정을 연결하고, 프로젝트는 그중 한 사람의 연결을 씁니다.")}
+        description={t("비공개 저장소 클론과 커밋 상태 표시에 쓸 GitHub 연결입니다.")}
         className="mt-8 border-t border-gray-200 pt-8"
       >
         <div className="space-y-4">
@@ -502,7 +502,7 @@ function Environments({ ws }: { ws: Workspace }) {
     <>
       <Card
         title={t("환경")}
-        description={t("환경마다 서비스 설정, 변수, 도메인, 볼륨이 따로 있습니다. production이 아닌 환경에서는 화면 둘레에 색이 표시됩니다.")}
+        description={t("환경마다 서비스 설정, 변수, 도메인, 볼륨이 따로 있습니다.")}
         action={
           <Button variant="primary" onClick={() => setCreating(true)} {...lock(caps.canEdit)}>
             <Plus className="size-3.5" /> {t("새 환경")}
@@ -536,18 +536,6 @@ function Environments({ ws }: { ws: Workspace }) {
 }
 
 const PR_DEFAULTS: PREnvironmentSettings = { enabled: false, base_environment_id: null, auto_delete: true, domain: true, focused: false };
-
-function PRToggleRow({ label, hint, checked, onChange, disabled }: { label: string; hint: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <div className="flex items-start gap-4">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold">{label}</div>
-        <div className="mt-0.5 text-sm leading-snug text-gray-500">{hint}</div>
-      </div>
-      <Toggle checked={checked} onChange={onChange} label={label} disabled={disabled} />
-    </div>
-  );
-}
 
 /** PR preview environments: one `pr-<number>` environment per GitHub pull request, forked from a base environment. */
 function PREnvironments({ ws }: { ws: Workspace }) {
@@ -586,6 +574,7 @@ function PREnvironments({ ws }: { ws: Workspace }) {
 
 function PRForm({ ws }: { ws: Workspace }) {
   const qc = useQueryClient();
+  const sys = useSystem();
   const p = ws.detail!;
   const saved0 = p.pr_environments ?? PR_DEFAULTS;
   const forks0 = p.pr_from_forks ?? false;
@@ -632,25 +621,21 @@ function PRForm({ ws }: { ws: Workspace }) {
         }
       }}
     >
-      <div className="border-b border-gray-200 px-5 py-4">
-        <div className="flex items-center gap-2 text-base font-semibold">
-          <GitPullRequest className="size-4 text-pink-600" aria-hidden /> {t("PR 미리보기 환경")}
-        </div>
-        <div className="text-sm text-gray-500">
-          {tr("GitHub PR이 열리면 base 환경을 복사해 {env} 환경을 만들고 PR 브랜치를 배포합니다. 웹훅에 {event} 이벤트가 필요합니다.", {
-            env: <span className="font-mono">pr-&lt;{t("번호")}&gt;</span>,
-            event: <b className="text-foreground">Pull requests</b>,
-          })}
-        </div>
-      </div>
+      <p className="px-5 text-sm text-gray-600">
+        {tr("PR마다 base 환경을 복사한 {env} 환경을 만들고 PR 브랜치를 배포합니다.", { env: <span className="font-mono">pr-&lt;{t("번호")}&gt;</span> })}
+      </p>
       <div className="space-y-5 px-5 py-5">
-        <PRToggleRow
+        <ToggleRow
           label={t("PR 환경 사용")}
-          hint={t("base 환경에서 PR 저장소와 PR base 브랜치를 쓰는 서비스가 있을 때만 만듭니다.")}
+          description={t("base 환경에서 PR 저장소와 PR base 브랜치를 쓰는 서비스가 있을 때만 만듭니다.")}
           checked={cfg.enabled}
           onChange={(v) => set({ enabled: v })}
-        />
-        <Field label={t("base 환경")} hint={t("설정, 변수, 공유 변수를 복사합니다. 볼륨은 빈 볼륨으로 새로 만들고 데이터는 복사하지 않습니다.")}>
+        >
+          {cfg.enabled && (
+            <Hint className="!mt-0">{tr("GitHub 웹훅에 {event} 이벤트가 필요합니다.", { event: <b className="text-foreground">Pull requests</b> })}</Hint>
+          )}
+        </ToggleRow>
+        <Field label={t("base 환경")} hint={t("설정, 변수, 공유 변수를 복사하고 볼륨은 데이터 없이 새로 만듭니다.")}>
           <Select
             value={cfg.base_environment_id ?? ""}
             onChange={(e) => set({ base_environment_id: e.target.value || null })}
@@ -664,39 +649,57 @@ function PRForm({ ws }: { ws: Workspace }) {
             ))}
           </Select>
         </Field>
-        <PRToggleRow
+        <ToggleRow
           label={t("PR이 닫히면 삭제")}
-          hint={t("병합되거나 닫힌 PR의 환경을 컨테이너와 볼륨까지 지웁니다.")}
+          description={t("병합되거나 닫힌 PR의 환경을 컨테이너와 볼륨까지 지웁니다.")}
           checked={cfg.auto_delete}
           onChange={(v) => set({ auto_delete: v })}
           disabled={!cfg.enabled}
         />
-        <PRToggleRow
+        <ToggleRow
           label={t("도메인 생성")}
-          hint={tr("base 환경에서 도메인이 있던 서비스에 {domain} 도메인을 붙입니다(AVEN_BASE_DOMAIN 필요).", {
+          description={tr("도메인이 있던 서비스에 {domain} 도메인을 붙입니다.", {
             domain: <span className="font-mono">&lt;{t("서비스")}&gt;-pr-&lt;{t("번호")}&gt;</span>,
           })}
           checked={cfg.domain}
           onChange={(v) => set({ domain: v })}
           disabled={!cfg.enabled}
-        />
-        <PRToggleRow
+        >
+          {cfg.domain && sys.data && !sys.data.base_domain && (
+            <Hint tone="warn" className="!mt-0">
+              {t("서버에 AVEN_BASE_DOMAIN이 없어 도메인을 만들 수 없습니다.")}
+            </Hint>
+          )}
+        </ToggleRow>
+        <ToggleRow
           label={t("fork PR 허용")}
-          hint={t("다른 저장소(fork)에서 온 PR도 배포합니다. 외부 코드가 이 서버에서 변수와 함께 실행되므로 신뢰할 수 있을 때만 켜세요.")}
+          description={t("다른 저장소(fork)에서 온 PR도 배포합니다.")}
           checked={forks}
           onChange={(v) => (setForks(v), setSaved(false))}
           disabled={!cfg.enabled}
-        />
-        <PRToggleRow
+        >
+          {forks && (
+            <Hint tone="warn" className="!mt-0">
+              {t("외부 코드가 이 서버에서 변수와 함께 실행됩니다. 신뢰할 수 있는 저장소에서만 켜 두세요.")}
+            </Hint>
+          )}
+        </ToggleRow>
+        <ToggleRow
           label={t("집중형 PR 환경")}
-          hint={t("변경 파일이 watch paths 또는 루트 디렉터리에 맞는 저장소 서비스와 그 변수 참조 의존 서비스만 배포합니다. 나머지 서비스의 참조 값은 base 환경에서 가져옵니다.")}
+          description={t("바뀐 파일과 관련된 서비스만 배포합니다.")}
           checked={cfg.focused}
           onChange={(v) => set({ focused: v })}
           disabled={!cfg.enabled}
-        />
-        <PRToggleRow
+        >
+          {cfg.focused && (
+            <Hint className="!mt-0">
+              {t("변경 파일이 watch paths 또는 루트 디렉터리에 맞는 저장소 서비스와 그 변수 참조 의존 서비스만 배포합니다. 나머지 서비스의 참조 값은 base 환경에서 가져옵니다.")}
+            </Hint>
+          )}
+        </ToggleRow>
+        <ToggleRow
           label={t("봇 PR 환경 허용")}
-          hint={t("Dependabot, Renovate 등 GitHub 봇이 연 PR에도 미리보기 환경을 만듭니다.")}
+          description={t("Dependabot, Renovate 등 GitHub 봇이 연 PR에도 미리보기 환경을 만듭니다.")}
           checked={bots}
           onChange={(v) => (setBots(v), setSaved(false))}
           disabled={!cfg.enabled}
@@ -904,7 +907,7 @@ function Shared({ ws }: { ws: Workspace }) {
     <>
       <Card
         title={t("공유 변수")}
-        description={tr("환경 안의 모든 서비스가 {ref}으로 참조할 수 있는 변수입니다. 서비스 변수 탭의 ‘공유 변수’ 버튼으로 빠르게 연결하세요.", {
+        description={tr("환경 안의 모든 서비스가 {ref}으로 참조할 수 있는 변수입니다.", {
           ref: <span className="font-mono text-foreground">{t("${{shared.이름}}")}</span>,
         })}
       >
@@ -943,53 +946,53 @@ function Pill({ ok, yes, no }: { ok: boolean; yes: string; no: string }) {
   );
 }
 
-function Integrations({ ws }: { ws: Workspace }) {
-  const qc = useQueryClient();
+/** 통합 › GitHub 웹훅: the server's payload URL, a one-click repository webhook with the user's GitHub connection, and the manual steps folded below. */
+function GitHubWebhook() {
   const gh = useGithub();
-  const p = ws.detail!;
-  const [url, setUrl] = useState(p.notify_webhook_url ?? "");
-  const [events, setEvents] = useState<NotifyEvent[]>(p.notify_events);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
-  const dirty = (url.trim() || null) !== p.notify_webhook_url || [...events].sort().join() !== [...p.notify_events].sort().join();
-  useUnsavedGuard(dirty);
   return (
-    <>
-      <div className="space-y-8">
-        <Card
-          title={
-            <span className="flex items-center gap-2.5">
-              <BrandIcon name="github" className="size-5" /> {t("GitHub 웹훅")}
-            </span>
-          }
-          description={t("자동 배포가 켜진 서비스는 브랜치에 푸시하면 배포됩니다.")}
-        >
-          <div className="space-y-5">
-            {gh.error ? (
-              <ErrorBox error={gh.error} />
-            ) : !gh.data ? (
-              <Spinner />
-            ) : (
-              <>
-                <div>
-                  <div className={LABEL_CLS}>Payload URL</div>
-                  <CopyField value={gh.data.webhook_url} label={t("웹훅 URL")} />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Pill ok={gh.data.secret_configured} yes={t("웹훅 시크릿 설정됨")} no={t("웹훅 시크릿 없음")} />
-                  <Pill ok={gh.data.token_configured} yes={t("GitHub 토큰 있음")} no={t("GitHub 토큰 없음")} />
-                </div>
-                {!gh.data.secret_configured && (
-                  <p className="text-sm text-warn">
-                    {tr("서버에 {name}이 없으면 서명을 확인할 수 없어 웹훅을 받지 않습니다.", { name: <span className="font-mono">AVEN_GITHUB_WEBHOOK_SECRET</span> })}
-                  </p>
-                )}
-                {!gh.data.token_configured && (
-                  <p className="text-sm text-gray-500">{t("위의 GitHub 연결(또는 서버의 AVEN_GITHUB_TOKEN)이 있어야 비공개 저장소를 클론할 수 있습니다.")}</p>
-                )}
-                <p className="text-sm text-gray-500">{t("GitHub를 연결했다면 위의 \"저장소 웹훅 만들기\"로 아래 과정을 대신할 수 있습니다.")}</p>
-                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-gray-600 marker:text-gray-400">
+    <Card
+      title={
+        <span className="flex items-center gap-2.5">
+          <BrandIcon name="github" className="size-5" /> {t("GitHub 웹훅")}
+        </span>
+      }
+      description={t("자동 배포가 켜진 서비스는 브랜치에 푸시하면 배포됩니다.")}
+    >
+      <div className="space-y-5">
+        {gh.error ? (
+          <ErrorBox error={gh.error} />
+        ) : !gh.data ? (
+          <Spinner />
+        ) : (
+          <>
+            <div>
+              <div className={LABEL_CLS}>Payload URL</div>
+              <CopyField value={gh.data.webhook_url} label={t("웹훅 URL")} />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Pill ok={gh.data.secret_configured} yes={t("웹훅 시크릿 설정됨")} no={t("웹훅 시크릿 없음")} />
+              <Pill ok={gh.data.token_configured} yes={t("GitHub 토큰 있음")} no={t("GitHub 토큰 없음")} />
+            </div>
+            {!gh.data.secret_configured && (
+              <p className="text-sm text-warn">
+                {tr("서버에 {name}이 없으면 서명을 확인할 수 없어 웹훅을 받지 않습니다.", { name: <span className="font-mono">AVEN_GITHUB_WEBHOOK_SECRET</span> })}
+              </p>
+            )}
+            {!gh.data.token_configured && (
+              <p className="text-sm text-gray-600">
+                {tr("비공개 저장소를 클론하려면 {link}에서 GitHub를 연결하거나 서버에 {token}을 설정하세요.", {
+                  link: (
+                    <Link href="/account/?section=integrations" className="text-pink-600 hover:underline">
+                      {t("계정 설정")}
+                    </Link>
+                  ),
+                  token: <span className="font-mono">AVEN_GITHUB_TOKEN</span>,
+                })}
+              </p>
+            )}
+            <RepoWebhookForm />
+            <Disclosure label={t("직접 만드는 방법")}>
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-gray-600 marker:text-gray-400">
                   <li>
                     {tr("GitHub 저장소의 {menu}을 엽니다.", { menu: <b className="text-foreground">Settings › Webhooks › Add webhook</b> })}
                   </li>
@@ -1016,42 +1019,57 @@ function Integrations({ ws }: { ws: Workspace }) {
                   </li>
                   <li>{t("서비스 설정 › 소스에서 저장소, 브랜치, 자동 배포를 확인하세요.")}</li>
                 </ol>
-              </>
-            )}
-          </div>
-        </Card>
+            </Disclosure>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
 
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (url.trim() && !/^https:\/\//.test(url.trim())) return setError(t("https://로 시작하는 주소를 입력하세요."));
-            setBusy(true);
-            setError(null);
-            try {
-              await api.updateProject(p.id, { notify_webhook_url: url.trim() || null, notify_events: events });
-              await qc.invalidateQueries({ queryKey: qk.project(p.id) });
-              setSaved(true);
-              toast(t("저장했습니다."));
-            } catch (err) {
-              setError(err);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <Card
-            className="border-t border-gray-200 pt-8"
-            title={t("알림 웹훅")}
-            description={t("Discord나 Slack 호환 웹훅으로 이벤트를 보냅니다.")}
-            footer={
-              <Button type="submit" variant="primary" disabled={!dirty} loading={busy}>
-                {t("저장")}
-              </Button>
-            }
-          >
-            <div className="space-y-5">
+/**
+ * The project webhook from before notification channels (notify_webhook_url + notify_events). The server still delivers it
+ * as an implicit channel, so it stays editable here, on the notifications page, while one is set; clearing the URL removes it.
+ */
+function LegacyNotifyWebhook({ ws }: { ws: Workspace }) {
+  const qc = useQueryClient();
+  const p = ws.detail!;
+  const [url, setUrl] = useState(p.notify_webhook_url ?? "");
+  const [events, setEvents] = useState<NotifyEvent[]>(p.notify_events);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const dirty = (url.trim() || null) !== p.notify_webhook_url || [...events].sort().join() !== [...p.notify_events].sort().join();
+  useUnsavedGuard(dirty);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (url.trim() && !/^https:\/\//.test(url.trim())) return setError(t("https://로 시작하는 주소를 입력하세요."));
+        setBusy(true);
+        setError(null);
+        try {
+          await api.updateProject(p.id, { notify_webhook_url: url.trim() || null, notify_events: events });
+          await qc.invalidateQueries({ queryKey: qk.project(p.id) });
+          toast(t("저장했습니다."));
+        } catch (err) {
+          setError(err);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Card
+        title={t("예전 알림 웹훅")}
+        description={t("알림 채널 전에 만든 프로젝트 웹훅입니다. 주소를 비우고 저장하면 지워집니다.")}
+        footer={
+          <Button type="submit" variant="primary" disabled={!dirty} loading={busy}>
+            {t("저장")}
+          </Button>
+        }
+      >
+        <div className="space-y-5">
             <Field label={t("웹훅 URL")}>
-              <Input mono value={url} onChange={(e) => (setUrl(e.target.value), setSaved(false))} placeholder="https://discord.com/api/webhooks/…" />
+              <Input mono value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://discord.com/api/webhooks/…" />
             </Field>
             <fieldset>
               <legend className={LABEL_CLS}>{t("보낼 이벤트")}</legend>
@@ -1062,7 +1080,6 @@ function Integrations({ ws }: { ws: Workspace }) {
                       type="checkbox"
                       checked={events.includes(ev)}
                       onChange={(e) => {
-                        setSaved(false);
                         setEvents((cur) => (e.target.checked ? [...cur, ev] : cur.filter((x) => x !== ev)));
                       }}
                       className="size-4 cursor-pointer accent-pink-500"
@@ -1074,11 +1091,9 @@ function Integrations({ ws }: { ws: Workspace }) {
               </div>
             </fieldset>
               {error ? <ErrorBox error={error} /> : null}
-            </div>
-          </Card>
-        </form>
-      </div>
-    </>
+        </div>
+      </Card>
+    </form>
   );
 }
 
@@ -1289,22 +1304,22 @@ function SettingsInner() {
             ) : section === "registries" ? (
               <RegistriesView key={ws.detail.id} pid={ws.detail.id} />
             ) : section === "integrations" ? (
-              <div className="space-y-8">
-                <GitHubConnectionCard />
-                <PermFieldset readOnly={!caps.canAdmin} note={t("알림 웹훅은 프로젝트 admin만 바꿀 수 있습니다.")} className="border-t border-gray-200 pt-8">
-                  <Integrations key={ws.detail.id} ws={ws} />
-                </PermFieldset>
-              </div>
+              <GitHubWebhook />
             ) : section === "mcp" ? (
               <MCPSettings project={ws.detail.name} env={ws.env?.name} />
             ) : section === "notifications" ? (
               <>
-                <H2 sub={t("이벤트를 webhook(HMAC 서명), Slack, Discord, 이메일로 보냅니다. 실패하면 3번까지 다시 보내고 채널마다 최근 100개의 전달 기록을 남깁니다.")}>
-                  {t("알림 채널")}
-                </H2>
+                <H2 sub={t("프로젝트 이벤트를 webhook, Slack, Discord, 이메일로 보냅니다.")}>{t("알림 채널")}</H2>
                 <PermFieldset readOnly={!caps.canAdmin} note={t("알림 채널은 프로젝트 admin만 바꿀 수 있습니다.")} className="max-w-3xl">
                   <NotificationChannels key={ws.detail.id} pid={ws.detail.id} canEdit={caps.canAdmin} title={t("{name} 프로젝트", { name: ws.detail.name })} />
                 </PermFieldset>
+                {ws.detail.notify_webhook_url && (
+                  <div className="mt-8 max-w-3xl border-t border-gray-200 pt-8">
+                    <PermFieldset readOnly={!caps.canAdmin} note={t("알림 웹훅은 프로젝트 admin만 바꿀 수 있습니다.")}>
+                      <LegacyNotifyWebhook key={ws.detail.id} ws={ws} />
+                    </PermFieldset>
+                  </div>
+                )}
               </>
             ) : section === "usage" ? (
               <>

@@ -15,8 +15,8 @@ import { DeploymentsTab } from "./DeploymentsTab";
 import { DeploymentPanel } from "./DeploymentPanel";
 import { VariablesTab } from "./VariablesTab";
 import { MetricsTab } from "./MetricsTab";
-import { SettingsTab, VolumeBackupsTab } from "./SettingsTab";
-import { PitrSection } from "./PitrSection";
+import { SettingsTab } from "./SettingsTab";
+import { BackupsTab, hasDumps } from "./BackupsTab";
 import { DataTab } from "./DataTab";
 import { BucketTab } from "./BucketTab";
 import { ShellTab } from "./ShellTab";
@@ -190,9 +190,12 @@ export function ServicePanel({
   onDep,
   onDtab,
   leaving,
+  enter = true,
 }: {
   /** true while the pane plays its exit animation (the page unmounts it afterwards). */
   leaving?: boolean;
+  /** false when the pane moves straight from another service: it is already on screen, so it does not slide in again. */
+  enter?: boolean;
   svc: CanvasService | undefined;
   loading: boolean;
   env: Environment;
@@ -230,6 +233,7 @@ export function ServicePanel({
   const caps = useCaps(svc?.project_id);
   // Viewer는 셸과 데이터 브라우저를 쓸 수 없다(서버도 403). bucket 탭은 viewer도 본다(목록만, 자격 증명은 가림).
   const isBucket = svc?.database_kind === "bucket";
+  const dumps = hasDumps(svc);
   // aven-server 자신(self 서비스)은 컨테이너·변수가 Aven 밖에 있어 배포와 설정(소스·빌드)만 다룬다.
   const self = !!svc?.instance.self;
   const tabs = PANEL_TABS.filter(
@@ -239,7 +243,7 @@ export function ServicePanel({
       (tb !== "admin" || caps.instanceAdmin) &&
       (tb !== "data" || (svc?.source_type === "database" && !isBucket)) &&
       (tb !== "bucket" || isBucket) &&
-      (tb !== "backups" || (svc?.volumes.length ?? 0) > 0) &&
+      (tb !== "backups" || (svc?.volumes.length ?? 0) > 0 || dumps) &&
       // function 코드 API는 member 이상만 쓸 수 있다.
       (tb !== "code" || (svc?.source_type === "function" && caps.canEdit)) &&
       (caps.canEdit || (tb !== "data" && tb !== "shell")),
@@ -277,7 +281,7 @@ export function ServicePanel({
         onPointerDown={(e) => e.stopPropagation()}
         className={cx(
           "metro-pane bottom-0 right-0 top-0 z-[30] w-full overflow-hidden shadow-md outline-none md:mt-6 md:rounded-t-xl md:border lg:rounded-none lg:rounded-br-xl lg:rounded-tl-xl lg:border-r-0 lg:border-l lg:border-t xl:w-[calc(100%-24px)]",
-          leaving ? "pointer-events-none animate-metro-out" : "animate-metro-in",
+          leaving ? "pointer-events-none animate-metro-out" : enter && "animate-metro-in",
           "transition-[translate,filter] duration-200",
           stacked && "md:-translate-x-6 md:translate-y-6 md:mb-6 lg:rounded-tr-xl lg:border-r",
         )}
@@ -314,12 +318,7 @@ export function ServicePanel({
                 {svc.instance.self && cur === "deployments" && <SelfServiceNotice self={svc.instance.self} svcId={svc.id} envId={env.id} />}
                 {/* Tabs are keyed by instance so local state (paging, spinners, paused metrics) never leaks into another service. */}
                 {cur === "deployments" && <DeploymentsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} actions={actions} onOpenDep={(id) => onDep(id)} onTab={onTab} />}
-                {cur === "backups" && (
-                  <>
-                    <VolumeBackupsTab key={svc.id} svc={svc} />
-                    {svc.source_type === "database" && (svc.database_kind === "postgres" || svc.database_kind === "mysql") && <PitrSection key={`${svc.id}:${env.id}`} svc={svc} env={env} />}
-                  </>
-                )}
+                {cur === "backups" && <BackupsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} />}
                 {cur === "code" && <FunctionTab key={`${svc.id}:${env.id}`} svc={svc} env={env} actions={actions} />}
                 {cur === "data" && <DataTab key={`${svc.id}:${env.id}`} svc={svc} env={env} />}
                 {cur === "bucket" && <BucketTab key={`${svc.id}:${env.id}`} svc={svc} env={env} />}

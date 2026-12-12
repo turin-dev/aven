@@ -145,7 +145,7 @@ export function AdminOverview() {
         </div>
         <Card
           title={t("노드 사용량")}
-          description={t("최근 1시간 지표의 마지막 값입니다. 75% 이상은 노란색, 90% 이상은 빨간색으로 표시합니다.")}
+          description={t("최근 1시간 지표의 마지막 값입니다.")}
           action={<Link href="/admin/?section=nodes" className="text-sm text-pink-600 hover:underline">{t("서버 노드")}</Link>}
           flush
         >

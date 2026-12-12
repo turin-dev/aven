@@ -1,7 +1,7 @@
 // Run: node --test components/canvas/geometry.test.mts (from web/; Node >= 22.18 strips TypeScript types natively).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alignSnap, bounds, clampZ, edgeRoute, fitView, fuzzyBest, fuzzyMatch, lerpView, overlaps, roundedPath, toCanvas, zoomAround } from "./geometry.ts";
+import { alignSnap, bounds, clampZ, edgeRoute, fitView, fuzzyBest, fuzzyMatch, lerpView, overlaps, revealView, roundedPath, toCanvas, zoomAround } from "./geometry.ts";
 
 test("zoomAround keeps the anchor point fixed and clamps the zoom", () => {
   const v = { x: 100, y: 50, z: 1 };
@@ -43,6 +43,29 @@ test("lerpView hits both ends", () => {
   assert.deepEqual(lerpView(a, b, 0), a);
   const end = lerpView(a, b, 1);
   assert.ok(Math.abs(end.z - 2) < 1e-9 && end.x === 100 && end.y === 200);
+});
+
+test("revealView pans a card into the part of the canvas the service pane leaves visible", () => {
+  const v = { x: 0, y: 0, z: 1 };
+  const card = (x: number, y: number) => ({ x, y, w: 287, h: 192 });
+  // Already visible: the view stays put.
+  assert.deepEqual(revealView(v, card(100, 100), 460, 800), v);
+  // Under the pane: moved left until its right edge is 48px from the pane.
+  assert.deepEqual(revealView(v, card(600, 100), 460, 800), { x: -475, y: 0, z: 1 });
+  // Below the fold: moved up, same zoom.
+  assert.deepEqual(revealView(v, card(100, 900), 460, 800), { x: 0, y: -340, z: 1 });
+  // A strip barely wider than the card splits what is left on both sides.
+  assert.equal(revealView(v, card(600, 100), 300, 800).x, -593.5);
+  // Wider than the strip (zoomed in): the start of the card, with its name, stays in view.
+  const zoomed = revealView({ x: 0, y: 0, z: 1.5 }, card(600, 100), 300, 800);
+  assert.equal(zoomed.x + 600 * 1.5, 0);
+  // A narrow strip has no room beside the zoom toolbar, so the card moves up above it instead of under it.
+  const toolbar = { x: 16, y: 480, w: 36, h: 300 };
+  const clear = revealView(v, card(600, 500), 300, 800, { avoid: [toolbar] });
+  assert.equal(clear.x, -593.5);
+  assert.equal(500 + clear.y + 192, 480 - 12);
+  // With room to the side it steps right of the toolbar, the smaller move.
+  assert.equal(revealView(v, card(20, 500), 460, 800, { avoid: [toolbar] }).x, 44);
 });
 
 test("alignSnap snaps to the nearest edge or centre within the threshold", () => {

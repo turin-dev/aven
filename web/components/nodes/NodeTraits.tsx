@@ -6,7 +6,7 @@ import { Building2, Cloud, House, Shapes } from "lucide-react";
 import { api, type AvenNode, type NodeConnection, type NodeSite, type NodeTraits } from "@/lib/api";
 import { qk } from "@/lib/queries";
 import { getLocale, t } from "@/lib/i18n";
-import { Button, Dialog, ErrorBox, Field, Input, Select, Toggle, cx } from "../ui";
+import { Button, Dialog, ErrorBox, Field, Input, Select, ToggleRow, cx } from "../ui";
 
 /*
  * 노드 특성: 클라우드 콘솔에는 없는 그 기계의 사정(집 PC인지, 전기요금, 회선 품질)을 운영자가 적는다.
@@ -106,18 +106,6 @@ export function draftToTraits(d: TraitsDraft): NodeTraits {
   return out;
 }
 
-function ToggleRow({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
-  return (
-    <label className="flex cursor-pointer items-start justify-between gap-4 py-1.5">
-      <span className="min-w-0">
-        <span className="block text-sm text-foreground">{label}</span>
-        <span className="block text-xs text-gray-500">{hint}</span>
-      </span>
-      <Toggle checked={checked} onChange={onChange} label={label} />
-    </label>
-  );
-}
-
 /**
  * 기계 정보 폼. 먼저 놓인 곳(데이터센터/집/사무실)을 고르게 하고, 집·사무실이면 전기와 회선 칸을 펼쳐 둔다.
  * 데이터센터는 대개 몰라도 되는 값이라 "자세히"를 눌러야 펼친다.
@@ -177,7 +165,7 @@ export function NodeTraitsFields({ draft, onChange }: { draft: TraitsDraft; onCh
               </Field>
             </div>
             <p className="text-xs text-gray-500">{t("전기요금과 소비전력을 적으면 최근 CPU 사용률로 월 전기료를 어림해 노드 목록에 보여 줍니다.")}</p>
-            <ToggleRow checked={draft.ups} onChange={(v) => set("ups", v)} label={t("UPS(무정전 전원) 있음")} hint={t("정전 때 잠깐이라도 버틸 수 있는지")} />
+            <ToggleRow dense className="py-1" checked={draft.ups} onChange={(v) => set("ups", v)} label={t("UPS(무정전 전원) 있음")} description={t("정전 때 잠깐이라도 버틸 수 있는지")} />
           </fieldset>
 
           <fieldset className="space-y-2">
@@ -203,8 +191,8 @@ export function NodeTraitsFields({ draft, onChange }: { draft: TraitsDraft; onCh
                 <Input inputMode="numeric" value={draft.cap} onChange={(e) => set("cap", e.target.value)} />
               </Field>
             </div>
-            <ToggleRow checked={draft.dynamicIP} onChange={(v) => set("dynamicIP", v)} label={t("공인 IP가 바뀔 수 있음 (유동 IP)")} hint={t("공유기를 재시작하면 주소가 바뀌는 가정용 회선")} />
-            <ToggleRow checked={draft.cgnat} onChange={(v) => set("cgnat", v)} label={t("통신사 NAT(CGNAT) 뒤에 있음")} hint={t("밖에서 이 서버로 직접 들어올 수 없는 회선")} />
+            <ToggleRow dense className="py-1" checked={draft.dynamicIP} onChange={(v) => set("dynamicIP", v)} label={t("공인 IP가 바뀔 수 있음 (유동 IP)")} description={t("공유기를 재시작하면 주소가 바뀌는 가정용 회선")} />
+            <ToggleRow dense className="py-1" checked={draft.cgnat} onChange={(v) => set("cgnat", v)} label={t("통신사 NAT(CGNAT) 뒤에 있음")} description={t("밖에서 이 서버로 직접 들어올 수 없는 회선")} />
             {draft.cgnat ? (
               <p className="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600">
                 {t("CGNAT 뒤의 서버는 80/443으로 직접 들어오는 요청을 받을 수 없습니다. 연결한 뒤 노드 메뉴 › 공개 진입 설정에서 Cloudflare 터널을 고르세요.")}

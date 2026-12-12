@@ -4,12 +4,12 @@
    section header link, 26px/18px ghost icon buttons, the sliding edit container, the bordered input with a suffix
    and the edit-panel footer (info line + Cancel/Update). */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, Copy, Info } from "lucide-react";
 import type { CanvasService, Environment, ID } from "@/lib/api";
 import { qk } from "@/lib/queries";
-import { Button, cx } from "../../ui";
+import { Button, SettingHead, cx, type HeaderToggle } from "../../ui";
 import { t } from "@/lib/i18n";
 import { isPort } from "./validate";
 
@@ -25,6 +25,7 @@ export function NetSection({
   description,
   keywords,
   badge,
+  toggle,
   children,
 }: {
   id: string;
@@ -32,24 +33,31 @@ export function NetSection({
   description?: ReactNode;
   keywords?: string;
   badge?: ReactNode;
-  children: ReactNode;
+  /** On/off switch at the end of the title row (outbound IPv6). */
+  toggle?: HeaderToggle;
+  children?: ReactNode;
 }) {
   return (
     <div id={id} data-setting="" data-keywords={keywords} className="min-w-0">
-      <header data-setting-head="" className="mb-3 grid gap-1">
-        <a
-          href={`#${id}`}
-          onClick={(e) => {
-            e.preventDefault();
-            document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-          className="flex cursor-pointer items-center gap-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700"
-        >
-          {title}
-          {badge}
-        </a>
-        {description && <h2 className="text-sm text-gray-600">{description}</h2>}
-      </header>
+      <SettingHead
+        label={title}
+        description={description}
+        toggle={toggle}
+        gap={Children.toArray(children).length > 0}
+        title={
+          <a
+            href={`#${id}`}
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="flex w-max cursor-pointer items-center gap-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700"
+          >
+            {title}
+            {badge}
+          </a>
+        }
+      />
       {children}
     </div>
   );

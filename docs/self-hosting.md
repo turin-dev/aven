@@ -10,19 +10,19 @@ Aven runs as one server process (`aven-server`) next to Docker. It starts its ow
 
 ## 1. Requirements
 
-The installer checks the items it can see, then ports 80/443, memory, free disk and the Docker version. A port in use, less than 512 MiB of memory or less than 2 GiB of free disk stops it unless you pass `--skip-checks`.
+On a first install the installer checks memory, free disk space and the Docker Engine version. On the main server it also checks the proxy ports. If a check fails, the default is to stop before changing the host. You can explicitly choose to continue at the terminal or pass `--skip-checks`. An unattended install with `--yes` alone stops on a failed check.
 
 - Linux, amd64 (`x86_64`) or arm64 (`aarch64`), with systemd (`systemctl` and `/run/systemd/system`). `curl`, `tar`, and `sha256sum` or `openssl`.
 - Docker: the `docker` command, and `docker info` succeeding for root. `aven-server` runs as root because `deploy/aven-server.service` sets no `User=`. The proxy image is `caddy:2-alpine`. If Docker is missing, the installer can run get.docker.com (`--install-docker`, or confirm when it asks).
-- Memory and disk are not checked. `aven-server` is one process, the proxy is one container, and each app or database is another container. Database services use a Docker volume. The control plane (`aven.db`, `master.key`, `session.key`, `logs/`) is under `AVEN_DATA`, `/var/lib/aven` on a new install. Size the disk for the images and volumes you will run.
-- Ports 80/tcp, 443/tcp, and 443/udp free on the host. The proxy publishes all three. 443/udp is HTTP/3. The API listens on `127.0.0.1:7070` unless `AVEN_LISTEN` says otherwise, and that port is not published.
+- Preflight fails below 512 MiB of total RAM or 2 GiB free on the filesystem containing `/var/lib` or the Docker data root (when available). It warns below about 1 GiB of RAM or 10 GiB of free disk. Allow space for builds, images and database volumes. The control plane (`aven.db`, `master.key`, `session.key`, `logs/`) lives under `AVEN_DATA`, normally `/var/lib/aven`.
+- The proxy publishes 80/tcp, 443/tcp and 443/udp (HTTP/3). The main-server preflight uses `ss` to detect other listeners and accepts a recognized `aven-proxy` from an earlier install. Missing `ss` or an unknown or old Docker version produces a warning. The API listens on `127.0.0.1:7070` unless `AVEN_LISTEN` says otherwise.
 - A public IPv4 and/or IPv6 address, and a domain you control, when you want automatic TLS. See [DNS](#2-dns). Without a domain the dashboard can stay on `http://localhost:7070` of that machine.
 - To build from source: Go 1.26+, Node.js 20.9+ with npm, `make`.
 - [Railpack](https://github.com/railwayapp/railpack/releases) on the server, to build services that have no Dockerfile. The installer can place v0.42.0 at `/usr/local/bin/railpack`. `aven-server` uses `AVEN_RAILPACK_BIN` when it is set, otherwise `railpack` on `PATH` or `/usr/local/bin/railpack`. It does not download Railpack. `aven-agent` downloads the pinned release on first use when its setting is `auto`, which is the agent default.
 
 ## 2. DNS
 
-Create these records before the first request that needs a certificate. The installer does not wait for one.
+Create these records before the first install. The installer looks up the dashboard and wildcard names and, if the dashboard resolves, checks its HTTPS certificate for up to 90 seconds. A DNS or certificate warning leaves the installation in place.
 
 | Name | Type | Value |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ You pay for the machine and for the domain. This repository does not charge a us
 
 ## Install with the script
 
-Read the script before you run it. It is the file that changes the machine.
+To install the 0.5 code from this checkout, follow the [build guide](build-from-source.md), review `install-server.sh` and run `sh ./install-server.sh --from-dir "$PWD"` from the repository root. For the published release, download its installer in a separate directory and read it before running it.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh -o install-server.sh
@@ -50,14 +50,13 @@ sh install-server.sh
 
 Run it as a normal user: the script runs itself again with `sudo`. Piped into `sudo sh` instead, sudo-rs (the default sudo since Ubuntu 25.10) keeps it in the background of the terminal, where it cannot ask questions, so it stops unless `--yes` is given.
 
-On a terminal the script walks you through the first install: it asks for the dashboard URL (Enter without one installs on `http://localhost:7070`), the base domain for generated service names, an optional Let's Encrypt email and the `admin@local` password (Enter generates one), offers to install Docker and Railpack when they are missing, then shows a summary and changes nothing until you confirm. Invalid answers are asked again. Upgrades ask once. For unattended installs pass the settings as options and add `--yes`:
+On a terminal, select English or Korean (`--lang en` or `--lang ko` skips the language prompt), then choose a main server or a region server. For a new main server, enter the dashboard URL or press Enter for `http://localhost:7070`. With a public URL, supply the base domain for services and optionally a Let’s Encrypt email. Set the `admin@local` password or press Enter to generate one. The installer offers to install missing Docker and Railpack, runs preflight and shows a summary for confirmation. Upgrades ask once. For an unattended installation, pass the settings and `--yes`. Include `--from-dir "$PWD"` when installing from the local build.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh \
-  | sudo sh -s -- --yes --public-url https://aven.example.com --acme-email you@example.com
+sh install-server.sh --yes --public-url https://aven.example.com --acme-email you@example.com
 ```
 
-The script checks root, systemd, amd64/arm64, `curl`, `tar`, a checksum tool, and Docker. Ports 80 and 443 are only a warning: `ss` looks for a TCP listener, and the script continues. It downloads the release for your architecture from GitHub Releases and checks the SHA-256 in `checksums.txt`. It installs `aven-server`, the `aven` CLI, the agent and CLI downloads, and Railpack unless you skip it. It writes `/etc/aven/aven.env` with a generated admin password and webhook secret, installs and starts the systemd unit, and waits until `http://127.0.0.1:7070/api/cli/downloads` answers (up to about 60 seconds). Then it prints the sign-in details and the DNS names. Continue with [Check that it started](#check-that-it-started) and [First sign-in](#7-first-sign-in-and-onboarding).
+For a release install, the script downloads the archive for your architecture from GitHub Releases and checks its SHA-256 against `checksums.txt`. It installs `aven-server`, the CLI, agent and CLI downloads, and optionally Railpack. On a first install it writes `/etc/aven/aven.env` with the admin password and a generated webhook secret. It starts the systemd service, waits up to about 60 seconds for the local API, then checks public DNS and HTTPS if configured. It prints the dashboard URL and sign-in details. See [Check that it started](#check-that-it-started) and [First sign-in](#7-first-sign-in-and-onboarding).
 
 ### What the installer changes
 
@@ -111,9 +110,13 @@ journalctl -u aven-server -n 50 --no-pager
 | `--version TAG` | Install a specific release instead of the latest |
 | `--from-dir DIR` | Install from a local checkout built with `make all` |
 | `--install-docker` | Install Docker with get.docker.com if it is missing |
-| `--no-railpack`, `--no-start`, `--yes` | Skip Railpack, don't start the service, never prompt |
+| `--no-railpack`, `--no-start`, `--yes` | Skip Railpack, skip service startup, suppress prompts, respectively |
+| `--lang en`, `--lang ko` | Select the installer language |
+| `--skip-checks` | Show preflight results and continue past a failed check |
+| `--report`, `--no-report` | Send a failure summary without prompting, or keep it local |
+| `--uninstall`, `--uninstall --purge` | [Remove Aven](#uninstall-and-roll-back), optionally deleting eligible main-server data |
 
-Run the same command again to **upgrade**: the script keeps `/etc/aven/aven.env`, copies the database to `/var/lib/aven/backups/`, keeps the old binary as `/usr/local/bin/aven-server.prev`, and restarts the server. Running services stay up.
+Run the same command again to **upgrade**: the script keeps `/etc/aven/aven.env`, copies the database to `backups/` under `AVEN_DATA` (normally `/var/lib/aven/backups/`), keeps the old binary as `/usr/local/bin/aven-server.prev`, and restarts the server. Running services stay up.
 
 To install by hand instead, follow steps 3 to 6.
 
@@ -269,18 +272,20 @@ Aven 0.5.0 uses Aven names for server state, agent units, Docker resources and p
 Other servers run `aven-agent`, which connects out to `aven-server` over HTTPS. The agent does not listen for the dashboard. In *Admin → Server nodes → Add node* (Korean: *어드민 → 서버 노드 → 노드 추가*) create a join token, then on the new server (with Docker installed):
 
 ```sh
-curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token <TOKEN>
+curl -fsSL https://aven.example.com/install-agent.sh -o install-agent.sh
+less install-agent.sh
+sudo sh install-agent.sh --server https://aven.example.com
 ```
 
-Read `https://aven.example.com/install-agent.sh` in a browser or with `curl` before you pipe it to a shell.
+On a new node, enter the join token at the prompt. After migrating an enrolled node, this command reuses its saved credentials.
 
-The server installer can do the same. Run `install-server.sh` on the new server and answer **Region server** to "What is this server?". It asks for the main server URL, the join token, and an optional private address, installs Docker if you want, and then runs the main server's `install-agent.sh`. Unattended:
-
-For Windows Server, create the Linux region VM with the [Hyper-V region guide](windows-hyperv-region.md); the Aven node page can control the paired VM's power. The same guide explains how an instance admin disconnects the host and how to uninstall the controller on Windows.
+The server installer can do the same. Run `install-server.sh` on the new server and answer **Region server** to "What is this server?". It asks for the main server URL, the join token, and an optional private address, installs Docker if you want, and then runs the main server's `install-agent.sh`. For an unattended first install, export the join token as `AVEN_JOIN_TOKEN` in the automation environment and run the saved server installer on the region host.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh | sudo sh -s -- --yes --server https://aven.example.com --token <TOKEN>
+sh install-server.sh --yes --server https://aven.example.com
 ```
+
+For Windows Server, create the Linux region VM with the [Hyper-V region guide](windows-hyperv-region.md); the Aven node page can control the paired VM's power. The same guide explains how an instance admin disconnects the host and how to uninstall the controller on Windows.
 
 The token is single-use. The default lifetime is 1 hour. The API accepts `ttl_s` from 60 to 86400. The agent creates its own key and receives a certificate from Aven's internal CA. The token line is removed from `/etc/aven-agent/agent.env` after `credentials.json` appears. The installer waits up to 60 seconds for that file, then checks that `aven-agent` is still active and has not restarted. Re-running the same command later upgrades the binary and keeps the credential. To join a different main server, run `install-agent.sh` with `--reenroll` and a new token.
 
@@ -292,7 +297,15 @@ If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE
 
 ## Uninstall and roll back
 
-`sh install-server.sh --uninstall` does the steps below for you and keeps the data; `--uninstall --purge` also removes Aven settings, verified data at the default path, the proxy volumes and the `aven` network, after you type `delete` on a terminal. It preserves custom data paths and removes only Aven binaries from custom download directories. By hand, this removes a main server the installer created. It does not delete volumes that belong to your apps. Do that only when you mean to delete their data.
+Run the 0.5 installer with `sh install-server.sh --uninstall` on the host to remove the detected server or agent, its systemd unit, binaries and the `aven-proxy` container. Main-server settings, data and proxy volumes are kept. Agent removal deletes its environment file, CA copy and node credentials even without a purge. Rejoining requires a new token. In custom download directories the installer removes only its own binaries. App containers, app volumes, Docker and Railpack are preserved with either mode.
+
+Before a main-server purge, back up the database and `master.key` outside the data directory. `sh install-server.sh --uninstall --purge` additionally removes the Aven settings files and asks Docker to remove the proxy volumes and `aven` network. The only eligible data directory is the physical `/var/lib/aven`, with a regular, non-symlink `aven.db`. The installer preserves the directory if `keel.db`, `keel.db-wal` or `keel.db-shm` is present, even alongside `aven.db`. `/var/lib/keel`, custom paths and directories reached through symlinks are preserved.
+
+Before uninstalling a container-managed main server, back up its data and remove any Aven-on-Aven server containers, including stopped ones. Purge also checks for stopped Keel server containers that still mount the settings or data it would remove. See [Aven on Aven operations](aven-on-aven.md#operations).
+
+On a terminal, confirm the uninstall and, for a main-server purge, type `delete`. Without a terminal, uninstall requires `--yes`. Passing `--yes` skips both prompts even on a terminal.
+
+To remove the main-server unit, binaries and proxy by hand, run the following commands.
 
 ```sh
 sudo systemctl disable --now aven-server
@@ -308,15 +321,13 @@ A region server:
 ```sh
 sudo systemctl disable --now aven-agent
 sudo rm -f /usr/local/bin/aven-agent /etc/systemd/system/aven-agent.service
-sudo rm -rf /etc/aven-agent /var/lib/aven-agent
+sudo rm -f /etc/aven-agent/agent.env /etc/aven-agent/ca.pem /var/lib/aven-agent/credentials.json
 sudo systemctl daemon-reload
 ```
 
 That node's `aven-proxy`, if the agent started one, is a separate container. `docker rm -f aven-proxy` removes it. Containers the agent started for your services stay until you remove them.
 
 Rolling back an upgrade, without uninstalling, is [Roll an upgrade back](#8-backups-and-upgrades).
-
-<a id="troubleshooting"></a>
 
 ## 10. Cloudflare (optional)
 
@@ -333,10 +344,10 @@ Hosts served by several nodes also need port 80 open between the nodes: each nod
 
 ## Troubleshooting
 
-After a confirmed installation step fails, local logs are checked for common causes. The saved or optionally sent report is a private summary with only standard version numbers, role, failed step and CPU architecture; it contains no raw logs or machine-specific identifiers.
+If an installation step fails after changes begin, the installer checks local logs and saves a private summary to `/var/log/aven-install-*.log` when possible. It includes only the Aven and Docker versions, role, failed step and CPU architecture. On a terminal you can inspect it and choose whether to send it to `report.aven.turin.my`. Sending is opt-in. `--report` sends the summary without prompting, and `--no-report` keeps it local. Unattended runs keep it local by default.
 
-- **Port 80 or 443 is in use.** The installer's check names the program on the port (`Port 80/tcp is used by nginx`) and stops. With `--skip-checks` it continues, and `aven-server` then exits. `journalctl -u aven-server` shows `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. `ss -Htlpn 'sport = :80'` and the same for 443 show the listener. Free the ports, or set `AVEN_HTTP_PORT` and `AVEN_HTTPS_PORT` to a free pair and `AVEN_PROXY_BIND=127.0.0.1` when another proxy on the host owns 80/443. If that other proxy terminates TLS, set `AVEN_TLS=off` and forward to the ports you chose. Restart `aven-server`.
-- **DNS has not propagated, or a certificate is not issued.** After a first install the installer resolves the dashboard host and a random name under the base domain, then requests `https://<host>/` for up to 90 seconds, which starts issuance. It reports which part failed and never fails the install for it. A check from the server itself can fail behind NAT without hairpin routing; try the URL in a browser. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
+- **Port 80 or 443 is in use.** Preflight reports the listener when possible. Free the port before retrying. If you continue with the port occupied, `journalctl -u aven-server` can show `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. Check TCP listeners with `ss -Htlnp` and UDP with `ss -Hulnp`. If another proxy owns 80/443, configure `AVEN_HTTP_PORT` and `AVEN_HTTPS_PORT` on a free pair and set `AVEN_PROXY_BIND=127.0.0.1`. If that proxy terminates TLS, set `AVEN_TLS=off` and forward to the ports you chose. Restart `aven-server`.
+- **DNS has not propagated, or a certificate is not issued.** After a first install the installer resolves the dashboard host and a random name under the base domain, then, if the dashboard host resolves, requests `https://<host>/api/cli/downloads` for up to 90 seconds, which starts issuance. It reports which part failed and never fails the install for it. A check from the server itself can fail behind NAT without hairpin routing; try the URL in a browser. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
 - **Docker permission or a stopped daemon.** The installer runs `docker info` as root. A permission failure says `cannot use its socket` and includes the `docker info` text. A stopped daemon says `not running` and the same text. `systemctl status docker` distinguishes "inactive" from a socket error. The unit runs `aven-server` as root. Starting the binary yourself as another user fails with `docker is not reachable` and `may this user use its socket?` unless that user can open the Docker socket. Rootless Docker is not what the unit file sets up.
 - **Firewall or IPv6.** Publishing a port with Docker does not pass through ufw's INPUT chain. The env example says the same about TCP-proxy ports: a rule has to go in the `DOCKER-USER` chain if you want the host firewall to see it. A cloud security group in front of the machine is separate and does block 80/443. The default publish is `80:80` and `443:443` plus `443/udp`, on every interface Docker binds. If the host has no working public IPv6, do not advertise an AAAA for it. Per-domain IPv6 addresses are optional (`AVEN_IPV6_POOL`) and are not required for the first certificate.
 - **The agent does not connect.** On the new machine, `systemctl status aven-agent` and `journalctl -u aven-agent`. The installer exits with `the agent did not join within 60s` when `/var/lib/aven-agent/credentials.json` never appears, and says the token may be invalid or expired. The agent log shows `enrollment HTTP 401`. The API body for that status is `invalid join token` (the token is not 64 characters) or `invalid or expired join token`. The agent records the status code, not that body. Create a new token. The main server must be reachable from the agent at the `https://` URL you passed (`curl -fsSI https://aven.example.com/install-agent.sh` from that machine). A redirect is not followed. Docker on the agent machine has to answer `docker info`. After enrollment, a later disconnect is logged as `disconnected from server; containers keep running` and the agent retries. The node is shown offline until that WebSocket is back. No inbound port is required on the agent machine for this connection.
@@ -346,7 +357,7 @@ After a confirmed installation step fails, local logs are checked for common cau
 
 ## Known limitations
 
-These match the code and the [feature stability](../README.md#feature-stability) table in the README.
+These match the code and the [feature stability](feature-stability.md) table.
 
 - The control plane is one SQLite database on the main server. There is no second control-plane replica in this tree.
 - This tree has no git receive-pack server. Push deploys are GitHub webhooks.

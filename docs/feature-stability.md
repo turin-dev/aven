@@ -1,0 +1,41 @@
+# Feature stability
+
+[Documentation index](overview.md) · [한국어](feature-stability.ko.md)
+
+**Stable** means the feature is described for operators in this repository and has dedicated tests here. **Experimental** means that bar was not met. The reason is in the last column. Either label can change, and a Stable feature can still move between releases.
+
+| Feature | Label | Why |
+| --- | --- | --- |
+| Single-server install (`aven-server`, Docker, Caddy proxy) | Stable | [`install-server.sh`](../install-server.sh), [docs/self-hosting.md](self-hosting.md), `internal/selfhost/*_test.go` |
+| Extra servers (`aven-agent`) and the private mesh | Stable | Self-hosting guide, “Adding servers”; `internal/agent/*_test.go`, `internal/deploy/mesh_test.go` |
+| GitHub push-to-deploy and pull-request previews | Stable | `internal/api/github_preview_test.go`, `internal/watch/watch_test.go` |
+| Dockerfile and Railpack builds | Stable | `internal/node/railpack_test.go`, `internal/config/config_test.go` |
+| Image services, Compose, templates, functions, `aven up` | Stable | `internal/compose/compose_test.go`, `internal/api/templates_test.go`, `internal/api/functions_test.go`, `internal/agent/extra_test.go` (`TestSourceUploadExtractsSafely`) |
+| Environments, variable references, sealed variables, config as code | Stable | `internal/vars/vars_test.go`, `internal/api/sealed_test.go`, `internal/config/config_test.go` |
+| One-click Postgres, MySQL, Redis, MongoDB, and S3-compatible buckets | Stable | `internal/catalog/catalog.go` and its tests, `internal/api/bucket_test.go` |
+| Data browser | Stable | `internal/api/dbdata_test.go`, `internal/api/dbdata_edit_test.go` |
+| Logical backups and PITR (Postgres WAL, MySQL binlog) | Stable | [docs/cli.md](cli.md) `aven pitr`; `internal/agent/dbbackup_test.go`, `internal/api/dbpitr_test.go` |
+| PgBouncer, Postgres major upgrades, database HA | Stable | `internal/api/postgres_test.go`, `internal/catalog/ha_test.go`, `cmd/aven/ha_test.go` |
+| Domains, automatic TLS, path rules, redirects, basic auth, wildcards | Stable | `internal/proxy/caddy_test.go` (`TestPathRulesOrdering`, `TestRedirectAndAuthAndTrust`, `TestBuildWildcardAutoTLS`) |
+| Per-domain IPv6 and TCP proxies | Stable | `internal/deploy/ipv6addr_test.go`, `internal/deploy/ports_test.go` |
+| Private DNS between services | Stable | `internal/deploy/privatedns_test.go` |
+| Edge cache and WAF rules | Stable | `internal/api/edge_test.go`, `internal/proxy/edge_test.go` |
+| Cloudflare Tunnel ingress | Experimental | The ingress mode is stored and validated in `internal/api/domainstate_test.go`. No test starts a tunnel. |
+| Replicas, autoscaling, rollbacks, deploy overlap | Stable | `internal/deploy/scale_test.go`, overlap settings in `internal/api/batch2_test.go` |
+| Moving a volume onto another node | Stable | `internal/deploy/remote_test.go` (`TestCopyVolumesCopiesDataAndReportsOldLocation`) |
+| App sleeping (wake on the next request) | Experimental | Implemented in `internal/deploy/sleep.go`. Config parsing is tested. No test covers the idle-sleep and wake path. |
+| Cron schedules | Experimental | Expressions are parsed and stored (`internal/cronx/cron_test.go`, API tests). No test was found that fires a scheduled run. |
+| Image auto-updates | Stable | `internal/deploy/imageupdates_test.go` |
+| Logs, metrics, tracing, alerts | Stable | `internal/tracing/tracing_test.go`, `internal/alerts/alerts_test.go`, `internal/metrics/` |
+| Workspaces, roles, access groups, audit log | Stable | [docs/permissions.md](permissions.md), `internal/store/permissions_test.go`, `internal/api/access_controls_test.go` |
+| Passkeys, TOTP, enforced 2FA | Stable | `internal/api/mfa_test.go`, `internal/store/mfa_test.go` |
+| SAML SSO | Stable | `internal/api/saml_test.go` |
+| OAuth 2.0 / OpenID Connect provider | Stable | [docs/api-v1.md](api-v1.md), `internal/store/oauth_test.go`, `internal/api/oauth_test.go` |
+| CLI, HTTP API, GraphQL, MCP | Stable | [docs/cli.md](cli.md), [docs/api-v1.md](api-v1.md), `internal/api/graphql_test.go`, `cmd/aven/mcp_test.go` |
+| Infrastructure as code | Stable | `internal/deploy/configapply_test.go`, `internal/iac/` |
+| Feature flags | Stable | `internal/api/featureflags_test.go`, `sdk/index.test.ts` |
+| Sandboxes | Stable | `internal/api/sandboxes_test.go` |
+| Dokploy import | Stable | `cmd/aven/importdokploy_test.go` |
+| Aven on Aven (self-upgrade) | Stable | [docs/aven-on-aven.md](aven-on-aven.md), `internal/deploy/selfhost_test.go`, `internal/api/selfservice_test.go` |
+| AI assistant (bring your own model) | Experimental | Settings and tool calls are documented in [docs/api-v1.md](api-v1.md). That page lists limits, including logs sent to the model without redaction, and no service creation. |
+| Web dashboard | Experimental | English and Korean UI sources and the [screenshots](screenshots.md) are in the tree. `web/` has no automated component or end-to-end tests. |

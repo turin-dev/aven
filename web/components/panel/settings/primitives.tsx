@@ -1,16 +1,20 @@
 "use client";
 
 /* Shared building blocks for the service Settings tab (layout modeled on Railway's dashboard, design spec §4.5).
-   Every setting is a SettingItem so the sticky filter can show/hide it individually. */
+   Every setting is a SettingItem so the sticky filter can show/hide it individually. Its title row (SettingHead) is the one
+   every on/off setting in the dashboard uses (ToggleRow in ../../ui). */
 
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { AlertTriangle, Plus } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { Button, Toggle, cx } from "../../ui";
+import { Button, SettingHead, cx, type HeaderToggle } from "../../ui";
+
+export { Hint } from "../../ui";
 
 /**
  * One setting: section header, modeled on Railway's dashboard (`grid gap-1 mb-3`, title `text-sm font-semibold`, description `text-sm text-gray-600`).
- * `data-setting` + `data-keywords` feed the filter; the header text is matched too.
+ * `data-setting` + `data-keywords` feed the filter; the header text is matched too. A setting that is on or off passes `toggle`
+ * and puts only what the switch reveals in `children`.
  */
 export function SettingItem({
   label,
@@ -21,26 +25,34 @@ export function SettingItem({
   className,
   danger,
   id,
+  toggle,
 }: {
   label: string;
   description?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   badge?: ReactNode;
   /** Extra search terms (English aliases etc.) that are not visible in the header. */
   keywords?: string;
   className?: string;
   danger?: boolean;
   id?: string;
+  toggle?: HeaderToggle;
 }) {
   return (
     <div id={id} data-setting="" data-keywords={keywords} className={cx("min-w-0", className)}>
-      <header data-setting-head="" className="mb-3 grid gap-1">
-        <h3 className={cx("flex cursor-default items-center gap-2 text-sm font-semibold", danger ? "text-red-500" : "text-foreground")}>
-          {label}
-          {badge}
-        </h3>
-        {description && <p className={cx("text-sm", danger ? "text-red-600" : "text-gray-600")}>{description}</p>}
-      </header>
+      <SettingHead
+        label={label}
+        description={description}
+        toggle={toggle}
+        danger={danger}
+        gap={Children.toArray(children).length > 0}
+        title={
+          <h3 className={cx("flex cursor-default items-center gap-2 text-sm font-semibold", danger ? "text-red-500" : "text-foreground")}>
+            {label}
+            {badge}
+          </h3>
+        }
+      />
       {children}
     </div>
   );
@@ -51,48 +63,7 @@ export function Changed({ on }: { on: boolean }) {
   return on ? <span className="size-1.5 shrink-0 rounded-full bg-pink-600" title={t("적용하지 않은 변경")} aria-label={t("적용하지 않은 변경")} /> : null;
 }
 
-export function Hint({ children, tone, className }: { children: ReactNode; tone?: "warn" | "danger"; className?: string }) {
-  return (
-    <p
-      className={cx(
-        "mt-2 text-xs leading-[18px]",
-        tone === "warn" ? "text-yellow-600" : tone === "danger" ? "text-red-600" : "text-gray-600",
-        className,
-      )}
-    >
-      {children}
-    </p>
-  );
-}
-
 export const CARD = "px-4 py-2 bg-secondaryBg dark:bg-[#201F2D] border border-gray-100 rounded-md shadow-sm";
-
-/**
- * Toggle card, modeled on Railway's dashboard: switch + label inside the raised surface (e.g. outbound IPv6 or serverless).
- * The label wraps the switch so clicking the text toggles it.
- */
-export function ToggleCard({
-  checked,
-  onChange,
-  label,
-  disabled,
-  className,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-  disabled?: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={cx(CARD, className)}>
-      <label className="flex w-full items-center space-x-4">
-        <Toggle checked={checked} onChange={onChange} label={label} disabled={disabled} />
-        <span className={cx("w-full select-none", disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>{label}</span>
-      </label>
-    </div>
-  );
-}
 
 export function AddButton({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
