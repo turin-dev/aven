@@ -429,15 +429,19 @@ export type ServiceInstance = {
 /** How the running aven-server is run: container = swapped by deployments; systemd = the next deployment moves it into a container. */
 export type SelfServerInfo = {
   mode: "container" | "systemd" | "process"; unit?: string; image?: string; version: string;
-  /** Result of the last update check (new commits on the repository branch). */
-  update_available?: boolean; update_behind?: number;
+  /** Result of the last published release check. */
+  update_available?: boolean;
 };
-export type SelfUpdateCommit = { sha: string; message: string; author: string; at: string };
-/** Last automatic update check of the aven-server repository (every 30 minutes by default). */
+export type ReleaseChannel = "stable" | "prerelease";
+export type SelfUpdateRelease = { tag: string; name: string; notes: string; url: string; published_at: string };
+export type SelfUpdateTarget = { instance_id: ID; channel: ReleaseChannel; tag: string; sha: string };
+/** The published release on the selected channel and its resolved Git commit. */
 export type SelfUpdate = {
-  checked_at: string; repo: string; branch: string; latest?: SelfUpdateCommit; current_sha?: string;
-  /** Commits ahead of the running deployment (0 when unknown). */
-  behind: number; commits?: SelfUpdateCommit[]; error?: string; available: boolean; interval: string;
+  status: "unchecked" | "available" | "current" | "empty" | "error";
+  instance_id: ID;
+  channel: ReleaseChannel; release?: SelfUpdateRelease;
+  checked_at: string; repo: string; branch: string; latest?: { sha: string }; current_sha?: string; current_tag?: string;
+  error?: string; available: boolean; interval: string;
 };
 /** One AVEN_* setting of aven-server itself (GET /api/owner/server-config). Secret values are never sent. */
 export type ServerConfigEntry = {
@@ -636,7 +640,7 @@ export type DeploymentStatus =
   | "removed"
   | "skipped";
 
-export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template";
+export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template" | "self-update";
 
 export type Replica = {
   name: string;
@@ -1860,6 +1864,8 @@ export const api = {
   createSelfService: (body: { repo_url?: string; branch?: string } = {}) => request<SelfServiceStatus>("POST", "/owner/self-service", body),
   unlinkSelfService: () => request<SelfServiceStatus>("DELETE", "/owner/self-service"),
   checkSelfUpdate: () => request<SelfServiceStatus>("POST", "/owner/self-service/check"),
+  installSelfUpdate: (target: SelfUpdateTarget) => request<Deployment>("POST", "/owner/self-service/update", target),
+  setSelfUpdateChannel: (channel: ReleaseChannel) => request<SelfServiceStatus>("PUT", "/owner/self-service/channel", { channel }),
   serverConfig: () => request<ServerConfig>("GET", "/owner/server-config"),
   updateServerConfig: (body: { set?: Record<string, string>; unset?: string[] }) => request<ServerConfig>("PUT", "/owner/server-config", body),
   /** Server owner: active users with a GitHub connection (to assign someone else's connection to a project). */

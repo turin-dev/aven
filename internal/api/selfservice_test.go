@@ -200,12 +200,10 @@ func TestSelfUpdateCheck(t *testing.T) {
 	old, latest := "1111111111111111111111111111111111111111", "3333333333333333333333333333333333333333"
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/acme/aven/commits/main":
+		case "/repos/acme/aven/releases":
+			fmt.Fprint(w, `[{"tag_name":"v1.2.0","name":"1.2.0","published_at":"2026-10-25T10:00:00Z"}]`)
+		case "/repos/acme/aven/commits/refs/tags/v1.2.0":
 			fmt.Fprintf(w, `{"sha":%q,"commit":{"message":"Third\n\nbody","author":{"name":"Ann","date":"2026-10-25T10:00:00Z"}}}`, latest)
-		case "/repos/acme/aven/compare/" + old + "..." + latest:
-			fmt.Fprintf(w, `{"status":"ahead","ahead_by":2,"commits":[
-				{"sha":"2222222222222222222222222222222222222222","commit":{"message":"Second","author":{"name":"Bo","date":"2026-10-25T09:00:00Z"}}},
-				{"sha":%q,"commit":{"message":"Third","author":{"name":"Ann","date":"2026-10-25T10:00:00Z"}}}]}`, latest)
 		default:
 			http.NotFound(w, r)
 		}
@@ -229,10 +227,10 @@ func TestSelfUpdateCheck(t *testing.T) {
 	}
 	v = decodeBody[selfServiceView](t, w)
 	u := v.Update
-	if u == nil || !u.Available || u.Behind != 2 || u.Latest == nil || u.Latest.SHA != latest || u.Latest.Message != "Third" || len(u.Commits) != 2 || u.Commits[0].SHA != latest || u.Error != "" {
+	if u == nil || !u.Available || u.Behind != 0 || u.Latest == nil || u.Latest.SHA != latest || u.Latest.Message != "Third" || u.Release == nil || u.Release.Tag != "v1.2.0" || u.Error != "" {
 		t.Fatalf("update: %+v", u)
 	}
-	if !v.Server.UpdateAvailable || v.Server.UpdateBehind != 2 {
+	if !v.Server.UpdateAvailable || v.Server.UpdateBehind != 0 {
 		t.Fatalf("server info: %+v", v.Server)
 	}
 	inst := decodeBody[map[string]any](t, req(h, "GET", fmt.Sprintf("/api/services/%s/instances/%s", v.ServiceID, v.EnvironmentID), "", ownerC))

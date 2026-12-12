@@ -31,6 +31,12 @@ func (s *Server) deployInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	if s.Deploy.IsSelfService(c.svc.ID) {
+		if d := s.manualSelfDeploy(w, r, c.in.ID, body.ForceBuild); d != nil {
+			writeJSON(w, http.StatusAccepted, d)
+		}
+		return
+	}
 	d, err := s.Deploy.Enqueue(r.Context(), c.in, deploy.EnqueueOpts{Trigger: s.deployTrigger(r.Context(), c.in), ForceBuild: body.ForceBuild})
 	if err != nil {
 		s.storeErr(w, err)

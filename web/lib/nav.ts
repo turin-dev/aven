@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Box, ChartNoAxesColumn, FileText, Gauge, LayoutTemplate, Network, Server, Settings, ShieldCheck, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
 import { t } from "./i18n";
+import type { Deployment, SelfServiceStatus } from "./api";
 
 export const PANEL_TABS = ["deployments", "backups", "code", "data", "bucket", "variables", "metrics", "shell", "settings", "admin"] as const;
 export type PanelTab = (typeof PANEL_TABS)[number];
@@ -72,6 +73,14 @@ export function canvasHref(s: Partial<CanvasState>, ctx: Ctx = {}): string {
   if (s.isNew) q.set("new", s.isNew);
   const qs = q.toString();
   return qs ? `/?${qs}` : "/";
+}
+
+export function selfServiceHref(self: SelfServiceStatus, deployment?: Deployment, dtab: DepTab = "details"): string {
+  if (!self.enabled || !self.service_id) return "/admin/?section=setup";
+  return canvasHref(
+    { svc: deployment?.service_id ?? self.service_id, dep: deployment?.id, dtab },
+    { project: self.project_id, env: deployment?.environment_id ?? self.environment_id, ws: self.workspace_id },
+  );
 }
 
 function read(p: URLSearchParams): CanvasState {

@@ -315,7 +315,7 @@ export function ServicePanel({
             <div className="metro-pane-content sm:overflow-auto sm:[scrollbar-gutter:stable]">
               <div role="tabpanel" id={tabPanelId("svc")} aria-labelledby={tabId("svc", cur)} className="h-full px-5 pt-8 md:px-12">
                 {svc.instance.admin_hold && cur !== "admin" && <AdminHoldNotice hold={svc.instance.admin_hold} />}
-                {svc.instance.self && cur === "deployments" && <SelfServiceNotice self={svc.instance.self} svcId={svc.id} envId={env.id} />}
+                {svc.instance.self && cur === "deployments" && <SelfServiceNotice self={svc.instance.self} svcId={svc.id} envId={env.id} instanceId={svc.instance.id} />}
                 {/* Tabs are keyed by instance so local state (paging, spinners, paused metrics) never leaks into another service. */}
                 {cur === "deployments" && <DeploymentsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} actions={actions} onOpenDep={(id) => onDep(id)} onTab={onTab} />}
                 {cur === "backups" && <BackupsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} />}

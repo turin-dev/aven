@@ -20,7 +20,9 @@ func TestSetCommitNotifiesWhenSHAFirstKnown(t *testing.T) {
 	var got []store.Deployment
 	m := &Manager{Store: st, StatusHook: func(d store.Deployment) { got = append(got, d) }}
 	d := &store.Deployment{ID: "dep_x", Status: store.DepInitializing, Spec: store.Spec{Branch: "main"}}
-	m.setCommit(context.Background(), d, &node.Commit{SHA: "0123456789abcdef0123456789abcdef01234567", Message: "m", Author: "a"})
+	if err := m.setCommit(context.Background(), d, &node.Commit{SHA: "0123456789abcdef0123456789abcdef01234567", Message: "m", Author: "a"}, ""); err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 1 || got[0].CommitSHA == nil || *got[0].CommitSHA != "0123456789abcdef0123456789abcdef01234567" || got[0].Status != store.DepInitializing {
 		t.Fatalf("want one in-progress notification with the SHA, got %+v", got)
 	}
@@ -32,8 +34,13 @@ func TestSetCommitNotifiesWhenSHAFirstKnown(t *testing.T) {
 	got = nil
 	sha := "fedcba9876543210fedcba9876543210fedcba98"
 	d2 := &store.Deployment{ID: "dep_y", Status: store.DepInitializing, CommitSHA: &sha}
-	m.setCommit(context.Background(), d2, &node.Commit{SHA: sha})
+	if err := m.setCommit(context.Background(), d2, &node.Commit{SHA: sha}, sha); err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 0 {
 		t.Fatalf("unexpected notification: %+v", got)
+	}
+	if err := m.setCommit(context.Background(), d2, &node.Commit{SHA: "0123456789abcdef0123456789abcdef01234567"}, sha); err == nil || *d2.CommitSHA != sha || len(got) != 0 {
+		t.Fatalf("mismatched checkout: err=%v deployment=%+v notifications=%v", err, d2, got)
 	}
 }

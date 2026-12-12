@@ -123,7 +123,7 @@ function Details({ d, svc, env, times, step }: { d: Deployment; svc: CanvasServi
         </Info>
         {d.commit_author && <Info label={t("작성자")}>{d.commit_author}</Info>}
         {d.branch && (
-          <Info label={t("브랜치")}>
+          <Info label={d.trigger === "self-update" ? t("릴리스 태그") : t("브랜치")}>
             <span className="font-mono text-sm">{d.branch}</span>
           </Info>
         )}

@@ -126,6 +126,8 @@ func (s *Server) createSelfService(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	s.selfUpdateMu.Lock()
+	defer s.selfUpdateMu.Unlock()
 	ctx := r.Context()
 	if s.Deploy.SelfServiceFromEnv() {
 		writeErr(w, 409, "self 서비스가 AVEN_SELF_SERVICE로 정해져 있습니다")
@@ -160,6 +162,8 @@ func (s *Server) createSelfService(w http.ResponseWriter, r *http.Request) {
 
 // deleteSelfService는 self 서비스 지정을 해제한다. 프로젝트와 서비스는 남는다(평범한 서비스가 된다).
 func (s *Server) deleteSelfService(w http.ResponseWriter, r *http.Request) {
+	s.selfUpdateMu.Lock()
+	defer s.selfUpdateMu.Unlock()
 	if err := s.Deploy.SetSelfService(r.Context(), ""); err != nil {
 		writeErr(w, 409, err.Error())
 		return
