@@ -238,7 +238,7 @@ sudo cp -p /var/lib/aven/master.key /안전한/위치/master.key
 
 **시점 복구.** `aven pitr`(그리고 Postgres 또는 MySQL 서비스의 *설정*)은 Postgres WAL 또는 MySQL binlog를 같은 종류의 백업 저장소로 보냅니다. 저장소를 정하지 않으면 로컬입니다. Postgres를 켜면 그 데이터베이스가 한 번 재시작될 수 있습니다. `aven pitr restore --at <시각>`은 `--in-place`가 없으면 `<이름>-restored-...`라는 새 서비스로 복원합니다. `--in-place`는 그 서비스를 덮어씁니다. 시각은 RFC3339, 로컬 `YYYY-MM-DD HH:MM[:SS]`, 또는 지난 시간(`30m`, `2h`, `1d`, `1w`)입니다. 명령 설명은 [docs/cli.md](cli.md)에 있습니다. Redis와 MongoDB는 이 PITR 경로에 없습니다.
 
-**설치 스크립트로 업그레이드.** `install-server.sh`를 다시 실행합니다. env 파일을 유지하고 `aven-server`를 멈춘 뒤, [설치 스크립트가 바꾸는 것](#installer-changes)에 적힌 대로 DB 파일을 복사하고 바이너리를 바꾼 다음 서버를 시작합니다. 마이그레이션은 시작할 때 실행됩니다. 먼저 릴리스 노트를 읽으세요. 시작하기 전에 `master.key`는 직접 복사하세요. 앱 컨테이너는 계속 돕니다. 다른 머신의 agent는 스스로 업데이트합니다. 메인 서버가 재시작되면 각 agent는 다시 연결하기 전에 자기 바이너리를 서버의 `/downloads/aven-agent-linux-<arch>.sha256`과 비교하고, 다르면 서버의 바이너리를 받아 SHA-256을 확인한 뒤 `/usr/local/bin/aven-agent`를 바꾸고 종료합니다. systemd가 새 바이너리로 다시 띄웁니다. 이전 바이너리는 새 바이너리가 연결될 때까지 `aven-agent.prev`로 남습니다. 새 바이너리가 5분 안에 연결하지 못하거나 계속 시작에 실패하면, unit이 네 번째 시작 때 이전 바이너리를 되돌려 놓습니다. 복구된 agent는 서버가 같은 체크섬의 바이너리를 제공하는 동안 해당 업데이트를 건너뜁니다. 업데이트 확인을 기다리는 동안에는 새 업데이트를 받지 않습니다. 3분 안에 받지 못한 다운로드는 건너뛰고 지금 바이너리로 다시 연결합니다. 이 기능이 있는 agent여야 하고(그 전에 설치한 노드는 `install-agent.sh`를 한 번 다시 실행하세요) systemd로 실행 중이어야 합니다. 끄려면 `/etc/aven-agent/agent.env`에 `AVEN_AGENT_AUTO_UPDATE=off`를 넣고, 그때는 메인 서버의 `install-agent.sh`를 다시 실행해 올리세요. 노드가 이미 등록됐으면 토큰은 필요 없습니다.
+**설치 스크립트로 업그레이드.** `install-server.sh`를 다시 실행합니다. env 파일을 유지하고 `aven-server`를 멈춘 뒤, [설치 스크립트가 바꾸는 것](#installer-changes)에 적힌 대로 DB 파일을 복사하고 바이너리를 바꾼 다음 서버를 시작합니다. 마이그레이션은 시작할 때 실행됩니다. 먼저 릴리스 노트를 읽으세요. 시작하기 전에 `master.key`는 직접 복사하세요. 앱 컨테이너는 계속 돕니다. `aven-agent.service`로 실행 중인 에이전트는 자동으로 업데이트됩니다. 메인 서버가 재시작되면 각 에이전트는 다시 연결하기 전에 자기 바이너리를 서버의 `/downloads/aven-agent-v2-linux-<arch>.sha256`과 비교하고, 다르면 서버의 바이너리를 받아 SHA-256을 확인한 뒤 `/usr/local/bin/aven-agent`를 바꾸고 종료합니다. systemd가 새 바이너리로 다시 띄웁니다. 이전 바이너리는 새 바이너리가 연결될 때까지 `aven-agent.prev`로 남습니다. 새 바이너리가 5분 안에 연결하지 못하거나 계속 시작에 실패하면, unit이 네 번째 시작 때 이전 바이너리를 되돌려 놓습니다. 복구된 agent는 서버가 같은 체크섬의 바이너리를 제공하는 동안 해당 업데이트를 건너뜁니다. 업데이트 확인을 기다리는 동안에는 새 업데이트를 받지 않습니다. 3분 안에 받지 못한 다운로드는 건너뛰고 지금 바이너리로 다시 연결합니다. `keel-agent.service`를 쓰는 노드는 [Keel에서 이전](#upgrading-from-keel) 절차를 따르세요. 끄려면 `/etc/aven-agent/agent.env`에 `AVEN_AGENT_AUTO_UPDATE=off`를 넣고, 그때는 메인 서버의 `install-agent.sh`를 다시 실행해 올리세요. 노드가 이미 등록됐으면 토큰은 필요 없습니다.
 
 **체크아웃에서 업그레이드.**
 
@@ -255,7 +255,7 @@ sudo systemctl start aven-server
 
 `-wal`과 `-shm`이 있으면 함께 복사하세요.
 
-**업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌립니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요.
+**업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌리고 `AVEN_AGENT_BIN_DIR`의 `aven-agent-linux-*` 파일도 같은 릴리스의 파일로 복원합니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요.
 
 `aven-server`가 [Aven on Aven](aven-on-aven.ko.md)의 Docker 컨테이너이면(라벨 `aven.self=server`) 설치 스크립트는 진행을 거부합니다. `aven-server` 서비스를 배포해서 그 컨테이너를 올리세요. systemd unit과 그 컨테이너를 같은 데이터 디렉터리로 같이 돌리지 마세요.
 
@@ -263,13 +263,14 @@ sudo systemctl start aven-server
 
 ### Keel에서 이전
 
-Aven 0.5.0은 서버 데이터, 에이전트 유닛, Docker 리소스와 사설 DNS에 Aven 이름을 사용합니다. 이전 Aven 설치 스크립트로 설치한 리전 노드도 `keel-agent.service`를 사용하므로 각 노드를 확인하세요.
+Aven 0.5.0은 서버 데이터, 에이전트 유닛, Docker 리소스와 사설 DNS에 Aven 이름을 사용합니다. 이전 Aven 설치 스크립트로 설치한 리전 노드도 `keel-agent.service`를 사용하므로 각 노드를 확인하세요. 메인 서버를 먼저 올리면 이 에이전트들은 각 노드에서 이전을 마치고 새 설치 스크립트를 실행할 때까지 기존 바이너리를 유지합니다.
 
 1. 앱 데이터를 백업하세요. 기존 서버와 에이전트를 멈추고, 복사할 볼륨에 쓰는 서비스도 중지하세요. `master.key`, `session.key`와 에이전트 CA를 포함한 서버 데이터 디렉터리 전체를 백업하세요. DB가 `keel.db`이면 `aven.db`로 옮기고, 옆에 있는 `-wal`과 `-shm` 파일도 같은 기본 이름으로 바꾸세요. 기본 경로는 `/var/lib/aven`이며 다른 경로를 쓸 때는 `AVEN_DATA`를 지정합니다.
-2. 서버 env 파일을 `/etc/aven/aven.env`로 옮기고 플랫폼 설정을 `KEEL_*`에서 `AVEN_*`로 바꾸세요. 예전 systemd 유닛을 비활성화하세요. 각 리전 노드에서 `/etc/keel-agent`와 `/var/lib/keel-agent`를 각각 `/etc/aven-agent`와 `/var/lib/aven-agent`로 옮기세요. 자격 증명과 파일 권한을 보존하고 `agent.env`의 CA 파일 등 경로를 수정하세요.
-3. Keel 이름이나 Keel 라벨만 있는 Docker 리소스는 대응하는 Aven 리소스를 만드세요. 새 앱 볼륨은 같은 마운트 경로에 연결하고 서비스를 시작하기 전에 데이터를 복사하세요. `keel-proxy`를 교체할 때는 Caddy 인증서 데이터를 보존하세요. 연결 문자열과 HA 멤버 설정의 `.keel.internal`을 `.aven.internal`로 바꾸세요. Redis HA는 저장된 Sentinel 설정과 서비스 시작 명령의 그룹 이름을 `aven`으로 바꾸세요. PostgreSQL PITR이 `keel-pitr/wal`에 기록한다면 남아 있는 WAL 파일을 옮기고 `archive_command`의 경로를 `aven-pitr/wal`로 바꾸세요.
-4. 0.5.0 서버를 시작하세요. 각 리전 노드에서 저장해 둔 자격 증명으로 새 서버의 `install-agent.sh --server <URL>`을 실행하세요. 해당 서비스를 다시 배포하고 데이터, 연결, IPv6 송신 규칙을 확인하세요. 새 규칙이 적용된 뒤 예전 리소스와 `keel:egress6:` 규칙을 정리하세요.
-5. 저장소의 빌드 설정 `keel.json`과 `keel.toml`을 각각 `aven.json`과 `aven.toml`로 바꾸세요. 프로젝트 IaC는 `.aven/aven.*`로 옮기고 TypeScript에서는 `./aven-iac.mjs`의 `defineAven`을 가져오세요. 다음 `aven up` 전에 `.keelignore`를 `.avenignore`로 바꾸세요. 예전 쿠키를 썼다면 다시 로그인하고 `keel_` 접두사의 범위 지정 토큰을 재발급하세요. 웹훅과 트레이싱 헤더는 `X-Aven-*`로 바꾸세요. `keel_client_` ID의 OAuth 앱은 같은 리디렉션 URI로 새로 등록하고, 자격 증명을 교체한 뒤 권한을 승인하세요. SAML 도메인이 검증 대기 중이면 도메인 목록을 다시 저장하고 `_aven-sso-verification.<도메인>`에 새 TXT 값을 게시하세요. 브랜치 보호에서 `keel/<서비스>-<환경>` 커밋 상태를 요구한다면 `aven/<서비스>-<환경>`으로 바꾸세요.
+2. 서버 env 파일을 `/etc/aven/aven.env`로 옮기고 플랫폼 설정을 `KEEL_*`에서 `AVEN_*`로 바꾸세요. 리전 노드의 `keel-agent.service`를 포함해 예전 systemd 유닛을 비활성화하세요. 각 리전 노드에서 `/etc/keel-agent`와 `/var/lib/keel-agent`를 각각 `/etc/aven-agent`와 `/var/lib/aven-agent`로 옮기세요. 자격 증명과 파일 권한을 보존하세요. `agent.env`에서도 `KEEL_*` 설정을 `AVEN_*`로 바꾸고 CA 파일 등 경로를 수정하세요.
+3. 메인 서버와 각 리전 노드에서 `keel-proxy`가 실행 중이면 `docker stop keel-proxy`로 중지해 HTTP와 HTTPS 포트를 비우세요. 인증서 볼륨은 그대로 보관하세요. `keel-caddy-data`를 사용했다면 소유권과 권한을 유지한 채 내용을 `aven-caddy-data`로 복사하세요.
+4. Keel 이름이나 Keel 라벨만 있는 Docker 리소스는 대응하는 Aven 리소스를 만드세요. 새 앱 볼륨은 같은 마운트 경로에 연결하고 서비스를 시작하기 전에 데이터를 복사하세요. 연결 문자열과 HA 멤버 설정의 `.keel.internal`을 `.aven.internal`로 바꾸세요. Redis HA는 저장된 Sentinel 설정과 서비스 시작 명령의 그룹 이름을 `aven`으로 바꾸세요. PostgreSQL PITR이 `keel-pitr/wal`에 기록한다면 남아 있는 WAL 파일을 옮기고 `archive_command`의 경로를 `aven-pitr/wal`로 바꾸세요.
+5. 0.5.0 서버를 시작하세요. 이전을 마친 각 리전 노드에서 새 서버의 `install-agent.sh --server <URL>`을 한 번 실행하세요. 이 스크립트는 저장된 자격 증명을 사용하고 `aven-agent.service`를 시작합니다. 해당 서비스를 다시 배포하고 데이터, 연결, IPv6 송신 규칙을 확인하세요. 새 규칙이 적용된 뒤 예전 리소스와 `keel:egress6:` 규칙을 정리하세요.
+6. 저장소의 빌드 설정 `keel.json`과 `keel.toml`을 각각 `aven.json`과 `aven.toml`로 바꾸세요. 프로젝트 IaC는 `.aven/aven.*`로 옮기고 TypeScript에서는 `./aven-iac.mjs`의 `defineAven`을 가져오세요. 다음 `aven up` 전에 `.keelignore`를 `.avenignore`로 바꾸세요. 예전 쿠키를 썼다면 다시 로그인하고 `keel_` 접두사의 범위 지정 토큰을 재발급하세요. 웹훅과 트레이싱 헤더는 `X-Aven-*`로 바꾸세요. `keel_client_` ID의 OAuth 앱은 같은 리디렉션 URI로 새로 등록하고, 자격 증명을 교체한 뒤 권한을 승인하세요. SAML 도메인이 검증 대기 중이면 도메인 목록을 다시 저장하고 `_aven-sso-verification.<도메인>`에 새 TXT 값을 게시하세요. 브랜치 보호에서 `keel/<서비스>-<환경>` 커밋 상태를 요구한다면 `aven/<서비스>-<환경>`으로 바꾸세요.
 
 <a id="9-adding-servers"></a>
 

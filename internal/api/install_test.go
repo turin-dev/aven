@@ -38,21 +38,21 @@ func TestInstallScriptAndAgentDownloadsArePublic(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 	code, body := get("/install-agent.sh")
-	if code != 200 || !strings.HasPrefix(body, "#!/bin/sh") || !strings.Contains(body, "/downloads/aven-agent-linux-$ARCH") {
+	if code != 200 || !strings.HasPrefix(body, "#!/bin/sh") || !strings.Contains(body, "/downloads/aven-agent-v2-linux-$ARCH") {
 		t.Fatalf("install script: %d %.80q", code, body)
 	}
-	code, body = get("/downloads/aven-agent-linux-amd64")
+	code, body = get("/downloads/aven-agent-v2-linux-amd64")
 	if code != 200 || body != string(bin) {
 		t.Fatalf("amd64 download: %d %q", code, body)
 	}
 	sum := sha256.Sum256(bin)
-	code, body = get("/downloads/aven-agent-linux-amd64.sha256")
-	if code != 200 || body != hex.EncodeToString(sum[:])+"  aven-agent-linux-amd64\n" {
+	code, body = get("/downloads/aven-agent-v2-linux-amd64.sha256")
+	if code != 200 || body != hex.EncodeToString(sum[:])+"  aven-agent-v2-linux-amd64\n" {
 		t.Fatalf("checksum: %d %q", code, body)
 	}
 	for _, p := range []string{
 		"/downloads/keel-agent-linux-amd64", "/downloads/keel-agent-linux-amd64.sha256", "/downloads/keel-agent-linux-arm64",
-		"/downloads/aven-agent-linux-arm64", "/downloads/aven-agent-linux-arm64.sha256", "/downloads/aven-agent-linux-386",
+		"/downloads/aven-agent-v2-linux-arm64", "/downloads/aven-agent-v2-linux-arm64.sha256", "/downloads/aven-agent-v2-linux-386",
 		"/downloads/..%2faven.db", "/downloads/aven-server",
 	} {
 		if code, _ := get(p); code != 404 {
@@ -190,8 +190,8 @@ systemctl() {
 curl() {
 	while [ "$1" != -o ]; do shift; done
 	case "$3" in
-		*/downloads/aven-agent-linux-amd64) printf %s "$NEW_BINARY" > "$2" ;;
-		*/downloads/aven-agent-linux-amd64.sha256) printf '%s  aven-agent-linux-amd64\n' "$NEW_SHA256" > "$2" ;;
+		*/downloads/aven-agent-v2-linux-amd64) printf %s "$NEW_BINARY" > "$2" ;;
+		*/downloads/aven-agent-v2-linux-amd64.sha256) printf '%s  aven-agent-v2-linux-amd64\n' "$NEW_SHA256" > "$2" ;;
 		*) return 1 ;;
 	esac
 }

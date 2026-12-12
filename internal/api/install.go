@@ -154,7 +154,7 @@ func (s *Server) installCLIScript(w http.ResponseWriter, r *http.Request) {
 //go:embed install-cli.sh
 var installCLIScriptBody []byte
 
-// downloadAgent: GET /downloads/{aven-agent-linux-{amd64,arm64}, aven-<os>-<arch>[.exe]}[.sha256] (인증 없음).
+// downloadAgent: GET /downloads/{aven-agent-v2-linux-{amd64,arm64}, aven-<os>-<arch>[.exe]}[.sha256] (인증 없음).
 func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if name == hyperVHostScriptName || name == hyperVHostScriptName+".sha256" {
@@ -162,12 +162,17 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, checksum := strings.CutSuffix(name, ".sha256")
-	arch, isAgent := strings.CutPrefix(base, "aven-agent-linux-")
-	if !(isAgent && agentArches[arch]) && !isCLIFile(base) {
+	// Pre-0.5 agents probe /downloads/aven-agent-linux-<arch>.sha256 even under
+	// keel-agent.service. Only the migrated installer and updater use the v2 URL.
+	arch, isAgent := strings.CutPrefix(base, "aven-agent-v2-linux-")
+	filename := base
+	if isAgent && agentArches[arch] {
+		filename = "aven-agent-linux-" + arch
+	} else if !isCLIFile(base) {
 		writeErr(w, 404, "not found")
 		return
 	}
-	p, _, err := s.releaseFile(base)
+	p, _, err := s.releaseFile(filename)
 	if err != nil {
 		if isAgent {
 			writeErr(w, 404, "aven-agent binary for linux/"+arch+" is not available on this server")
