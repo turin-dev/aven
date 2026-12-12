@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/turin-dev/aven/internal/compat"
 )
 
 // 시점 복구(PITR): Postgres WAL / MySQL binlog를 계속 백업 저장소로 보관하고 원하는 시각으로 복원한다.
@@ -20,14 +18,14 @@ import (
 //
 //   - pitr-base(db.backup): 기준 백업. postgres는 pg_basebackup -Ft -z(tar.gz, WAL 없이), mysql은 mysqldump
 //     --source-data=2(binlog 위치 주석 포함, 서버가 gzip).
-//   - pitr-wal(db.backup, postgres): DB 데이터 볼륨(읽기 전용 마운트)의 <mount>/keel-pitr/wal에 archive_command가
+//   - pitr-wal(db.backup, postgres): DB 데이터 볼륨(읽기 전용 마운트)의 <mount>/aven-pitr/wal에 archive_command가
 //     복사해 둔 WAL 파일을 PITR 프레임으로 내보낸다. 서버는 업로드를 확인한 뒤에만 파일을 지운다.
 //   - pitr-binlog(db.backup, mysql): 닫힌 binlog(Files)를 mysqlbinlog --read-from-remote-server --raw로 받아 프레임으로 내보낸다.
 //   - pitr-restore(upload db.restore): postgres는 멈춘 대상의 데이터 볼륨에 기준 백업과 WAL을 풀고 recovery 설정을 쓴다
 //     (stdin = tar: base.tar.gz, wal/<name>.gz). mysql은 대상 DB에 덤프를 넣고 binlog를 목표 시각까지 재생한다
 //     (stdin = PITR 프레임: base.sql.gz, <binlog>.gz...; helper가 풀어서 mysqlbinlog에 넘긴다).
 //
-// PITR 프레임: "KEELPITR <name> <size>\n" 뒤에 정확히 size 바이트. 이름은 PITRFileRe를 따른다.
+// PITR 프레임: "AVENPITR <name> <size>\n" 뒤에 정확히 size 바이트. 이름은 PITRFileRe를 따른다.
 const (
 	PITRBase    = "pitr-base"
 	PITRWAL     = "pitr-wal"
@@ -37,10 +35,8 @@ const (
 
 // PITRArchiveDir는 postgres 데이터 볼륨 안에서 archive_command가 WAL을 복사해 두는 디렉터리다(볼륨 마운트 기준).
 const (
-	PITRArchiveDir       = "aven-pitr/wal"
-	LegacyPITRArchiveDir = "keel-pitr/wal"
-	pitrMagic            = "AVENPITR"
-	legacyPITRMagic      = "KEELPITR"
+	PITRArchiveDir = "aven-pitr/wal"
+	pitrMagic      = "AVENPITR"
 )
 
 // PITRMaxFiles는 helper 한 번이 내보내는 최대 파일 수다(밀린 파일은 다음 주기에 이어서 보낸다).
@@ -65,8 +61,9 @@ func ValidPITRPath(p string) bool {
 
 // PITRDataDirOK는 PGDATA가 볼륨 마운트의 하위 디렉터리인지 알려준다(archive 디렉터리를 PGDATA 밖, 같은 볼륨에 둔다).
 func PITRDataDirOK(mount, dataDir string) bool {
+	// Restore replaces PGDATA. Protect archived WAL left on an upgraded volume too.
 	return ValidPITRPath(mount) && ValidPITRPath(dataDir) && strings.HasPrefix(dataDir, mount+"/") &&
-		!strings.HasPrefix(dataDir, mount+"/keel-pitr") && !strings.HasPrefix(dataDir, mount+"/aven-pitr")
+		!strings.HasPrefix(dataDir, mount+"/aven-pitr") && !strings.HasPrefix(dataDir, mount+"/keel-pitr")
 }
 
 // PITRTimeLayout은 recovery_target_time / mysqlbinlog --stop-datetime에 넘기는 UTC 시각 형식이다.
@@ -110,9 +107,7 @@ func DBPITRWALTool(mount string) (*DBTool, error) {
 	}
 	return &DBTool{Env: map[string]string{"PITR_DIR": mount + "/" + PITRArchiveDir, "PITR_MAX": fmt.Sprint(PITRMaxFiles)}, Ext: "frames",
 		Script: `set -e
-base="${PITR_DIR%/aven-pitr/wal}"
-base="${base%/keel-pitr/wal}"
-cd "$base/aven-pitr/wal" 2>/dev/null || cd "$base/keel-pitr/wal" 2>/dev/null || exit 0
+cd "$PITR_DIR" 2>/dev/null || exit 0
 ` + pitrFrameEmit + `ls -1 | grep -E '^[0-9A-F]{8}([0-9A-F]{16}(\.partial|\.[0-9A-F]{8}\.backup)?|\.history)$' | sort | head -n "$PITR_MAX" > /tmp/aven-pitr-list || true
 while IFS= read -r f; do emit "$f"; done < /tmp/aven-pitr-list`}, nil
 }
@@ -164,7 +159,7 @@ func DBPITRRestoreTool(kind, host string, port int, c DBCreds, o PITRRestoreOpts
 		}
 		return &DBTool{DataDir: true, Env: map[string]string{"PITR_MOUNT": o.Mount, "PITR_DATA": o.DataDir, "PITR_TARGET": target + "+00", "PITR_ARCHIVE": keep},
 			Script: `set -e
-if [ -d "$PITR_MOUNT/keel-pitr" ]; then PITR_ROOT="$PITR_MOUNT/keel-pitr"; else PITR_ROOT="$PITR_MOUNT/aven-pitr"; fi
+PITR_ROOT="$PITR_MOUNT/aven-pitr"
 R="$PITR_ROOT/restore"
 rm -rf "$R" && mkdir -p "$R"
 tar -C "$R" -xf -
@@ -197,7 +192,7 @@ BINLOG=$(command -v mysqlbinlog || command -v mariadb-binlog) || { echo "mysqlbi
 W=/tmp/aven-pitr && rm -rf "$W" && mkdir -p "$W" && cd "$W"
 : > .list
 while IFS=' ' read -r tag name size; do
-  [ "$tag" = AVENPITR ] || [ "$tag" = KEELPITR ] || { echo "bad restore stream" >&2; exit 5; }
+  [ "$tag" = AVENPITR ] || { echo "bad restore stream" >&2; exit 5; }
   case "$name" in ''|.*|*/*) echo "bad file name" >&2; exit 5 ;; esac
   head -c "$size" > "$name"
   [ "$(wc -c < "$name" | tr -d ' ')" = "$size" ] || { echo "truncated restore stream ($name)" >&2; exit 5; }
@@ -272,14 +267,11 @@ func (c *countReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// ParsePITRFrameHeader는 "KEELPITR <name> <size>\n"을 읽는다.
+// ParsePITRFrameHeader는 "AVENPITR <name> <size>\n"을 읽는다.
 func ParsePITRFrameHeader(line string) (PITRFrame, error) {
 	parts := strings.Fields(line)
-	if len(parts) != 3 || (parts[0] != pitrMagic && parts[0] != legacyPITRMagic) || !strings.HasSuffix(line, "\n") {
+	if len(parts) != 3 || parts[0] != pitrMagic || !strings.HasSuffix(line, "\n") {
 		return PITRFrame{}, fmt.Errorf("bad pitr frame header %q", strings.TrimSpace(line))
-	}
-	if parts[0] == legacyPITRMagic {
-		compat.NoteLegacyResource("pitr-magic", "frame "+legacyPITRMagic, "frame "+pitrMagic)
 	}
 	if !PITRFileRe.MatchString(parts[1]) {
 		return PITRFrame{}, fmt.Errorf("bad pitr file name %q", parts[1])

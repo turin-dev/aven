@@ -56,14 +56,14 @@ type Server struct {
 	PublicURL          string // webhook URL 안내용(예: https://aven.example.com)
 	// TrustedProxies는 X-Forwarded-Proto를 믿을 reverse proxy 주소 대역이다(agent 연결의 TLS 판단용). 비우면 믿지 않는다.
 	TrustedProxies []netip.Prefix
-	// AgentBinDir는 /downloads/aven-agent-linux-<arch>로 내보낼 바이너리 디렉터리다(비우면 aven-server 실행 파일 옆).
+	// AgentBinDir는 /downloads/aven-agent-v2-linux-<arch>로 내보낼 바이너리 디렉터리다(비우면 aven-server 실행 파일 옆).
 	AgentBinDir string
 	// DisableSelfService is set when the server binary is managed by a native service instead of its own container.
 	DisableSelfService bool
 
 	// CA는 agent 인증서를 발급/검증하는 aven 내부 CA다(nil이면 agent enroll/connect는 503).
 	CA *agentpki.CA
-	// SuperAdmins는 모든 작업 공간(남의 개인·팀 작업 공간 포함)에서 owner인 계정의 이메일이다(KEEL_SUPERADMINS, 정규화된 소문자).
+	// SuperAdmins는 모든 작업 공간(남의 개인·팀 작업 공간 포함)에서 owner인 계정의 이메일이다(AVEN_SUPERADMINS, 정규화된 소문자).
 	// 작업 공간 격리를 넘으므로 운영자가 환경변수로만 정한다. API 토큰·OAuth로 오면 그 토큰의 범위·역할 상한은 그대로다.
 	SuperAdmins map[string]bool
 	// DisableLegacyAgents가 true면 옛 Bearer 비밀키 연결을 거부한다(인증서로 업그레이드하지 않은 agent는 접속 불가).
@@ -71,9 +71,9 @@ type Server struct {
 
 	// Notifier는 알림 채널 전송(시험 전송 포함)과 메일(Notifier.Mailer)이다. nil이면 시험 전송·메일은 503.
 	Notifier *notify.Notifier
-	// Pricing이 있으면 사용량 응답에 추정 비용을 붙인다(KEEL_PRICE_*).
+	// Pricing이 있으면 사용량 응답에 추정 비용을 붙인다(AVEN_PRICE_*).
 	Pricing *usage.Pricing
-	// Traces는 OTLP 수신기다. 컨테이너가 KEEL_OTLP_LISTEN 대신 API 주소(KEEL_PUBLIC_URL)로 보낼 수도 있게 /v1/traces에도 단다.
+	// Traces는 OTLP 수신기다. 컨테이너가 AVEN_OTLP_LISTEN 대신 API 주소(AVEN_PUBLIC_URL)로 보낼 수도 있게 /v1/traces에도 단다.
 	Traces *tracing.Receiver
 
 	dns     dnsCache
@@ -564,10 +564,10 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/owner/tokens/revoke", ownerOnly(), s.revokeTokens)
 	h("POST /api/owner/transfer", ownerOnly(), s.transferOwnership)
 	h("POST /api/owner/lockdown", ownerOnly(), s.lockdown)
-	h("GET /api/owner/backups", ownerOnly(), s.listKeelBackups)
-	h("POST /api/owner/backups", ownerOnly(), s.createKeelBackup)
-	h("GET /api/owner/backups/{name}", ownerOnly(), s.downloadKeelBackup)
-	h("DELETE /api/owner/backups/{name}", ownerOnly(), s.deleteKeelBackup)
+	h("GET /api/owner/backups", ownerOnly(), s.listOwnerBackups)
+	h("POST /api/owner/backups", ownerOnly(), s.createOwnerBackup)
+	h("GET /api/owner/backups/{name}", ownerOnly(), s.downloadOwnerBackup)
+	h("DELETE /api/owner/backups/{name}", ownerOnly(), s.deleteOwnerBackup)
 	h("POST /api/owner/restart", ownerOnly(), s.restartServer)
 	h("GET /api/owner/github-connections", ownerOnly(), s.listGitHubConnectionOwners)
 	h("PUT /api/owner/workspaces/{wsid}/owner", ownerOnly(), s.forceWorkspaceOwner)
@@ -685,7 +685,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// meshSettings는 로컬 노드의 mesh 설정(KEEL_MESH, KEEL_MESH_PORT, KEEL_PRIVATE_ADDRESS)이다.
+// meshSettings는 로컬 노드의 mesh 설정(AVEN_MESH, AVEN_MESH_PORT, AVEN_PRIVATE_ADDRESS)이다.
 func (s *Server) meshSettings() map[string]any {
 	mode := strings.ToLower(s.Deploy.Cfg.Mesh)
 	if mode == "" {

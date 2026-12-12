@@ -291,9 +291,9 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
       <Card
         title={t("CLI로 관리하기")}
         description={tr("저장소의 {ts}, {json} 또는 {yaml}로 관리합니다.", {
-          ts: <code className="font-mono">.keel/aven.ts</code>,
-          json: <code className="font-mono">aven.json</code>,
-          yaml: <code className="font-mono">aven.yaml</code>,
+          ts: <code className="font-mono">.aven/aven.ts</code>,
+          json: <code className="font-mono">.aven/aven.json</code>,
+          yaml: <code className="font-mono">.aven/aven.yaml</code>,
         })}
         action={
           <Button variant="outline" size="sm" onClick={copyCLI}>
@@ -355,7 +355,7 @@ export function IACSettings({ ws, canEdit, canAdmin = false }: { ws: Workspace; 
             <li>{t("생략한 설정은 그대로 두고, 서비스에 변수 목록을 적으면 그 목록이 전부가 됩니다.")}</li>
             <li>{t("partial을 적으면 그 partial이 소유한 서비스만 관리하고, 생략한 서비스 중 그 partial이 소유한 것만 삭제합니다.")}</li>
             <li>{t("변수 값은 보존 표시(preserve)로 내보내고 계획에서도 가려집니다. sealed 변수는 값을 바꿀 수 없습니다.")}</li>
-            <li>{t("서비스별 aven.json·keel.json·railway.toml은 배포할 때 계속 이 설정 위에 적용됩니다.")}</li>
+            <li>{t("배포할 때 서비스별로 aven.json·aven.toml·railway.json·railway.toml 순서로 찾고, 처음 찾은 파일의 값이 이 설정보다 우선합니다.")}</li>
           </ul>
         </Disclosure>
       </Card>

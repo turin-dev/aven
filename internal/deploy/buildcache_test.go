@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/store"
@@ -71,9 +72,9 @@ func TestBuildTimeVarsIgnoresInjectedAndUndeclaredArgs(t *testing.T) {
 		Spec:    store.Spec{BuildSecrets: []string{"NPM_TOKEN"}},
 	}
 	resolved := map[string]string{"API_URL": "https://api", "RUNTIME_ONLY": "x", "NPM_TOKEN": "t",
-		"KEEL_DEPLOYMENT_ID": "dep_1", "KEEL_ENVIRONMENT_ID": "env_1"}
+		"AVEN_DEPLOYMENT_ID": "dep_1", "AVEN_ENVIRONMENT_ID": "env_1"}
 	all := buildTimeVars(d, resolved, "")
-	if len(all) != 3 || all["API_URL"] != "https://api" || all["KEEL_DEPLOYMENT_ID"] != "" {
+	if len(all) != 3 || all["API_URL"] != "https://api" || all["AVEN_DEPLOYMENT_ID"] != "" {
 		t.Fatalf("railpack build vars: %v", all)
 	}
 	df := filepath.Join(t.TempDir(), "Dockerfile")
@@ -122,7 +123,7 @@ func TestBuildReusesRetainedImage(t *testing.T) {
 	if key == "" {
 		t.Fatal("expected a cache key")
 	}
-	img, bu := "keel/web:dep-prev", "dockerfile"
+	img, bu := f.m.imageRepo(f.svc.ID)+":dep-prev", "dockerfile"
 	prev.Image, prev.BuilderUsed, prev.BuildCacheKey, prev.Status = &img, &bu, key, store.DepRemoved
 	if err := f.st.UpdateDeployment(ctx, prev); err != nil {
 		t.Fatal(err)
@@ -177,5 +178,14 @@ func TestBuildReusesRetainedImage(t *testing.T) {
 	gone := repoDep(f, "abc123", map[string]string{"API_URL": "https://api"}, true)
 	if f.m.reuseBuild(ctx, tg, gone, book, key) || gone.Image != nil {
 		t.Fatal("pruned image must not be reused")
+	}
+	oldImage := "keel/" + strings.TrimPrefix(img, "aven/")
+	prev.Image = &oldImage
+	if err := f.st.UpdateDeployment(ctx, prev); err != nil {
+		t.Fatal(err)
+	}
+	f.local.images[oldImage] = true
+	if f.m.reuseBuild(ctx, tg, gone, book, key) {
+		t.Fatal("image from the old repository was reused")
 	}
 }

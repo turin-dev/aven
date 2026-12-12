@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/logbook"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -59,7 +59,7 @@ func (m *Manager) warnPublicNode(ctx context.Context, in *store.Instance, nodeID
 		return
 	}
 	if isLocal(nodeID) {
-		if v := strings.TrimSpace(compat.Env("INGRESS_MODE")); v != "" {
+		if v := strings.TrimSpace(platform.Env("INGRESS_MODE")); v != "" {
 			n.IngressMode = v // 로컬 노드는 AVEN_INGRESS_MODE가 우선한다
 		}
 	}

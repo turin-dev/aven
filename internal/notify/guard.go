@@ -12,7 +12,7 @@ import (
 )
 
 // ErrBlockedAddress는 SSRF 방지로 막은 목적지다.
-var ErrBlockedAddress = errors.New("사설·루프백·링크 로컬 주소로는 알림을 보낼 수 없습니다 (KEEL_NOTIFY_ALLOW_PRIVATE=1로 허용)")
+var ErrBlockedAddress = errors.New("사설·루프백·링크 로컬 주소로는 알림을 보낼 수 없습니다 (AVEN_NOTIFY_ALLOW_PRIVATE=1로 허용)")
 
 // blockedPrefixes는 IsPrivate/IsLoopback 등으로 잡히지 않는 특수 대역이다.
 var blockedPrefixes = func() []netip.Prefix {
@@ -58,7 +58,7 @@ func PublicAddr(a netip.Addr) bool {
 // Guard는 알림 HTTP 요청의 목적지를 검사한다. 보낼 때 이름을 풀어 모든 주소를 검사하고,
 // 실제로 연결하는 소켓 주소도 dialer Control에서 다시 검사한다(DNS rebinding 방지).
 type Guard struct {
-	// AllowPrivate면 사설/루프백 목적지도 허용한다(KEEL_NOTIFY_ALLOW_PRIVATE=1).
+	// AllowPrivate면 사설/루프백 목적지도 허용한다(AVEN_NOTIFY_ALLOW_PRIVATE=1).
 	AllowPrivate bool
 	// Lookup은 이름 풀이다(nil이면 시스템 resolver). 테스트에서 바꾼다.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)

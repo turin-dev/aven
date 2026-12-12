@@ -2,7 +2,7 @@ package iac
 
 import (
 	"encoding/json"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +16,7 @@ func needJS(t *testing.T) {
 	if _, _, err := Runner("x.ts"); err != nil {
 		t.Skip(err)
 	}
-	if _, err := exec.LookPath("bun"); err != nil && compat.Env("IAC_RUNNER") == "" {
+	if _, err := exec.LookPath("bun"); err != nil && platform.Env("IAC_RUNNER") == "" {
 		// node needs type stripping (22.6+) for aven.ts
 		out, err := exec.Command("node", "--no-warnings", "--experimental-strip-types", "-e", "1").CombinedOutput()
 		if err != nil {
@@ -64,6 +64,11 @@ func TestRenderTSRoundTrip(t *testing.T) {
 	if err := WriteSupportFiles(cfg); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"keel-iac.mjs", "keel-iac.d.mts"} {
+		if _, err := os.Stat(filepath.Join(cfg, name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected support file %s: %v", name, err)
+		}
+	}
 	want := sample()
 	src := RenderTS(want)
 	file := filepath.Join(cfg, "aven.ts")
@@ -94,11 +99,11 @@ func TestEvaluateDSL(t *testing.T) {
 	cfg := filepath.Join(dir, Dir)
 	WriteSupportFiles(cfg)
 	os.WriteFile(filepath.Join(cfg, "aven.ts"), []byte(`
-import { defineKeel, github, group, postgres, preserve, project, service, type KeelContext } from "./keel-iac.mjs";
+import { defineAven, github, group, postgres, preserve, project, service, type AvenContext } from "./aven-iac.mjs";
 
 export const partial = "backend";
 
-export default defineKeel((ctx: KeelContext) => {
+export default defineAven((ctx: AvenContext) => {
   console.log("evaluating", ctx.command);
   const prod: boolean = ctx.isEnvironment("production");
   const db = postgres("db");
@@ -136,8 +141,8 @@ export default defineKeel((ctx: KeelContext) => {
 		t.Errorf("db: %+v", d.Services[1])
 	}
 
-	os.WriteFile(filepath.Join(cfg, "aven.ts"), []byte(`import { defineKeel, project, service } from "./keel-iac.mjs";
-export default defineKeel(() => project("x", { resources: [service("a", { strat: "typo" })] }));`), 0o644)
+	os.WriteFile(filepath.Join(cfg, "aven.ts"), []byte(`import { defineAven, project, service } from "./aven-iac.mjs";
+export default defineAven(() => project("x", { resources: [service("a", { strat: "typo" })] }));`), 0o644)
 	if _, err := Load(filepath.Join(cfg, "aven.ts"), Context{}); err == nil || !strings.Contains(err.Error(), `unknown option "strat"`) {
 		t.Errorf("unknown option: %v", err)
 	}
@@ -147,8 +152,17 @@ func TestFindFileAndFormats(t *testing.T) {
 	root := t.TempDir()
 	nested := filepath.Join(root, "apps", "web")
 	os.MkdirAll(nested, 0o755)
+	for _, name := range []string{".keel/aven.ts", ".aven/keel.json"} {
+		path := filepath.Join(nested, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := FindFile(nested); err == nil {
-		t.Error("found a file in an empty tree")
+		t.Error("found a Keel configuration file")
 	}
 	os.MkdirAll(filepath.Join(root, Dir), 0o755)
 	yml := filepath.Join(root, Dir, "aven.yaml")

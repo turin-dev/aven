@@ -46,8 +46,8 @@ func TestPortsListeningOp(t *testing.T) {
 	t.Cleanup(func() { procRoot = old })
 
 	h := &Handler{Docker: &portsDocker{
-		managed: map[string]map[string]string{"keel-web-1": {node.LabelInstance: "ins_abcd", node.LabelRole: node.RoleApp}},
-		pids:    map[string]int{"keel-web-1": 42},
+		managed: map[string]map[string]string{"aven-web-1": {node.LabelInstance: "ins_abcd", node.LabelRole: node.RoleApp}},
+		pids:    map[string]int{"aven-web-1": 42},
 	}}
 	res, err := h.Handle(context.Background(), agentprotocol.OpPortsListening, []byte(`{"instance_id":"ins_abcd"}`), nil)
 	if err != nil {

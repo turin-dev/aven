@@ -172,7 +172,7 @@ func TestDeployBlockMailsWorkspaceAdmins(t *testing.T) {
 	}
 	addr, sink := startSMTPSink(t)
 	host, port, _ := net.SplitHostPort(addr)
-	env := map[string]string{"KEEL_SMTP_HOST": host, "KEEL_SMTP_PORT": port, "KEEL_SMTP_FROM": "aven <noreply@example.com>", "KEEL_SMTP_TLS": "none"}
+	env := map[string]string{"AVEN_SMTP_HOST": host, "AVEN_SMTP_PORT": port, "AVEN_SMTP_FROM": "aven <noreply@example.com>", "AVEN_SMTP_TLS": "none"}
 	m, err := notify.MailerFromEnv(func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)

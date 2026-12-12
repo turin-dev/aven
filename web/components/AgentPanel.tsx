@@ -14,7 +14,7 @@ import { Markdown } from "./AgentMarkdown";
 import { AgentWorkspace, canStart, isActive, visibleItems, type AgentView, type WorkspaceItem } from "./agentWorkspace";
 import { Badge, Button, EmptyState, ErrorBox, IconButton, Menu, MenuItem, Spinner, cx, useEscape } from "./ui";
 
-const OPEN_EVENT = "keel:agent-open";
+const OPEN_EVENT = "aven:agent-open";
 type OpenDetail = { prompt?: string; serviceId?: string; environmentId?: string };
 export function openAvenAgent(detail: OpenDetail = {}) {
   window.dispatchEvent(new CustomEvent<OpenDetail>(OPEN_EVENT, { detail }));

@@ -19,13 +19,13 @@ func externalUpstreams(v string) ([]string, error) {
 	return list, nil
 }
 
-// connectProxyNetworks는 keel-proxy를 외부 upstream이 사는 docker 네트워크에 붙인다(실패하면 경고만 한다).
+// connectProxyNetworks는 aven-proxy를 외부 upstream이 사는 docker 네트워크에 붙인다(실패하면 경고만 한다).
 func connectProxyNetworks(ctx context.Context, c *proxy.Caddy, networks []string, log *slog.Logger) {
 	for _, n := range networks {
 		if err := c.Connect(ctx, n); err != nil {
-			log.Warn("keel-proxy could not join network", "network", n, "err", err)
+			log.Warn("aven-proxy could not join network", "network", n, "err", err)
 		} else {
-			log.Info("keel-proxy joined network", "network", n)
+			log.Info("aven-proxy joined network", "network", n)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
-const devApiUrl = (process.env.AVEN_DEV_API_URL || process.env.KEEL_DEV_API_URL || "http://127.0.0.1:7070").replace(/\/+$/, "");
+const devApiUrl = (process.env.AVEN_DEV_API_URL || "http://127.0.0.1:7070").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   trailingSlash: true,

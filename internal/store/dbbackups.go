@@ -30,7 +30,7 @@ const (
 	DestS3    = "s3"
 )
 
-// BackupDestination은 백업 저장 위치다. local은 KEEL_DATA 아래, s3는 S3 호환 저장소다.
+// BackupDestination은 백업 저장 위치다. local은 AVEN_DATA 아래, s3는 S3 호환 저장소다.
 // SecretKey는 저장할 때 마스터 키로 암호화하고, API 응답에는 넣지 않는다.
 type BackupDestination struct {
 	ID        string    `json:"id"`

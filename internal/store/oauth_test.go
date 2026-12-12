@@ -21,11 +21,11 @@ func oauthTestStore(t *testing.T) (*Store, *OAuthApp, *User) {
 	if err := s.CreateUser(ctx, u); err != nil {
 		t.Fatal(err)
 	}
-	app := &OAuthApp{ClientID: "keel_client_x", Name: "x", ClientType: "confidential", RedirectURIs: []string{"https://a.example/cb"}}
+	app := &OAuthApp{ClientID: "aven_client_x", Name: "x", ClientType: "confidential", RedirectURIs: []string{"https://a.example/cb"}}
 	if err := s.CreateOAuthApp(ctx, app); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateOAuthApp(ctx, &OAuthApp{ClientID: "keel_client_x", Name: "dup", ClientType: "public", RedirectURIs: []string{}}); !errors.Is(err, ErrConflict) {
+	if err := s.CreateOAuthApp(ctx, &OAuthApp{ClientID: "aven_client_x", Name: "dup", ClientType: "public", RedirectURIs: []string{}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate client_id: %v", err)
 	}
 	return s, app, u

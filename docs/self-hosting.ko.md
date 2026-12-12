@@ -6,7 +6,7 @@
 
 Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합니다. 80/443 포트를 맡는 reverse proxy 컨테이너(`aven-proxy`, Caddy)를 직접 띄워 TLS 인증서를 발급하고 서비스로 트래픽을 보냅니다. 이미지는 [Railpack](https://github.com/railwayapp/railpack)이나 Dockerfile로 빌드합니다.
 
-> 설정 이름은 `AVEN_*`입니다(`/etc/aven/aven.env`, 데이터 `/var/lib/aven`, proxy `aven-proxy`). 기존 설치는 `KEEL_*`, `/etc/keel`, `/var/lib/keel`, 돌고 있는 `keel-proxy`를 그대로 둬도 됩니다. Aven은 새 이름을 먼저 읽고, 없으면 예전 이름을 씁니다.
+> 설정 이름은 `AVEN_*`입니다(`/etc/aven/aven.env`, 데이터 `/var/lib/aven`, proxy `aven-proxy`). 기존 설치에 0.5.0을 적용하기 전에는 [Keel에서 이전](#upgrading-from-keel)을 확인하세요.
 
 ## 1. 준비물
 
@@ -15,7 +15,7 @@ Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합�
 - Linux, amd64(`x86_64`) 또는 arm64(`aarch64`), systemd(`systemctl`과 `/run/systemd/system`). `curl`, `tar`, 그리고 `sha256sum` 또는 `openssl`.
 - Docker: `docker` 명령이 있고, root로 `docker info`가 성공해야 합니다. `deploy/aven-server.service`에 `User=`가 없어서 `aven-server`는 root로 돕니다. 프록시 이미지는 `caddy:2-alpine`입니다. Docker가 없으면 설치 스크립트가 get.docker.com을 실행할 수 있습니다(`--install-docker`, 또는 물어볼 때 확인).
 - 총 메모리가 512 MiB 미만이거나 `/var/lib` 또는 Docker 데이터 경로가 있는 파일시스템의 여유 공간이 2 GiB 미만이면 점검에 실패합니다. Docker 경로는 확인할 수 있을 때 검사합니다. 최솟값을 충족해도 메모리가 약 1 GiB 미만이거나 디스크 여유 공간이 10 GiB 미만이면 경고합니다. 빌드, 이미지, 데이터베이스 볼륨에 쓸 공간도 확보하세요. 제어 평면 파일(`aven.db`, `master.key`, `session.key`, `logs/`)은 `AVEN_DATA`에 있으며 새 설치의 기본값은 `/var/lib/aven`입니다.
-- 프록시는 80/tcp, 443/tcp, 443/udp(HTTP/3)를 사용합니다. 메인 서버에서는 `ss`로 포트를 점검하며, 기존 `aven-proxy`나 `keel-proxy`가 사용 중인 것으로 확인된 포트는 허용합니다. `ss`가 없거나 Docker 버전이 오래됐거나 확인할 수 없으면 경고합니다. `AVEN_LISTEN`을 바꾸지 않으면 API의 수신 주소는 `127.0.0.1:7070`입니다.
+- 프록시는 80/tcp, 443/tcp, 443/udp(HTTP/3)를 사용합니다. 메인 서버에서는 `ss`로 포트를 점검하며, 기존 `aven-proxy`가 사용 중인 것으로 확인된 포트는 허용합니다. `ss`가 없거나 Docker 버전이 오래됐거나 확인할 수 없으면 경고합니다. `AVEN_LISTEN`을 바꾸지 않으면 API의 수신 주소는 `127.0.0.1:7070`입니다.
 - 자동 TLS를 쓰려면 공인 IPv4 또는 IPv6와, 직접 관리하는 도메인이 필요합니다. [DNS](#2-dns)를 보세요. 도메인이 없으면 대시보드는 그 머신의 `http://localhost:7070`에 둘 수 있습니다.
 - 소스에서 빌드하려면 Go 1.26 이상, Node.js 20.9 이상과 npm, `make`.
 - Dockerfile 없이 서비스를 빌드하려면 서버에 [Railpack](https://github.com/railwayapp/railpack/releases)이 있어야 합니다. 설치 스크립트는 v0.42.0을 `/usr/local/bin/railpack`에 둘 수 있습니다. `aven-server`는 `AVEN_RAILPACK_BIN`이 있으면 그것을 쓰고, 없으면 `PATH`의 `railpack` 또는 `/usr/local/bin/railpack`을 찾습니다. 서버가 Railpack을 받아 오지는 않습니다. `aven-agent`는 설정이 `auto`일 때(agent 기본값) 지정된 릴리스를 처음 쓸 때 받습니다.
@@ -37,7 +37,7 @@ Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합�
 
 ## 스크립트로 설치
 
-머신을 바꾸는 파일입니다. 실행하기 전에 읽으세요.
+이 체크아웃의 0.5 코드를 설치하려면 [빌드 가이드](build-from-source.ko.md)에 따라 빌드하고 `install-server.sh`를 검토한 뒤 저장소 루트에서 `sh ./install-server.sh --from-dir "$PWD"`를 실행하세요. 공개 릴리스는 별도 디렉터리에 설치 스크립트를 받아 내용을 확인한 뒤 실행하세요.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh -o install-server.sh
@@ -50,11 +50,10 @@ sh install-server.sh
 
 일반 사용자로 실행하면 스크립트가 `sudo`로 스스로를 다시 실행합니다. `sudo sh`로 파이프하면 sudo-rs(Ubuntu 25.10부터 기본 sudo)가 스크립트를 터미널의 백그라운드에 두어 질문을 할 수 없으므로, `--yes`가 없으면 안내를 출력하고 멈춥니다.
 
-터미널에서 실행하면 영어 또는 한국어를 선택한 뒤 메인 서버와 리전 서버 중 하나를 고릅니다. `--lang en`이나 `--lang ko`로 언어를 미리 지정할 수 있습니다. 새 메인 서버라면 대시보드 주소를 입력하거나 Enter를 눌러 `http://localhost:7070`을 사용하세요. 공개 URL을 쓰면 서비스용 기본 도메인을 지정하고, 원할 경우 Let’s Encrypt 이메일을 입력합니다. `admin@local` 비밀번호를 직접 입력하거나 Enter를 눌러 생성하세요. 설치 스크립트는 Docker와 Railpack이 없으면 설치할지 묻고, 사전 점검을 거친 뒤 요약을 보여 주고 확인을 받습니다. 업그레이드는 한 번만 확인합니다. 무인 설치에서는 설정과 함께 `--yes`를 주세요.
+터미널에서 실행하면 영어 또는 한국어를 선택한 뒤 메인 서버와 리전 서버 중 하나를 고릅니다. `--lang en`이나 `--lang ko`로 언어를 미리 지정할 수 있습니다. 새 메인 서버라면 대시보드 주소를 입력하거나 Enter를 눌러 `http://localhost:7070`을 사용하세요. 공개 URL을 쓰면 서비스용 기본 도메인을 지정하고, 원할 경우 Let’s Encrypt 이메일을 입력합니다. `admin@local` 비밀번호를 직접 입력하거나 Enter를 눌러 생성하세요. 설치 스크립트는 Docker와 Railpack이 없으면 설치할지 묻고, 사전 점검을 거친 뒤 요약을 보여 주고 확인을 받습니다. 업그레이드는 한 번만 확인합니다. 무인 설치에서는 설정과 함께 `--yes`를 주세요. 로컬 빌드를 설치할 때는 `--from-dir "$PWD"`도 추가하세요.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh \
-  | sudo sh -s -- --yes --public-url https://aven.example.com --acme-email you@example.com
+sh install-server.sh --yes --public-url https://aven.example.com --acme-email you@example.com
 ```
 
 릴리스에서 설치할 때는 GitHub Releases에서 아키텍처에 맞는 파일을 받아 `checksums.txt`의 SHA-256과 대조합니다. `aven-server`, CLI, 배포용 에이전트와 CLI 파일을 설치하고 선택에 따라 Railpack도 설치합니다. 처음 설치하면 관리자 비밀번호와 새로 생성한 웹훅 비밀값을 `/etc/aven/aven.env`에 저장합니다. systemd 서비스를 시작하고 로컬 API가 응답할 때까지 약 60초 기다린 뒤, 공개 URL이 있으면 DNS와 HTTPS를 점검합니다. 마지막에 대시보드 주소와 로그인 정보를 출력합니다. [켜졌는지 확인](#check-that-it-started)과 [첫 로그인](#7-첫-로그인과-온보딩)을 참고하세요.
@@ -74,7 +73,7 @@ curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.
 | `--report`, `--no-report` | 실패 보고서를 묻지 않고 전송하거나 로컬에만 보관 |
 | `--uninstall`, `--uninstall --purge` | [Aven 제거](#uninstall-and-roll-back). 메인 서버에서 `--purge`를 추가하면 조건에 맞는 데이터도 삭제 |
 
-같은 명령을 다시 실행하면 **업그레이드**합니다. `/etc/aven/aven.env`는 그대로 두고, DB를 `/var/lib/aven/backups/`에 복사하고, 이전 바이너리를 `/usr/local/bin/aven-server.prev`로 남긴 뒤 서버를 재시작합니다. 실행 중인 서비스는 계속 돌아갑니다. 복사 범위는 아래 표와 같습니다. `master.key`는 복사하지 않습니다.
+같은 명령을 다시 실행하면 **업그레이드**합니다. `/etc/aven/aven.env`는 그대로 두고, DB를 `AVEN_DATA` 아래 `backups/`(기본 경로 `/var/lib/aven/backups/`)에 복사하고, 이전 바이너리를 `/usr/local/bin/aven-server.prev`로 남긴 뒤 서버를 재시작합니다. 실행 중인 서비스는 계속 돌아갑니다. 복사 범위는 아래 표와 같습니다. `master.key`는 복사하지 않습니다.
 
 직접 설치하려면 3~6단계를 따르세요.
 
@@ -97,20 +96,18 @@ curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.
 
 셸 스크립트가 아니라 첫 기동이 Docker 네트워크 `aven`과 컨테이너 `aven-proxy`(`caddy:2-alpine`, restart `unless-stopped`)를 만들고, 볼륨 `aven-caddy-data`, `aven-caddy-config`, `aven-proxy-wake`를 붙입니다.
 
-업그레이드(`/etc/aven/aven.env`가 이미 있거나, 예전 `/etc/keel/aven.env` 또는 `/etc/keel/keel.env`가 있는 경우)는 그 env 파일을 유지하고 `aven-server`를 멈춘 뒤, `aven.db`와 `keel.db`가 있으면 `/var/lib/aven/backups/<이름>-pre-upgrade-<시각>.db`로 복사합니다. 옆의 `-wal` / `-shm`도 복사합니다. 이전 바이너리는 `/usr/local/bin/aven-server.prev`로 둡니다. `master.key`는 복사하지 않습니다. unit의 `KillMode`가 `process`라서 앱 컨테이너는 계속 돕니다.
+업그레이드(`/etc/aven/aven.env`가 이미 있는 경우)는 그 env 파일을 유지하고 `aven-server`를 멈춘 뒤, 기존 `aven.db`와 옆에 있는 `-wal` / `-shm` 파일을 `$AVEN_DATA/backups/`에 복사합니다. 이전 바이너리는 `/usr/local/bin/aven-server.prev`로 둡니다. `master.key`는 복사하지 않습니다. unit의 `KillMode`가 `process`라서 앱 컨테이너는 계속 돕니다.
 
 리전 서버(`--role region`, 또는 `--server` / `--token`)는 `aven-server`를 설치하지 않습니다. 메인 서버의 `install-agent.sh`를 받아 실행하고, 그 스크립트가 다음을 씁니다.
 
 | 경로 | 내용 |
 | --- | --- |
 | `/usr/local/bin/aven-agent` | agent 바이너리 |
-| `/etc/keel-agent/agent.env` | 모드 0600. `AVEN_SERVER_URL`. `AVEN_JOIN_TOKEN`은 등록이 끝날 때까지만. 추가 설정도 `AVEN_*`로 저장합니다 |
-| `/var/lib/keel-agent/credentials.json` | 노드 키와 인증서, 모드 0600 |
-| `/etc/systemd/system/keel-agent.service` | unit. 이름은 아직 `keel-agent`입니다. 다시 실행하면 이미 쓰던 agent unit을 그 자리에서 바꿉니다 |
+| `/etc/aven-agent/agent.env` | 모드 0600. `AVEN_SERVER_URL`. `AVEN_JOIN_TOKEN`은 등록이 끝날 때까지만. 추가 설정도 `AVEN_*`로 저장합니다 |
+| `/var/lib/aven-agent/credentials.json` | 노드 키와 인증서, 모드 0600 |
+| `/etc/systemd/system/aven-agent.service` | 리전 에이전트의 systemd 유닛 |
 
-agent 경로는 오늘 새 설치도 이렇게 만듭니다. 설정 이름은 `AVEN_*`입니다. 예전 env 파일의 `KEEL_*`도 읽습니다.
-
-`keel-server.service`가 켜져 있으면 스크립트는 멈추고, 같은 데이터 디렉터리로 둘을 같이 돌리지 말라고 합니다. `aven.self=server` 또는 `keel.self=server` 라벨의 컨테이너가 돌고 있으면, 대시보드에서 그 컨테이너를 올리라고 하고 멈춥니다.
+설치 스크립트는 바이너리를 교체하기 전에 같은 바이너리를 사용하는 systemd 유닛을 확인합니다. Aven-on-Aven 컨테이너가 데이터베이스를 사용하면 대시보드에서 업그레이드하세요. Keel 이름을 사용하는 서버는 [Keel에서 이전](#upgrading-from-keel) 절차를 따르세요.
 
 <a id="check-that-it-started"></a>
 
@@ -195,7 +192,7 @@ sudo systemctl enable --now aven-server
 journalctl -u aven-server -f
 ```
 
-서버는 시작할 때 Docker를 확인하고 네트워크를 만든 뒤 `aven-proxy`를 띄웁니다. 이미 `keel-proxy`가 돌고 있으면 그 컨테이너를 유지합니다. 비밀번호가 없거나, Docker에 닿지 않거나, 80/443을 누군가 쓰고 있으면 journal에 오류를 남기고 종료합니다. 비밀번호 오류는 `AVEN_ADMIN_PASSWORD (or KEEL_ADMIN_PASSWORD) must be set to at least 8 characters`입니다. 프록시 오류에는 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 들어 있습니다. Docker 오류에는 `docker is not reachable`이 있고, 이 사용자가 소켓을 써도 되는지 묻습니다.
+서버는 시작할 때 Docker를 확인하고 네트워크를 만든 뒤 `aven-proxy`를 띄웁니다. 비밀번호가 없거나, Docker에 닿지 않거나, 80/443을 누군가 쓰고 있으면 journal에 오류를 남기고 종료합니다. 비밀번호 오류는 `AVEN_ADMIN_PASSWORD must be set to at least 8 characters`입니다. 프록시 오류에는 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 들어 있습니다. Docker 오류에는 `docker is not reachable`이 있고, 이 사용자가 소켓을 써도 되는지 묻습니다.
 
 ## 7. 첫 로그인과 온보딩
 
@@ -222,9 +219,9 @@ journalctl -u aven-server -f
 
 ## 8. 백업과 업그레이드
 
-사용자, 프로젝트, 변수, 암호화된 비밀값처럼 Aven이 아는 것은 `AVEN_DATA`에 있습니다. 새 설치는 `/var/lib/aven`이고, 그 디렉터리가 아직 쓰이는 설치는 `/var/lib/keel`입니다.
+사용자, 프로젝트, 변수, 암호화된 비밀값처럼 Aven이 아는 것은 `AVEN_DATA`에 있습니다. 기본 경로는 `/var/lib/aven`입니다.
 
-- `aven.db`: 새 설치의 SQLite 데이터베이스입니다. `aven.db`가 옆에 없으면 `keel.db`라는 예전 파일을 엽니다. 살아있는 `keel.db` 옆에 빈 `aven.db`를 만들어도 예전 데이터가 옮겨지지는 않습니다.
+- `aven.db`에 SQLite 데이터베이스를 저장합니다.
 - `master.key`: 그 DB의 비밀값을 암호화하는 키입니다. **같은 키가 없으면 DB 백업을 복호화할 수 없습니다.**
 - `session.key`, `logs/`, `backups/` 아래 파일
 
@@ -236,7 +233,7 @@ sudo sqlite3 /var/lib/aven/aven.db ".backup '/var/lib/aven/backups/aven-$(date +
 sudo cp -p /var/lib/aven/master.key /안전한/위치/master.key
 ```
 
-`ls /var/lib/aven/aven.db`가 실패하고 `keel.db`가 있으면 그 파일을 그 이름으로 백업하세요. `sqlite3`가 없으면 서버를 먼저 멈추세요. `sudo systemctl stop aven-server` 뒤에 `aven.db`(있으면 `aven.db-wal` / `aven.db-shm`도)와 `master.key`를 복사하고 다시 시작합니다.
+`sqlite3`가 없으면 서버를 먼저 멈추세요. `sudo systemctl stop aven-server` 뒤에 `aven.db`(있으면 `aven.db-wal` / `aven.db-shm`도)와 `master.key`를 복사하고 다시 시작합니다.
 
 **제어 평면 복원.** `aven-server`를 멈춥니다. `aven.db`를 백업으로 바꿉니다. `aven.db-wal`과 `aven.db-shm`은 지우세요. 다른 파일의 로그를 SQLite가 다시 적용하지 않게 하려는 것입니다. 그 백업에 속한 `master.key`를 되돌려 놓고 `aven-server`를 시작합니다. 이 정지 동안 앱 컨테이너는 계속 돕니다(`KillMode=process`). 대시보드는 서버가 올라올 때까지 끊깁니다. 이렇게 하면 사용자, 프로젝트, 설정이 돌아옵니다. Postgres나 MySQL 볼륨 안의 바이트는 돌아오지 않습니다.
 
@@ -244,7 +241,7 @@ sudo cp -p /var/lib/aven/master.key /안전한/위치/master.key
 
 **시점 복구.** `aven pitr`(그리고 Postgres 또는 MySQL 서비스의 *설정*)은 Postgres WAL 또는 MySQL binlog를 같은 종류의 백업 저장소로 보냅니다. 저장소를 정하지 않으면 로컬입니다. Postgres를 켜면 그 데이터베이스가 한 번 재시작될 수 있습니다. `aven pitr restore --at <시각>`은 `--in-place`가 없으면 `<이름>-restored-...`라는 새 서비스로 복원합니다. `--in-place`는 그 서비스를 덮어씁니다. 시각은 RFC3339, 로컬 `YYYY-MM-DD HH:MM[:SS]`, 또는 지난 시간(`30m`, `2h`, `1d`, `1w`)입니다. 명령 설명은 [docs/cli.md](cli.md)에 있습니다. Redis와 MongoDB는 이 PITR 경로에 없습니다.
 
-**설치 스크립트로 업그레이드.** `install-server.sh`를 다시 실행합니다. env 파일을 유지하고 `aven-server`를 멈춘 뒤, [설치 스크립트가 바꾸는 것](#installer-changes)에 적힌 대로 DB 파일을 복사하고 바이너리를 바꾼 다음 서버를 시작합니다. 마이그레이션은 시작할 때 실행됩니다. 먼저 릴리스 노트를 읽으세요. 시작하기 전에 `master.key`는 직접 복사하세요. 앱 컨테이너는 계속 돕니다. 다른 머신의 agent는 스스로 업데이트합니다. 메인 서버가 재시작되면 각 agent는 다시 연결하기 전에 자기 바이너리를 서버의 `/downloads/aven-agent-linux-<arch>.sha256`과 비교하고, 다르면 서버의 바이너리를 받아 SHA-256을 확인한 뒤 `/usr/local/bin/aven-agent`를 바꾸고 종료합니다. systemd가 새 바이너리로 다시 띄웁니다. 이전 바이너리는 새 바이너리가 연결될 때까지 `aven-agent.prev`로 남습니다. 새 바이너리가 5분 안에 연결하지 못하거나 계속 시작에 실패하면, unit이 네 번째 시작 때 이전 바이너리를 되돌려 놓습니다. 복구된 agent는 서버가 같은 체크섬의 바이너리를 제공하는 동안 해당 업데이트를 건너뜁니다. 업데이트 확인을 기다리는 동안에는 새 업데이트를 받지 않습니다. 3분 안에 받지 못한 다운로드는 건너뛰고 지금 바이너리로 다시 연결합니다. 이 기능이 있는 agent여야 하고(그 전에 설치한 노드는 `install-agent.sh`를 한 번 다시 실행하세요) systemd로 실행 중이어야 합니다. 끄려면 `/etc/keel-agent/agent.env`에 `AVEN_AGENT_AUTO_UPDATE=off`를 넣고, 그때는 메인 서버의 `install-agent.sh`를 다시 실행해 올리세요. 노드가 이미 등록됐으면 토큰은 필요 없습니다.
+**설치 스크립트로 업그레이드.** `install-server.sh`를 다시 실행합니다. env 파일을 유지하고 `aven-server`를 멈춘 뒤, [설치 스크립트가 바꾸는 것](#installer-changes)에 적힌 대로 DB 파일을 복사하고 바이너리를 바꾼 다음 서버를 시작합니다. 마이그레이션은 시작할 때 실행됩니다. 먼저 릴리스 노트를 읽으세요. 시작하기 전에 `master.key`는 직접 복사하세요. 앱 컨테이너는 계속 돕니다. `aven-agent.service`로 실행 중인 에이전트는 자동으로 업데이트됩니다. 메인 서버가 재시작되면 각 에이전트는 다시 연결하기 전에 자기 바이너리를 서버의 `/downloads/aven-agent-v2-linux-<arch>.sha256`과 비교하고, 다르면 서버의 바이너리를 받아 SHA-256을 확인한 뒤 `/usr/local/bin/aven-agent`를 바꾸고 종료합니다. systemd가 새 바이너리로 다시 띄웁니다. 이전 바이너리는 새 바이너리가 연결될 때까지 `aven-agent.prev`로 남습니다. 새 바이너리가 5분 안에 연결하지 못하거나 계속 시작에 실패하면, unit이 네 번째 시작 때 이전 바이너리를 되돌려 놓습니다. 복구된 agent는 서버가 같은 체크섬의 바이너리를 제공하는 동안 해당 업데이트를 건너뜁니다. 업데이트 확인을 기다리는 동안에는 새 업데이트를 받지 않습니다. 3분 안에 받지 못한 다운로드는 건너뛰고 지금 바이너리로 다시 연결합니다. `keel-agent.service`를 쓰는 노드는 [Keel에서 이전](#upgrading-from-keel) 절차를 따르세요. 끄려면 `/etc/aven-agent/agent.env`에 `AVEN_AGENT_AUTO_UPDATE=off`를 넣고, 그때는 메인 서버의 `install-agent.sh`를 다시 실행해 올리세요. 노드가 이미 등록됐으면 토큰은 필요 없습니다.
 
 **체크아웃에서 업그레이드.**
 
@@ -259,43 +256,62 @@ sudo install -m 0755 bin/aven-agent-linux-* bin/aven-linux-* bin/aven-darwin-* b
 sudo systemctl start aven-server
 ```
 
-쓰이는 파일이 `keel.db`이면 같은 방식으로 복사하세요. `-wal`과 `-shm`이 있으면 함께 복사하세요.
+`-wal`과 `-shm`이 있으면 함께 복사하세요.
 
-**업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌립니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요.
+**업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌리고 `AVEN_AGENT_BIN_DIR`의 `aven-agent-linux-*` 파일도 같은 릴리스의 파일로 복원합니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요.
 
 `aven-server`가 [Aven on Aven](aven-on-aven.ko.md)의 Docker 컨테이너이면(라벨 `aven.self=server`) 설치 스크립트는 진행을 거부합니다. `aven-server` 서비스를 배포해서 그 컨테이너를 올리세요. systemd unit과 그 컨테이너를 같은 데이터 디렉터리로 같이 돌리지 마세요.
+
+<a id="upgrading-from-keel"></a>
+
+### Keel에서 이전
+
+Aven 0.5.0은 서버 데이터, 에이전트 유닛, Docker 리소스와 사설 DNS에 Aven 이름을 사용합니다. 이전 Aven 설치 스크립트로 설치한 리전 노드도 `keel-agent.service`를 사용하므로 각 노드를 확인하세요. 메인 서버를 먼저 올리면 이 에이전트들은 각 노드에서 이전을 마치고 새 설치 스크립트를 실행할 때까지 기존 바이너리를 유지합니다.
+
+1. 앱 데이터를 백업하세요. 기존 서버와 에이전트를 멈추고, 복사할 볼륨에 쓰는 서비스도 중지하세요. `master.key`, `session.key`와 에이전트 CA를 포함한 서버 데이터 디렉터리 전체를 백업하세요. DB가 `keel.db`이면 `aven.db`로 옮기고, 옆에 있는 `-wal`과 `-shm` 파일도 같은 기본 이름으로 바꾸세요. 기본 경로는 `/var/lib/aven`이며 다른 경로를 쓸 때는 `AVEN_DATA`를 지정합니다.
+2. 서버 env 파일을 `/etc/aven/aven.env`로 옮기고 플랫폼 설정을 `KEEL_*`에서 `AVEN_*`로 바꾸세요. 리전 노드의 `keel-agent.service`를 포함해 예전 systemd 유닛을 비활성화하세요. 각 리전 노드에서 `/etc/keel-agent`와 `/var/lib/keel-agent`를 각각 `/etc/aven-agent`와 `/var/lib/aven-agent`로 옮기세요. 자격 증명과 파일 권한을 보존하세요. `agent.env`에서도 `KEEL_*` 설정을 `AVEN_*`로 바꾸고 CA 파일 등 경로를 수정하세요.
+3. 메인 서버와 각 리전 노드에서 `keel-proxy`가 실행 중이면 `docker stop keel-proxy`로 중지해 HTTP와 HTTPS 포트를 비우세요. 인증서 볼륨은 그대로 보관하세요. `keel-caddy-data`를 사용했다면 소유권과 권한을 유지한 채 내용을 `aven-caddy-data`로 복사하세요.
+4. Keel 이름이나 Keel 라벨만 있는 Docker 리소스는 대응하는 Aven 리소스를 만드세요. 새 앱 볼륨은 같은 마운트 경로에 연결하고 서비스를 시작하기 전에 데이터를 복사하세요. 연결 문자열과 HA 멤버 설정의 `.keel.internal`을 `.aven.internal`로 바꾸세요. Redis HA는 저장된 Sentinel 설정과 서비스 시작 명령의 그룹 이름을 `aven`으로 바꾸세요. PostgreSQL PITR이 `keel-pitr/wal`에 기록한다면 남아 있는 WAL 파일을 옮기고 `archive_command`의 경로를 `aven-pitr/wal`로 바꾸세요.
+5. 0.5.0 서버를 시작하세요. 이전을 마친 각 리전 노드에서 새 서버의 `install-agent.sh --server <URL>`을 한 번 실행하세요. 이 스크립트는 저장된 자격 증명을 사용하고 `aven-agent.service`를 시작합니다. 해당 서비스를 다시 배포하고 데이터, 연결, IPv6 송신 규칙을 확인하세요. 새 규칙이 적용된 뒤 예전 리소스와 `keel:egress6:` 규칙을 정리하세요.
+6. 저장소의 빌드 설정 `keel.json`과 `keel.toml`을 각각 `aven.json`과 `aven.toml`로 바꾸세요. 프로젝트 IaC는 `.aven/aven.*`로 옮기고 TypeScript에서는 `./aven-iac.mjs`의 `defineAven`을 가져오세요. 다음 `aven up` 전에 `.keelignore`를 `.avenignore`로 바꾸세요. 예전 쿠키를 썼다면 다시 로그인하고 `keel_` 접두사의 범위 지정 토큰을 재발급하세요. 웹훅과 트레이싱 헤더는 `X-Aven-*`로 바꾸세요. `keel_client_` ID의 OAuth 앱은 같은 리디렉션 URI로 새로 등록하고, 자격 증명을 교체한 뒤 권한을 승인하세요. SAML 도메인이 검증 대기 중이면 도메인 목록을 다시 저장하고 `_aven-sso-verification.<도메인>`에 새 TXT 값을 게시하세요. 브랜치 보호에서 `keel/<서비스>-<환경>` 커밋 상태를 요구한다면 `aven/<서비스>-<환경>`으로 바꾸세요.
+
+<a id="9-adding-servers"></a>
 
 ## 9. 서버 추가
 
 다른 서버의 `aven-agent`는 HTTPS로 `aven-server`에 밖으로 접속합니다. agent는 대시보드 포트를 열지 않습니다. *어드민 → 서버 노드 → 노드 추가*에서 참여 토큰을 만든 뒤, Docker가 있는 새 서버에서 실행합니다.
 
 ```sh
-curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token <TOKEN>
+curl -fsSL https://aven.example.com/install-agent.sh -o install-agent.sh
+less install-agent.sh
+sudo sh install-agent.sh --server https://aven.example.com
 ```
 
-셸에 파이프하기 전에 브라우저나 `curl`로 `https://aven.example.com/install-agent.sh`를 읽으세요.
+새 노드에서는 스크립트가 물어볼 때 참여 토큰을 입력하세요. 이미 등록한 노드를 이전한 뒤에는 같은 명령이 저장된 자격 증명을 사용합니다.
 
-서버 설치 스크립트로도 됩니다. 새 서버에서 `install-server.sh`를 실행하고 "What is this server?"에서 **Region server**를 고르면 메인 서버 URL, 참여 토큰, 사설 주소(선택)를 묻고, 원하면 Docker를 설치한 뒤 메인 서버의 `install-agent.sh`를 실행합니다. 무인 설치:
+서버 설치 스크립트로도 됩니다. 새 서버에서 `install-server.sh`를 실행하고 "What is this server?"에서 **Region server**를 고르면 메인 서버 URL, 참여 토큰, 사설 주소(선택)를 묻고, 원하면 Docker를 설치한 뒤 메인 서버의 `install-agent.sh`를 실행합니다. 처음 무인 설치할 때는 자동화 환경에 `AVEN_JOIN_TOKEN`으로 참여 토큰을 설정하고 리전 호스트에서 저장해 둔 서버 설치 스크립트를 실행하세요.
+
+```sh
+sh install-server.sh --yes --server https://aven.example.com
+```
 
 Windows Server에서는 [Hyper-V 리전 안내](windows-hyperv-region.ko.md)에 따라 Linux VM을 만들 수 있습니다. Aven 서버 노드 화면에서 연결된 Hyper-V VM의 전원도 제어할 수 있습니다. 같은 안내에 인스턴스 관리자가 호스트 연결을 끊는 방법과 Windows에서 제어기를 제거하는 방법이 있습니다.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh | sudo sh -s -- --yes --server https://aven.example.com --token <TOKEN>
-```
-
-토큰은 한 번만 씁니다. 기본 수명은 1시간입니다. API는 `ttl_s`로 60에서 86400까지 받습니다. agent는 자기 키를 만들고 Aven 내부 CA에서 인증서를 받습니다. `credentials.json`이 생기면 `/etc/keel-agent/agent.env`에서 토큰 줄을 지웁니다. 설치 스크립트는 그 파일을 최대 60초 기다리고, `keel-agent`가 아직 활성이고 재시작하지 않았는지 확인합니다. 나중에 같은 명령을 다시 실행하면 바이너리를 올리고 자격 증명은 유지합니다. 다른 메인 서버에 붙이려면 `--reenroll`과 새 토큰으로 `install-agent.sh`를 실행하세요.
+토큰은 한 번만 씁니다. 기본 수명은 1시간입니다. API는 `ttl_s`로 60에서 86400까지 받습니다. agent는 자기 키를 만들고 Aven 내부 CA에서 인증서를 받습니다. `credentials.json`이 생기면 `/etc/aven-agent/agent.env`에서 토큰 줄을 지웁니다. 설치 스크립트는 그 파일을 최대 60초 기다리고, `aven-agent`가 아직 활성이고 재시작하지 않았는지 확인합니다. 나중에 같은 명령을 다시 실행하면 바이너리를 올리고 자격 증명은 유지합니다. 다른 메인 서버에 붙이려면 `--reenroll`과 새 토큰으로 `install-agent.sh`를 실행하세요.
 
 토큰을 만들기 전에 메인 서버의 `AVEN_PUBLIC_URL`은 `https://`여야 합니다. 아니면 API가 503을 주고 `AVEN_PUBLIC_URL`을 이름에 넣습니다. agent는 등록 중 HTTP 리다이렉트를 따라가지 않으므로, URL은 `/api/agent/enroll`을 직접 제공하는 주소여야 합니다.
 
-서버들이 사설망(WireGuard, Tailscale)으로 이어져 있으면 각 서버의 그 주소를 `AVEN_PRIVATE_ADDRESS`로 두세요. 메인 서버는 `/etc/aven/aven.env`입니다. 리전 설치 스크립트는 주소를 받으면 `/etc/keel-agent/agent.env`에 `AVEN_PRIVATE_ADDRESS`를 씁니다. mesh 게이트웨이는 그 주소만 듣고, 포트는 7443입니다(`AVEN_MESH_PORT`).
+서버들이 사설망(WireGuard, Tailscale)으로 이어져 있으면 각 서버의 그 주소를 `AVEN_PRIVATE_ADDRESS`로 두세요. 메인 서버는 `/etc/aven/aven.env`입니다. 리전 설치 스크립트는 주소를 받으면 `/etc/aven-agent/agent.env`에 `AVEN_PRIVATE_ADDRESS`를 씁니다. mesh 게이트웨이는 그 주소만 듣고, 포트는 7443입니다(`AVEN_MESH_PORT`).
 
 <a id="uninstall-and-roll-back"></a>
 
 ## 제거와 되돌리기
 
-호스트에서 `sh install-server.sh --uninstall`을 실행하면 설치된 서버나 에이전트를 감지해 systemd 유닛, 바이너리, `aven-proxy` 컨테이너를 제거합니다. 메인 서버의 설정, 데이터, 프록시 볼륨은 남깁니다. 에이전트는 일반 제거만 해도 환경 파일, CA 인증서 사본, 노드 자격 증명을 지우므로 다시 등록할 때 새 토큰이 필요합니다. 사용자 지정 다운로드 디렉터리에서는 설치 스크립트가 관리하는 바이너리만 지웁니다. 앱 컨테이너와 볼륨, Docker, Railpack은 일반 제거와 전체 삭제 모두에서 보존합니다.
+호스트에서 0.5 설치 스크립트로 `sh install-server.sh --uninstall`을 실행하면 설치된 서버나 에이전트를 감지해 systemd 유닛, 바이너리, `aven-proxy` 컨테이너를 제거합니다. 메인 서버의 설정, 데이터, 프록시 볼륨은 남깁니다. 에이전트는 일반 제거만 해도 환경 파일, CA 인증서 사본, 노드 자격 증명을 지우므로 다시 등록할 때 새 토큰이 필요합니다. 사용자 지정 다운로드 디렉터리에서는 설치 스크립트가 관리하는 바이너리만 지웁니다. 앱 컨테이너와 볼륨, Docker, Railpack은 일반 제거와 전체 삭제 모두에서 보존합니다.
 
-메인 서버 데이터를 함께 지우려면 먼저 데이터 디렉터리 밖에 데이터베이스와 `master.key`를 백업하세요. `sh install-server.sh --uninstall --purge`는 Aven 설정 파일을 지우고 Docker에 프록시 볼륨과 `aven` 네트워크 제거를 요청합니다. 설정된 데이터 경로가 심볼릭 링크를 거치지 않는 `/var/lib/aven` 또는 `/var/lib/keel`이고 그 안에 일반 파일인 `aven.db` 또는 `keel.db`(심볼릭 링크 제외)가 있을 때만 해당 디렉터리를 삭제합니다. 사용자 지정 경로와 심볼릭 링크가 가리키는 디렉터리는 보존합니다. 서버가 컨테이너로 동작한다면 제거하기 전에 [systemd로 돌아가는 절차](aven-on-aven.ko.md#운영)를 확인하세요.
+메인 서버 데이터를 함께 지우려면 먼저 데이터 디렉터리 밖에 데이터베이스와 `master.key`를 백업하세요. `sh install-server.sh --uninstall --purge`는 Aven 설정 파일을 지우고 Docker에 프록시 볼륨과 `aven` 네트워크 제거를 요청합니다. 삭제 대상은 심볼릭 링크를 거치지 않는 `/var/lib/aven`뿐이며 그 안에 일반 파일인 `aven.db`(심볼릭 링크 제외)가 있어야 합니다. `aven.db`가 있어도 `keel.db`, `keel.db-wal`, `keel.db-shm` 중 하나라도 함께 있으면 이 디렉터리를 보존합니다. `/var/lib/keel`, 사용자 지정 경로와 심볼릭 링크 경로는 보존합니다.
+
+컨테이너로 운영하는 메인 서버를 제거하려면 먼저 데이터를 백업하고, 중지된 컨테이너까지 포함해 Aven on Aven 서버 컨테이너를 제거하세요. `--purge`는 지울 설정이나 데이터 경로를 마운트한 채 중지된 Keel 서버 컨테이너도 확인합니다. [Aven on Aven 운영 절차](aven-on-aven.ko.md#운영)를 참고하세요.
 
 터미널에서는 제거할지 확인하며, 메인 서버에서 `--purge`를 쓰면 `delete`도 직접 입력해야 합니다. 터미널 없이 제거하려면 `--yes`가 필요합니다. `--yes`를 주면 터미널에서도 두 확인 절차를 모두 건너뜁니다.
 
@@ -313,9 +329,9 @@ sudo systemctl daemon-reload
 리전 서버:
 
 ```sh
-sudo systemctl disable --now keel-agent
-sudo rm -f /usr/local/bin/aven-agent /etc/systemd/system/keel-agent.service
-sudo rm -f /etc/keel-agent/agent.env /etc/keel-agent/ca.pem /var/lib/keel-agent/credentials.json
+sudo systemctl disable --now aven-agent
+sudo rm -f /usr/local/bin/aven-agent /etc/systemd/system/aven-agent.service
+sudo rm -f /etc/aven-agent/agent.env /etc/aven-agent/ca.pem /var/lib/aven-agent/credentials.json
 sudo systemctl daemon-reload
 ```
 
@@ -343,12 +359,12 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 설치를 시작해 시스템을 변경하던 중 단계가 실패하면 로컬 로그에서 원인을 확인하고, 가능한 경우 `/var/log/aven-install-*.log`에 비공개 요약을 저장합니다. 요약에는 Aven과 Docker 버전, 서버 역할, 실패 단계, CPU 아키텍처만 기록합니다. 터미널에서는 보고서를 열어 보고 `report.aven.turin.my`로 보낼지 선택할 수 있습니다. `--report`를 주면 묻지 않고 전송하고 `--no-report`를 주면 로컬에만 보관합니다. 무인 실행의 기본값은 로컬 보관입니다.
 
 - **80 또는 443 포트를 쓰는 중.** 사전 점검에서 가능한 경우 포트를 사용 중인 프로그램을 표시합니다. 포트를 비운 뒤 다시 시도하세요. 점검을 무시하고 진행해도 포트가 계속 사용 중이면 `journalctl -u aven-server`에 `start the proxy:`와 `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`가 표시될 수 있습니다. TCP 리스너는 `ss -Htlnp`, UDP는 `ss -Hulnp`로 확인하세요. 다른 프록시가 80/443을 쓰면 `AVEN_HTTP_PORT`와 `AVEN_HTTPS_PORT`를 빈 포트로 두고 `AVEN_PROXY_BIND=127.0.0.1`로 설정하세요. 그 프록시가 TLS를 처리한다면 `AVEN_TLS=off`로 두고 선택한 포트로 전달하세요. `aven-server`를 재시작합니다.
-- **DNS가 퍼지지 않았거나 인증서가 발급되지 않는 경우.** 공개 URL로 처음 설치하면 대시보드 이름과 서비스 기본 도메인 아래의 임의 이름으로 DNS를 조회합니다. 대시보드 이름이 해석되면 최대 90초 동안 HTTPS 요청을 보내 인증서 발급을 시작하고 결과를 확인합니다. 점검 결과는 경고로 표시하며 설치는 유지합니다. NAT에서 헤어핀 라우팅이 지원되지 않으면 서버 안에서만 점검에 실패할 수 있으므로 외부 브라우저에서도 확인하세요. `docker logs aven-proxy`(이전 설치에서는 `keel-proxy`)에서 ACME 오류를 볼 수 있습니다. 인터넷에서 80번과 443번 포트에 닿아야 하며, A/AAAA 레코드가 실제로 응답하는 서버 주소를 가리켜야 합니다.
+- **DNS가 퍼지지 않았거나 인증서가 발급되지 않는 경우.** 공개 URL로 처음 설치하면 대시보드 이름과 서비스 기본 도메인 아래의 임의 이름으로 DNS를 조회합니다. 대시보드 이름이 해석되면 최대 90초 동안 HTTPS 요청을 보내 인증서 발급을 시작하고 결과를 확인합니다. 점검 결과는 경고로 표시하며 설치는 유지합니다. NAT에서 헤어핀 라우팅이 지원되지 않으면 서버 안에서만 점검에 실패할 수 있으므로 외부 브라우저에서도 확인하세요. `docker logs aven-proxy`에서 ACME 오류를 볼 수 있습니다. 인터넷에서 80번과 443번 포트에 닿아야 하며, A/AAAA 레코드가 실제로 응답하는 서버 주소를 가리켜야 합니다.
 - **Docker 권한, 또는 데몬이 멈춤.** 설치 스크립트는 root로 `docker info`를 실행합니다. 권한 실패는 `cannot use its socket`이라고 하고 `docker info` 출력을 붙입니다. 데몬이 멈춘 경우는 `not running`이라고 하고 같은 출력을 붙입니다. `systemctl status docker`로 "inactive"와 소켓 오류를 구분합니다. unit은 `aven-server`를 root로 실행합니다. 다른 사용자로 바이너리를 직접 시작하면, 그 사용자가 Docker 소켓을 열 수 없을 때 `docker is not reachable`과 `may this user use its socket?`으로 실패합니다. unit 파일이 구성하는 방식은 rootless Docker가 아닙니다.
 - **방화벽 또는 IPv6.** Docker로 포트를 publish해도 ufw의 INPUT 체인을 타지 않습니다. env 예시도 TCP 프록시 포트에 대해 같은 말을 합니다. 호스트 방화벽이 보게 하려면 `DOCKER-USER` 체인에 규칙을 넣어야 합니다. 머신 앞의 클라우드 보안 그룹은 별개이고 80/443을 막을 수 있습니다. 기본 publish는 `80:80`, `443:443`, `443/udp`이고 Docker가 바인드하는 모든 인터페이스입니다. 호스트에 동작하는 공인 IPv6가 없으면 그 주소의 AAAA를 알리지 마세요. 도메인별 IPv6 주소(`AVEN_IPV6_POOL`)는 선택이고, 첫 인증서에 필요하지 않습니다.
-- **agent가 연결되지 않음.** 새 머신에서 `systemctl status keel-agent`와 `journalctl -u keel-agent`를 보세요. `/var/lib/keel-agent/credentials.json`이 생기지 않으면 설치 스크립트는 `the agent did not join within 60s`로 끝나고, 토큰이 잘못됐거나 만료됐을 수 있다고 합니다. agent 로그는 `enrollment HTTP 401`입니다. 그 상태의 API 본문은 `invalid join token`(토큰이 64자가 아님) 또는 `invalid or expired join token`입니다. agent는 그 본문이 아니라 상태 코드만 기록합니다. 토큰을 새로 만드세요. agent가 있는 머신에서 넘긴 `https://` URL의 메인 서버에 닿아야 합니다(`curl -fsSI https://aven.example.com/install-agent.sh`). 리다이렉트는 따라가지 않습니다. agent 머신의 Docker는 `docker info`에 응답해야 합니다. 등록 이후 연결이 끊기면 `disconnected from server; containers keep running`이라고 기록하고 agent가 다시 시도합니다. 그 WebSocket이 돌아올 때까지 노드는 오프라인으로 보입니다. 이 연결을 위해 agent 머신에 들어오는 포트는 필요 없습니다.
-- **`AVEN_ADMIN_PASSWORD (or KEEL_ADMIN_PASSWORD) must be set to at least 8 characters`:** `/etc/aven/aven.env`에 넣고 재시작하세요. 설치 스크립트는 8자보다 짧은 비밀번호를 거부하고, env 파일에서 값이 한 줄이기 때문에 탭, 줄바꿈, 따옴표, 백슬래시, `$`, 백틱, 공백도 거부합니다.
-- **빌드가 `railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN (or KEEL_RAILPACK_BIN))`로 실패:** Railpack을 `/usr/local/bin/railpack`에 설치하거나 `AVEN_RAILPACK_BIN`을 설정하세요.
+- **agent가 연결되지 않음.** 새 머신에서 `systemctl status aven-agent`와 `journalctl -u aven-agent`를 보세요. `/var/lib/aven-agent/credentials.json`이 생기지 않으면 설치 스크립트는 `the agent did not join within 60s`로 끝나고, 토큰이 잘못됐거나 만료됐을 수 있다고 합니다. agent 로그는 `enrollment HTTP 401`입니다. 그 상태의 API 본문은 `invalid join token`(토큰이 64자가 아님) 또는 `invalid or expired join token`입니다. agent는 그 본문이 아니라 상태 코드만 기록합니다. 토큰을 새로 만드세요. agent가 있는 머신에서 넘긴 `https://` URL의 메인 서버에 닿아야 합니다(`curl -fsSI https://aven.example.com/install-agent.sh`). 리다이렉트는 따라가지 않습니다. agent 머신의 Docker는 `docker info`에 응답해야 합니다. 등록 이후 연결이 끊기면 `disconnected from server; containers keep running`이라고 기록하고 agent가 다시 시도합니다. 그 WebSocket이 돌아올 때까지 노드는 오프라인으로 보입니다. 이 연결을 위해 agent 머신에 들어오는 포트는 필요 없습니다.
+- **`AVEN_ADMIN_PASSWORD must be set to at least 8 characters`:** `/etc/aven/aven.env`에 넣고 재시작하세요. 설치 스크립트는 8자보다 짧은 비밀번호를 거부하고, env 파일에서 값이 한 줄이기 때문에 탭, 줄바꿈, 따옴표, 백슬래시, `$`, 백틱, 공백도 거부합니다.
+- **빌드가 `railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN)`로 실패:** Railpack을 `/usr/local/bin/railpack`에 설치하거나 `AVEN_RAILPACK_BIN`을 설정하세요.
 - **LAN에서 일반 HTTP로 로그인**(평가용만): `AVEN_INSECURE_COOKIE=1`을 설정하세요. 세션 쿠키는 기본적으로 `Secure`입니다. 대시보드 URL이 `http://localhost`이면 설치 스크립트가 이 값을 직접 넣습니다.
 
 ## 알려진 한계
@@ -359,7 +375,6 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 - 이 트리에는 git receive-pack 서버가 없습니다. push 배포는 GitHub 웹훅입니다.
 - 앱 sleep, cron 일정, 웹 대시보드, Cloudflare Tunnel 진입, AI 어시스턴트는 실험적입니다. 이유는 그 표에 있습니다. 대시보드는 설치하면 쓰는 UI입니다. `web/`에는 컴포넌트 테스트나 종단간 테스트가 없습니다.
 - 논리 백업과 PITR은 켜기 전에는 돌지 않습니다. 여기서 PITR은 Postgres WAL과 MySQL binlog이며, 모든 데이터베이스가 아닙니다.
-- 새 설치에서도 agent unit과 디렉터리 이름은 `keel-agent`입니다(`/etc/keel-agent`, `/var/lib/keel-agent`). env 파일 안의 설정 이름은 `AVEN_*`입니다.
 - 설치 스크립트는 DNS 이름이 해석되는 주소가 이 서버의 네트워크 인터페이스에 있는지만 봅니다. NAT나 클라우드 공인 IP 뒤에서는 확인할 수 없어서 안내만 합니다.
 - 인증서는 호스트 이름마다 첫 핸드셰이크 때 발급되고, 80과 443이 닿을 때만 됩니다. 설치 스크립트는 대시보드 이름에 대해서만 첫 요청을 보냅니다.
 - Aven 위의 `aven-server`(자기 업그레이드 컨테이너)는 특권 컨테이너이고 Docker 소켓을 마운트합니다. 그 경로는 [Aven on Aven](aven-on-aven.ko.md)에 있고, 선택입니다.

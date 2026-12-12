@@ -122,7 +122,7 @@ func TestRestoreRestartsWhenRedeployCannotBeQueued(t *testing.T) {
 	f.st.UpdateInstanceConfig(ctx, in)
 	img, bu := "nginx:1", "image"
 	d := &store.Deployment{ServiceID: f.svc.ID, EnvironmentID: f.env.ID, InstanceID: in.ID, Trigger: "manual", Spec: in.Spec, ReqSpec: in.Spec,
-		NodeID: store.LocalNodeID, Status: store.DepLive, Image: &img, BuilderUsed: &bu, Containers: []string{"keel-web-abcdefgh-1"}}
+		NodeID: store.LocalNodeID, Status: store.DepLive, Image: &img, BuilderUsed: &bu, Containers: []string{"aven-web-abcdefgh-1"}}
 	f.st.CreateDeployment(ctx, d)
 	f.st.SetInstanceStatus(ctx, in.ID, store.InstOnline, &d.ID)
 	vol := &store.Volume{ProjectID: f.svc.ProjectID, EnvironmentID: f.env.ID, InstanceID: &in.ID, Name: "data", MountPath: "/data"}

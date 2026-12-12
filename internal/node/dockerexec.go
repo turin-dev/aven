@@ -37,7 +37,7 @@ var ExecRoles = map[string]bool{RoleApp: true, RoleCron: true, RoleSandbox: true
 // CheckExecTarget은 exec 대상 컨테이너의 라벨을 검사한다.
 func CheckExecTarget(name string, labels map[string]string) error {
 	if labels[LabelManaged] != "true" || !ExecRoles[labels[LabelRole]] {
-		return fmt.Errorf("container %s is not a keel-managed workload", name)
+		return fmt.Errorf("container %s is not an Aven-managed workload", name)
 	}
 	return nil
 }
@@ -121,7 +121,7 @@ func (e *engine) do(ctx context.Context, method, path string, in, out any) error
 }
 
 // Exec는 Engine API로 TTY exec를 만들고 hijack한 연결을 돌려준다.
-// aven이 만든 워크로드 컨테이너(keel.managed=true, role app/cron)만 허용한다.
+// aven이 만든 워크로드 컨테이너(aven.managed=true, role app/cron)만 허용한다.
 func (d *Docker) Exec(ctx context.Context, container string, cmd []string, cols, rows int) (ExecSession, error) {
 	e, err := newEngine()
 	if err != nil {

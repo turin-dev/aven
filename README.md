@@ -32,6 +32,6 @@ On a first main-server install, the [installer](install-server.sh) checks the pr
 
 ### Feature stability
 
-Aven is still early. Check the [feature stability table](docs/feature-stability.md) before relying on a feature, and [back up the data and encryption key](docs/self-hosting.md#8-backups-and-upgrades) before upgrading.
+Aven is still early. Check the [feature stability table](docs/feature-stability.md) before relying on a feature, and [back up the data and encryption key](docs/self-hosting.md#8-backups-and-upgrades) before upgrading. For 0.5.0, check the main server and each region node against the [Keel migration steps](docs/self-hosting.md#upgrading-from-keel).
 
 [Contribute](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [AGPL-3.0-only](LICENSE)

@@ -385,7 +385,7 @@ func TestFocusedPRPreviewUsesChangedFilesDependenciesAndBaseValues(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Vars["BASE_MARKER"] != "from-base" || resolved.Vars["REGION"] != "base-region" || resolved.Vars["KEEL_ENVIRONMENT_NAME"] != "production" {
+	if resolved.Vars["BASE_MARKER"] != "from-base" || resolved.Vars["REGION"] != "base-region" || resolved.Vars["AVEN_ENVIRONMENT_NAME"] != "production" {
 		t.Errorf("skipped service did not resolve against its base environment: %v", resolved.Vars)
 	}
 }

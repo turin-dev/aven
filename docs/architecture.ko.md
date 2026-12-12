@@ -8,7 +8,7 @@
 </picture>
 
 - `aven-server`는 대시보드가 들어 있는 Go 바이너리 하나입니다. 상태는 SQLite(`/var/lib/aven`)에 두고, Docker와 Railpack으로 이미지를 빌드하고, Docker API로 컨테이너를 돌립니다.
-- `aven-proxy`는 Aven이 설정하는 Caddy 컨테이너입니다(Keel로 시작한 설치에서는 `keel-proxy`). TLS를 끝내고 도메인을 자기 노드의 replica로 보내며 엣지 기능을 처리합니다.
+- `aven-proxy`는 Aven이 설정하는 Caddy 컨테이너입니다. TLS를 끝내고 도메인을 자기 노드의 replica로 보내며 엣지 기능을 처리합니다.
 - `aven-agent`는 추가 서버에서 돌며 인증서로 서버에 연결해 그 서버의 Docker 작업을 맡습니다. 다른 노드의 서비스끼리는 지정한 사설 주소 위의 mTLS mesh로 통신합니다.
 
 ## 주요 기능
@@ -50,6 +50,6 @@
 
 Aven은 Keel이라는 이전 프로젝트를 잇습니다. 이 공개 저장소는 첫 Aven 릴리스(`755a737`, 2026-10-25)에서 시작하며 Keel의 기록은 들어 있지 않습니다.
 
-새 설치는 Aven 이름(`AVEN_*` 설정, `/var/lib/aven`, `aven-proxy`, `aven.*` 라벨)을 씁니다. Keel로 시작한 설치는 바꿀 것 없이 그대로 동작합니다. 예전 `KEEL_*` 이름, 경로, 컨테이너를 계속 읽고, 사설 주소는 `<service>.<env>.keel.internal`로 유지됩니다. [셀프 호스팅 가이드](self-hosting.ko.md)를 보세요.
+Aven 0.5.0에서 Keel 설정, 리소스 이름과 사설 DNS 별칭 지원이 종료됐습니다. 현재는 `AVEN_*` 설정과 `aven.*` Docker 라벨을 사용합니다. 사설 DNS 이름은 `<service>.<env>.aven.internal`입니다. 기존 설치를 업그레이드하기 전에 메인 서버와 각 리전 노드에서 [Keel 이전 절차](self-hosting.ko.md#upgrading-from-keel)를 따르세요.
 
 개발에 AI 코딩 에이전트를 상당히 썼습니다. 변경은 사람이 리뷰하고 테스트했습니다.

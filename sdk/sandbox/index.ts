@@ -45,11 +45,11 @@ export type ExecResult = {
 export type FileEntry = { name: string; path: string; type: "file" | "dir" | "symlink"; size: number; mod_time: string };
 
 export type ClientOptions = {
-  /** Aven server URL (default: AVEN_URL; KEEL_URL still works). */
+  /** Aven server URL. Defaults to AVEN_URL. */
   url?: string;
-  /** API token (default: AVEN_TOKEN; KEEL_TOKEN still works). */
+  /** API token. Defaults to AVEN_TOKEN. */
   token?: string;
-  /** Environment ID (default: AVEN_ENVIRONMENT_ID; KEEL_ENVIRONMENT_ID still works). */
+  /** Environment ID. Defaults to AVEN_ENVIRONMENT_ID. */
   environmentId?: string;
 };
 
@@ -80,11 +80,11 @@ export type ExecOptions = {
 };
 
 export class AvenError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
+    this.status = status;
     this.name = "AvenError";
   }
 }
@@ -99,18 +99,6 @@ export class SandboxNotFoundError extends AvenError {
 type Env = Record<string, string | undefined>;
 const processEnv = (): Env => (globalThis as { process?: { env?: Env } }).process?.env ?? {};
 
-const warnedEnv = new Set<string>();
-
-function legacyEnv(env: Env, suffix: string): string | undefined {
-  const old = env[`KEEL_${suffix}`];
-  if (!old) return undefined;
-  if (!warnedEnv.has(suffix)) {
-    warnedEnv.add(suffix);
-    console.warn(`KEEL_${suffix} is set; use AVEN_${suffix} instead (the old name still works)`);
-  }
-  return old;
-}
-
 export class AvenClient {
   readonly url: string;
   readonly environmentId: string;
@@ -118,17 +106,17 @@ export class AvenClient {
 
   constructor(options: ClientOptions = {}) {
     const env = processEnv();
-    const url = options.url ?? env.AVEN_URL ?? legacyEnv(env, "URL");
-    const token = options.token ?? env.AVEN_TOKEN ?? legacyEnv(env, "TOKEN");
-    if (!url) throw new Error("Aven URL is required (options.url or AVEN_URL; KEEL_URL still works)");
-    if (!token) throw new Error("Aven API token is required (options.token or AVEN_TOKEN; KEEL_TOKEN still works)");
+    const url = options.url ?? env.AVEN_URL;
+    const token = options.token ?? env.AVEN_TOKEN;
+    if (!url) throw new Error("Aven URL is required (options.url or AVEN_URL)");
+    if (!token) throw new Error("Aven API token is required (options.token or AVEN_TOKEN)");
     this.url = url.replace(/\/+$/, "");
     this.token = token;
-    this.environmentId = options.environmentId ?? env.AVEN_ENVIRONMENT_ID ?? legacyEnv(env, "ENVIRONMENT_ID") ?? "";
+    this.environmentId = options.environmentId ?? env.AVEN_ENVIRONMENT_ID ?? "";
   }
 
   requireEnvironment(): string {
-    if (!this.environmentId) throw new Error("environment ID is required (options.environmentId or AVEN_ENVIRONMENT_ID; KEEL_ENVIRONMENT_ID still works)");
+    if (!this.environmentId) throw new Error("environment ID is required (options.environmentId or AVEN_ENVIRONMENT_ID)");
     return this.environmentId;
   }
 
@@ -182,7 +170,11 @@ function optionsBody(o: SandboxOptions): Record<string, unknown> {
 
 /** Files on a running sandbox (`sandbox.files`). */
 export class SandboxFiles {
-  constructor(private readonly sandbox: Sandbox) {}
+  private readonly sandbox: Sandbox;
+
+  constructor(sandbox: Sandbox) {
+    this.sandbox = sandbox;
+  }
 
   read(path: string): Promise<string>;
   read(path: string, options: { format: "bytes" }): Promise<Uint8Array>;
@@ -211,11 +203,12 @@ export class SandboxFiles {
 
 export class Sandbox {
   readonly files: SandboxFiles;
+  readonly client: AvenClient;
+  private info: SandboxInfo;
 
-  private constructor(
-    readonly client: AvenClient,
-    private info: SandboxInfo,
-  ) {
+  private constructor(client: AvenClient, info: SandboxInfo) {
+    this.client = client;
+    this.info = info;
     this.files = new SandboxFiles(this);
   }
 
@@ -348,6 +341,3 @@ export class Sandbox {
     await this.destroy();
   }
 }
-
-/** @deprecated Use AvenError. Retained for source compatibility. */
-export { AvenError as KeelError, AvenClient as KeelClient };

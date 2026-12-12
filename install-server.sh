@@ -23,7 +23,7 @@
 #                          the dashboard is http://localhost:7070, reachable from this server only
 #   --base-domain DOMAIN   wildcard domain for service hostnames (default: parent of the public URL host)
 #   --acme-email EMAIL     contact email for Let's Encrypt (optional)
-#   --admin-password PW    password for admin@local (default: generated; or env AVEN_ADMIN_PASSWORD, else KEEL_ADMIN_PASSWORD)
+#   --admin-password PW    password for admin@local (or env AVEN_ADMIN_PASSWORD; generated if unset)
 #   --version TAG          release to install, e.g. v0.1.0 (default: latest)
 #   --from-dir DIR         install from a local checkout built with 'make all' instead of a release
 #   --railpack-version V   Railpack release to install if railpack is missing (default: v0.42.0)
@@ -34,15 +34,15 @@
 #                          existing main server as a node. --server or --token imply region
 #   --server URL           region: https:// URL of the main server
 #   --token TOKEN          region: join token from Admin > Server nodes > Add node on the main server
-#                          (or env AVEN_JOIN_TOKEN, else KEEL_JOIN_TOKEN). Not needed once the node has joined
+#                          (or env AVEN_JOIN_TOKEN). Not needed once the node has joined
 #   --private-address IP   region: this node's Tailscale/WireGuard address for the private mesh (optional)
 #   --skip-checks          continue when a preflight check fails (port 80/443 in use, too little memory
 #                          or disk, an old Docker). The checks still print what they found
 #   --report               on failure, send the error report to report.aven.turin.my without asking
 #   --no-report            on failure, never send the error report (the default without a terminal)
 #   --uninstall            remove aven-server (or aven-agent on a region server). Data is kept
-#   --purge                with --uninstall: also delete Aven settings, data in its default or legacy
-#                          directory, and proxy certificate volumes. Custom data paths are preserved
+#   --purge                with --uninstall: also delete Aven settings, verified data in /var/lib/aven,
+#                          and proxy certificate volumes. Custom data paths are preserved
 #   --lang en|ko           language of the messages (or env AVEN_INSTALL_LANG). Default: Korean for a ko_*
 #                          locale, else English; on a terminal the installer asks first
 #   -y, --yes              never prompt
@@ -57,8 +57,6 @@
 #
 # Environment: GITHUB_TOKEN, when set, is sent with GitHub requests (API rate limits). AVEN_REPO overrides the
 # owner/repo to download releases from (forks).
-# Existing installs may still have /etc/keel/aven.env, /var/lib/keel and KEEL_* settings.
-# Those are used when the new paths are absent. AVEN_* is written for a new install.
 set -eu
 
 REPO=${AVEN_REPO:-turin-dev/aven}
@@ -67,8 +65,11 @@ ENV_FILE=$CONF_DIR/aven.env
 BIN_DIR=/usr/local/bin
 LIB_DIR=/usr/local/lib/aven
 UNIT=/etc/systemd/system/aven-server.service
-AGENT_ENV=/etc/keel-agent/agent.env # paths written by install-agent.sh
-AGENT_CRED=/var/lib/keel-agent/credentials.json
+AGENT_CONF_DIR=/etc/aven-agent
+AGENT_DATA_DIR=/var/lib/aven-agent
+AGENT_ENV=$AGENT_CONF_DIR/agent.env
+AGENT_CRED=$AGENT_DATA_DIR/credentials.json
+AGENT_UNIT=/etc/systemd/system/aven-agent.service
 
 # ---- terminal UI ----
 
@@ -395,7 +396,7 @@ bg_tty() { # stat after "comm) ": state ppid pgrp session tty_nr tpgid
 	[ "${5:-0}" != 0 ] && [ "${6:--1}" != -1 ] && [ "$6" != "$3" ]
 }
 
-SECRET_VARS="AVEN_ADMIN_PASSWORD KEEL_ADMIN_PASSWORD AVEN_JOIN_TOKEN KEEL_JOIN_TOKEN GITHUB_TOKEN"
+SECRET_VARS="AVEN_ADMIN_PASSWORD AVEN_JOIN_TOKEN GITHUB_TOKEN"
 # Run again by sudo (below): read the secrets the unprivileged run left in its private directory.
 if [ -n "${AVEN_INSTALLER_SECRETS:-}" ] && [ "$(id -u)" -eq 0 ] && [ -d "$AVEN_INSTALLER_SECRETS" ]; then
 	for _n in $SECRET_VARS; do
@@ -446,10 +447,7 @@ fi
 PUBLIC_URL=""
 BASE_DOMAIN=""
 ACME_EMAIL=""
-ADMIN_PASSWORD="${AVEN_ADMIN_PASSWORD:-${KEEL_ADMIN_PASSWORD:-}}"
-if [ -z "${AVEN_ADMIN_PASSWORD:-}" ] && [ -n "${KEEL_ADMIN_PASSWORD:-}" ]; then
-	warn "$(m "KEEL_ADMIN_PASSWORD is set; AVEN_ADMIN_PASSWORD is the new name (the old name still works)" "KEEL_ADMIN_PASSWORD가 설정돼 있습니다. 새 이름은 AVEN_ADMIN_PASSWORD입니다 (옛 이름도 동작합니다)")"
-fi
+ADMIN_PASSWORD="${AVEN_ADMIN_PASSWORD:-}"
 VERSION=latest
 FROM_DIR=""
 RAILPACK_VERSION=v0.42.0
@@ -459,7 +457,7 @@ START=1
 YES=0
 ROLE=""
 SERVER=""
-JOIN_TOKEN="${AVEN_JOIN_TOKEN:-${KEEL_JOIN_TOKEN:-}}"
+JOIN_TOKEN="${AVEN_JOIN_TOKEN:-}"
 PRIVATE_ADDR=""
 REGION_FLAGS=0 # --server or --token was given
 SKIP_CHECKS=0
@@ -531,13 +529,38 @@ else
 	die "$(m "sha256sum or openssl is required" "sha256sum 또는 openssl이 필요합니다")"
 fi
 
-if systemctl is-active --quiet keel-server 2>/dev/null; then
-	die "$(m "keel-server.service is running. Switch it to aven-server first (README: 'Upgrading from Keel'); do not run both on the same data directory" "keel-server.service가 실행 중입니다. 먼저 aven-server로 바꾸세요 (README: 'Upgrading from Keel'). 같은 데이터 디렉터리로 둘을 함께 실행하지 마세요")"
-fi
-if command -v docker >/dev/null 2>&1 &&
-	[ -n "$(docker ps -q --filter label=aven.self=server 2>/dev/null)$(docker ps -q --filter label=keel.self=server 2>/dev/null)" ]; then
-	die "$(m "aven-server runs as a Docker container here (Aven on Aven). Upgrade it by deploying the aven-server service from the dashboard; to go back to the systemd unit see docs/aven-on-aven.md. Do not run both on the same data directory" "여기서는 aven-server가 Docker 컨테이너로 실행 중입니다 (Aven on Aven). 대시보드에서 aven-server 서비스를 배포해 업그레이드하세요. systemd unit으로 돌아가려면 docs/aven-on-aven.ko.md를 보세요. 같은 데이터 디렉터리로 둘을 함께 실행하지 마세요")"
-fi
+migrate_first() {
+	die "$(m "Found $1. Back up the data and keys and migrate to $2 before rerunning this installer (docs/self-hosting.md#upgrading-from-keel)." "$1 발견. 데이터와 키를 백업하고 $2 환경으로 이전한 뒤 다시 실행하세요 (docs/self-hosting.ko.md#upgrading-from-keel).")"
+}
+has_keel_db() { [ -e "$1/keel.db" ] || [ -e "$1/keel.db-wal" ] || [ -e "$1/keel.db-shm" ]; }
+check_old_unit() {
+	if systemctl is-active --quiet "$1" 2>/dev/null || systemctl is-enabled "$1" 2>/dev/null | grep -Eq '^enabled(-runtime)?$'; then
+		die "$(m "$1.service is active or enabled. Stop and disable it, then migrate to $2.service before rerunning this installer." "$1.service가 실행 중이거나 활성화돼 있습니다. 중지하고 비활성화한 뒤 $2.service로 이전하고 다시 실행하세요.")"
+	fi
+}
+
+# The 0.4 Aven self container carries both labels. Give it the usual dashboard guidance.
+docker_list_failed() { die "$(m "Could not check Docker containers. Start Docker and try again." "Docker 컨테이너를 확인할 수 없습니다. Docker를 시작하고 다시 실행하세요.")"; }
+check_keel_self() {
+	_old=$(docker ps "$@" --filter label=keel.self --format '{{.Names}}') || docker_list_failed
+	[ -z "$_old" ] || migrate_first "keel.self ($_old)" aven-server
+}
+check_docker_ownership() {
+	_self=$(docker ps "$@" --filter label=aven.self --format '{{.Names}}') || docker_list_failed
+	if [ -n "$_self" ]; then
+		if [ "$UNINSTALL" -eq 1 ]; then
+			die "$(m "Aven-on-Aven containers still own the server data ($_self). Back up the data and remove those containers before uninstalling." "Aven-on-Aven 컨테이너($_self)가 서버 데이터를 사용합니다. 데이터를 백업하고 컨테이너를 제거한 뒤 다시 실행하세요.")"
+		fi
+		die "$(m "aven-server runs as a Docker container here (Aven on Aven). Upgrade it from the dashboard. To return to systemd see docs/aven-on-aven.md." "aven-server가 Docker 컨테이너(Aven on Aven)로 실행 중입니다. 대시보드에서 업그레이드하세요. systemd로 돌아가려면 docs/aven-on-aven.ko.md를 보세요.")"
+	fi
+	check_keel_self
+	if [ "$PURGE" -eq 1 ] && [ "$HAVE_SERVER" -eq 1 ]; then
+		# Self containers bind these directories at their host paths. A stopped Keel
+		# container matters only if it still mounts files this purge could delete.
+		if physical_dir "$CONF_DIR"; then check_keel_self -a --filter "volume=$CONF_DIR"; fi
+		if can_purge_data "$DATA"; then check_keel_self -a --filter "volume=$DATA"; fi
+	fi
+}
 
 bg_tty && BG=1
 if [ "$BG" -eq 1 ] && [ "$YES" -eq 0 ] && (exec </dev/tty) 2>/dev/null; then
@@ -548,20 +571,16 @@ Or pass --yes and the options (see --help)." "설치 스크립트가 터미널�
 또는 --yes와 옵션을 주세요 (--help 참고).")"
 fi
 
-# 새 경로가 없으면 예전 설치의 env 파일을 그대로 쓴다.
-if [ ! -f "$ENV_FILE" ]; then
-	for old in /etc/keel/aven.env /etc/keel/keel.env; do
-		if [ -f "$old" ]; then
-			ENV_FILE=$old
-			CONF_DIR=$(dirname "$old")
-			warn "$(m "$old is in use; /etc/aven/aven.env is the new path (the old file still works)" "옛 설정 파일($old)을 쓰고 있습니다. 새 경로는 /etc/aven/aven.env입니다 (옛 파일도 그대로 동작합니다)")"
-			break
-		fi
-	done
-fi
-
+env_get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1; }
 UPGRADE=0
-[ -f "$ENV_FILE" ] && UPGRADE=1
+DATA=/var/lib/aven
+if [ -f "$ENV_FILE" ]; then
+	UPGRADE=1
+	d=$(env_get AVEN_DATA)
+	DATA=${d:-$DATA}
+	lib=$(env_get AVEN_AGENT_BIN_DIR)
+	LIB_DIR=${lib:-$LIB_DIR}
+fi
 
 case "$ROLE" in
 	""|main|region) ;;
@@ -569,7 +588,11 @@ case "$ROLE" in
 esac
 [ -n "$ROLE" ] || [ "$REGION_FLAGS" -eq 0 ] || ROLE=region
 AGENT=0 # aven-agent from install-agent.sh is already on this machine
-[ -f "$AGENT_ENV" ] && AGENT=1
+{ [ -f "$AGENT_UNIT" ] || [ -f "$AGENT_ENV" ] || [ -f "$AGENT_CRED" ]; } && AGENT=1
+HAVE_SERVER=0
+{ [ "$UPGRADE" -eq 1 ] || [ -f "$UNIT" ] || [ -e "$BIN_DIR/aven-server" ]; } && HAVE_SERVER=1
+if [ "$UNINSTALL" -eq 0 ] || [ "$HAVE_SERVER" -eq 1 ]; then check_old_unit keel-server aven-server; fi
+if [ "$UNINSTALL" -eq 0 ] || [ "$AGENT" -eq 1 ]; then check_old_unit keel-agent aven-agent; fi
 if [ "$UPGRADE" -eq 1 ]; then
 	[ "$ROLE" != region ] || die "$(m "this machine already runs aven-server ($ENV_FILE); a region server is a separate machine" "이 머신에서 이미 aven-server가 실행 중입니다 ($ENV_FILE). 리전 서버는 다른 머신이어야 합니다")"
 	ROLE=main
@@ -840,7 +863,7 @@ preflight() {
 				_pl="$(m Port 포트) ${_pp#*/}/${_pp%/*}"
 				case "$_who" in
 					"") pf ok "$_pl" "$(m free "비어 있음")" ;;
-					*" aven-proxy"|*" keel-proxy") pf ok "$_pl" "$(m "$_who (an earlier install)" "$_who (이전 설치)")" ;;
+					*" aven-proxy") pf ok "$_pl" "$(m "$_who (an earlier install)" "$_who (이전 설치)")" ;;
 					*) pf fail "$_pl" "$(m "used by $_who" "$_who 사용 중")" "$(m "Aven's proxy needs it. Stop $_who, or see 'Port 80 or 443 is in use' in docs/self-hosting.md" "Aven 프록시가 이 포트를 써야 합니다. $_who 프로세스를 멈추거나 docs/self-hosting.ko.md의 '80 또는 443 포트를 쓰는 중'을 보세요")" ;;
 				esac
 			done
@@ -907,7 +930,7 @@ diagnose() {
 	[ ! -f "$TMP/step.log" ] || tail -n 80 "$TMP/step.log" >>"$_src"
 	[ ! -f "$TMP/docker.err" ] || cat "$TMP/docker.err" >>"$_src"
 	printf '%s\n' "$1" >>"$_src"
-	if [ "${ROLE:-main}" = region ]; then DIAG_UNIT=keel-agent; else DIAG_UNIT=aven-server; fi
+	if [ "${ROLE:-main}" = region ]; then DIAG_UNIT=aven-agent; else DIAG_UNIT=aven-server; fi
 	journalctl -u "$DIAG_UNIT" -n 120 --no-pager >>"$_src" 2>/dev/null || true
 	if command -v docker >/dev/null 2>&1; then docker logs --tail 60 aven-proxy >>"$_src" 2>&1 || true; fi
 	DIAG=""
@@ -931,7 +954,7 @@ diagnose() {
 		hint "$(m "The disk is full." "디스크가 가득 찼습니다.")" "$(m "df -h; 'docker system prune' removes stopped containers and unused images" "df -h; 'docker system prune'으로 멈춘 컨테이너와 안 쓰는 이미지를 지울 수 있습니다")"
 	fi
 	if has 'database is locked'; then
-		hint "$(m "Another process holds the database." "다른 프로세스가 데이터베이스를 잡고 있습니다.")" "$(m "systemctl status aven-server keel-server; stop the second one" "systemctl status aven-server keel-server로 확인하고 하나를 멈추세요")"
+		hint "$(m "Another process holds the database." "다른 프로세스가 데이터베이스를 잡고 있습니다.")" "$(m "Check systemctl status aven-server and which process has $DATA/aven.db open" "systemctl status aven-server와 $DATA/aven.db 파일을 연 프로세스를 확인하세요")"
 	fi
 	if has 'toomanyrequests|pull rate limit'; then
 		hint "$(m "Docker Hub's pull limit was reached." "Docker Hub 다운로드 한도에 걸렸습니다.")" "$(m "Wait a few hours, or run 'docker login'" "몇 시간 기다리거나 'docker login'을 하세요")"
@@ -1093,44 +1116,38 @@ remove_owned_files() {
 	done
 }
 
+DOWNLOADS="aven-agent-linux-amd64 aven-agent-linux-arm64
+aven-linux-amd64 aven-linux-arm64 aven-darwin-amd64 aven-darwin-arm64
+aven-windows-amd64.exe aven-windows-arm64.exe"
 remove_downloads() {
-	remove_owned_files "$1" \
-		aven-agent-linux-amd64 aven-agent-linux-arm64 \
-		aven-linux-amd64 aven-linux-arm64 aven-darwin-amd64 aven-darwin-arm64 \
-		aven-windows-amd64.exe aven-windows-arm64.exe
+	remove_owned_files "$1" $DOWNLOADS
 	# Only the installer default can be removed; a custom directory might belong to another service.
 	[ "$1" != /usr/local/lib/aven ] || ! physical_dir "$1" || rmdir -- "$1" 2>/dev/null || true
 }
 
+can_purge_data() {
+	[ "$1" = /var/lib/aven ] && physical_dir "$1" && [ -f "$1/aven.db" ] && [ ! -L "$1/aven.db" ] && ! has_keel_db "$1"
+}
+
 purge_data() {
-	# Only dedicated, canonical Aven data paths with an Aven database are eligible.
-	case "$1" in
-		/var/lib/aven|/var/lib/keel)
-			[ -e "$1" ] || return 0
-			if physical_dir "$1" && { { [ -f "$1/aven.db" ] && [ ! -L "$1/aven.db" ]; } || { [ -f "$1/keel.db" ] && [ ! -L "$1/keel.db" ]; }; }; then
-				rm -rf --one-file-system -- "$1"
-				return
-			fi ;;
-	esac
-	warn "$(m "Leaving $1 in place: it is not a verified default Aven data directory." "검증된 Aven 기본 데이터 경로가 아니므로 $1 을 남겨 둡니다.")"
+	[ -e "$1" ] || return 0
+	if can_purge_data "$1"; then
+		rm -rf --one-file-system -- "$1"
+	elif [ "$1" = /var/lib/aven ] && has_keel_db "$1"; then
+		warn "$(m "Leaving $1 in place. Back up and migrate the Keel database before removing this directory." "$1 경로는 남깁니다. Keel 데이터베이스를 백업하고 이전한 뒤 이 디렉터리를 제거하세요.")"
+	else
+		warn "$(m "Leaving $1 in place: it is not a verified default Aven data directory." "검증된 Aven 기본 데이터 경로가 아니므로 $1 을 남겨 둡니다.")"
+	fi
 }
 if [ "$UNINSTALL" -eq 1 ]; then
-	HAVE_SERVER=0 HAVE_AGENT=0
-	{ [ "$UPGRADE" -eq 1 ] || [ -f "$UNIT" ] || [ -e "$BIN_DIR/aven-server" ]; } && HAVE_SERVER=1
-	{ [ "$AGENT" -eq 1 ] || [ -f /etc/systemd/system/keel-agent.service ] || [ -e "$BIN_DIR/aven-agent" ]; } && HAVE_AGENT=1
-	[ "$HAVE_SERVER$HAVE_AGENT" != 00 ] || die "$(m "neither aven-server nor aven-agent is installed here" "이 머신에는 aven-server도 aven-agent도 설치돼 있지 않습니다")"
+	[ "$HAVE_SERVER$AGENT" != 00 ] || die "$(m "neither aven-server nor aven-agent is installed here" "이 머신에는 aven-server도 aven-agent도 설치돼 있지 않습니다")"
+	if command -v docker >/dev/null 2>&1; then
+		if [ "$HAVE_SERVER" -eq 1 ]; then check_docker_ownership -a
+		elif docker info >/dev/null 2>&1; then check_docker_ownership; fi
+	fi
 	[ "$YES" -eq 1 ] || tty_ok || die "$(m "uninstalling without a terminal needs --yes" "터미널 없이 제거하려면 --yes가 필요합니다")"
 	ROLE=main
 	[ "$HAVE_SERVER" -eq 1 ] || ROLE=region
-	DATA=/var/lib/aven
-	if [ -f "$ENV_FILE" ]; then
-		_d=$(sed -n 's/^AVEN_DATA=//p; s/^KEEL_DATA=//p' "$ENV_FILE" | tail -n1)
-		[ -z "$_d" ] || DATA=$_d
-		_d=$(sed -n 's/^AVEN_AGENT_BIN_DIR=//p; s/^KEEL_AGENT_BIN_DIR=//p' "$ENV_FILE" | tail -n1)
-		[ -z "$_d" ] || LIB_DIR=$_d
-	elif [ -d /var/lib/keel ] && [ ! -d /var/lib/aven ]; then
-		DATA=/var/lib/keel
-	fi
 
 	if tty_ok || [ "$FANCY" -eq 1 ]; then
 		echo
@@ -1142,12 +1159,12 @@ if [ "$UNINSTALL" -eq 1 ]; then
 				printf '%s%s%s\n' "$_kr" "$TAB" "$(m "aven-server service, binaries, $LIB_DIR" "aven-server 서비스, 바이너리, $LIB_DIR")"
 				printf '%s%s%s\n' "$_kr" "$TAB" "$(m "the aven-proxy container" "aven-proxy 컨테이너")"
 			fi
-			[ "$HAVE_AGENT" -eq 1 ] && printf '%s%s%s\n' "$_kr" "$TAB" "$(m "aven-agent, its credentials (the node must join again)" "aven-agent와 인증 정보 (노드는 다시 조인해야 함)")"
+			[ "$AGENT" -eq 1 ] && printf '%s%s%s\n' "$_kr" "$TAB" "$(m "aven-agent, its credentials (the node must join again)" "aven-agent와 인증 정보 (노드는 다시 조인해야 함)")"
 			if [ "$PURGE" -eq 1 ]; then
 				[ "$HAVE_SERVER" -eq 1 ] && printf '%s%s%s\n' "$_kd" "$TAB" "$(m "Aven settings in $CONF_DIR and verified default data (custom data is kept)" "$CONF_DIR 의 Aven 설정과 검증된 기본 데이터 (사용자 지정 데이터는 유지)")"
 				[ "$HAVE_SERVER" -eq 1 ] && printf '%s%s%s\n' "$_kd" "$TAB" "$(m "proxy volumes (certificates) and the aven network" "프록시 볼륨(인증서)과 aven 네트워크")"
 			elif [ "$HAVE_SERVER" -eq 1 ]; then
-				printf '%s%s%s\n' "$_kk" "$TAB" "$(m "$CONF_DIR and $DATA (--purge deletes them)" "$CONF_DIR, $DATA (--purge면 삭제)")"
+				printf '%s%s%s\n' "$_kk" "$TAB" "$(m "$CONF_DIR and $DATA" "$CONF_DIR, $DATA")"
 			fi
 			printf '%s%s%s\n' "$_kk" "$TAB" "$(m "your apps' containers and volumes, Docker, Railpack" "앱 컨테이너와 볼륨, Docker, Railpack")"
 		} | box
@@ -1175,19 +1192,19 @@ if [ "$UNINSTALL" -eq 1 ]; then
 		say "$(m "Removed aven-server" "aven-server를 제거했습니다")"
 		detail "$(m "unit, $BIN_DIR/aven-server, $BIN_DIR/aven, $LIB_DIR, the aven-proxy container" "unit, $BIN_DIR/aven-server, $BIN_DIR/aven, $LIB_DIR, aven-proxy 컨테이너")"
 	fi
-	if [ "$HAVE_AGENT" -eq 1 ]; then
-		systemctl disable --now keel-agent >/dev/null 2>&1 || true
+	if [ "$AGENT" -eq 1 ]; then
+		systemctl disable --now aven-agent >/dev/null 2>&1 || true
 		if [ "$HAVE_SERVER" -eq 0 ] && command -v docker >/dev/null 2>&1; then
 			docker rm -f aven-proxy >/dev/null 2>&1 || true
 		fi
-		rm -f /etc/systemd/system/keel-agent.service "$BIN_DIR/aven-agent"
-		remove_owned_files /etc/keel-agent agent.env ca.pem
-		remove_owned_files /var/lib/keel-agent credentials.json
-		for _agent_dir in /etc/keel-agent /var/lib/keel-agent; do
+		rm -f "$AGENT_UNIT" "$BIN_DIR/aven-agent"
+		remove_owned_files "$AGENT_CONF_DIR" agent.env ca.pem
+		remove_owned_files "$AGENT_DATA_DIR" credentials.json
+		for _agent_dir in "$AGENT_CONF_DIR" "$AGENT_DATA_DIR"; do
 			! physical_dir "$_agent_dir" || rmdir -- "$_agent_dir" 2>/dev/null || true
 		done
 		say "$(m "Removed aven-agent" "aven-agent를 제거했습니다")"
-		detail "keel-agent.service, $BIN_DIR/aven-agent, /etc/keel-agent, /var/lib/keel-agent"
+		detail "aven-agent.service, $BIN_DIR/aven-agent, $AGENT_CONF_DIR, $AGENT_DATA_DIR"
 	fi
 	systemctl daemon-reload
 	if [ "$PURGE" -eq 1 ] && [ "$HAVE_SERVER" -eq 1 ]; then
@@ -1200,7 +1217,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
 		fi
 		say "$(m "Purged eligible Aven settings, data and proxy volumes" "삭제 가능한 Aven 설정, 데이터와 프록시 볼륨을 지웠습니다")"
 	elif [ "$HAVE_SERVER" -eq 1 ]; then
-		detail "$(m "Kept $CONF_DIR and $DATA. Running the installer again picks them up." "${CONF_DIR}와 ${DATA}는 남겼습니다. 다시 설치하면 그대로 이어서 씁니다.")"
+		detail "$(m "Kept $CONF_DIR and $DATA." "${CONF_DIR}와 ${DATA}는 남겼습니다.")"
 	fi
 	STAGE=""
 	detail "$(m "Your apps' containers and volumes were not touched" "앱 컨테이너와 볼륨은 건드리지 않았습니다"): docker ps -a --filter label=aven.managed=true"
@@ -1242,7 +1259,6 @@ ENROLLED=0
 if [ "$ROLE" = region ]; then
 	[ -s "$AGENT_CRED" ] && ENROLLED=1
 	saved=$(agent_get AVEN_SERVER_URL)
-	[ -n "$saved" ] || saved=$(agent_get KEEL_SERVER_URL)
 	if [ -z "$SERVER" ] && tty_ok; then
 		while :; do
 			ui_input SERVER "$(m "Main server URL" "메인 서버 URL")" "$(m "The address of the Aven dashboard this server joins." "이 서버가 붙을 Aven 대시보드 주소입니다.")" "$saved" "$(m "e.g. aven.example.com" "예: aven.example.com")"
@@ -1280,7 +1296,7 @@ if [ "$ROLE" = region ]; then
 		[ -z "$p" ] || die "${p%%.*}. $(m "Pass --token" "--token을 주세요")"
 	fi
 
-	if [ -z "$PRIVATE_ADDR" ] && [ -z "$(agent_get AVEN_PRIVATE_ADDRESS)$(agent_get KEEL_PRIVATE_ADDRESS)" ] && tty_ok; then
+	if [ -z "$PRIVATE_ADDR" ] && [ -z "$(agent_get AVEN_PRIVATE_ADDRESS)" ] && tty_ok; then
 		ts=$(tailscale ip -4 2>/dev/null | head -n1) || ts=""
 		if [ -n "$ts" ]; then f=$(m "Tailscale: $ts. Enter to skip" "Tailscale: $ts. 건너뛰려면 Enter"); else f=$(m "e.g. 100.64.0.2, or Enter to skip" "예: 100.64.0.2, 건너뛰려면 Enter"); fi
 		while :; do
@@ -1317,6 +1333,7 @@ if ! command -v docker >/dev/null 2>&1; then
 	NEED_DOCKER=1
 else
 	docker info >/dev/null 2>"$TMP/docker.err" || docker_info_fails
+	check_docker_ownership
 fi
 
 # Rough percent for get.docker.com. It echoes its commands (set -x); the 8th is the actual install,
@@ -1336,6 +1353,7 @@ install_docker() {
 		sh -c 'curl -fsSL https://get.docker.com | sh' || die "$(m "Docker installation failed" "Docker 설치에 실패했습니다")"
 	systemctl enable --now docker >/dev/null 2>&1 || systemctl enable --now docker
 	docker info >/dev/null 2>"$TMP/docker.err" || docker_info_fails
+	check_docker_ownership
 }
 
 # ---- region server: aven-agent from the main server ----
@@ -1347,7 +1365,6 @@ if [ "$ROLE" = region ]; then
 		if [ "$ENROLLED" -eq 1 ]; then a_line=$(m "upgrade, keep the saved credentials" "업그레이드, 저장된 인증 정보 유지"); else a_line=$(m "install and join with the token" "설치하고 토큰으로 조인"); fi
 		if [ "$NEED_DOCKER" -eq 1 ]; then d_line=$(m "install with get.docker.com" "get.docker.com으로 설치"); else d_line=$(m installed "설치돼 있음"); fi
 		pa_line=${PRIVATE_ADDR:-$(agent_get AVEN_PRIVATE_ADDRESS)}
-		pa_line=${pa_line:-$(agent_get KEEL_PRIVATE_ADDRESS)}
 		box >/dev/tty <<EOF
 *$(m "Ready to set up a region server" "리전 서버 설정 준비 완료")
 
@@ -1380,15 +1397,15 @@ EOF
 	# the token goes through the environment, never on a command line
 	if [ -n "$JOIN_TOKEN" ]; then
 		export AVEN_JOIN_TOKEN="$JOIN_TOKEN"
-		unset KEEL_JOIN_TOKEN 2>/dev/null || true
 	else
-		unset KEEL_JOIN_TOKEN AVEN_JOIN_TOKEN 2>/dev/null || true
+		unset AVEN_JOIN_TOKEN
 	fi
 	STAGE="installing aven-agent"
 	spin "$(m "Installing aven-agent" "aven-agent 설치 중")" "$(m "aven-agent is running" "aven-agent 실행 중")" sh "$TMP/install-agent.sh" "$@" ||
-		die "$(m "aven-agent setup failed; see: journalctl -u keel-agent" "aven-agent 설정에 실패했습니다. 확인: journalctl -u keel-agent")"
+		die "$(m "aven-agent setup failed; see: journalctl -u aven-agent" "aven-agent 설정에 실패했습니다. 확인: journalctl -u aven-agent")"
 	STAGE=""
-	JOIN_TOKEN="" KEEL_JOIN_TOKEN=""
+	JOIN_TOKEN=""
+	unset AVEN_JOIN_TOKEN
 	if [ "$ENROLLED" -eq 1 ]; then h="*$(m "aven-agent is upgraded" "aven-agent를 업그레이드했습니다")"; else h="*$(m "This server joined $SERVER" "이 서버가 ${SERVER}에 붙었습니다")"; fi
 	finished
 	echo
@@ -1396,12 +1413,21 @@ EOF
 $h
 
 $(m Node 노드)${TAB}$(uname -n) ($ARCH)
-$(m Service 서비스)${TAB}keel-agent.service
+$(m Service 서비스)${TAB}aven-agent.service
 $(m Settings 설정)${TAB}$AGENT_ENV
 
 $(m "The node shows up in Admin > Server nodes on the main server." "메인 서버의 어드민 > 서버 노드에 이 노드가 보입니다.")
 EOF
 	exit 0
+fi
+
+# A new database would hide the existing installation. Check only the selected data
+# directory, plus the previous default when the installer is using the default location.
+if [ ! -f "$DATA/aven.db" ]; then
+	if has_keel_db "$DATA"; then migrate_first "$DATA/keel.db" "$DATA/aven.db"; fi
+	if [ "$DATA" = /var/lib/aven ] && { has_keel_db /var/lib/keel || [ -f /var/lib/keel/aven.db ]; }; then
+		migrate_first /var/lib/keel "$DATA"
+	fi
 fi
 
 LOCAL=0 # no domain: the dashboard is only on this server, at http://localhost:PORT
@@ -1578,7 +1604,8 @@ if [ -n "$FROM_DIR" ]; then
 	detail "$(m "from the local build in $FROM_DIR" "${FROM_DIR}의 로컬 빌드에서")"
 	cp "$FROM_DIR/bin/aven-server" "$PKG/aven-server"
 	if [ -f "$FROM_DIR/bin/aven-linux-$ARCH" ]; then cp "$FROM_DIR/bin/aven-linux-$ARCH" "$PKG/aven"; else cp "$FROM_DIR/bin/aven" "$PKG/aven"; fi
-	for f in "$FROM_DIR"/bin/aven-agent-linux-* "$FROM_DIR"/bin/aven-linux-* "$FROM_DIR"/bin/aven-darwin-* "$FROM_DIR"/bin/aven-windows-*; do
+	for name in $DOWNLOADS; do
+		f=$FROM_DIR/bin/$name
 		[ -f "$f" ] && [ ! -L "$f" ] && cp "$f" "$PKG/lib/"
 	done
 	cp "$FROM_DIR/deploy/aven-server.service" "$FROM_DIR/deploy/aven.env.example" "$PKG/"
@@ -1603,43 +1630,20 @@ done
 
 if [ "$UPGRADE" -eq 1 ]; then phase "$(m "Back up and install" "백업하고 설치")"; else phase "$(m Install 설치)"; fi
 
-env_get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1; }
-DATA=/var/lib/aven
 if [ "$UPGRADE" -eq 1 ]; then
-	d=$(env_get AVEN_DATA)
-	if [ -z "$d" ]; then
-		d=$(env_get KEEL_DATA)
-		[ -n "$d" ] && warn "$(m "KEEL_DATA is set; AVEN_DATA is the new name (the old name still works)" "KEEL_DATA가 설정돼 있습니다. 새 이름은 AVEN_DATA입니다 (옛 이름도 동작합니다)")"
-	fi
-	[ -n "$d" ] && DATA=$d
-	lib=$(env_get AVEN_AGENT_BIN_DIR)
-	if [ -z "$lib" ]; then
-		lib=$(env_get KEEL_AGENT_BIN_DIR)
-		[ -n "$lib" ] && warn "$(m "KEEL_AGENT_BIN_DIR is set; AVEN_AGENT_BIN_DIR is the new name (the old name still works)" "KEEL_AGENT_BIN_DIR가 설정돼 있습니다. 새 이름은 AVEN_AGENT_BIN_DIR입니다 (옛 이름도 동작합니다)")"
-	fi
-	[ -n "$lib" ] && LIB_DIR=$lib
 	STAGE="stopping aven-server and backing up the database"
 	say "$(m "Upgrading to $VERSION, keeping $ENV_FILE" "${VERSION}로 업그레이드, $ENV_FILE 유지")"
 	if systemctl is-active --quiet aven-server; then
 		systemctl stop aven-server # containers keep running (KillMode=process)
 	fi
-	for dbname in aven.db keel.db; do
-		if [ -f "$DATA/$dbname" ]; then
-			mkdir -p "$DATA/backups"
-			b="$DATA/backups/${dbname%.db}-pre-upgrade-$(date +%Y%m%d-%H%M%S).db"
-			cp -p "$DATA/$dbname" "$b"
-			for x in wal shm; do [ -f "$DATA/$dbname-$x" ] && cp -p "$DATA/$dbname-$x" "$b-$x"; done
-			detail "$(m "database backup" "데이터베이스 백업"): $b"
-		fi
-	done
-	[ -f "$BIN_DIR/aven-server" ] && cp -p "$BIN_DIR/aven-server" "$BIN_DIR/aven-server.prev"
-else
-	if [ -d /var/lib/keel ] && [ ! -e /var/lib/aven/aven.db ] && [ ! -e /var/lib/aven/keel.db ]; then
-		if [ -f /var/lib/keel/keel.db ] || [ -f /var/lib/keel/aven.db ]; then
-			DATA=/var/lib/keel
-			warn "$(m "/var/lib/keel is in use; /var/lib/aven is the new path (the old directory still works)" "/var/lib/keel 을 씁니다. 새 경로는 /var/lib/aven입니다 (옛 디렉터리도 동작합니다)")"
-		fi
+	if [ -f "$DATA/aven.db" ]; then
+		mkdir -p "$DATA/backups"
+		b="$DATA/backups/aven-pre-upgrade-$(date +%Y%m%d-%H%M%S).db"
+		cp -p "$DATA/aven.db" "$b"
+		for x in wal shm; do [ -f "$DATA/aven.db-$x" ] && cp -p "$DATA/aven.db-$x" "$b-$x"; done
+		detail "$(m "database backup" "데이터베이스 백업"): $b"
 	fi
+	[ -f "$BIN_DIR/aven-server" ] && cp -p "$BIN_DIR/aven-server" "$BIN_DIR/aven-server.prev"
 fi
 
 # ---- install ----
@@ -1648,13 +1652,11 @@ STAGE="installing files"
 install -d -m 0755 "$BIN_DIR" "$LIB_DIR"
 install -m 0755 "$PKG/aven-server" "$BIN_DIR/aven-server.new" && mv -f "$BIN_DIR/aven-server.new" "$BIN_DIR/aven-server"
 install -m 0755 "$PKG/aven" "$BIN_DIR/aven.new" && mv -f "$BIN_DIR/aven.new" "$BIN_DIR/aven"
-for f in "$PKG"/lib/*; do
-	[ -f "$f" ] && install -m 0755 "$f" "$LIB_DIR/"
+for name in $DOWNLOADS; do
+	f=$PKG/lib/$name
+	[ -f "$f" ] && [ ! -L "$f" ] && install -m 0755 "$f" "$LIB_DIR/"
 done
 install -m 0644 "$PKG/aven-server.service" "$UNIT"
-if [ "$ENV_FILE" != /etc/aven/aven.env ]; then
-	sed -i "s|^EnvironmentFile=.*|EnvironmentFile=$ENV_FILE|" "$UNIT"
-fi
 install -d -m 0700 "$CONF_DIR"
 install -m 0600 "$PKG/aven.env.example" "$CONF_DIR/aven.env.example"
 say "$(m "Installed aven-server and the aven CLI" "aven-server와 aven CLI를 설치했습니다")"
@@ -1726,7 +1728,6 @@ fi
 systemctl enable --now aven-server >/dev/null 2>&1 || systemctl enable --now aven-server
 
 LISTEN=$(env_get AVEN_LISTEN)
-[ -n "$LISTEN" ] || LISTEN=$(env_get KEEL_LISTEN)
 [ -n "$LISTEN" ] || LISTEN='[::1]:7070'
 case "$LISTEN" in :*) LISTEN="127.0.0.1$LISTEN" ;; 0.0.0.0:*) LISTEN="127.0.0.1:${LISTEN##*:}" ;; \[::\]:*) LISTEN="[::1]:${LISTEN##*:}" ;; esac
 wait_up() {
@@ -1820,10 +1821,8 @@ verify_public() {
 }
 
 URL=$(env_get AVEN_PUBLIC_URL)
-[ -n "$URL" ] || URL=$(env_get KEEL_PUBLIC_URL)
 if [ "$UPGRADE" -eq 0 ]; then
 	BD=$(env_get AVEN_BASE_DOMAIN)
-	[ -n "$BD" ] || BD=$(env_get KEEL_BASE_DOMAIN)
 	host=${URL#*://}; host=${host%%/*}; host=${host%%:*}
 	[ "$LOCAL" -eq 1 ] || [ -z "$host" ] || verify_public "$host" "$BD"
 	if [ -n "$GENERATED" ]; then pw_row="!$ADMIN_PASSWORD"; else pw_row=$(m "the one you chose" "직접 정한 비밀번호"); fi

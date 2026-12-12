@@ -31,17 +31,17 @@ func (statsOnly) Stats(context.Context, []string) ([]node.Stats, error)         
 
 func TestMergeVolumeSizes(t *testing.T) {
 	ctx := context.Background()
-	a := &remoteSrc{sizes: map[string]int64{"keel-vol-a": 10, "keel-vol-x": 5}}
-	b := &remoteSrc{sizes: map[string]int64{"keel-vol-b": 20, "keel-vol-x": 7}}
+	a := &remoteSrc{sizes: map[string]int64{"aven-vol-a": 10, "aven-vol-x": 5}}
+	b := &remoteSrc{sizes: map[string]int64{"aven-vol-b": 20, "aven-vol-x": 7}}
 	got, ok := MergeVolumeSizes(ctx, []VolumeSizer{a, b}, nil)
-	if !ok || got["keel-vol-a"] != 10 || got["keel-vol-b"] != 20 || got["keel-vol-x"] != 7 {
+	if !ok || got["aven-vol-a"] != 10 || got["aven-vol-b"] != 20 || got["aven-vol-x"] != 7 {
 		t.Fatalf("merge: %v %v", got, ok)
 	}
 	// b를 이번에 재지 못하면 b의 이전 값을 유지하고, a의 새 값은 반영한다.
-	a.sizes = map[string]int64{"keel-vol-a": 11}
+	a.sizes = map[string]int64{"aven-vol-a": 11}
 	b.err = errors.New("offline")
 	got, ok = MergeVolumeSizes(ctx, []VolumeSizer{a, b}, got)
-	if !ok || got["keel-vol-a"] != 11 || got["keel-vol-b"] != 20 {
+	if !ok || got["aven-vol-a"] != 11 || got["aven-vol-b"] != 20 {
 		t.Fatalf("partial: %v", got)
 	}
 	if _, ok := MergeVolumeSizes(ctx, []VolumeSizer{b}, got); ok {

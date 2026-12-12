@@ -112,14 +112,14 @@ func egressDockerFixture() *fakeEgressDocker {
 	}
 	return &fakeEgressDocker{
 		managed: map[string]map[string]string{
-			"keel-a-1": app(insA), "keel-a-2": app(insA), "keel-b-1": app(insB),
-			"keel-a-stopped": app(insA),
+			"aven-a-1": app(insA), "aven-a-2": app(insA), "aven-b-1": app(insB),
+			"aven-a-stopped": app(insA),
 		},
 		states: map[string]*ContainerState{
-			"keel-a-1":       {Running: true, IPs: map[string][]string{"keel-env_prod1": {"fd00:1234:5678:aa::6", "10.0.0.6"}, "aven": {"fe80::1", "172.18.0.2"}}},
-			"keel-a-2":       {Running: true, IPs: map[string][]string{"keel-env_prod1": {"fd00:1234:5678:aa::7", "10.0.0.7"}}},
-			"keel-b-1":       {Running: true, IPs: map[string][]string{"keel-env_prod1": {"fd00:1234:5678:aa::8"}}},
-			"keel-a-stopped": {Running: false, IPs: map[string][]string{"keel-env_prod1": {"fd00:1234:5678:aa::9"}}},
+			"aven-a-1":       {Running: true, IPs: map[string][]string{"aven-env_prod1": {"fd00:1234:5678:aa::6", "10.0.0.6"}, "aven": {"fe80::1", "172.18.0.2"}}},
+			"aven-a-2":       {Running: true, IPs: map[string][]string{"aven-env_prod1": {"fd00:1234:5678:aa::7", "10.0.0.7"}}},
+			"aven-b-1":       {Running: true, IPs: map[string][]string{"aven-env_prod1": {"fd00:1234:5678:aa::8"}}},
+			"aven-a-stopped": {Running: false, IPs: map[string][]string{"aven-env_prod1": {"fd00:1234:5678:aa::9"}}},
 		},
 	}
 }
@@ -143,7 +143,7 @@ func ruleSources(f *fakeIPT) []string {
 
 func TestEgressRuleSpec(t *testing.T) {
 	got := strings.Join(EgressRuleSpec(insA, netip.MustParseAddr("fd00:1234:5678:aa::6")), " ")
-	want := "-s fd00:1234:5678:aa::6/128 ! -d fc00::/7 -m conntrack ! --ctstate RELATED,ESTABLISHED -m comment --comment keel:egress6:ins_aaaa -j REJECT --reject-with icmp6-adm-prohibited"
+	want := "-s fd00:1234:5678:aa::6/128 ! -d fc00::/7 -m conntrack ! --ctstate RELATED,ESTABLISHED -m comment --comment aven:egress6:ins_aaaa -j REJECT --reject-with icmp6-adm-prohibited"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -163,7 +163,7 @@ func TestEgressEnsureAddsIdempotentAndCleans(t *testing.T) {
 		t.Fatalf("res %+v", res)
 	}
 	got := ruleSources(ipt)
-	if len(got) != 2 || !contains(got, "keel:egress6:ins_aaaa fd00:1234:5678:aa::6/128") || !contains(got, "keel:egress6:ins_aaaa fd00:1234:5678:aa::7/128") {
+	if len(got) != 2 || !contains(got, "aven:egress6:ins_aaaa fd00:1234:5678:aa::6/128") || !contains(got, "aven:egress6:ins_aaaa fd00:1234:5678:aa::7/128") {
 		t.Fatalf("rules %v", got)
 	}
 	for _, w := range ipt.writes {
@@ -180,7 +180,7 @@ func TestEgressEnsureAddsIdempotentAndCleans(t *testing.T) {
 	}
 
 	// 3. 컨테이너 재시작으로 주소가 바뀌면 옛 규칙을 지우고 새 규칙을 넣는다
-	d.states["keel-a-2"].IPs["keel-env_prod1"] = []string{"fd00:1234:5678:aa::17"}
+	d.states["aven-a-2"].IPs["aven-env_prod1"] = []string{"fd00:1234:5678:aa::17"}
 	ipt.writes = nil
 	res, err = EgressEnsure(ctx, d, ipt, []string{insA})
 	if err != nil || res.Added != 1 || res.Removed != 1 || res.Rules != 2 {
@@ -195,7 +195,7 @@ func TestEgressEnsureAddsIdempotentAndCleans(t *testing.T) {
 	if err != nil || res.Added != 1 || res.Removed != 2 || res.Rules != 1 {
 		t.Fatalf("switch: %+v %v", res, err)
 	}
-	if got := ruleSources(ipt); !reflect.DeepEqual(got, []string{"keel:egress6:ins_bbbb fd00:1234:5678:aa::8/128"}) {
+	if got := ruleSources(ipt); !reflect.DeepEqual(got, []string{"aven:egress6:ins_bbbb fd00:1234:5678:aa::8/128"}) {
 		t.Fatalf("rules %v", got)
 	}
 
@@ -230,7 +230,7 @@ func TestEgressEnsureStaleAndDuplicate(t *testing.T) {
 	if res.Removed != 2 || res.Added != 0 || res.Rules != 1 {
 		t.Fatalf("res %+v rules %v", res, ruleSources(ipt))
 	}
-	if got := ruleSources(ipt); !reflect.DeepEqual(got, []string{"keel:egress6:ins_bbbb fd00:1234:5678:aa::8/128"}) {
+	if got := ruleSources(ipt); !reflect.DeepEqual(got, []string{"aven:egress6:ins_bbbb fd00:1234:5678:aa::8/128"}) {
 		t.Fatalf("rules %v", got)
 	}
 }
@@ -269,8 +269,8 @@ func TestEgressEnsureAddFailure(t *testing.T) {
 }
 
 func TestSplitRule(t *testing.T) {
-	got := splitRule(`-A DOCKER-USER -s fd00::1/128 -m comment --comment "keel:egress6:ins_abcd" -m comment --comment "a \"b\" c" -j REJECT`)
-	want := []string{"-A", "DOCKER-USER", "-s", "fd00::1/128", "-m", "comment", "--comment", "keel:egress6:ins_abcd", "-m", "comment", "--comment", `a "b" c`, "-j", "REJECT"}
+	got := splitRule(`-A DOCKER-USER -s fd00::1/128 -m comment --comment "aven:egress6:ins_abcd" -m comment --comment "a \"b\" c" -j REJECT`)
+	want := []string{"-A", "DOCKER-USER", "-s", "fd00::1/128", "-m", "comment", "--comment", "aven:egress6:ins_abcd", "-m", "comment", "--comment", `a "b" c`, "-j", "REJECT"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%q", got)
 	}
@@ -331,8 +331,8 @@ func TestEgressProbe(t *testing.T) {
 	v4only := &NetworkInfo{Subnets: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}}
 	newD := func(ni *NetworkInfo) *fakeEgressDocker {
 		d := egressDockerFixture()
-		d.pids = map[string]int{"keel-a-1": 4242}
-		d.nets = map[string]*NetworkInfo{"keel-env_prod1": ni}
+		d.pids = map[string]int{"aven-a-1": 4242}
+		d.nets = map[string]*NetworkInfo{"aven-env_prod1": ni}
 		return d
 	}
 	b := func(v bool) *bool { return &v }

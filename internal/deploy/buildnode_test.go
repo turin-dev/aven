@@ -29,10 +29,10 @@ func TestShipImageStreamsGzipSave(t *testing.T) {
 	local := &saveFake{data: data}
 	h := &fakeHub{}
 	m := &Manager{Agents: h, localDrv: local, Timeouts: DefaultTimeouts}
-	if err := m.shipImage(context.Background(), testBook(t), "keel/svc-a:dep-a", "nod_remote"); err != nil {
+	if err := m.shipImage(context.Background(), testBook(t), "aven/svc-a:dep-a", "nod_remote"); err != nil {
 		t.Fatal(err)
 	}
-	if len(local.saved) != 1 || local.saved[0] != "keel/svc-a:dep-a" {
+	if len(local.saved) != 1 || local.saved[0] != "aven/svc-a:dep-a" {
 		t.Fatalf("saved %v", local.saved)
 	}
 	var up []byte
@@ -53,7 +53,7 @@ func TestShipImageStreamsGzipSave(t *testing.T) {
 	// 실패하면 업로드를 중단한다
 	h2 := &fakeHub{failOp: agentprotocol.OpUploadFinish}
 	m.Agents = h2
-	if err := m.shipImage(context.Background(), testBook(t), "keel/svc-a:dep-a", "nod_remote"); err == nil {
+	if err := m.shipImage(context.Background(), testBook(t), "aven/svc-a:dep-a", "nod_remote"); err == nil {
 		t.Fatal("finish failure must be reported")
 	}
 	if h2.calls[len(h2.calls)-1] != agentprotocol.OpUploadAbort {

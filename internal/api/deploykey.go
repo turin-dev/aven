@@ -37,7 +37,7 @@ func (s *Server) createDeployKey(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "deploy key already exists (use ?rotate=1 to replace it)")
 		return
 	}
-	dk, err := node.GenerateDeployKey("keel-deploy-" + svc.Name)
+	dk, err := node.GenerateDeployKey("aven-deploy-" + svc.Name)
 	if err != nil {
 		writeErr(w, 500, "generate key: "+err.Error())
 		return

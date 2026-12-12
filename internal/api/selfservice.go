@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"errors"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"net/http"
 	"strings"
 
@@ -128,7 +128,7 @@ func (s *Server) createSelfService(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if s.Deploy.SelfServiceFromEnv() {
-		writeErr(w, 409, "self 서비스가 KEEL_SELF_SERVICE로 정해져 있습니다")
+		writeErr(w, 409, "self 서비스가 AVEN_SELF_SERVICE로 정해져 있습니다")
 		return
 	}
 	if v := s.selfServiceView(ctx); v.Enabled {
@@ -231,9 +231,9 @@ func (s *Server) ensureSelfProject(ctx context.Context, ownerID, repo, branch st
 }
 
 // EnsureSelfProjectOnFirstRun은 새로 설치한 서버(서비스가 하나도 없음)에 Aven 프로젝트를 한 번 만들어 둔다.
-// 기존 설치는 건너뛰고(어드민 › Owner · 초기 설정에서 추가한다), KEEL_SELF_PROJECT=off면 만들지 않는다.
+// 기존 설치는 건너뛰고(어드민 › Owner · 초기 설정에서 추가한다), AVEN_SELF_PROJECT=off면 만들지 않는다.
 func (s *Server) EnsureSelfProjectOnFirstRun(ctx context.Context) error {
-	if s.Deploy == nil || s.Deploy.SelfServiceFromEnv() || strings.EqualFold(compat.Env("SELF_PROJECT"), "off") {
+	if s.Deploy == nil || s.Deploy.SelfServiceFromEnv() || strings.EqualFold(platform.Env("SELF_PROJECT"), "off") {
 		return nil
 	}
 	if _, err := s.Store.GetSetting(ctx, settingSelfProjectOffered); err == nil {
@@ -260,7 +260,7 @@ func (s *Server) EnsureSelfProjectOnFirstRun(ctx context.Context) error {
 }
 
 func env(suffix, def string) string {
-	if v := strings.TrimSpace(compat.Env(suffix)); v != "" {
+	if v := strings.TrimSpace(platform.Env(suffix)); v != "" {
 		return v
 	}
 	return def

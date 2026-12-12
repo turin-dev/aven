@@ -115,7 +115,7 @@ written to the audit log as `owner.*`.
 | **Owner · 점검·제어** | Maintenance mode, global announcement banner, aven-server info and restart, and emergency lockdown. |
 | **Owner · 권한** | Owner list, promote/demote owners, ownership transfer, and the instance-admin capability scope. |
 | **Owner · 세션·토큰** | Every user's sessions and API tokens: revoke one, all of a user's, or everything outside the owners. |
-| **Owner · DB 백업** | Online copy of `keel.db` (`VACUUM INTO`) into `$AVEN_DATA/backups/`, plus list, download and delete. |
+| **Owner · DB 백업** | Online copy of `aven.db` (`VACUUM INTO`) into `$AVEN_DATA/backups/`, plus list, download and delete. |
 
 ### Cross-boundary owner tools
 

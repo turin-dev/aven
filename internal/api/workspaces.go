@@ -22,7 +22,7 @@ import (
 // PUT    /api/projects/{pid}/github {user_id|null}    → 프로젝트가 쓸 GitHub 연결(프로젝트 admin, 자기 연결 또는 해제만)
 
 // workspaceAccess는 주체가 작업 공간 wsID에서 가진 권한 수준이다(멤버가 아니면 lvNone). 토큰과 OAuth scope는 이 멤버십을 상한으로 삼는다.
-// KEEL_API_TOKEN(운영 자동화)은 모든 작업 공간에서 owner다.
+// AVEN_API_TOKEN(운영 자동화)은 모든 작업 공간에서 owner다.
 func (s *Server) workspaceAccess(ctx context.Context, p *principal, wsID string) (int, error) {
 	if p.Via == viaEnvToken {
 		return lvOwner, nil
@@ -460,7 +460,7 @@ type projectGitHubAccount struct {
 	UserID   string `json:"user_id"`
 	UserName string `json:"user_name"`
 	Login    string `json:"login,omitempty"`
-	// Connected가 false면 지정된 사용자가 GitHub 연결을 해제했다(배포는 KEEL_GITHUB_TOKEN으로만 한다).
+	// Connected가 false면 지정된 사용자가 GitHub 연결을 해제했다(배포는 AVEN_GITHUB_TOKEN으로만 한다).
 	Connected bool `json:"connected"`
 }
 
@@ -485,7 +485,7 @@ func (s *Server) githubBorrowed(ctx context.Context, u *store.User, p *store.Pro
 		return false
 	}
 	if s.Deploy.UserGitHubToken(ctx, *p.GitHubUserID) == "" {
-		return false // 연결이 없으면 KEEL_GITHUB_TOKEN을 쓴다
+		return false // 연결이 없으면 AVEN_GITHUB_TOKEN을 쓴다
 	}
 	role, err := s.Store.EffectiveProjectRole(ctx, p.ID, u)
 	return errors.Is(err, store.ErrNotFound) || (err == nil && role == "")

@@ -7,12 +7,11 @@ import { useMe, useProject, useProjects, useWorkspaces } from "./queries";
 import { withCtx } from "./nav";
 import { selectWorkspaceID, rememberedSelection, rememberSelection } from "./workspaceSelection";
 import { t } from "./i18n";
-import { writeStorage } from "./legacyStorage";
 
 /**
  * Current project, environment and workspace.
  *
- * The workspace comes from `?ws=` (remembered in localStorage under `aven.workspace.v1`, falling back to `keel.workspace.v1`); if a project is
+ * The workspace comes from `?ws=` (remembered in localStorage under `aven.workspace.v1`). If a project is
  * selected via `?project=` that belongs to another workspace, the workspace follows the project. It falls back
  * to the current project's workspace, then the user's personal workspace, then the default, then the first.
  *

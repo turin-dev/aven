@@ -23,7 +23,7 @@ export type VarInputElement = HTMLInputElement | HTMLTextAreaElement;
 
 /**
  * Value input with Railway-style reference autocomplete: typing `${{` lists shared variables,
- * other services' variables and keel-provided variables.
+ * other services' variables and Aven-provided variables.
  *
  * ARIA combobox pattern: focus stays in the input, the popup is a grouped listbox, the active option is exposed with
  * aria-activedescendant. ↑/↓ move, Enter/Tab insert, Escape closes.

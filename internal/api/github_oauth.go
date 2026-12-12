@@ -16,14 +16,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/ghoauth"
 	"github.com/turin-dev/aven/internal/store"
 )
 
 // 받은 토큰은 마스터 키로 암호화해 저장한다(store.github_connections). 저장소 목록·웹훅 등록은 요청한 사용자의 토큰을 쓰고,
 // 배포 중의 비공개 저장소 클론·커밋 상태·PR 파일 조회는 프로젝트에 지정된 사용자의 토큰을 쓴다(deploy.Manager.ProjectGitHubToken,
-// PUT /api/projects/{pid}/github). KEEL_GITHUB_TOKEN은 프로젝트에 연결이 없을 때의 대체값으로 남는다.
+// PUT /api/projects/{pid}/github). AVEN_GITHUB_TOKEN은 프로젝트에 연결이 없을 때의 대체값으로 남는다.
 //
 // GET    /api/github/oauth/start      → 302 GitHub 승인 화면 (state는 10분, 시작한 사용자에게 묶인다)
 // GET    /api/github/oauth/callback   → 토큰 교환 후 302 /settings/?section=integrations&github=connected|error
@@ -117,7 +116,7 @@ func principalID(r *http.Request) string {
 
 func (s *Server) githubOAuthStart(w http.ResponseWriter, r *http.Request) {
 	if s.GitHubClientID == "" || s.GitHubClientSecret == "" {
-		writeErr(w, 503, "GitHub OAuth App is not configured (KEEL_GITHUB_CLIENT_ID / KEEL_GITHUB_CLIENT_SECRET)")
+		writeErr(w, 503, "GitHub OAuth App is not configured (AVEN_GITHUB_CLIENT_ID / AVEN_GITHUB_CLIENT_SECRET)")
 		return
 	}
 	if p := principalFrom(r); p != nil && p.ViewAsBy != nil {
@@ -418,7 +417,7 @@ func (s *Server) githubEnsureWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.GitHubSecret == "" {
-		writeErr(w, 409, compat.Describe("GITHUB_WEBHOOK_SECRET")+" is not configured; aven could not verify the deliveries")
+		writeErr(w, 409, "AVEN_GITHUB_WEBHOOK_SECRET is not configured; aven could not verify the deliveries")
 		return
 	}
 	tok := s.Deploy.UserGitHubToken(r.Context(), principalID(r))
@@ -428,7 +427,7 @@ func (s *Server) githubEnsureWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	hookURL := s.publicBase(r) + "/api/webhooks/github"
 	if !strings.HasPrefix(hookURL, "https://") {
-		writeErr(w, 409, compat.Describe("PUBLIC_URL")+" must be an https:// URL that GitHub can reach")
+		writeErr(w, 409, "AVEN_PUBLIC_URL must be an https:// URL that GitHub can reach")
 		return
 	}
 	cfg := map[string]any{"url": hookURL, "content_type": "json", "secret": s.GitHubSecret, "insecure_ssl": "0"}

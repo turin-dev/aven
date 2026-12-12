@@ -8,7 +8,7 @@
 </picture>
 
 - `aven-server` is a single Go binary with the dashboard embedded. It keeps its state in SQLite (`/var/lib/aven`), builds images with Docker and Railpack, and runs containers through the Docker API.
-- `aven-proxy` is a Caddy container that Aven configures (`keel-proxy` on installs that started as Keel). It terminates TLS, routes domains to replicas on its own node and serves the edge features.
+- `aven-proxy` is a Caddy container that Aven configures. It terminates TLS, routes domains to replicas on its own node and serves the edge features.
 - `aven-agent` runs on additional servers, connects back to the server with a certificate and runs the same Docker operations there. Services on different nodes reach each other through an mTLS mesh on the private addresses you provide.
 
 ## Highlights
@@ -50,6 +50,6 @@
 
 Aven continues an earlier project named Keel. This public repository starts at the first Aven release (`755a737`, 2026-10-25) and does not include Keel's history.
 
-New installs use Aven names (`AVEN_*` settings, `/var/lib/aven`, `aven-proxy`, `aven.*` labels). An install that started as Keel keeps working without changes: the old `KEEL_*` names, paths and containers are still read, and private addresses stay on `<service>.<env>.keel.internal`. See the [self-hosting guide](self-hosting.md).
+Aven 0.5.0 retired the Keel settings, resource names and private DNS aliases. It uses `AVEN_*` settings, `aven.*` Docker labels and `<service>.<env>.aven.internal` for private DNS. Before upgrading an existing installation, follow the [Keel migration steps](self-hosting.md#upgrading-from-keel) on the main server and each region node.
 
 AI coding agents were used substantially in development. Changes went through human review and testing.

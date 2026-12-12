@@ -4,12 +4,12 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { InstancePatch, ServiceInstance } from "./api";
+import { readStorage, writeStorage } from "./storage";
 
 export type SettingsPatch = Omit<InstancePatch, "variables" | "variables_patch">;
 export type Staged = { vars: Record<string, string | null>; settings: SettingsPatch };
 
 const KEY = "aven.staged.v1";
-const LEGACY_KEY = "keel.staged.v1";
 const EMPTY: Staged = { vars: {}, settings: {} };
 
 let state: Record<string, Staged> = {};
@@ -20,7 +20,7 @@ function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   try {
-    const raw = window.sessionStorage.getItem(KEY) ?? window.sessionStorage.getItem(LEGACY_KEY);
+    const raw = readStorage(KEY, "sessionStorage");
     state = JSON.parse(raw ?? "{}") as Record<string, Staged>;
   } catch {
     state = {};
@@ -30,7 +30,7 @@ function load() {
 function commit(next: Record<string, Staged>) {
   state = next;
   try {
-    window.sessionStorage.setItem(KEY, JSON.stringify(state));
+    writeStorage(KEY, JSON.stringify(state), "sessionStorage");
   } catch {
     /* ignore */
   }

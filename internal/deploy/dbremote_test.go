@@ -52,8 +52,8 @@ func (d *dbAgentDocker) VolumeSizes(context.Context) (map[string]int64, error) {
 
 func remoteDBFixture(t *testing.T, kind string) (*dbAgentDocker, *Manager, *dbTarget) {
 	d := &dbAgentDocker{states: map[string]*node.ContainerState{
-		"keel-db-abcdefgh-1": {Name: "keel-db-abcdefgh-1", Running: true, IPs: map[string][]string{"keel-env_abcd1234": {"172.20.0.5"}},
-			Volumes: []string{"keel-vol-abcdefgh"},
+		"aven-db-abcdefgh-1": {Name: "aven-db-abcdefgh-1", Running: true, IPs: map[string][]string{"aven-env_abcd1234": {"172.20.0.5"}},
+			Volumes: []string{"aven-vol-abcdefgh"},
 			Labels:  map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp, node.LabelProject: "prj_abcd", node.LabelEnv: "env_abcd1234", node.LabelService: "svc_abcd"}},
 	}}
 	hub := &loopHub{h: &agent.Handler{Docker: d, WorkDir: t.TempDir()}}
@@ -62,8 +62,8 @@ func remoteDBFixture(t *testing.T, kind string) (*dbAgentDocker, *Manager, *dbTa
 		t:    &Target{Project: &store.Project{ID: "prj_abcd"}, Env: &store.Environment{ID: "env_abcd1234", Name: "production"}, Service: &store.Service{ID: "svc_abcd", Name: "db"}},
 		kind: kind, image: "postgres:17-alpine", port: DBPort(kind, 0), node: "nod_remote", drv: m.driverForNode("nod_remote"),
 		vars: map[string]string{"POSTGRES_PASSWORD": "pw$ecret", "POSTGRES_DB": "app", "REDIS_PASSWORD": "r"},
-		host: "db.production.keel.internal",
-		cur:  &store.Deployment{NodeID: "nod_remote", Containers: []string{"keel-db-abcdefgh-1"}},
+		host: "db.production.aven.internal",
+		cur:  &store.Deployment{NodeID: "nod_remote", Containers: []string{"aven-db-abcdefgh-1"}},
 	}
 	return d, m, dt
 }
@@ -103,9 +103,9 @@ func TestRemoteDBRestoreRoundTripThroughAgent(t *testing.T) {
 	_, m2, rt := remoteDBFixture(t, "redis")
 	rd := rt.drv.(*remoteDriver).hub.(*loopHub)
 	rdock := rd.h.Docker.(*dbAgentDocker)
-	rdock.states["keel-db-abcdefgh-1"].Running = false
+	rdock.states["aven-db-abcdefgh-1"].Running = false
 	rtool, _ := restoreTool("redis", rt.host, rt.port, rt.vars)
-	vol := &store.Volume{DockerName: "keel-vol-abcdefgh", MountPath: "/data"}
+	vol := &store.Volume{DockerName: "aven-vol-abcdefgh", MountPath: "/data"}
 	if _, err := m2.streamIn(context.Background(), rt, "abcdefgh234", rtool, vol, strings.NewReader("REDIS0011"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRemoteDBRestoreRoundTripThroughAgent(t *testing.T) {
 
 func TestRemoteDBNeedsContainerOnNode(t *testing.T) {
 	_, m, dt := remoteDBFixture(t, "postgres")
-	dt.cur = &store.Deployment{NodeID: "nod_other", Containers: []string{"keel-db-abcdefgh-1"}}
+	dt.cur = &store.Deployment{NodeID: "nod_other", Containers: []string{"aven-db-abcdefgh-1"}}
 	tool, _ := dumpTool(dt.kind, dt.host, dt.port, dt.vars)
 	if _, err := m.streamOut(context.Background(), dt, "abcdefgh234", tool, io.Discard, nil); err == nil || !strings.Contains(err.Error(), "no container") {
 		t.Fatalf("err = %v", err)
@@ -172,7 +172,7 @@ func TestRemoteBackupGzipStaysOnServer(t *testing.T) {
 
 func TestRemoteVolumeSizes(t *testing.T) {
 	d, m, _ := remoteDBFixture(t, "postgres")
-	d.sizes = map[string]int64{"keel-vol-abcdefgh": 1234}
+	d.sizes = map[string]int64{"aven-vol-abcdefgh": 1234}
 	sizer, ok := m.driverForNode("nod_remote").(interface {
 		VolumeSizes(context.Context) (map[string]int64, error)
 	})
@@ -180,7 +180,7 @@ func TestRemoteVolumeSizes(t *testing.T) {
 		t.Fatal("remote driver does not report volume sizes")
 	}
 	got, err := sizer.VolumeSizes(context.Background())
-	if err != nil || got["keel-vol-abcdefgh"] != 1234 {
+	if err != nil || got["aven-vol-abcdefgh"] != 1234 {
 		t.Fatalf("%v %v", got, err)
 	}
 }

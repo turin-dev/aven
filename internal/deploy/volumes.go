@@ -129,7 +129,7 @@ func (m *Manager) writeBackup(ctx context.Context, v *store.Volume, b *store.Bac
 	if err != nil {
 		return err
 	}
-	name := "keel-backup-" + strings.TrimPrefix(b.ID, "bak_")
+	name := "aven-backup-" + strings.TrimPrefix(b.ID, "bak_")
 	if err := drv.ExportVolume(ctx, v.DockerName, name, enc); err != nil {
 		enc.Close()
 		return err
@@ -260,7 +260,7 @@ func (m *Manager) restore(ctx context.Context, v *store.Volume, b *store.Backup)
 		_, err := io.Copy(pw, dec)
 		pw.CloseWithError(err)
 	}()
-	name := "keel-restore-" + strings.TrimPrefix(b.ID, "bak_")
+	name := "aven-restore-" + strings.TrimPrefix(b.ID, "bak_")
 	ierr := drv.ImportVolume(ctx, v.DockerName, name, pr)
 	pr.Close()
 	<-copied // dec.Close(defer)가 아직 읽고 있는 decoder를 닫지 않게 복사가 끝나기를 기다린다

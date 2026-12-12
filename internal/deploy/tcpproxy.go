@@ -4,22 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
 	"net"
 	"strings"
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
 
 func tcpName(instanceID string) string {
 	return "aven-tcp-" + strings.TrimPrefix(instanceID, "ins_")
-}
-
-func legacyTCPName(instanceID string) string {
-	return "keel-tcp-" + strings.TrimPrefix(instanceID, "ins_")
 }
 
 // syncTCPProxy는 인스턴스의 TCP 포워더 컨테이너를 원하는 상태로 맞춘다.
@@ -55,26 +51,12 @@ func (m *Manager) syncTCPProxy(ctx context.Context, t *Target) error {
 }
 
 func (m *Manager) syncTCPOn(ctx context.Context, t *Target, in *store.Instance, nodeID string, want bool) error {
-	name := tcpName(in.ID)
 	drv := m.driverForNode(nodeID)
-	st, ierr := drv.Inspect(ctx, name)
-	exists := ierr == nil
-	if !exists {
-		if prev, err := drv.Inspect(ctx, legacyTCPName(in.ID)); err == nil {
-			name = legacyTCPName(in.ID)
-			st, exists = prev, true
-			compat.NoteLegacyResource("tcp-proxy", "container "+name, "container "+tcpName(in.ID))
-		}
-	}
 	if !want {
-		if exists {
-			return drv.Remove(ctx, name, 1)
-		}
-		return nil
+		return removeTCPProxy(ctx, drv, in.ID)
 	}
 	target := PrivateDomain(t.Service.Name, t.Env.Name)
 	fwd := node.TCPForward{Port: in.TCPProxy.ContainerPort, Target: target, Allow: m.TCPAllowFor(in.TCPProxy)}
-	sig := fwd.Signature(in.TCPProxy.PublicPort)
 	if !isLocal(nodeID) {
 		if err := m.ensureEnvNetwork(ctx, t.Env, nodeID); err != nil {
 			return err
@@ -86,18 +68,19 @@ func (m *Manager) syncTCPOn(ctx context.Context, t *Target, in *store.Instance, 
 		}
 		return m.tcpEnsureRemote(ctx, nodeID, req)
 	}
-	got := ""
+	name := tcpName(in.ID)
+	sig := fwd.Signature(in.TCPProxy.PublicPort)
+	st, err := inspectTCPProxy(ctx, drv, name)
+	if err != nil {
+		return err
+	}
 	if st != nil {
-		got = st.Labels["aven.tcp"]
-		if got == "" {
-			got = st.Labels["keel.tcp"]
+		if st.Running && st.Labels["aven.tcp"] == sig {
+			return nil
 		}
-	}
-	if exists && got == sig && st.Running {
-		return nil
-	}
-	if exists {
-		m.Docker.Remove(ctx, name, 1)
+		if err := drv.Remove(ctx, name, 1); err != nil {
+			return err
+		}
 	}
 	if err := m.ensureEnvNetwork(ctx, t.Env, store.LocalNodeID); err != nil {
 		return err
@@ -110,14 +93,37 @@ func (m *Manager) syncTCPOn(ctx context.Context, t *Target, in *store.Instance, 
 		}
 		pub = host + ":" + pub
 	}
-	return m.Docker.Run(ctx, node.RunSpec{
+	return drv.Run(ctx, node.RunSpec{
 		Name: name, Image: node.TCPForwardImage, Network: EnvNetwork(t.Env.ID), Restart: "unless-stopped",
 		Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy, node.LabelInstance: in.ID,
-			node.LabelEnv: t.Env.ID, node.LabelProject: t.Project.ID, "aven.tcp": sig, "keel.tcp": sig},
+			node.LabelEnv: t.Env.ID, node.LabelProject: t.Project.ID, "aven.tcp": sig},
 		Publish: []string{pub},
 		Env:     fwd.Env(),
 		Cmd:     fwd.Cmd(),
 	})
+}
+
+func inspectTCPProxy(ctx context.Context, drv Driver, name string) (*node.ContainerState, error) {
+	st, err := drv.Inspect(ctx, name)
+	if errors.Is(err, node.ErrNoContainer) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if st != nil && (st.Labels[node.LabelManaged] != "true" || st.Labels[node.LabelRole] != node.RoleTCPProxy) {
+		return nil, fmt.Errorf("container %s is not an Aven TCP proxy", name)
+	}
+	return st, nil
+}
+
+func removeTCPProxy(ctx context.Context, drv Driver, instanceID string) error {
+	name := tcpName(instanceID)
+	st, err := inspectTCPProxy(ctx, drv, name)
+	if err != nil || st == nil {
+		return err
+	}
+	return drv.Remove(ctx, name, 1)
 }
 
 // AllocateTCPPort는 로컬 노드에서 범위 안에서 쓰지 않는 공개 포트를 고른다.
@@ -218,7 +224,7 @@ func (m *Manager) remotePortFree(ctx context.Context, nodeID string, port int) (
 }
 
 // TCPProxyEndpoint는 인스턴스의 TCP 프록시 접속 호스트와, 그 노드가 TCP 프록시를 열 수 있는지다.
-//   - 로컬 노드: KEEL_TCP_PROXY_DOMAIN → 노드 tcp_hostname → 기존 방식(TCPProxyHost). 터널 모드면 열 수 없다.
+//   - 로컬 노드: AVEN_TCP_PROXY_DOMAIN → 노드 tcp_hostname → 기존 방식(TCPProxyHost). 터널 모드면 열 수 없다.
 //   - 원격 노드: 노드 tcp_hostname → 공인 주소(IPv6 우선). 터널 모드이거나 공인 주소가 없으면 열 수 없다.
 func (m *Manager) TCPProxyEndpoint(ctx context.Context, in *store.Instance) (host string, available bool) {
 	if in == nil {
@@ -236,7 +242,7 @@ func (m *Manager) tcpEndpointOn(ctx context.Context, nodeID string) (string, boo
 				ing = n.NodeIngress
 			}
 		}
-		if v := strings.TrimSpace(compat.Env("INGRESS_MODE")); v != "" {
+		if v := strings.TrimSpace(platform.Env("INGRESS_MODE")); v != "" {
 			ing.IngressMode = v
 		}
 		if ing.Tunnel() {

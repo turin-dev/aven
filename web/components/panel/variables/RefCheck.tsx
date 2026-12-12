@@ -2,29 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { AlertTriangle, Eye, EyeOff } from "lucide-react";
-import { INJECTED_VARS, SEALED_VALUE, type CanvasService, type Environment } from "@/lib/api";
+import { previewInjectedVars, SEALED_VALUE, type CanvasService, type Environment } from "@/lib/api";
 import { hasRef, refProblems, resolvePreview, type RefProblem, type RefScope } from "@/lib/refs";
 import { t, tr } from "@/lib/i18n";
 import { cx } from "../../ui";
 
 const mono = (s: string) => <span className="break-all font-mono">{s}</span>;
-
-/** Values aven injects that the dashboard can fill in itself; the rest are known names with values set at deploy. */
-function injected(s: CanvasService, env: Environment): Record<string, string | undefined> {
-  const out: Record<string, string | undefined> = Object.fromEntries(INJECTED_VARS.map((k) => [k, undefined]));
-  // aven injects every name with the AVEN_ prefix and the legacy KEEL_ prefix.
-  const both = (suffix: string, v: string) => {
-    out[`AVEN_${suffix}`] = v;
-    out[`KEEL_${suffix}`] = v;
-  };
-  both("SERVICE_NAME", s.name);
-  both("SERVICE_ID", s.id);
-  both("ENVIRONMENT_NAME", env.name);
-  both("ENVIRONMENT_ID", env.id);
-  out.PORT = String(s.instance.port ?? 8080);
-  if (s.instance.domains?.[0]?.host) both("PUBLIC_DOMAIN", s.instance.domains[0].host);
-  return out;
-}
 
 function userVars(vars: Record<string, string>, sealed: Iterable<string>): Record<string, string | undefined> {
   const hidden = new Set(sealed);
@@ -44,8 +27,8 @@ export function useRefScope(
 ): RefScope {
   return useMemo(() => {
     const scopes: RefScope["scopes"] = { shared: userVars(shared ?? {}, []) };
-    for (const s of services ?? []) if (s.id !== svc.id) scopes[s.name] = { ...injected(s, env), ...userVars(s.instance.variables, s.instance.sealed_variables ?? []) };
-    scopes[svc.name] = { ...injected(svc, env), ...userVars(draft, svc.instance.sealed_variables ?? []) };
+    for (const s of services ?? []) if (s.id !== svc.id) scopes[s.name] = { ...previewInjectedVars(s, env), ...userVars(s.instance.variables, s.instance.sealed_variables ?? []) };
+    scopes[svc.name] = { ...previewInjectedVars(svc, env), ...userVars(draft, svc.instance.sealed_variables ?? []) };
     return { self: svc.name, scopes };
   }, [svc, env, services, shared, draft]);
 }

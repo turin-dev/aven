@@ -7,7 +7,7 @@ import { Hint } from "./primitives";
 
 /**
  * Replica limits, modeled on Railway's dashboard: one bordered card with a CPU and a Memory slider (`border border-gray-200 rounded-md`,
- * rows `p-4 space-y-2`, header `h-5` with value and plan limit). keel's "plan limit" is the node capacity; the slider at
+ * rows `p-4 space-y-2`, header `h-5` with value and plan limit). Aven's "plan limit" is the node capacity; the slider at
  * its maximum means no limit (the container may use the whole node).
  */
 function Slider({

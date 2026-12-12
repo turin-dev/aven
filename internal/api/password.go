@@ -77,7 +77,7 @@ func VerifyPassword(hash, pw string) bool {
 }
 
 // dummyHash는 없는 계정으로 로그인할 때도 같은 시간이 걸리게 검증에 쓰는 해시다.
-var dummyHash, _ = HashPassword("keel-dummy-password-for-timing")
+var dummyHash, _ = HashPassword("aven-dummy-password-for-timing")
 
 // checkPasswordPolicy는 새 비밀번호의 길이를 확인한다.
 func checkPasswordPolicy(pw string) error {

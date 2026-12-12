@@ -223,7 +223,7 @@ func (s *Server) mcpHandler(mux *http.ServeMux) http.Handler {
 			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		// Bearer API tokens (KEEL_API_TOKEN or keel_ tokens) are the normal credential. The `aven mcp` stdio bridge may
+		// Bearer API tokens (AVEN_API_TOKEN or aven_ tokens) are the normal credential. The `aven mcp` stdio bridge may
 		// also forward the CLI's `aven login` session cookie; requireAuth rejects cross-origin cookie POSTs (CSRF).
 		s.requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.serveMCP(w, r, mux)

@@ -95,7 +95,7 @@ export function PrimaryNotice({ children, className }: { children: ReactNode; cl
 }
 
 /**
- * Settings controls are 34px tall so an Input and an inline Button (keel md = Railway sm, 34px) line up.
+ * Settings controls are 34px tall so an Input and an inline Button (Aven md = Railway sm, 34px) line up.
  * `Input size="sm"` + FIELD gives Railway's sm input height with the md horizontal padding.
  */
 export const FIELD = "px-3";

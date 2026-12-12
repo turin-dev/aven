@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"io"
 	"net/http"
 	"net/url"
@@ -63,7 +63,7 @@ func execURL(base string, l *link, replica string, cmd []string, cols, rows int)
 
 func (c *config) authHeader() http.Header {
 	h := http.Header{}
-	if t := compat.Env("TOKEN"); t != "" {
+	if t := platform.Env("TOKEN"); t != "" {
 		h.Set("Authorization", "Bearer "+t)
 	} else if c.Cookie != "" {
 		h.Set("Cookie", (&http.Cookie{Name: "aven_session", Value: c.Cookie}).String())
@@ -124,9 +124,9 @@ func sshPump(ctx context.Context, conn *websocket.Conn, in io.Reader, out, errOu
 				if st := websocket.CloseStatus(err); st != websocket.StatusNormalClosure {
 					var ce websocket.CloseError
 					if errors.As(err, &ce) && ce.Reason != "" {
-						fmt.Fprintf(errOut, "\r\nkeel: connection closed: %s\r\n", ce.Reason)
+						fmt.Fprintf(errOut, "\r\naven: connection closed: %s\r\n", ce.Reason)
 					} else {
-						fmt.Fprintf(errOut, "\r\nkeel: connection closed: %v\r\n", err)
+						fmt.Fprintf(errOut, "\r\naven: connection closed: %v\r\n", err)
 					}
 				}
 			}
@@ -147,7 +147,7 @@ func sshPump(ctx context.Context, conn *websocket.Conn, in io.Reader, out, errOu
 				code = 1
 			}
 		case "error":
-			fmt.Fprintf(errOut, "\r\nkeel: %s\r\n", f.Message)
+			fmt.Fprintf(errOut, "\r\naven: %s\r\n", f.Message)
 		}
 	}
 }

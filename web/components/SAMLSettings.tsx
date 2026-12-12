@@ -280,7 +280,7 @@ export function SAMLSettings() {
                 {item && !item.verified && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Field label={t("TXT 레코드 이름")}>
-                      <CopyField value={`_keel-sso-verification.${domain}`} label={t("DNS 레코드 이름")} />
+                      <CopyField value={`_aven-sso-verification.${domain}`} label={t("DNS 레코드 이름")} />
                     </Field>
                     <Field label={t("TXT 레코드 값")}>
                       <CopyField value={item.token} label={t("DNS 레코드 값")} />

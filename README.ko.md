@@ -32,6 +32,6 @@ Linux 설치에는 systemd와 Docker를 사용할 수 있는 amd64 또는 arm64 
 
 ### 기능 안정성
 
-아직 초기 버전입니다. 운영에 쓰기 전에 [기능별 검증 범위](docs/feature-stability.ko.md)를 확인하고, 업그레이드 전에 [데이터와 암호화 키를 백업](docs/self-hosting.ko.md#8-백업과-업그레이드)하세요.
+아직 초기 버전입니다. 운영에 쓰기 전에 [기능별 검증 범위](docs/feature-stability.ko.md)를 확인하고, 업그레이드 전에 [데이터와 암호화 키를 백업](docs/self-hosting.ko.md#8-백업과-업그레이드)하세요. 0.5.0으로 올리기 전에 메인 서버와 각 리전 노드에서 [Keel 이전 절차](docs/self-hosting.ko.md#upgrading-from-keel)를 확인하세요.
 
 [기여](CONTRIBUTING.md) · [보안 신고](SECURITY.md) · [AGPL-3.0-only](LICENSE)

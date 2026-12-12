@@ -17,7 +17,7 @@ const (
 	RoleViewer = "viewer"
 )
 
-// BuiltinUserID는 KEEL_ADMIN_PASSWORD로 로그인하는 기본 owner 계정이다(비밀번호는 환경변수가 원본이다).
+// BuiltinUserID는 AVEN_ADMIN_PASSWORD로 로그인하는 기본 owner 계정이다(비밀번호는 환경변수가 원본이다).
 const (
 	BuiltinUserID    = "usr_admin"
 	BuiltinUserEmail = "admin@local"
@@ -202,7 +202,7 @@ type Session struct {
 	IP                string    `json:"ip"`
 	UserAgent         string    `json:"user_agent"`
 	SAMLAuthenticated bool      `json:"saml_authenticated"`
-	// AuthTag는 기본 owner 계정 세션이 만들어질 때의 KEEL_ADMIN_PASSWORD 지문이다(바뀌면 세션이 무효가 된다).
+	// AuthTag는 기본 owner 계정 세션이 만들어질 때의 AVEN_ADMIN_PASSWORD 지문이다(바뀌면 세션이 무효가 된다).
 	AuthTag string `json:"-"`
 }
 

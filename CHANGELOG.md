@@ -11,7 +11,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Agents update themselves to the main server's agent binary before they reconnect (under systemd; `AVEN_AGENT_AUTO_UPDATE=off` turns it off). (#55)
 - `install-server.sh` checks ports, memory, disk and the Docker version before it changes anything, explains common failures, and checks DNS and the certificate after a first install with a domain. `--skip-checks` continues past failed checks. (#57)
 - On failure the installer saves a short summary (versions, role, failed step, CPU architecture; no logs or host details) to `/var/log/aven-install-*.log` and asks before sending it to `report.aven.turin.my`, which answers with an ID to quote in an issue. `--report` and `--no-report` skip the question. (#57)
-- `install-server.sh --uninstall` removes aven-server or aven-agent. App containers and volumes are never touched. On a main server, `--purge` also deletes the Aven settings files, the default data directory (`/var/lib/aven` or `/var/lib/keel`, only when it holds an Aven database), the proxy volumes and the `aven` network; a custom data directory is kept. Run on a terminal without `--yes`, it asks for confirmation and for `delete` to be typed. With `--yes` (required without a terminal) it deletes without asking. (#57)
+- `install-server.sh --uninstall` removes aven-server or aven-agent. App containers and volumes are never touched. On a main server, `--purge` also deletes the Aven settings files, the default data directory (`/var/lib/aven`, only when it holds `aven.db`), the proxy volumes and the `aven` network; a custom data directory is kept. Run on a terminal without `--yes`, it asks for confirmation and for `delete` to be typed. With `--yes` (required without a terminal) it deletes without asking. (#57)
 - The installer speaks English or Korean (`--lang`) and shows numbered steps and progress bars. (#57)
 - The website (aven.turin.my) leads with a live demo of the dashboard that runs in the browser. (#51)
 
@@ -38,8 +38,13 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Dashboard canvas: opening a service pans its card into the part of the canvas the service panel leaves visible, instead of leaving it under the panel. Moving from one service to another keeps the panel in place (it no longer fades out and slides in again) and stays on the Variables, Metrics or Settings tab. The staged-changes banner fits the narrow canvas beside the panel and follows window resizes instead of being cut off. (#64)
 - Project cards: the dot grid fades out above the status line at the bottom of a card, so the environment, service count and last deploy time are readable instead of sitting on the dots. (#64)
 
+### Removed
+
+- 0.5.0 removes Keel compatibility across the server, agents, CLI, SDK and dashboard. Platform settings use `AVEN_*`, managed Docker resources use Aven names and labels, and services publish `<service>.<env>.aven.internal`. Use `aven_session`, `aven_` scoped tokens and `X-Aven-*` headers in integrations.
+
 ### Upgrade notes
 
+- Before installing 0.5.0, back up the control plane and application volumes, move legacy state and credentials to the Aven paths, and update repo config, private DNS references and integrations. Earlier Aven installers also used `keel-agent.service` on region nodes. Follow the [migration steps](docs/self-hosting.md#upgrading-from-keel) for the server and every node.
 - Open pre-upgrade AI conversations and pending approvals from the signed-in account. Each scoped API token gets its own agent thread history on upgrade.
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
 

@@ -2,6 +2,7 @@ package agentpki
 
 import (
 	"crypto/ed25519"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"sync"
@@ -47,6 +48,10 @@ func TestSignatureBinding(t *testing.T) {
 	pub := priv.Public().(ed25519.PublicKey)
 	n, _ := NewNonce()
 	sig := Sign(priv, "nod_1", "aven.example.com", n)
+	want := ed25519.Sign(priv, []byte("keel-agent-auth-v1\nnod_1\naven.example.com\n"+n))
+	if sig != hex.EncodeToString(want) {
+		t.Fatal("signature differs from the enrolled agents' v1 proof")
+	}
 	if !VerifySignature(pub, "nod_1", "AVEN.example.com:443", n, sig) {
 		t.Error("valid signature (host normalised) rejected")
 	}

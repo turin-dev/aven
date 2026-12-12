@@ -53,13 +53,18 @@ func (f *extraDocker) Events(ctx context.Context, out func(node.ContainerEvent))
 }
 
 func validTCP() agentprotocol.TCPProxyRequest {
-	return agentprotocol.TCPProxyRequest{InstanceID: "ins_abcdefghijklm", ProjectID: "prj_abc", EnvID: "env_abc", Network: "keel-env_abcdefghijklm",
-		Target: "web.production.keel.internal", PublicPort: 25000, ContainerPort: 5432}
+	return agentprotocol.TCPProxyRequest{InstanceID: "ins_abcdefghijklm", ProjectID: "prj_abc", EnvID: "env_abc", Network: "aven-env_abcdefghijklm",
+		Target: "web.production.aven.internal", PublicPort: 25000, ContainerPort: 5432}
 }
 
 func TestTCPProxyEnsureBuildsOwnSpec(t *testing.T) {
-	f := &extraDocker{}
+	f := &extraDocker{fakeDocker: fakeDocker{states: map[string]*node.ContainerState{
+		"keel-tcp-abcdefghijklm": {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy}},
+	}}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}, TCPBind: "::"}
+	if _, err := handle(t, h, agentprotocol.OpTCPRemove, agentprotocol.TCPRemoveRequest{InstanceID: validTCP().InstanceID}); err != nil || len(f.removed) != 0 {
+		t.Fatalf("remove touched old forwarder: %v %v", err, f.removed)
+	}
 	if _, err := handle(t, h, agentprotocol.OpTCPEnsure, validTCP()); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +73,7 @@ func TestTCPProxyEnsureBuildsOwnSpec(t *testing.T) {
 	}
 	s := f.ran[0]
 	if s.Name != "aven-tcp-abcdefghijklm" || s.Image != node.TCPForwardImage || s.Labels[node.LabelRole] != node.RoleTCPProxy ||
+		s.Labels["aven.tcp"] != "25000:5432:web.production.aven.internal" || s.Labels["keel.tcp"] != "" || len(f.removed) != 0 ||
 		len(s.Publish) != 1 || s.Publish[0] != "[::]:25000:5432" {
 		t.Fatalf("spec: %+v", s)
 	}
@@ -86,8 +92,9 @@ func TestTCPProxyRejectedInputs(t *testing.T) {
 		"bad instance":     func(r *agentprotocol.TCPProxyRequest) { r.InstanceID = "ins_../x" },
 		"foreign network":  func(r *agentprotocol.TCPProxyRequest) { r.Network = "dokploy-network" },
 		"external target":  func(r *agentprotocol.TCPProxyRequest) { r.Target = "evil.example.com" },
+		"old DNS suffix":   func(r *agentprotocol.TCPProxyRequest) { r.Target = "web.production.keel.internal" },
 		"ip target":        func(r *agentprotocol.TCPProxyRequest) { r.Target = "169.254.169.254" },
-		"suffix trick":     func(r *agentprotocol.TCPProxyRequest) { r.Target = "a.b.keel.internal.evil.com" },
+		"suffix trick":     func(r *agentprotocol.TCPProxyRequest) { r.Target = "a.b.aven.internal.evil.com" },
 		"bad project":      func(r *agentprotocol.TCPProxyRequest) { r.ProjectID = "p r" },
 	}
 	for name, m := range mut {
@@ -108,7 +115,7 @@ func TestTCPProxyRejectedInputs(t *testing.T) {
 
 func TestTCPProxyNeverTouchesForeignContainers(t *testing.T) {
 	f := &extraDocker{fakeDocker: fakeDocker{states: map[string]*node.ContainerState{
-		"keel-tcp-abcdefghijklm": {Name: "keel-tcp-abcdefghijklm", Labels: map[string]string{}},
+		"aven-tcp-abcdefghijklm": {Name: "aven-tcp-abcdefghijklm", Labels: map[string]string{}},
 	}}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
 	if _, err := handle(t, h, agentprotocol.OpTCPEnsure, validTCP()); err == nil {
@@ -124,8 +131,8 @@ func TestTCPProxyNeverTouchesForeignContainers(t *testing.T) {
 		t.Fatalf("docker touched: %v %v", f.removed, f.ran)
 	}
 	// 같은 설정의 실행 중 포워더는 그대로 둔다.
-	sig := "25000:5432:web.production.keel.internal"
-	f.states["keel-tcp-abcdefghijklm"] = &node.ContainerState{Running: true, Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy, "keel.tcp": sig}}
+	sig := "25000:5432:web.production.aven.internal"
+	f.states["aven-tcp-abcdefghijklm"] = &node.ContainerState{Running: true, Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy, "aven.tcp": sig}}
 	if _, err := handle(t, h, agentprotocol.OpTCPEnsure, validTCP()); err != nil || len(f.ran) != 0 || len(f.removed) != 0 {
 		t.Fatalf("idempotent ensure: %v ran=%v", err, f.ran)
 	}
@@ -133,10 +140,10 @@ func TestTCPProxyNeverTouchesForeignContainers(t *testing.T) {
 
 func TestTCPContainersCanBeRemovedByServerAction(t *testing.T) {
 	f := &extraDocker{fakeDocker: fakeDocker{states: map[string]*node.ContainerState{
-		"keel-tcp-abcdefghijklm": {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy}},
+		"aven-tcp-abcdefghijklm": {Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy}},
 	}}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
-	if _, err := handle(t, h, agentprotocol.OpContainerRemove, agentprotocol.ContainerRequest{Name: "keel-tcp-abcdefghijklm"}); err != nil || len(f.removed) != 1 {
+	if _, err := handle(t, h, agentprotocol.OpContainerRemove, agentprotocol.ContainerRequest{Name: "aven-tcp-abcdefghijklm"}); err != nil || len(f.removed) != 1 {
 		t.Fatalf("remove tcp proxy: %v", err)
 	}
 	// container.run은 여전히 tcpproxy 역할을 받지 않는다(포트 publish 경로는 tcpproxy.ensure뿐).
@@ -154,7 +161,7 @@ func TestWakeUpstreamAllowedOnlyExactSocket(t *testing.T) {
 	if _, err := handle(t, h, agentprotocol.OpProxyApply, agentprotocol.ProxyRequest{Routes: good}); err != nil {
 		t.Fatal(err)
 	}
-	for _, up := range []string{"unix//run/keel/other.sock", "unix//run/keel/wake.sock/../x", "unix//var/run/docker.sock", "unix//run/keel/wake.sock "} {
+	for _, up := range []string{"unix//run/aven/other.sock", "unix//run/aven/wake.sock/../x", "unix//var/run/docker.sock", "unix//run/aven/wake.sock "} {
 		bad := []proxy.Route{{Hosts: []string{"app.example.com"}, Upstreams: []string{up}}}
 		if _, err := handle(t, h, agentprotocol.OpProxyApply, agentprotocol.ProxyRequest{Routes: bad}); err == nil {
 			t.Fatalf("upstream %q accepted", up)
@@ -163,7 +170,7 @@ func TestWakeUpstreamAllowedOnlyExactSocket(t *testing.T) {
 }
 
 func TestValidateWakeResult(t *testing.T) {
-	ok := agentprotocol.WakeResult{Network: "keel-env_abcdefghijklm", Container: "keel-web-abcdefgh-1", Port: 80}
+	ok := agentprotocol.WakeResult{Network: "aven-env_abcdefghijklm", Container: "aven-web-abcdefgh-1", Port: 80}
 	if err := ValidateWakeResult(ok); err != nil {
 		t.Fatal(err)
 	}
@@ -228,9 +235,9 @@ func TestAskServerRoundTripThroughServe(t *testing.T) {
 		t.Fatalf("request: %+v", req)
 	}
 	// 서버의 답(Reply)은 요청으로 처리되지 않고 AskServer로 간다. 답 id가 틀리면 무시된다.
-	in <- []byte(`{"id":"zzz","reply":true,"payload":{"container":"keel-x-abcdefgh-1"}}`)
-	in <- []byte(`{"id":"` + req.ID + `","operation":"wake","reply":true,"payload":{"network":"keel-env_abcdefghijklm","container":"keel-web-abcdefgh-1","port":80}}`)
-	if err := <-errc; err != nil || res.Container != "keel-web-abcdefgh-1" || res.Port != 80 {
+	in <- []byte(`{"id":"zzz","reply":true,"payload":{"container":"aven-x-abcdefgh-1"}}`)
+	in <- []byte(`{"id":"` + req.ID + `","operation":"wake","reply":true,"payload":{"network":"aven-env_abcdefghijklm","container":"aven-web-abcdefgh-1","port":80}}`)
+	if err := <-errc; err != nil || res.Container != "aven-web-abcdefgh-1" || res.Port != 80 {
 		t.Fatalf("ask: %v %+v", err, res)
 	}
 	cancel()
@@ -245,7 +252,7 @@ func TestVolumeExportChunksAndValidation(t *testing.T) {
 	f := &extraDocker{exportData: data}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
 	var chunks []agentprotocol.DataChunk
-	res, err := h.Handle(context.Background(), agentprotocol.OpVolumeExport, []byte(`{"name":"keel-vol-abcdefgh"}`), func(v any) { chunks = append(chunks, v.(agentprotocol.DataChunk)) })
+	res, err := h.Handle(context.Background(), agentprotocol.OpVolumeExport, []byte(`{"name":"aven-vol-abcdefgh"}`), func(v any) { chunks = append(chunks, v.(agentprotocol.DataChunk)) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +266,7 @@ func TestVolumeExportChunksAndValidation(t *testing.T) {
 	if !bytes.Equal(got, data) || res.(agentprotocol.VolumeExportResult).Bytes != int64(len(data)) || len(chunks) != 3 {
 		t.Fatalf("export: %d chunks, %d bytes", len(chunks), len(got))
 	}
-	for _, name := range []string{"dokploy-postgres-data", "keel-vol-", "../keel-vol-abcdefgh", "keel-proxy-wake", ""} {
+	for _, name := range []string{"dokploy-postgres-data", "aven-vol-", "../aven-vol-abcdefgh", "aven-proxy-wake", ""} {
 		if _, err := handle(t, h, agentprotocol.OpVolumeExport, agentprotocol.VolumeExportRequest{Name: name}); err == nil {
 			t.Fatalf("export of %q accepted", name)
 		}
@@ -290,10 +297,10 @@ func TestVolumeUploadImportsAfterFullReceipt(t *testing.T) {
 	f := &extraDocker{}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}, WorkDir: t.TempDir()}
 	data := bytes.Repeat([]byte("v"), agentprotocol.MaxChunkBytes+5)
-	if _, err := doUpload(t, h, agentprotocol.UploadVolume, "keel-vol-abcdefgh", data); err != nil {
+	if _, err := doUpload(t, h, agentprotocol.UploadVolume, "aven-vol-abcdefgh", data); err != nil {
 		t.Fatal(err)
 	}
-	if f.importedTo != "keel-vol-abcdefgh" || !bytes.Equal(f.imported, data) {
+	if f.importedTo != "aven-vol-abcdefgh" || !bytes.Equal(f.imported, data) {
 		t.Fatalf("imported %q %d bytes", f.importedTo, len(f.imported))
 	}
 	if entries, _ := os.ReadDir(h.uploadDir()); len(entries) != 0 {
@@ -305,13 +312,13 @@ func TestUploadRejections(t *testing.T) {
 	f := &extraDocker{}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}, WorkDir: t.TempDir()}
 	for _, r := range []agentprotocol.UploadBeginRequest{
-		{Kind: "volume", Volume: "dokploy-pg"}, {Kind: "volume"}, {Kind: "shell"}, {Kind: "source", Volume: "keel-vol-abcdefgh"}, {Kind: ""},
+		{Kind: "volume", Volume: "dokploy-pg"}, {Kind: "volume"}, {Kind: "shell"}, {Kind: "source", Volume: "aven-vol-abcdefgh"}, {Kind: ""},
 	} {
 		if _, err := handle(t, h, agentprotocol.OpUploadBegin, r); err == nil {
 			t.Fatalf("begin %+v accepted", r)
 		}
 	}
-	r, err := handle(t, h, agentprotocol.OpUploadBegin, agentprotocol.UploadBeginRequest{Kind: "volume", Volume: "keel-vol-abcdefgh"})
+	r, err := handle(t, h, agentprotocol.OpUploadBegin, agentprotocol.UploadBeginRequest{Kind: "volume", Volume: "aven-vol-abcdefgh"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,19 +370,19 @@ func TestUploadRejections(t *testing.T) {
 func TestVolumeImportRefusedWhileInUse(t *testing.T) {
 	f := &extraDocker{
 		fakeDocker: fakeDocker{states: map[string]*node.ContainerState{
-			"keel-db-abcdefgh-1": {Name: "keel-db-abcdefgh-1", Running: true, Volumes: []string{"keel-vol-abcdefgh"}, Labels: map[string]string{node.LabelManaged: "true"}},
+			"aven-db-abcdefgh-1": {Name: "aven-db-abcdefgh-1", Running: true, Volumes: []string{"aven-vol-abcdefgh"}, Labels: map[string]string{node.LabelManaged: "true"}},
 		}},
-		managed: map[string]map[string]string{"keel-db-abcdefgh-1": {node.LabelManaged: "true"}},
+		managed: map[string]map[string]string{"aven-db-abcdefgh-1": {node.LabelManaged: "true"}},
 	}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}, WorkDir: t.TempDir()}
-	if _, err := doUpload(t, h, agentprotocol.UploadVolume, "keel-vol-abcdefgh", []byte("data")); err == nil || !strings.Contains(err.Error(), "in use") {
+	if _, err := doUpload(t, h, agentprotocol.UploadVolume, "aven-vol-abcdefgh", []byte("data")); err == nil || !strings.Contains(err.Error(), "in use") {
 		t.Fatalf("import into volume in use: %v", err)
 	}
 	if f.importedTo != "" {
 		t.Fatal("volume was wiped while in use")
 	}
-	f.states["keel-db-abcdefgh-1"].Running = false
-	if _, err := doUpload(t, h, agentprotocol.UploadVolume, "keel-vol-abcdefgh", []byte("data")); err != nil {
+	f.states["aven-db-abcdefgh-1"].Running = false
+	if _, err := doUpload(t, h, agentprotocol.UploadVolume, "aven-vol-abcdefgh", []byte("data")); err != nil {
 		t.Fatalf("import into idle volume: %v", err)
 	}
 }
@@ -426,11 +433,11 @@ func TestSourceUploadExtractsSafely(t *testing.T) {
 	}
 }
 
-func TestEventsOnlyManagedAndKeelLabels(t *testing.T) {
+func TestEventsOnlyManagedAndAvenLabels(t *testing.T) {
 	f := &extraDocker{events: []node.ContainerEvent{
-		{Action: "die", Name: "keel-web-abcdefgh-1", Exit: "1", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp, "com.docker.compose.project": "secret", "image": "x"}},
+		{Action: "die", Name: "aven-web-abcdefgh-1", Exit: "1", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp, "com.docker.compose.project": "secret", "image": "x", "keel.project": "old"}},
 		{Action: "die", Name: "dokploy-postgres", Labels: map[string]string{node.LabelManaged: "true"}},
-		{Action: "die", Name: "keel-other", Labels: map[string]string{}},
+		{Action: "die", Name: "aven-other", Labels: map[string]string{}},
 	}}
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
 	var got []agentprotocol.EventChunk
@@ -438,12 +445,12 @@ func TestEventsOnlyManagedAndKeelLabels(t *testing.T) {
 	if err == nil {
 		t.Fatal("events should end with an error so the server resubscribes")
 	}
-	if len(got) != 1 || got[0].Name != "keel-web-abcdefgh-1" || got[0].Exit != "1" {
+	if len(got) != 1 || got[0].Name != "aven-web-abcdefgh-1" || got[0].Exit != "1" {
 		t.Fatalf("events: %+v", got)
 	}
 	for k := range got[0].Labels {
-		if !strings.HasPrefix(k, "aven.") && !strings.HasPrefix(k, "keel.") {
-			t.Fatalf("non-keel label leaked: %q", k)
+		if !strings.HasPrefix(k, "aven.") {
+			t.Fatalf("non-aven label leaked: %q", k)
 		}
 	}
 	if _, err := h.Handle(context.Background(), agentprotocol.OpEvents, []byte(`{"filter":"x"}`), func(any) {}); err == nil {
@@ -549,30 +556,30 @@ func TestRailpackAutoDownloadVerifiesChecksum(t *testing.T) {
 }
 
 func TestValidateRoutesNewFields(t *testing.T) {
-	ok := proxy.Route{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-x-1:80"}, Path: "/api/*", TLS: proxy.TLSOff,
+	ok := proxy.Route{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-x-1:80"}, Path: "/api/*", TLS: proxy.TLSOff,
 		Redirect: nil, Auth: &proxy.BasicAuth{User: "bob", Hash: "$2a$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234"}}
 	if err := ValidateRoutes([]proxy.Route{ok}); err != nil {
 		t.Fatalf("valid route rejected: %v", err)
 	}
 	bad := []proxy.Route{
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-x-1:80"}, Path: "/a{http.request.uri}"},
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-x-1:80"}, Path: "nolead"},
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-x-1:80"}, TLS: "weird"},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-x-1:80"}, Path: "/a{http.request.uri}"},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-x-1:80"}, Path: "nolead"},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-x-1:80"}, TLS: "weird"},
 		{Hosts: []string{"a.example.com"}, Redirect: &proxy.Redirect{To: "x.com{http.request.host}"}},
 		{Hosts: []string{"a.example.com"}, Redirect: &proxy.Redirect{To: "javascript:alert(1)"}},
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-x-1:80"}, Auth: &proxy.BasicAuth{User: "bob", Hash: "plaintext"}},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-x-1:80"}, Auth: &proxy.BasicAuth{User: "bob", Hash: "plaintext"}},
 	}
 	for i, r := range bad {
 		if err := ValidateRoutes([]proxy.Route{r}); err == nil {
 			t.Errorf("bad route %d accepted: %+v", i, r)
 		}
 	}
-	if err := ValidateRunSpec(node.RunSpec{Name: "keel-x-1", Image: "nginx", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp},
-		Network: "keel-env_abcd1234", MemoryMB: 256, CPUs: "0.5"}, map[string]bool{node.RoleApp: true}); err != nil {
+	if err := ValidateRunSpec(node.RunSpec{Name: "aven-x-1", Image: "nginx", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp},
+		Network: "aven-env_abcd1234", MemoryMB: 256, CPUs: "0.5"}, map[string]bool{node.RoleApp: true}); err != nil {
 		t.Errorf("limits rejected: %v", err)
 	}
-	if err := ValidateRunSpec(node.RunSpec{Name: "keel-x-1", Image: "nginx", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp},
-		Network: "keel-env_abcd1234", CPUs: "1;rm"}, map[string]bool{node.RoleApp: true}); err == nil {
+	if err := ValidateRunSpec(node.RunSpec{Name: "aven-x-1", Image: "nginx", Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleApp},
+		Network: "aven-env_abcd1234", CPUs: "1;rm"}, map[string]bool{node.RoleApp: true}); err == nil {
 		t.Error("bad cpus accepted")
 	}
 }
@@ -591,7 +598,7 @@ func TestValidateRoutesExternalAllowlist(t *testing.T) {
 }
 
 func TestValidateRoutesRejectsHeaderInjection(t *testing.T) {
-	r := proxy.Route{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}, SetHeaders: map[string]string{"X-Keel-Gateway": "x"}}
+	r := proxy.Route{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}, SetHeaders: map[string]string{"X-Aven-Gateway": "x"}}
 	if ValidateRoutesWith([]proxy.Route{r}, nil) == nil {
 		t.Fatal("remote nodes must not accept header injection")
 	}
@@ -650,11 +657,11 @@ func TestWakeCoalescesConcurrentRequestsPerHost(t *testing.T) {
 	// 첫 요청이 나간 뒤 같은 host로 온 요청도 진행 중인 요청에 붙는다.
 	time.Sleep(50 * time.Millisecond)
 	for _, id := range reqs {
-		in <- []byte(`{"id":"` + id + `","operation":"wake","reply":true,"payload":{"network":"keel-env_abcdefghijklm","container":"keel-web-abcdefgh-1","port":80}}`)
+		in <- []byte(`{"id":"` + id + `","operation":"wake","reply":true,"payload":{"network":"aven-env_abcdefghijklm","container":"aven-web-abcdefgh-1","port":80}}`)
 	}
 	for i := 0; i < n+1; i++ {
 		r := <-results
-		if r.err != nil || r.res.Container != "keel-web-abcdefgh-1" {
+		if r.err != nil || r.res.Container != "aven-web-abcdefgh-1" {
 			t.Fatalf("wake: %v %+v", r.err, r.res)
 		}
 	}
@@ -681,7 +688,7 @@ func TestTCPProxyEnsureWithAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := f.ran[0]
-	if s.Env["AVEN_TCP_ALLOW"] != "10.0.0.0/8 203.0.113.7/32" || s.Env["AVEN_TCP_TARGET"] != "web.production.keel.internal:5432" ||
+	if s.Env["AVEN_TCP_ALLOW"] != "10.0.0.0/8 203.0.113.7/32" || s.Env["AVEN_TCP_TARGET"] != "web.production.aven.internal:5432" ||
 		len(s.Cmd) != 2 || !strings.HasPrefix(s.Cmd[1], "SYSTEM:") {
 		t.Fatalf("spec: env %v cmd %v", s.Env, s.Cmd)
 	}

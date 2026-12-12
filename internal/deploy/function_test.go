@@ -135,7 +135,7 @@ func TestFunctionDeployBuildsSnapshotOnRemoteNode(t *testing.T) {
 	if len(hub.builds) != 1 || hub.builds[0].Builder != "dockerfile" || hub.builds[0].RootDir != "/" || hub.builds[0].DockerfilePath != "Dockerfile" {
 		t.Fatalf("build request: %+v", hub.builds)
 	}
-	if d.Image == nil || !strings.HasPrefix(*d.Image, "keel/") || d.Source != "" {
+	if d.Image == nil || !strings.HasPrefix(*d.Image, "aven/") || d.Source != "" {
 		t.Fatalf("image %v source %q", d.Image, d.Source)
 	}
 	if len(f.remote.names()) != 1 {

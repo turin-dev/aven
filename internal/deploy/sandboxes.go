@@ -49,7 +49,7 @@ func (m *Manager) RemoveSandbox(ctx context.Context, b *store.Sandbox) error {
 	return drv.RemoveNetwork(ctx, b.NetworkName)
 }
 
-// CommitSandbox는 실행 중인 샌드박스의 파일시스템을 노드 로컬 이미지(keel/sandbox:*)로 남긴다.
+// CommitSandbox는 실행 중인 샌드박스의 파일시스템을 노드 로컬 이미지(aven/sandbox:*)로 남긴다.
 func (m *Manager) CommitSandbox(ctx context.Context, nodeID, container, image string) error {
 	if isLocal(nodeID) {
 		if m.Docker == nil {

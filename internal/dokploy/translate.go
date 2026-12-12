@@ -776,8 +776,8 @@ func (t *translator) application(pp *ProjectPlan, sp *ServicePlan, a *Applicatio
 		}
 	}
 	if len(sp.Volumes) > 1 {
-		// aven 인스턴스는 볼륨을 여러 개 가질 수 있지만 KEEL_VOLUME_MOUNT_PATH는 첫 번째만 가리킨다.
-		warn("%d volumes: KEEL_VOLUME_MOUNT_PATH points at the first one only", len(sp.Volumes))
+		// aven 인스턴스는 볼륨을 여러 개 가질 수 있지만 AVEN_VOLUME_MOUNT_PATH는 첫 번째만 가리킨다.
+		warn("%d volumes: AVEN_VOLUME_MOUNT_PATH points at the first one only", len(sp.Volumes))
 	}
 	if len(sp.Volumes) > 0 {
 		var src []string

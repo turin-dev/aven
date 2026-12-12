@@ -25,8 +25,8 @@ func Supported(kind string) bool { return kind == "postgres" || kind == "redis" 
 // HasEdge는 엔진이 edge(프록시)를 안정된 접속 지점으로 쓰는지 알려준다(mongo는 드라이버가 주 노드를 찾는다).
 func HasEdge(kind string) bool { return kind == "postgres" || kind == "redis" }
 
-// AutoFailoverByKeel은 Aven 제어부가 직접 주 노드를 승격하는 엔진인지 알려준다(나머지는 엔진이 스스로 뽑는다).
-func AutoFailoverByKeel(kind string) bool { return kind == "postgres" }
+// AutoFailoverByAven은 Aven 제어부가 직접 주 노드를 승격하는 엔진인지 알려준다(나머지는 엔진이 스스로 뽑는다).
+func AutoFailoverByAven(kind string) bool { return kind == "postgres" }
 
 const prelude = `T=""
 if timeout -s KILL 5 true >/dev/null 2>&1; then T="timeout -s KILL 20"; fi
@@ -53,7 +53,7 @@ func pgEnv(vs map[string]string) []string {
 		db = user
 	}
 	env := []string{"PGHOST=127.0.0.1", "PGPORT=5432", "PGUSER=" + user, "PGDATABASE=" + db, "PGCONNECT_TIMEOUT=5",
-		"PGAPPNAME=keel-ha", "PSQLRC=/dev/null"}
+		"PGAPPNAME=aven-ha", "PSQLRC=/dev/null"}
 	if pw := first(vs, "PGPASSWORD", "POSTGRES_PASSWORD"); pw != "" {
 		env = append(env, "PGPASSWORD="+pw)
 	}
@@ -234,7 +234,7 @@ func RedisPriorityCommand(vs map[string]string, priority int) Command {
 
 // SentinelFailoverCommand는 그 노드의 Sentinel에 failover를 요청한다.
 func SentinelFailoverCommand(vs map[string]string) Command {
-	return redisCmd(vs, 26379, "SENTINEL FAILOVER keel")
+	return redisCmd(vs, 26379, "SENTINEL FAILOVER aven")
 }
 
 // RedisOK는 redis-cli --raw 출력이 OK인지 알려준다.

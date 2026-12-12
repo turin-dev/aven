@@ -10,13 +10,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/selfhost"
 	"golang.org/x/sys/windows/svc"
 )
 
 func loadServerEnv() error {
-	path := compat.DefaultEnvFile()
+	path := platform.DefaultEnvFile()
 	f, err := selfhost.ReadEnvFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

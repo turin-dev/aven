@@ -113,8 +113,8 @@ function DeployProgress({ status, label }: { status: DeploymentStatus; label: st
       className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-b-xl bg-blue-500/10"
     >
       <div className="h-full rounded-r-full bg-blue-500 transition-[width] duration-700 ease-out" style={{ width: `${at * 100}%` }} />
-      <div className="absolute inset-y-0 left-0 w-1/3 animate-[keel-card-shimmer_1.6s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden" />
-      <style>{`@keyframes keel-card-shimmer{from{transform:translateX(-100%)}to{transform:translateX(300%)}}`}</style>
+      <div className="absolute inset-y-0 left-0 w-1/3 animate-[aven-card-shimmer_1.6s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden" />
+      <style>{`@keyframes aven-card-shimmer{from{transform:translateX(-100%)}to{transform:translateX(300%)}}`}</style>
     </div>
   );
 }
@@ -172,7 +172,7 @@ export const ServiceCard = memo(function ServiceCard({ svc, envId, selected, flu
   const nextRun = cron ? nextRuns(cron)[0] : null;
   const d = svc.latest_deployment;
   const inProgress = !!d && !isTerminal(d.status);
-  // keel deletes services immediately, so "removed" has no source yet; "new" = never deployed.
+  // Aven deletes services immediately, so "removed" has no source yet; "new" = never deployed.
   const state: NodeState | null = staged > 0 ? "edited" : !inst.current_deployment_id && !d ? "new" : null;
   const failed = !inProgress && (inst.status === "failed" || inst.status === "crashed");
 

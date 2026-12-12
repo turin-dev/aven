@@ -291,7 +291,7 @@ func (m *Manager) wake(ctx context.Context, instanceID string) error {
 	return nil
 }
 
-// WakeHandler는 keel-proxy가 잠든 서비스로 보낸 요청을 받는다.
+// WakeHandler는 aven-proxy가 잠든 서비스로 보낸 요청을 받는다.
 // 같은 socket에서 와일드카드 도메인의 on-demand TLS 허가 확인(proxy.TLSAskHost)도 받는다.
 func (m *Manager) WakeHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -323,7 +323,7 @@ func (m *Manager) WakeHandler() http.Handler {
 	})
 }
 
-// TLSAllowed는 keel-proxy가 host의 인증서를 on-demand로 받아도 되는지다: 설정된 도메인(정확히 같거나 와일드카드에 맞는)이고,
+// TLSAllowed는 aven-proxy가 host의 인증서를 on-demand로 받아도 되는지다: 설정된 도메인(정확히 같거나 와일드카드에 맞는)이고,
 // 그 도메인(정확히 같은 claim이 먼저, 없으면 와일드카드 claim)이 legacy·확인됐거나 DNS가 이 노드를 가리킬 때만(domain_states).
 // claim 행이 없으면(마이그레이션 이전 경합 등) 예전처럼 허가한다. 소유 확인 전 신규 도메인은 Caddy가 on-demand 정책에 두므로
 // 확인되기 전에는 ACME 발급을 시도하지 않는다.

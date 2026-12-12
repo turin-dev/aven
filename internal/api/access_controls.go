@@ -50,7 +50,7 @@ func (s *Server) accessPolicies(ctx context.Context) (*store.AccessControlSettin
 	return s.Store.AccessControlSettings(ctx)
 }
 
-// isGeneratedHost는 host가 KEEL_BASE_DOMAIN 아래(생성 도메인 영역)인지다.
+// isGeneratedHost는 host가 AVEN_BASE_DOMAIN 아래(생성 도메인 영역)인지다.
 func (s *Server) isGeneratedHost(host string) bool {
 	if s.Deploy == nil || s.Deploy.Cfg.BaseDomain == "" {
 		return false

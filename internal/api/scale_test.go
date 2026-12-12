@@ -208,7 +208,7 @@ func TestDomainDNSForMultiNodePlacement(t *testing.T) {
 	f := newScaleAPIFixture(t)
 	ctx := context.Background()
 	in, _ := f.st.GetInstance(ctx, f.in.ID)
-	single := f.srv.domainView(ctx, in, store.Domain{Host: "web.keel.example.com", Kind: "generated"})
+	single := f.srv.domainView(ctx, in, store.Domain{Host: "web.aven.example.com", Kind: "generated"})
 	if len(single.DNS) != 0 {
 		t.Fatalf("generated single-node domain has records: %+v", single.DNS)
 	}
@@ -218,8 +218,8 @@ func TestDomainDNSForMultiNodePlacement(t *testing.T) {
 	}
 	// live 배포가 로컬 + 원격 노드에 replica를 갖는다 → 두 노드의 A 레코드(round-robin).
 	d := &store.Deployment{ServiceID: f.svc.ID, EnvironmentID: f.env.ID, InstanceID: in.ID, Trigger: "manual", Spec: in.Spec, ReqSpec: in.Spec,
-		Status: store.DepLive, NodeID: store.LocalNodeID, Containers: []string{"keel-web-abcdefgh-1"},
-		Extra: []store.NodeContainers{{NodeID: f.rid, Containers: []string{"keel-web-abcdefgh-2"}}}}
+		Status: store.DepLive, NodeID: store.LocalNodeID, Containers: []string{"aven-web-abcdefgh-1"},
+		Extra: []store.NodeContainers{{NodeID: f.rid, Containers: []string{"aven-web-abcdefgh-2"}}}}
 	if err := f.st.CreateDeployment(ctx, d); err != nil {
 		t.Fatal(err)
 	}

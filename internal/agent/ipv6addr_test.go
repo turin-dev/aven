@@ -51,7 +51,7 @@ func TestIPv6EnsureOp(t *testing.T) {
 		t.Fatalf("writes: %v", ip.writes)
 	}
 
-	// agent 설정(KEEL_IPV6_IFACE)이 서버가 보낸 인터페이스보다 우선한다.
+	// agent 설정(AVEN_IPV6_IFACE)이 서버가 보낸 인터페이스보다 우선한다.
 	ip.writes = nil
 	h.IPv6Iface = "ens5"
 	out, err = h.Handle(ctx, agentprotocol.OpIPv6Ensure, []byte(`{"iface":"eth0","pool":"2001:db8:2:1::/112","addresses":["2001:db8:2:1::3"]}`), nil)

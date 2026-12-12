@@ -2,7 +2,7 @@
 
 /* DNS records for a custom domain (table modeled on Railway's dashboard): type, name, value, what resolves now,
    per-record status and copy. CNAME to the node's ingress hostname is the recommended record; A/AAAA are the
-   alternative for apex domains; the `_keel-verify` TXT record optionally proves ownership. Below the table: the
+   alternative for apex domains; the `_aven-verify` TXT record optionally proves ownership. Below the table: the
    overall state (waiting / verified / certificate), the reason of the last failure and when DNS was last checked. */
 
 import { useState } from "react";

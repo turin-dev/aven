@@ -157,7 +157,7 @@ func TestServerConfig(t *testing.T) {
 	_, ownerC := freshAccount(t, f, "boss@example.com", store.RoleOwner)
 	_, adminC := freshAccount(t, f, "operator@example.com", store.RoleAdmin)
 	envFile := filepath.Join(t.TempDir(), "aven.env")
-	os.WriteFile(envFile, []byte("# aven\nKEEL_PUBLIC_URL=https://a.example\nKEEL_SMTP_PASSWORD=hunter22\n"), 0o600)
+	os.WriteFile(envFile, []byte("# aven\nAVEN_PUBLIC_URL=https://a.example\nAVEN_SMTP_PASSWORD=hunter22\n"), 0o600)
 	f.mgr.Cfg.SelfEnvFile = envFile
 
 	if w := req(h, "GET", "/api/owner/server-config", "", adminC); w.Code != 403 {
@@ -168,19 +168,19 @@ func TestServerConfig(t *testing.T) {
 		t.Fatalf("view: %+v", v)
 	}
 	for _, e := range v.Entries {
-		if e.Name == "KEEL_SMTP_PASSWORD" && (e.Value != "" || !e.Set) {
+		if e.Name == "AVEN_SMTP_PASSWORD" && (e.Value != "" || !e.Set) {
 			t.Fatalf("secret leaked: %+v", e)
 		}
 	}
-	if w := req(h, "PUT", "/api/owner/server-config", `{"set":{"KEEL_DATA":"/tmp"}}`, ownerC); w.Code != 400 {
+	if w := req(h, "PUT", "/api/owner/server-config", `{"set":{"AVEN_DATA":"/tmp"}}`, ownerC); w.Code != 400 {
 		t.Fatalf("fixed key: %d", w.Code)
 	}
-	w := req(h, "PUT", "/api/owner/server-config", `{"set":{"KEEL_BASE_DOMAIN":"apps.example"},"unset":["KEEL_PUBLIC_URL"]}`, ownerC)
+	w := req(h, "PUT", "/api/owner/server-config", `{"set":{"AVEN_BASE_DOMAIN":"apps.example"},"unset":["AVEN_PUBLIC_URL"]}`, ownerC)
 	if w.Code != 200 {
 		t.Fatalf("put: %d %s", w.Code, w.Body)
 	}
 	b, _ := os.ReadFile(envFile)
-	if string(b) != "# aven\nKEEL_SMTP_PASSWORD=hunter22\nAVEN_BASE_DOMAIN=apps.example\n" {
+	if string(b) != "# aven\nAVEN_SMTP_PASSWORD=hunter22\nAVEN_BASE_DOMAIN=apps.example\n" {
 		t.Fatalf("file: %q", b)
 	}
 	v = decodeBody[serverConfigView](t, w)

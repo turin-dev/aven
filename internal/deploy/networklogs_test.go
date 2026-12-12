@@ -48,7 +48,7 @@ func TestNetworkLogHubStoresAndStreams(t *testing.T) {
 	t0 := time.Now().UTC()
 	// mesh forwarder처럼 상대 이름만 아는 flow: 서버가 ID를 채운다.
 	flow := netlog.Event{ID: "n-1", Kind: "network", Flow: &netlog.Flow{T: t0, Environment: env.ID, ServiceID: api.ID, Direction: "egress",
-		Protocol: "tcp", PeerKind: "service", Peer: "postgres", DstPort: 5432, BytesSent: 10, BytesReceived: 99, Status: "ok", Replica: "keel-api-1"}}
+		Protocol: "tcp", PeerKind: "service", Peer: "postgres", DstPort: 5432, BytesSent: 10, BytesReceived: 99, Status: "ok", Replica: "aven-api-1"}}
 	h.Add("node_local", flow)
 	h.Add("nod_b", flow) // 같은 ID(replay)는 한 번만 저장된다
 	h.Add("node_local", netlog.Event{ID: "d-1", Kind: "dns", DNS: &netlog.DNSQuery{T: t0, Environment: env.ID, ServiceID: api.ID,

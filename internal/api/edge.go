@@ -12,7 +12,7 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// 인스턴스(서비스 × 환경)마다 저장하고, 바꾸면 재배포 없이 모든 노드의 keel-proxy에 바로 반영한다.
+// 인스턴스(서비스 × 환경)마다 저장하고, 바꾸면 재배포 없이 모든 노드의 aven-proxy에 바로 반영한다.
 
 type edgeView struct {
 	edge.Settings

@@ -11,7 +11,7 @@ import (
 )
 
 func TestRunAPIUsesGraphQLEndpointAndBearerToken(t *testing.T) {
-	t.Setenv("KEEL_TOKEN", "api-token")
+	t.Setenv("AVEN_TOKEN", "api-token")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/graphql/v2" {
 			t.Errorf("request target: %s %s", r.Method, r.URL.Path)
@@ -48,6 +48,8 @@ func TestRunAPIUsesGraphQLEndpointAndBearerToken(t *testing.T) {
 }
 
 func TestRunAPIReadsQueryFromStdinAndReportsGraphQLErrors(t *testing.T) {
+	t.Setenv("AVEN_TOKEN", "")
+	t.Setenv("KEEL_TOKEN", "ignored")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/graphql/v2" || r.Header.Get("Cookie") != "aven_session=session-cookie" {
 			t.Errorf("request: %s %s cookie=%q", r.Method, r.URL.Path, r.Header.Get("Cookie"))
@@ -67,7 +69,7 @@ func TestRunAPIReadsQueryFromStdinAndReportsGraphQLErrors(t *testing.T) {
 }
 
 func TestRunAPIFieldsAndFiles(t *testing.T) {
-	t.Setenv("KEEL_TOKEN", "")
+	t.Setenv("AVEN_TOKEN", "")
 	dir := t.TempDir()
 	queryFile := dir + "/q.graphql"
 	if err := os.WriteFile(queryFile, []byte("query($id: String!, $n: Int) { project(id: $id) { id } }"), 0o600); err != nil {

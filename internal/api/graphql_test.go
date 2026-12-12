@@ -308,11 +308,11 @@ func TestGraphQLRequiresAuthAndEnforcesRBAC(t *testing.T) {
 		t.Fatal(err)
 	}
 	outsider := testUser(t, f.st, "graphql-outsider@example.com", store.RoleViewer)
-	tok := &store.APIToken{UserID: viewer.ID, Name: "ci", Prefix: "keel_gq", Scope: store.ScopeWorkspace, Role: store.RoleViewer}
-	if err := f.st.CreateAPIToken(ctx, tok, hashSecret("keel_gqlviewer")); err != nil {
+	tok := &store.APIToken{UserID: viewer.ID, Name: "ci", Prefix: "aven_gq", Scope: store.ScopeWorkspace, Role: store.RoleViewer}
+	if err := f.st.CreateAPIToken(ctx, tok, hashSecret("aven_gqlviewer")); err != nil {
 		t.Fatal(err)
 	}
-	asViewer := withBearer("keel_gqlviewer")
+	asViewer := withBearer("aven_gqlviewer")
 	vars := map[string]any{"sid": f.svc.ID, "eid": f.env.ID}
 
 	// viewer는 읽을 수 있지만 바꿀 수 없다
@@ -537,8 +537,8 @@ func TestGraphQLRESTMapping(t *testing.T) {
 	if len(calls) != 2 || calls[0].path != "/api/services/svc_1/instances/env_1/deployments?limit=1" || calls[1].path != "/api/deployments/dep_9/redeploy" {
 		t.Fatalf("serviceInstanceRedeploy calls: %+v", calls)
 	}
-	data = run(`{ deployments(input: {serviceId: "svc_1", environmentId: "env_1"}, first: 5) { edges { node { id status keelStatus } } } }`)
-	if dig(data, "deployments.edges.0.node.status") != "DEPLOYING" || dig(data, "deployments.edges.0.node.keelStatus") != "healthchecking" {
+	data = run(`{ deployments(input: {serviceId: "svc_1", environmentId: "env_1"}, first: 5) { edges { node { id status avenStatus } } } }`)
+	if dig(data, "deployments.edges.0.node.status") != "DEPLOYING" || dig(data, "deployments.edges.0.node.avenStatus") != "healthchecking" {
 		t.Fatalf("deployment status mapping: %v", data)
 	}
 	run(`mutation { serviceInstanceUpdate(serviceId: "svc_1", environmentId: "env_1", input: {source: {repo: "acme/api"}, watchPatterns: ["src/**"]}) }`)

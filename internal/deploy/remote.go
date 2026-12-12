@@ -122,15 +122,14 @@ func (m *Manager) removeEnvNetwork(ctx context.Context, envID string) {
 	if err := m.SyncMesh(ctx); err != nil {
 		m.log().Warn("mesh sync before network removal", "err", err)
 	}
-	for _, name := range []string{EnvNetwork(envID), LegacyEnvNetwork(envID)} {
-		if err := m.Docker.RemoveNetwork(ctx, name, proxy.ContainerName, proxy.LegacyContainerName); err != nil {
-			m.log().Warn("remove network", "network", name, "err", err)
-		}
-		for _, n := range m.remoteNodes(ctx) {
-			if m.nodeOnline(n.ID) {
-				if err := m.driverForNode(n.ID).RemoveNetwork(ctx, name); err != nil {
-					m.log().Warn("remove network", "node", n.ID, "network", name, "err", err)
-				}
+	name := EnvNetwork(envID)
+	if err := m.Docker.RemoveNetwork(ctx, name, proxy.ContainerName); err != nil {
+		m.log().Warn("remove network", "network", name, "err", err)
+	}
+	for _, n := range m.remoteNodes(ctx) {
+		if m.nodeOnline(n.ID) {
+			if err := m.driverForNode(n.ID).RemoveNetwork(ctx, name); err != nil {
+				m.log().Warn("remove network", "node", n.ID, "network", name, "err", err)
 			}
 		}
 	}

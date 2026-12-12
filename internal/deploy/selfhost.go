@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/selfhost"
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// self 서비스(KEEL_SELF_SERVICE): Aven이 자기 자신(aven-server)을 빌드하고 배포한다(docs/aven-on-aven.md).
+// self 서비스(AVEN_SELF_SERVICE): Aven이 자기 자신(aven-server)을 빌드하고 배포한다(docs/aven-on-aven.md).
 // 빌드까지는 보통 서비스와 같고, 컨테이너를 띄우는 대신 aven-selfupgrade 컨테이너가 aven-server 컨테이너를 교체한다.
 // 이 배포는 컨테이너를 갖지 않으므로 reconcile·scale·sleep 대상이 아니다.
 
@@ -66,7 +66,7 @@ func (m *Manager) isSelf(t *Target) bool {
 	return m.IsSelfService(t.Service.ID)
 }
 
-// SettingSelfService는 대시보드에서 정한 self 서비스 ID를 담는 settings 키다(KEEL_SELF_SERVICE가 있으면 그 값이 우선한다).
+// SettingSelfService는 대시보드에서 정한 self 서비스 ID를 담는 settings 키다(AVEN_SELF_SERVICE가 있으면 그 값이 우선한다).
 const SettingSelfService = "self_service"
 
 // SelfServiceID는 aven-server 자신을 배포하는 서비스 ID다(없으면 "").
@@ -79,13 +79,13 @@ func (m *Manager) SelfServiceID() string {
 	return m.selfID
 }
 
-// SelfServiceFromEnv는 self 서비스를 KEEL_SELF_SERVICE로 정했는지 알려준다(그러면 대시보드에서 바꿀 수 없다).
+// SelfServiceFromEnv는 self 서비스를 AVEN_SELF_SERVICE로 정했는지 알려준다(그러면 대시보드에서 바꿀 수 없다).
 func (m *Manager) SelfServiceFromEnv() bool { return m.Cfg.SelfServiceID != "" }
 
 // SetSelfService는 self 서비스를 정하거나(id) 해제한다(""). DB에 저장하므로 재시작해도 유지된다.
 func (m *Manager) SetSelfService(ctx context.Context, id string) error {
 	if m.SelfServiceFromEnv() {
-		return errors.New("self 서비스가 KEEL_SELF_SERVICE로 정해져 있어 대시보드에서 바꿀 수 없습니다")
+		return errors.New("self 서비스가 AVEN_SELF_SERVICE로 정해져 있어 대시보드에서 바꿀 수 없습니다")
 	}
 	var err error
 	if id == "" {
@@ -117,7 +117,7 @@ func (m *Manager) selfEnvFile() string {
 	if m.Cfg.SelfEnvFile != "" {
 		return m.Cfg.SelfEnvFile
 	}
-	return compat.DefaultEnvFile() // /etc/aven/aven.env, 없으면 예전 설치의 /etc/keel/aven.env·keel.env
+	return platform.DefaultEnvFile()
 }
 
 // IsSelfService는 서비스가 aven-server 자신을 배포하는 self 서비스인지 알려준다.

@@ -32,7 +32,7 @@ func TestFeatureFlagAPIAndProjectTokenEvaluation(t *testing.T) {
 
 	token := func(role, scope, environment string) string {
 		t.Helper()
-		secret := "keel_feature_" + role + scope + environment
+		secret := "aven_feature_" + role + scope + environment
 		pt := &store.APIToken{UserID: store.BuiltinUserID, Name: "feature-test", Prefix: secret[:13], Scope: scope, ProjectID: &project.ID, Role: role}
 		if environment != "" {
 			pt.Scope = store.ScopeEnvironment

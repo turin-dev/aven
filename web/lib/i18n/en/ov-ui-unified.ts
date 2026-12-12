@@ -75,7 +75,7 @@ const en: Record<string, string> = {
   "생략한 설정은 그대로 두고, 서비스에 변수 목록을 적으면 그 목록이 전부가 됩니다.": "Settings you omit stay as they are, but if you list variables on a service, that list becomes the complete set.",
   "partial을 적으면 그 partial이 소유한 서비스만 관리하고, 생략한 서비스 중 그 partial이 소유한 것만 삭제합니다.": "If you list a partial, only the services it owns are managed, and among the services you omit, only those it owns are deleted.",
   "변수 값은 보존 표시(preserve)로 내보내고 계획에서도 가려집니다. sealed 변수는 값을 바꿀 수 없습니다.": "Variable values are exported as preserve and hidden in plans. Sealed variables cannot be changed.",
-  "서비스별 aven.json·keel.json·railway.toml은 배포할 때 계속 이 설정 위에 적용됩니다.": "Per-service aven.json, keel.json, and railway.toml still apply on top of this config at deploy time.",
+  "배포할 때 서비스별로 aven.json·aven.toml·railway.json·railway.toml 순서로 찾고, 처음 찾은 파일의 값이 이 설정보다 우선합니다.": "At deploy time, Aven checks aven.json, aven.toml, railway.json, and railway.toml in order for each service. Values from the first file it finds override this config.",
   "Claude Code, Cursor 같은 AI 에이전트가 이 프로젝트를 조회하고 배포·재시작·변수 설정을 할 수 있게 합니다.": "Lets AI agents such as Claude Code and Cursor view this project and deploy, restart, or set variables.",
   "에디터가 {mcp}를 실행하고 {login} 세션으로 인증하므로 설정 파일에 비밀 값이 남지 않습니다. 프로젝트 디렉터리에서 {install}을 실행하면 아래 설정이 들어갑니다.": "Your editor runs {mcp}, which authenticates with your {login} session, so no secrets are stored in the config file. Run {install} in your project directory to add the config below.",
   "에디터가 {endpoint}에 직접 연결합니다. 아래 명령으로 {env} 환경 토큰을 만들어 {token} 환경 변수에 넣으세요.": "Your editor connects directly to {endpoint}. Create a token for the {env} environment with the command below and put it in the {token} environment variable.",

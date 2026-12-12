@@ -6,7 +6,7 @@ This guide installs Aven on one Linux server, signs in for the first time, and w
 
 Aven runs as one server process (`aven-server`) next to Docker. It starts its own reverse proxy container (`aven-proxy`, Caddy) that owns ports 80 and 443, issues TLS certificates and routes traffic to your services. Build images with [Railpack](https://github.com/railwayapp/railpack) or from a Dockerfile.
 
-> Settings use the `AVEN_*` names (`/etc/aven/aven.env`, data in `/var/lib/aven`, proxy container `aven-proxy`). Existing installs can keep `KEEL_*`, `/etc/keel`, `/var/lib/keel`, and a running `keel-proxy`: Aven reads the new name first and falls back to the old one.
+> Settings use the `AVEN_*` names (`/etc/aven/aven.env`, data in `/var/lib/aven`, proxy container `aven-proxy`). For an existing installation, see [Upgrading from Keel](#upgrading-from-keel) before installing 0.5.0.
 
 ## 1. Requirements
 
@@ -15,7 +15,7 @@ On a first install the installer checks memory, free disk space and the Docker E
 - Linux, amd64 (`x86_64`) or arm64 (`aarch64`), with systemd (`systemctl` and `/run/systemd/system`). `curl`, `tar`, and `sha256sum` or `openssl`.
 - Docker: the `docker` command, and `docker info` succeeding for root. `aven-server` runs as root because `deploy/aven-server.service` sets no `User=`. The proxy image is `caddy:2-alpine`. If Docker is missing, the installer can run get.docker.com (`--install-docker`, or confirm when it asks).
 - Preflight fails below 512 MiB of total RAM or 2 GiB free on the filesystem containing `/var/lib` or the Docker data root (when available). It warns below about 1 GiB of RAM or 10 GiB of free disk. Allow space for builds, images and database volumes. The control plane (`aven.db`, `master.key`, `session.key`, `logs/`) lives under `AVEN_DATA`, normally `/var/lib/aven`.
-- The proxy publishes 80/tcp, 443/tcp and 443/udp (HTTP/3). The main-server preflight uses `ss` to detect other listeners and accepts a recognized `aven-proxy` or `keel-proxy` from an earlier install. Missing `ss` or an unknown or old Docker version produces a warning. The API listens on `127.0.0.1:7070` unless `AVEN_LISTEN` says otherwise.
+- The proxy publishes 80/tcp, 443/tcp and 443/udp (HTTP/3). The main-server preflight uses `ss` to detect other listeners and accepts a recognized `aven-proxy` from an earlier install. Missing `ss` or an unknown or old Docker version produces a warning. The API listens on `127.0.0.1:7070` unless `AVEN_LISTEN` says otherwise.
 - A public IPv4 and/or IPv6 address, and a domain you control, when you want automatic TLS. See [DNS](#2-dns). Without a domain the dashboard can stay on `http://localhost:7070` of that machine.
 - To build from source: Go 1.26+, Node.js 20.9+ with npm, `make`.
 - [Railpack](https://github.com/railwayapp/railpack/releases) on the server, to build services that have no Dockerfile. The installer can place v0.42.0 at `/usr/local/bin/railpack`. `aven-server` uses `AVEN_RAILPACK_BIN` when it is set, otherwise `railpack` on `PATH` or `/usr/local/bin/railpack`. It does not download Railpack. `aven-agent` downloads the pinned release on first use when its setting is `auto`, which is the agent default.
@@ -37,7 +37,7 @@ You pay for the machine and for the domain. This repository does not charge a us
 
 ## Install with the script
 
-Read the script before you run it. It is the file that changes the machine.
+To install the 0.5 code from this checkout, follow the [build guide](build-from-source.md), review `install-server.sh` and run `sh ./install-server.sh --from-dir "$PWD"` from the repository root. For the published release, download its installer in a separate directory and read it before running it.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh -o install-server.sh
@@ -50,11 +50,10 @@ sh install-server.sh
 
 Run it as a normal user: the script runs itself again with `sudo`. Piped into `sudo sh` instead, sudo-rs (the default sudo since Ubuntu 25.10) keeps it in the background of the terminal, where it cannot ask questions, so it stops unless `--yes` is given.
 
-On a terminal, select English or Korean (`--lang en` or `--lang ko` skips the language prompt), then choose a main server or a region server. For a new main server, enter the dashboard URL or press Enter for `http://localhost:7070`. With a public URL, supply the base domain for services and optionally a Let’s Encrypt email. Set the `admin@local` password or press Enter to generate one. The installer offers to install missing Docker and Railpack, runs preflight and shows a summary for confirmation. Upgrades ask once. For an unattended installation, pass the settings and `--yes`.
+On a terminal, select English or Korean (`--lang en` or `--lang ko` skips the language prompt), then choose a main server or a region server. For a new main server, enter the dashboard URL or press Enter for `http://localhost:7070`. With a public URL, supply the base domain for services and optionally a Let’s Encrypt email. Set the `admin@local` password or press Enter to generate one. The installer offers to install missing Docker and Railpack, runs preflight and shows a summary for confirmation. Upgrades ask once. For an unattended installation, pass the settings and `--yes`. Include `--from-dir "$PWD"` when installing from the local build.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh \
-  | sudo sh -s -- --yes --public-url https://aven.example.com --acme-email you@example.com
+sh install-server.sh --yes --public-url https://aven.example.com --acme-email you@example.com
 ```
 
 For a release install, the script downloads the archive for your architecture from GitHub Releases and checks its SHA-256 against `checksums.txt`. It installs `aven-server`, the CLI, agent and CLI downloads, and optionally Railpack. On a first install it writes `/etc/aven/aven.env` with the admin password and a generated webhook secret. It starts the systemd service, waits up to about 60 seconds for the local API, then checks public DNS and HTTPS if configured. It prints the dashboard URL and sign-in details. See [Check that it started](#check-that-it-started) and [First sign-in](#7-first-sign-in-and-onboarding).
@@ -76,20 +75,18 @@ Main server, first install:
 
 The first start, not the shell script itself, also creates the Docker network `aven` and the container `aven-proxy` (`caddy:2-alpine`, restart `unless-stopped`) with volumes `aven-caddy-data`, `aven-caddy-config`, and `aven-proxy-wake`.
 
-An upgrade (`/etc/aven/aven.env` already exists, or an older `/etc/keel/aven.env` / `/etc/keel/keel.env`) keeps that env file, stops `aven-server`, copies `aven.db` and `keel.db` when those files exist to `/var/lib/aven/backups/<name>-pre-upgrade-<timestamp>.db` (and the `-wal` / `-shm` files beside them), and copies the old binary to `/usr/local/bin/aven-server.prev`. It does not copy `master.key`. Running app containers stay up because the unit's `KillMode` is `process`.
+An upgrade (`/etc/aven/aven.env` already exists) keeps that env file, stops `aven-server`, copies the existing `aven.db` and its `-wal` / `-shm` siblings into `$AVEN_DATA/backups/`, and copies the old binary to `/usr/local/bin/aven-server.prev`. It does not copy `master.key`. Running app containers stay up because the unit's `KillMode` is `process`.
 
 A region server (`--role region`, or `--server` / `--token`) does not install `aven-server`. It downloads `install-agent.sh` from the main server and that script writes:
 
 | Path | What it is |
 | --- | --- |
 | `/usr/local/bin/aven-agent` | the agent binary |
-| `/etc/keel-agent/agent.env` | mode 0600. `AVEN_SERVER_URL`, and `AVEN_JOIN_TOKEN` only until enrollment finishes. Extra settings are stored as `AVEN_*` |
-| `/var/lib/keel-agent/credentials.json` | the node key and certificate, mode 0600 |
-| `/etc/systemd/system/keel-agent.service` | the unit. The name is still `keel-agent` so a re-run replaces the unit an existing agent is using |
+| `/etc/aven-agent/agent.env` | mode 0600. `AVEN_SERVER_URL`, and `AVEN_JOIN_TOKEN` only until enrollment finishes. Extra settings are stored as `AVEN_*` |
+| `/var/lib/aven-agent/credentials.json` | the node key and certificate, mode 0600 |
+| `/etc/systemd/system/aven-agent.service` | the systemd unit for the region agent |
 
-Those agent paths are what a new install creates today. `AVEN_*` is the name to set. `KEEL_*` in an older env file is still read.
-
-If `keel-server.service` is active, the script stops and tells you not to run both against one data directory. If a container labeled `aven.self=server` or `keel.self=server` is running, the script stops and tells you to upgrade that container from the dashboard instead.
+The installer checks for competing systemd units before replacing binaries. If an Aven-on-Aven container owns the database, upgrade it from the dashboard. For a server that still uses Keel names, follow [Upgrading from Keel](#upgrading-from-keel).
 
 <a id="check-that-it-started"></a>
 
@@ -119,7 +116,7 @@ journalctl -u aven-server -n 50 --no-pager
 | `--report`, `--no-report` | Send a failure summary without prompting, or keep it local |
 | `--uninstall`, `--uninstall --purge` | [Remove Aven](#uninstall-and-roll-back), optionally deleting eligible main-server data |
 
-Run the same command again to **upgrade**: the script keeps `/etc/aven/aven.env`, copies the database to `/var/lib/aven/backups/`, keeps the old binary as `/usr/local/bin/aven-server.prev`, and restarts the server. Running services stay up.
+Run the same command again to **upgrade**: the script keeps `/etc/aven/aven.env`, copies the database to `backups/` under `AVEN_DATA` (normally `/var/lib/aven/backups/`), keeps the old binary as `/usr/local/bin/aven-server.prev`, and restarts the server. Running services stay up.
 
 To install by hand instead, follow steps 3 to 6.
 
@@ -191,7 +188,7 @@ sudo systemctl enable --now aven-server
 journalctl -u aven-server -f
 ```
 
-On start the server checks Docker, creates its network, and starts `aven-proxy`. An install that already has a running `keel-proxy` keeps that container. A missing password, an unreachable Docker daemon, or ports 80/443 already taken are printed to the journal and the service exits. The password error is `AVEN_ADMIN_PASSWORD (or KEEL_ADMIN_PASSWORD) must be set to at least 8 characters`. The proxy error includes `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. The Docker error includes `docker is not reachable` and asks whether this user may use the socket.
+On start the server checks Docker, creates its network, and starts `aven-proxy`. A missing password, an unreachable Docker daemon, or ports 80/443 already taken are printed to the journal and the service exits. The password error is `AVEN_ADMIN_PASSWORD must be set to at least 8 characters`. The proxy error includes `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. The Docker error includes `docker is not reachable` and asks whether this user may use the socket.
 
 ## 7. First sign-in and onboarding
 
@@ -216,9 +213,9 @@ Settings that come from environment variables take effect after `sudo systemctl 
 
 ## 8. Backups and upgrades
 
-Everything Aven knows about users, projects, variables, and encrypted secrets lives in `AVEN_DATA` (`/var/lib/aven` on a new install, `/var/lib/keel` when that directory is the one still in use):
+Everything Aven knows about users, projects, variables, and encrypted secrets lives in `AVEN_DATA` (default `/var/lib/aven`).
 
-- `aven.db`: the SQLite database on a new install. An older file named `keel.db` is opened instead when `aven.db` is not beside it. Do not create a second empty `aven.db` next to a live `keel.db` and expect the old data to move.
+- `aven.db` holds the SQLite database.
 - `master.key`: the key that encrypts secrets in that database. **Without the same key, a database backup cannot be decrypted.**
 - `session.key`, `logs/`, and files under `backups/`
 
@@ -230,7 +227,7 @@ sudo sqlite3 /var/lib/aven/aven.db ".backup '/var/lib/aven/backups/aven-$(date +
 sudo cp -p /var/lib/aven/master.key /secure/place/master.key
 ```
 
-If `ls /var/lib/aven/aven.db` fails and `keel.db` is there, back that file up under its own name. Stop the server first if `sqlite3` is not installed: `sudo systemctl stop aven-server`, copy `aven.db` (and `aven.db-wal` / `aven.db-shm` if they exist), copy `master.key`, then start it again.
+Stop the server first if `sqlite3` is not installed: `sudo systemctl stop aven-server`, copy `aven.db` (and `aven.db-wal` / `aven.db-shm` if they exist), copy `master.key`, then start it again.
 
 **Restore the control plane.** Stop `aven-server`. Replace `aven.db` with the backup. Remove `aven.db-wal` and `aven.db-shm` so SQLite does not replay a log from a different file. Put back the `master.key` that belongs to that backup. Start `aven-server`. App containers keep running across this stop (`KillMode=process`), but the dashboard is down until the server is up. This restores users, projects, and settings. It does not restore the bytes inside a Postgres or MySQL volume.
 
@@ -238,7 +235,7 @@ If `ls /var/lib/aven/aven.db` fails and `keel.db` is there, back that file up un
 
 **Point-in-time recovery.** `aven pitr` (and *Settings* on a Postgres or MySQL service) archives Postgres WAL or MySQL binlogs to the same kind of backup storage, or locally when no destination is set. Enabling Postgres may restart that database once. `aven pitr restore --at <time>` restores to a new service named `<name>-restored-...` unless you pass `--in-place`, which overwrites the service. The time is RFC3339, a local `YYYY-MM-DD HH:MM[:SS]`, or a duration ago (`30m`, `2h`, `1d`, `1w`). The command reference is [docs/cli.md](cli.md). Redis and MongoDB are not covered by that PITR path.
 
-**Upgrade with the installer.** Run `install-server.sh` again. It keeps the env file, stops `aven-server`, copies the database files as described in [What the installer changes](#what-the-installer-changes), replaces the binaries, and starts the server. Migrations run on start. Read the release notes first. Copy `master.key` yourself before you start. Running app containers stay up. Agents on other machines update themselves: when the main server restarts, each agent compares its binary with the server's `/downloads/aven-agent-linux-<arch>.sha256` before it reconnects, and if they differ it downloads the server's binary, checks the SHA-256, replaces `/usr/local/bin/aven-agent` and exits so systemd starts the new one. The previous binary is kept as `aven-agent.prev` until the new one connects; if the new one does not connect within 5 minutes or keeps failing to start, the unit puts the previous binary back on its fourth start. The restored agent skips that failed digest while the server still offers it. An agent waiting to confirm an update will not stage another one. A download that takes longer than 3 minutes is skipped and the agent reconnects with its current binary. This needs an agent that has the feature (re-run `install-agent.sh` once on nodes installed before it) and an agent run by systemd. Set `AVEN_AGENT_AUTO_UPDATE=off` in `/etc/keel-agent/agent.env` to turn it off and update by re-running `install-agent.sh` (the same command, without a token once the node has enrolled).
+**Upgrade with the installer.** Run `install-server.sh` again. It keeps the env file, stops `aven-server`, copies the database files as described in [What the installer changes](#what-the-installer-changes), replaces the binaries, and starts the server. Migrations run on start. Read the release notes first. Copy `master.key` yourself before you start. Running app containers stay up. Agents running under `aven-agent.service` update themselves. When the main server restarts, each agent compares its binary with the server's `/downloads/aven-agent-v2-linux-<arch>.sha256` before it reconnects, and if they differ it downloads the server's binary, checks the SHA-256, replaces `/usr/local/bin/aven-agent` and exits so systemd starts the new one. The previous binary is kept as `aven-agent.prev` until the new one connects; if the new one does not connect within 5 minutes or keeps failing to start, the unit puts the previous binary back on its fourth start. The restored agent skips that failed digest while the server still offers it. An agent waiting to confirm an update will not stage another one. A download that takes longer than 3 minutes is skipped and the agent reconnects with its current binary. For nodes still running `keel-agent.service`, follow [Upgrading from Keel](#upgrading-from-keel). Set `AVEN_AGENT_AUTO_UPDATE=off` in `/etc/aven-agent/agent.env` to turn it off and update by re-running `install-agent.sh` (the same command, without a token once the node has enrolled).
 
 **Upgrade from a checkout.**
 
@@ -253,43 +250,58 @@ sudo install -m 0755 bin/aven-agent-linux-* bin/aven-linux-* bin/aven-darwin-* b
 sudo systemctl start aven-server
 ```
 
-Copy `keel.db` the same way when that is the file in use. Copy the `-wal` and `-shm` siblings when they exist.
+Copy the `-wal` and `-shm` siblings when they exist.
 
-**Roll an upgrade back.** Stop `aven-server`. Copy `/usr/local/bin/aven-server.prev` back to `/usr/local/bin/aven-server`. Restore the database files from the `pre-upgrade` copy, and remove any `-wal` / `-shm` that were not part of that copy. Start the server. The old binary may refuse a database a newer migration already rewrote, so restore the database together with the binary.
+**Roll an upgrade back.** Stop `aven-server`. Copy `/usr/local/bin/aven-server.prev` back to `/usr/local/bin/aven-server` and restore the matching release's `aven-agent-linux-*` files in `AVEN_AGENT_BIN_DIR`. Restore the database files from the `pre-upgrade` copy, and remove any `-wal` / `-shm` that were not part of that copy. Start the server. The old binary may refuse a database a newer migration already rewrote, so restore the database together with the binary.
 
 If `aven-server` is the Docker container from [Aven on Aven](aven-on-aven.md) (label `aven.self=server`), the installer refuses to continue. Upgrade that container by deploying the `aven-server` service. Do not run the systemd unit and that container against the same data directory.
+
+### Upgrading from Keel
+
+Aven 0.5.0 uses Aven names for server state, agent units, Docker resources and private DNS. Check every region node. Earlier Aven installers also created `keel-agent.service`. If the server is upgraded first, these agents keep their installed binary until you migrate each node and run the new installer.
+
+1. Back up application data. Stop the old server and agents, and stop workloads writing to any volume you plan to copy. Back up the entire control-plane data directory, including `master.key`, `session.key` and the agent CA. If the database is `keel.db`, move it to `aven.db` and give any `-wal` and `-shm` files the same new basename. Use `/var/lib/aven` or set `AVEN_DATA` to the actual directory.
+2. Move the server env file to `/etc/aven/aven.env` and rename platform settings from `KEEL_*` to `AVEN_*`. Disable the old systemd units, including `keel-agent.service` on region nodes that use it. On each region node move `/etc/keel-agent` and `/var/lib/keel-agent` to `/etc/aven-agent` and `/var/lib/aven-agent`. Preserve credentials and permissions. In `agent.env`, rename any `KEEL_*` settings to `AVEN_*` and update paths, including the CA file.
+3. On the control plane and each region node where `keel-proxy` is running, run `docker stop keel-proxy` to release its HTTP and HTTPS ports. Keep its certificate volume. If it uses `keel-caddy-data`, copy the contents to `aven-caddy-data` with ownership and permissions intact.
+4. For Docker resources with Keel names or only Keel labels, create the corresponding Aven resources. Attach replacement application volumes at the same mount paths and copy their data before starting the workloads. Change `.keel.internal` in connection strings and stored HA member addresses to `.aven.internal`. For Redis HA, update the Sentinel group to `aven` in the saved configuration and service start commands. For PostgreSQL PITR that still writes to `keel-pitr/wal`, move outstanding WAL files and update `archive_command` to use `aven-pitr/wal`.
+5. Start the 0.5.0 server. On each migrated region node, run the updated server's `install-agent.sh --server <url>` once. It reuses the saved credentials and starts `aven-agent.service`. Redeploy the affected services and verify their data, connectivity and IPv6 egress rules. Retire old resources and any `keel:egress6:` rules after checking the replacement rules.
+6. Rename repo build files `keel.json` and `keel.toml` to `aven.json` and `aven.toml`. Move project IaC into `.aven/aven.*` and update TypeScript imports to `defineAven` from `./aven-iac.mjs`. Rename `.keelignore` to `.avenignore` before the next `aven up`. Sign in again if you used the old cookie, replace scoped `keel_` tokens, and update webhook and tracing integrations to `X-Aven-*`. For OAuth clients with a `keel_client_` ID, register a new client with the same redirect URIs, update its credentials and authorize it again. For pending SAML domain verification, save the domain list again and publish the new TXT value at `_aven-sso-verification.<domain>`. Update branch protection that requires `keel/<service>-<environment>` to require `aven/<service>-<environment>`.
 
 ## 9. Adding servers
 
 Other servers run `aven-agent`, which connects out to `aven-server` over HTTPS. The agent does not listen for the dashboard. In *Admin → Server nodes → Add node* (Korean: *어드민 → 서버 노드 → 노드 추가*) create a join token, then on the new server (with Docker installed):
 
 ```sh
-curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token <TOKEN>
+curl -fsSL https://aven.example.com/install-agent.sh -o install-agent.sh
+less install-agent.sh
+sudo sh install-agent.sh --server https://aven.example.com
 ```
 
-Read `https://aven.example.com/install-agent.sh` in a browser or with `curl` before you pipe it to a shell.
+On a new node, enter the join token at the prompt. After migrating an enrolled node, this command reuses its saved credentials.
 
-The server installer can do the same. Run `install-server.sh` on the new server and answer **Region server** to "What is this server?". It asks for the main server URL, the join token, and an optional private address, installs Docker if you want, and then runs the main server's `install-agent.sh`. Unattended:
+The server installer can do the same. Run `install-server.sh` on the new server and answer **Region server** to "What is this server?". It asks for the main server URL, the join token, and an optional private address, installs Docker if you want, and then runs the main server's `install-agent.sh`. For an unattended first install, export the join token as `AVEN_JOIN_TOKEN` in the automation environment and run the saved server installer on the region host.
+
+```sh
+sh install-server.sh --yes --server https://aven.example.com
+```
 
 For Windows Server, create the Linux region VM with the [Hyper-V region guide](windows-hyperv-region.md); the Aven node page can control the paired VM's power. The same guide explains how an instance admin disconnects the host and how to uninstall the controller on Windows.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh | sudo sh -s -- --yes --server https://aven.example.com --token <TOKEN>
-```
-
-The token is single-use. The default lifetime is 1 hour. The API accepts `ttl_s` from 60 to 86400. The agent creates its own key and receives a certificate from Aven's internal CA. The token line is removed from `/etc/keel-agent/agent.env` after `credentials.json` appears. The installer waits up to 60 seconds for that file, then checks that `keel-agent` is still active and has not restarted. Re-running the same command later upgrades the binary and keeps the credential. To join a different main server, run `install-agent.sh` with `--reenroll` and a new token.
+The token is single-use. The default lifetime is 1 hour. The API accepts `ttl_s` from 60 to 86400. The agent creates its own key and receives a certificate from Aven's internal CA. The token line is removed from `/etc/aven-agent/agent.env` after `credentials.json` appears. The installer waits up to 60 seconds for that file, then checks that `aven-agent` is still active and has not restarted. Re-running the same command later upgrades the binary and keeps the credential. To join a different main server, run `install-agent.sh` with `--reenroll` and a new token.
 
 `AVEN_PUBLIC_URL` on the main server has to be `https://` before a token can be created. Otherwise the API returns 503 and names `AVEN_PUBLIC_URL`. The agent does not follow HTTP redirects during enrollment, so the URL has to be the one that serves `/api/agent/enroll` directly.
 
-If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE_ADDRESS` to that address on each one, including the main server's `/etc/aven/aven.env`. The region installer writes `AVEN_PRIVATE_ADDRESS` into `/etc/keel-agent/agent.env` when you give it one. The mesh gateway then listens on that address only, port 7443 (`AVEN_MESH_PORT`).
+If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE_ADDRESS` to that address on each one, including the main server's `/etc/aven/aven.env`. The region installer writes `AVEN_PRIVATE_ADDRESS` into `/etc/aven-agent/agent.env` when you give it one. The mesh gateway then listens on that address only, port 7443 (`AVEN_MESH_PORT`).
 
 <a id="uninstall-and-roll-back"></a>
 
 ## Uninstall and roll back
 
-Run `sh install-server.sh --uninstall` on the host to remove the detected server or agent, its systemd unit, binaries and the `aven-proxy` container. Main-server settings, data and proxy volumes are kept. Agent removal deletes its environment file, CA copy and node credentials even without a purge. Rejoining requires a new token. In custom download directories the installer removes only its own binaries. App containers, app volumes, Docker and Railpack are preserved with either mode.
+Run the 0.5 installer with `sh install-server.sh --uninstall` on the host to remove the detected server or agent, its systemd unit, binaries and the `aven-proxy` container. Main-server settings, data and proxy volumes are kept. Agent removal deletes its environment file, CA copy and node credentials even without a purge. Rejoining requires a new token. In custom download directories the installer removes only its own binaries. App containers, app volumes, Docker and Railpack are preserved with either mode.
 
-Before a main-server purge, back up the database and `master.key` outside the data directory. `sh install-server.sh --uninstall --purge` additionally removes the Aven settings files and asks Docker to remove the proxy volumes and `aven` network. The configured data directory is deleted only if its physical path is exactly `/var/lib/aven` or `/var/lib/keel` and it contains a regular, non-symlink `aven.db` or `keel.db`. Custom paths and directories reached through symlinks are preserved. For a container-managed server, see [Back to systemd](aven-on-aven.md#operations) before uninstalling.
+Before a main-server purge, back up the database and `master.key` outside the data directory. `sh install-server.sh --uninstall --purge` additionally removes the Aven settings files and asks Docker to remove the proxy volumes and `aven` network. The only eligible data directory is the physical `/var/lib/aven`, with a regular, non-symlink `aven.db`. The installer preserves the directory if `keel.db`, `keel.db-wal` or `keel.db-shm` is present, even alongside `aven.db`. `/var/lib/keel`, custom paths and directories reached through symlinks are preserved.
+
+Before uninstalling a container-managed main server, back up its data and remove any Aven-on-Aven server containers, including stopped ones. Purge also checks for stopped Keel server containers that still mount the settings or data it would remove. See [Aven on Aven operations](aven-on-aven.md#operations).
 
 On a terminal, confirm the uninstall and, for a main-server purge, type `delete`. Without a terminal, uninstall requires `--yes`. Passing `--yes` skips both prompts even on a terminal.
 
@@ -307,9 +319,9 @@ sudo systemctl daemon-reload
 A region server:
 
 ```sh
-sudo systemctl disable --now keel-agent
-sudo rm -f /usr/local/bin/aven-agent /etc/systemd/system/keel-agent.service
-sudo rm -f /etc/keel-agent/agent.env /etc/keel-agent/ca.pem /var/lib/keel-agent/credentials.json
+sudo systemctl disable --now aven-agent
+sudo rm -f /usr/local/bin/aven-agent /etc/systemd/system/aven-agent.service
+sudo rm -f /etc/aven-agent/agent.env /etc/aven-agent/ca.pem /var/lib/aven-agent/credentials.json
 sudo systemctl daemon-reload
 ```
 
@@ -335,12 +347,12 @@ Hosts served by several nodes also need port 80 open between the nodes: each nod
 If an installation step fails after changes begin, the installer checks local logs and saves a private summary to `/var/log/aven-install-*.log` when possible. It includes only the Aven and Docker versions, role, failed step and CPU architecture. On a terminal you can inspect it and choose whether to send it to `report.aven.turin.my`. Sending is opt-in. `--report` sends the summary without prompting, and `--no-report` keeps it local. Unattended runs keep it local by default.
 
 - **Port 80 or 443 is in use.** Preflight reports the listener when possible. Free the port before retrying. If you continue with the port occupied, `journalctl -u aven-server` can show `start the proxy:` and `ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free`. Check TCP listeners with `ss -Htlnp` and UDP with `ss -Hulnp`. If another proxy owns 80/443, configure `AVEN_HTTP_PORT` and `AVEN_HTTPS_PORT` on a free pair and set `AVEN_PROXY_BIND=127.0.0.1`. If that proxy terminates TLS, set `AVEN_TLS=off` and forward to the ports you chose. Restart `aven-server`.
-- **DNS has not propagated, or a certificate is not issued.** After a first install the installer resolves the dashboard host and a random name under the base domain, then, if the dashboard host resolves, requests `https://<host>/api/cli/downloads` for up to 90 seconds, which starts issuance. It reports which part failed and never fails the install for it. A check from the server itself can fail behind NAT without hairpin routing; try the URL in a browser. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Use `docker logs keel-proxy` only when that container is the one running. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
+- **DNS has not propagated, or a certificate is not issued.** After a first install the installer resolves the dashboard host and a random name under the base domain, then, if the dashboard host resolves, requests `https://<host>/api/cli/downloads` for up to 90 seconds, which starts issuance. It reports which part failed and never fails the install for it. A check from the server itself can fail behind NAT without hairpin routing; try the URL in a browser. After DNS points at this server, the first HTTPS request for a concrete name triggers issuance. `docker logs aven-proxy` shows ACME errors. Ports 80 and 443 have to be reachable from the internet, not only from the host. A name that resolves to the wrong address, or an AAAA that this host does not answer, fails the challenge for clients that use that address. There is no wildcard certificate for `*.example.com` itself.
 - **Docker permission or a stopped daemon.** The installer runs `docker info` as root. A permission failure says `cannot use its socket` and includes the `docker info` text. A stopped daemon says `not running` and the same text. `systemctl status docker` distinguishes "inactive" from a socket error. The unit runs `aven-server` as root. Starting the binary yourself as another user fails with `docker is not reachable` and `may this user use its socket?` unless that user can open the Docker socket. Rootless Docker is not what the unit file sets up.
 - **Firewall or IPv6.** Publishing a port with Docker does not pass through ufw's INPUT chain. The env example says the same about TCP-proxy ports: a rule has to go in the `DOCKER-USER` chain if you want the host firewall to see it. A cloud security group in front of the machine is separate and does block 80/443. The default publish is `80:80` and `443:443` plus `443/udp`, on every interface Docker binds. If the host has no working public IPv6, do not advertise an AAAA for it. Per-domain IPv6 addresses are optional (`AVEN_IPV6_POOL`) and are not required for the first certificate.
-- **The agent does not connect.** On the new machine, `systemctl status keel-agent` and `journalctl -u keel-agent`. The installer exits with `the agent did not join within 60s` when `/var/lib/keel-agent/credentials.json` never appears, and says the token may be invalid or expired. The agent log shows `enrollment HTTP 401`. The API body for that status is `invalid join token` (the token is not 64 characters) or `invalid or expired join token`. The agent records the status code, not that body. Create a new token. The main server must be reachable from the agent at the `https://` URL you passed (`curl -fsSI https://aven.example.com/install-agent.sh` from that machine). A redirect is not followed. Docker on the agent machine has to answer `docker info`. After enrollment, a later disconnect is logged as `disconnected from server; containers keep running` and the agent retries. The node is shown offline until that WebSocket is back. No inbound port is required on the agent machine for this connection.
-- **`AVEN_ADMIN_PASSWORD (or KEEL_ADMIN_PASSWORD) must be set to at least 8 characters`:** set that in `/etc/aven/aven.env` and restart. The installer rejects a password shorter than 8 characters, and rejects tabs, line breaks, quotes, backslashes, `$`, backticks, and spaces, because the value is one line of the env file.
-- **Builds fail with `railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN (or KEEL_RAILPACK_BIN))`:** install Railpack to `/usr/local/bin/railpack` or set `AVEN_RAILPACK_BIN`.
+- **The agent does not connect.** On the new machine, `systemctl status aven-agent` and `journalctl -u aven-agent`. The installer exits with `the agent did not join within 60s` when `/var/lib/aven-agent/credentials.json` never appears, and says the token may be invalid or expired. The agent log shows `enrollment HTTP 401`. The API body for that status is `invalid join token` (the token is not 64 characters) or `invalid or expired join token`. The agent records the status code, not that body. Create a new token. The main server must be reachable from the agent at the `https://` URL you passed (`curl -fsSI https://aven.example.com/install-agent.sh` from that machine). A redirect is not followed. Docker on the agent machine has to answer `docker info`. After enrollment, a later disconnect is logged as `disconnected from server; containers keep running` and the agent retries. The node is shown offline until that WebSocket is back. No inbound port is required on the agent machine for this connection.
+- **`AVEN_ADMIN_PASSWORD must be set to at least 8 characters`:** set that in `/etc/aven/aven.env` and restart. The installer rejects a password shorter than 8 characters, and rejects tabs, line breaks, quotes, backslashes, `$`, backticks, and spaces, because the value is one line of the env file.
+- **Builds fail with `railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN)`:** install Railpack to `/usr/local/bin/railpack` or set `AVEN_RAILPACK_BIN`.
 - **Signing in over plain HTTP on a LAN** (evaluation only): set `AVEN_INSECURE_COOKIE=1`. Session cookies are `Secure` by default. The installer sets this itself when the dashboard URL is `http://localhost`.
 
 ## Known limitations
@@ -351,7 +363,6 @@ These match the code and the [feature stability](feature-stability.md) table.
 - This tree has no git receive-pack server. Push deploys are GitHub webhooks.
 - App sleeping, cron schedules, the web dashboard, Cloudflare Tunnel ingress, and the AI assistant are experimental. The table says why. The dashboard is the UI you install. It has no component or end-to-end tests under `web/`.
 - Logical backups and PITR do not run until you turn them on. PITR here is Postgres WAL and MySQL binlog, not every database.
-- The agent unit and directories are still named `keel-agent` (`/etc/keel-agent`, `/var/lib/keel-agent`) on a new install. The settings inside the env file are `AVEN_*`.
 - The installer can only tell whether a DNS name resolves to an address on this server's own network interfaces. Behind NAT or a cloud public IP it cannot confirm it and only says so.
 - Certificates are issued on the first handshake for each hostname, and only if 80 and 443 are reachable. The installer sends that first request for the dashboard name only.
 - `aven-server` on Aven (the self-upgrade container) is privileged and mounts the Docker socket. That path is documented in [Aven on Aven](aven-on-aven.md), and it is optional.

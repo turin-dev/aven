@@ -153,7 +153,7 @@ function ServiceName({ svc, env, canEdit }: { svc: CanvasService; env: Environme
 }
 
 /**
- * Metro-pane header, modeled on Railway's dashboard: service icon, name and the close button only. The actions keel used to put here live where
+ * Metro-pane header, modeled on Railway's dashboard: service icon, name and the close button only. The actions Aven used to put here live where
  * the layout places them: redeploy / restart / remove in the active deployment card's kebab (DeploymentsTab), the first deploy in
  * the Deployments empty state, stop / delete in Settings → Danger zone (and the canvas card's context menu).
  */

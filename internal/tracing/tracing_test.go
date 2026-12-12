@@ -236,8 +236,8 @@ func TestReceiverProtobuf(t *testing.T) {
 		t.Errorf("metrics: %d", r.StatusCode)
 	}
 	// 앱이 다른 서비스/환경을 사칭해도 토큰의 서비스로 저장한다. 배포/replica는 resource 속성을 쓴다.
-	body := exportRequest(kvString("service.name", "api-sdk"), kvString("keel.environment.id", "env_other"),
-		kvString("keel.service.id", "svc_other"), kvString("keel.replica.id", "api-dep-1"), kvString("keel.deployment.id", "dep_x"))
+	body := exportRequest(kvString("service.name", "api-sdk"), kvString("aven.environment.id", "env_other"),
+		kvString("aven.service.id", "svc_other"), kvString("aven.replica.id", "api-dep-1"), kvString("aven.deployment.id", "dep_x"))
 	r := f.post(t, "/v1/traces", "application/x-protobuf", f.token, body)
 	if r.StatusCode != 200 || r.Header.Get("Content-Type") != "application/x-protobuf" {
 		b, _ := io.ReadAll(r.Body)
@@ -287,7 +287,7 @@ func TestReceiverGRPC(t *testing.T) {
 	binary.BigEndian.PutUint32(frame[1:5], uint32(len(msg)))
 	req := httptest.NewRequest("POST", grpcExportPath, bytes.NewReader(frame))
 	req.Header.Set("Content-Type", "application/grpc")
-	req.Header.Set("x-keel-trace-token", f.token)
+	req.Header.Set("x-aven-trace-token", f.token)
 	w := httptest.NewRecorder()
 	f.h.ServeHTTP(w, req)
 	if w.Code != 200 || w.Result().Trailer.Get("Grpc-Status") != "0" && w.Header().Get("Grpc-Status") != "0" {
@@ -298,10 +298,11 @@ func TestReceiverGRPC(t *testing.T) {
 	}
 	req = httptest.NewRequest("POST", grpcExportPath, bytes.NewReader(frame))
 	req.Header.Set("Content-Type", "application/grpc")
+	req.Header.Set("X-Keel-Trace-Token", f.token)
 	w = httptest.NewRecorder()
 	f.h.ServeHTTP(w, req)
 	if got := w.Header().Get("Grpc-Status"); got != "16" {
-		t.Errorf("grpc without token: status %q", got)
+		t.Errorf("grpc with retired token header: status %q", got)
 	}
 }
 
@@ -311,9 +312,9 @@ func TestReceiverProxySpans(t *testing.T) {
 		start := uint64(time.Now().UnixNano())
 		sp := pb{}.bytes(1, mustHex(traceA)).bytes(2, mustHex("1111111111111111")).str(5, "GET /").varint(6, 2).
 			fixed64(7, start).fixed64(8, start+1e6).
-			bytes(9, kvString("keel.project.id", project)).bytes(9, kvString("keel.environment.id", env)).
-			bytes(9, kvString("keel.service.id", f.svc.ID)).bytes(9, kvString("keel.service.name", "api")).
-			bytes(9, kvString("keel.component", "edge"))
+			bytes(9, kvString("aven.project.id", project)).bytes(9, kvString("aven.environment.id", env)).
+			bytes(9, kvString("aven.service.id", f.svc.ID)).bytes(9, kvString("aven.service.name", "api")).
+			bytes(9, kvString("aven.component", "edge"))
 		other := pb{}.bytes(1, mustHex(traceA)).bytes(2, mustHex("2222222222222222")).str(5, "untagged").fixed64(7, start).fixed64(8, start)
 		return pb{}.bytes(1, pb{}.bytes(2, pb{}.bytes(2, sp).bytes(2, other)))
 	}
@@ -429,7 +430,7 @@ func TestReceiverGRPCOverH2C(t *testing.T) {
 	req, _ := http.NewRequest("POST", srv.URL+grpcExportPath, bytes.NewReader(frame))
 	req.Header.Set("Content-Type", "application/grpc")
 	req.Header.Set("TE", "trailers")
-	req.Header.Set("x-keel-trace-token", f.token)
+	req.Header.Set("x-aven-trace-token", f.token)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)

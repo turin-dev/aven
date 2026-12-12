@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -326,7 +326,7 @@ func (s *Server) nodeAddr(ctx context.Context, id string) (v6, v4 string) {
 	return v6, v4
 }
 
-// nodeIngress는 노드의 ingress 설정이다. 로컬 노드는 KEEL_INGRESS_MODE, KEEL_INGRESS_HOSTNAME, KEEL_TCP_PROXY_DOMAIN이 있으면 그 값이 우선한다.
+// nodeIngress는 노드의 ingress 설정이다. 로컬 노드는 AVEN_INGRESS_MODE, AVEN_INGRESS_HOSTNAME, AVEN_TCP_PROXY_DOMAIN이 있으면 그 값이 우선한다.
 func (s *Server) nodeIngress(ctx context.Context, id string) store.NodeIngress {
 	var ing store.NodeIngress
 	if store.IsLocalNode(id) {
@@ -352,10 +352,10 @@ func (s *Server) localTCPProxyDomain() string {
 
 // applyLocalIngressEnv는 로컬 노드의 env 설정을 덮어쓴다(값이 있는 것만).
 func applyLocalIngressEnv(ing *store.NodeIngress, tcpProxyDomain string) {
-	if v := strings.TrimSpace(compat.Env("INGRESS_MODE")); v != "" {
+	if v := strings.TrimSpace(platform.Env("INGRESS_MODE")); v != "" {
 		ing.IngressMode = v
 	}
-	if v := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(compat.Env("INGRESS_HOSTNAME")), ".")); v != "" {
+	if v := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(platform.Env("INGRESS_HOSTNAME")), ".")); v != "" {
 		ing.IngressHostname = v
 	}
 	if v := strings.TrimSpace(tcpProxyDomain); v != "" {
@@ -534,7 +534,7 @@ func (s *Server) verifyDomain(w http.ResponseWriter, r *http.Request) {
 func (s *Server) generateDomain(ctx context.Context, svc, env string) (string, error) {
 	base := s.Deploy.Cfg.BaseDomain
 	if base == "" {
-		return "", errors.New("KEEL_BASE_DOMAIN is not set")
+		return "", errors.New("AVEN_BASE_DOMAIN is not set")
 	}
 	label := svc
 	if env != "production" {
@@ -842,11 +842,11 @@ func (s *Server) deleteDomain(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// generatedLabelRe는 생성 도메인의 첫 이름(<label>.<KEEL_BASE_DOMAIN>)이다.
+// generatedLabelRe는 생성 도메인의 첫 이름(<label>.<AVEN_BASE_DOMAIN>)이다.
 var generatedLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // renameTarget은 PATCH 본문의 host가 현재 호스트와 다르면 새 호스트를 돌려준다(같거나 없으면 "").
-// 이름은 생성 도메인만 바꿀 수 있고, 접미사(KEEL_BASE_DOMAIN)는 그대로, 첫 이름은 DNS label 하나여야 한다.
+// 이름은 생성 도메인만 바꿀 수 있고, 접미사(AVEN_BASE_DOMAIN)는 그대로, 첫 이름은 DNS label 하나여야 한다.
 // basic_auth와 같이 바꾸는 것은 받지 않는다(해시를 옮기는 것과 새로 쓰는 것이 섞이지 않게).
 func (s *Server) renameTarget(cur store.Domain, all []store.Domain, patch map[string]json.RawMessage) (string, error) {
 	raw, ok := patch["host"]

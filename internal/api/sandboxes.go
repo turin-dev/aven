@@ -329,8 +329,8 @@ func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) {
 		if b.Image == "" {
 			b.Image = defaultSandboxImage
 		}
-		// keel/* 는 서버가 만든 이미지(다른 환경의 checkpoint 포함)라 직접 고를 수 없다.
-		if !sandboxImageRe.MatchString(b.Image) || strings.HasPrefix(b.Image, "keel/") {
+		// aven/* 는 서버가 만든 이미지(다른 환경의 checkpoint 포함)라 직접 고를 수 없다.
+		if !sandboxImageRe.MatchString(b.Image) || strings.HasPrefix(b.Image, "aven/") {
 			writeErr(w, http.StatusBadRequest, "invalid container image")
 			return
 		}
@@ -727,7 +727,7 @@ func (s *Server) writeSandboxFile(w http.ResponseWriter, r *http.Request) {
 	if in.Mode == 0 {
 		in.Mode = 0o644
 	}
-	argv := []string{"sh", "-c", `mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && chmod "$2" "$1"`, "keel-write", in.Path, fmt.Sprintf("%04o", in.Mode)}
+	argv := []string{"sh", "-c", `mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && chmod "$2" "$1"`, "aven-write", in.Path, fmt.Sprintf("%04o", in.Mode)}
 	res, err := s.sandboxRun(r.Context(), b, argv, "", nil, content, 1024, 60)
 	if err != nil {
 		s.sandboxErr(w, err)
@@ -778,7 +778,7 @@ func (s *Server) listSandboxFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir = path.Clean(dir)
-	res, err := s.sandboxRun(r.Context(), b, []string{"sh", "-c", sandboxListScript, "keel-ls", dir}, "", nil, nil, node.MaxExecRunOutput, 30)
+	res, err := s.sandboxRun(r.Context(), b, []string{"sh", "-c", sandboxListScript, "aven-ls", dir}, "", nil, nil, node.MaxExecRunOutput, 30)
 	if err != nil {
 		s.sandboxErr(w, err)
 		return

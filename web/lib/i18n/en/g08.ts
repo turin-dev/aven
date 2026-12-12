@@ -157,7 +157,7 @@ const en: Record<string, string> = {
   "JSON payload를 POST합니다. 사설·루프백 주소는 AVEN_NOTIFY_ALLOW_PRIVATE=1일 때만 허용됩니다.": "Sends a JSON payload via POST. Private and loopback addresses are allowed only when AVEN_NOTIFY_ALLOW_PRIVATE=1.",
   "Discord 채널 webhook URL": "Discord channel webhook URL",
   "서명 키 (선택)": "Signing key (optional)",
-  "설정하면 {header} 헤더를 붙입니다. 예전 이름 {legacy}도 같이 붙습니다.": "If set, adds the {header} header. The previous name {legacy} is sent as well.",
+  "설정하면 {header} 헤더를 붙입니다.": "If set, adds the {header} header.",
   " 지금 키가 설정되어 있습니다. 비워 두면 그대로 둡니다.": " A key is currently set. Leave blank to keep it.",
   "서명 키 지우기": "Clear signing key",
   "이벤트": "Events",

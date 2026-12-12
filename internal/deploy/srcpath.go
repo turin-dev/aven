@@ -14,7 +14,7 @@ import (
 )
 
 // 저장소(clone한 소스)에는 심볼릭 링크가 커밋돼 있을 수 있다. aven-server는 빌드 전에 소스 일부를 호스트에서 직접 읽는다
-// (root_dir, config-as-code, Dockerfile, railpack prepare). 링크가 소스 밖(예: /etc/keel/aven.env, 데이터 디렉터리의 키)을
+// (root_dir, config-as-code, Dockerfile, railpack prepare). 링크가 소스 밖(예: /etc/aven/aven.env, 데이터 디렉터리의 키)을
 // 가리키면 배포 권한만 있는 사용자가 서버 파일을 빌드 로그나 이미지로 읽을 수 있으므로, 실제 경로가 소스 안에 있는지 확인한다.
 
 // within은 p가 dir 자신이거나 그 아래인지다(둘 다 정리된 절대 경로).

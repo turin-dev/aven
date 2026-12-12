@@ -19,12 +19,11 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/store"
 )
 
 // Files는 찾는 순서다. 처음 발견한 파일 하나만 쓴다.
-var Files = []string{"aven.json", "aven.toml", "keel.json", "keel.toml", "railway.json", "railway.toml"}
+var Files = []string{"aven.json", "aven.toml", "railway.json", "railway.toml"}
 
 // PREnvironment는 PR 미리보기 환경에 쓰는 environments 키다.
 const PREnvironment = "pr"
@@ -91,9 +90,6 @@ func Find(dir string) (string, *File, error) {
 		}
 		if err != nil {
 			return name, nil, err
-		}
-		if name == "keel.json" || name == "keel.toml" {
-			compat.WarnOnce("config-file:"+name, "%s is in use; aven.json / aven.toml is the new name (the old file still works)", name)
 		}
 		f, err := Parse(name, b)
 		if f != nil {
@@ -261,7 +257,7 @@ func (f *File) Regions() ([]RegionReplicas, error) {
 func (f *File) Warnings() []string {
 	var out []string
 	if v := f.Build.RailpackVersion; v != nil && *v != "" {
-		out = append(out, fmt.Sprintf("build.railpackVersion=%s: railpack 버전은 서버 설정(KEEL_RAILPACK_BIN / KEEL_RAILPACK_FRONTEND)을 따르므로 무시합니다", *v))
+		out = append(out, fmt.Sprintf("build.railpackVersion=%s: railpack 버전은 서버 설정(AVEN_RAILPACK_BIN / AVEN_RAILPACK_FRONTEND)을 따르므로 무시합니다", *v))
 	}
 	if _, w := f.Region(); w != "" {
 		out = append(out, w)

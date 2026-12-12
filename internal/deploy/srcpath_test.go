@@ -11,7 +11,7 @@ import (
 func TestSourcePathsRejectEscapingLinks(t *testing.T) {
 	outside := t.TempDir()
 	secret := filepath.Join(outside, "aven.env")
-	os.WriteFile(secret, []byte("KEEL_ADMIN_PASSWORD=hunter2\n"), 0o600)
+	os.WriteFile(secret, []byte("AVEN_ADMIN_PASSWORD=hunter2\n"), 0o600)
 	src := filepath.Join(t.TempDir(), "src")
 	must := func(err error) {
 		t.Helper()

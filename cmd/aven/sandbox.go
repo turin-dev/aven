@@ -66,7 +66,7 @@ const sandboxUsage = `usage: aven sandbox <command>
   destroy [id]
 common: -e <environment>`
 
-// ---- active sandbox (환경별, ~/.config/keel/sandboxes.json) ----
+// ---- active sandbox (환경별, ~/.config/aven/sandboxes.json) ----
 
 func activeSandboxPath() string { return filepath.Join(filepath.Dir(cfgPath()), "sandboxes.json") }
 

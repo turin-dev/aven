@@ -22,6 +22,9 @@ func TestInstallScriptAndAgentDownloadsArePublic(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "aven-agent-linux-amd64"), bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "keel-agent-linux-arm64"), bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{AdminPassword: "password123", SessionKey: make([]byte, 32), AgentBinDir: dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
@@ -35,19 +38,23 @@ func TestInstallScriptAndAgentDownloadsArePublic(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 	code, body := get("/install-agent.sh")
-	if code != 200 || !strings.HasPrefix(body, "#!/bin/sh") || !strings.Contains(body, "/downloads/aven-agent-linux-$ARCH") {
+	if code != 200 || !strings.HasPrefix(body, "#!/bin/sh") || !strings.Contains(body, "/downloads/aven-agent-v2-linux-$ARCH") {
 		t.Fatalf("install script: %d %.80q", code, body)
 	}
-	code, body = get("/downloads/aven-agent-linux-amd64")
+	code, body = get("/downloads/aven-agent-v2-linux-amd64")
 	if code != 200 || body != string(bin) {
 		t.Fatalf("amd64 download: %d %q", code, body)
 	}
 	sum := sha256.Sum256(bin)
-	code, body = get("/downloads/aven-agent-linux-amd64.sha256")
-	if code != 200 || body != hex.EncodeToString(sum[:])+"  aven-agent-linux-amd64\n" {
+	code, body = get("/downloads/aven-agent-v2-linux-amd64.sha256")
+	if code != 200 || body != hex.EncodeToString(sum[:])+"  aven-agent-v2-linux-amd64\n" {
 		t.Fatalf("checksum: %d %q", code, body)
 	}
-	for _, p := range []string{"/downloads/aven-agent-linux-arm64", "/downloads/aven-agent-linux-386", "/downloads/..%2fkeel.db", "/downloads/aven-server"} {
+	for _, p := range []string{
+		"/downloads/keel-agent-linux-amd64", "/downloads/keel-agent-linux-amd64.sha256", "/downloads/keel-agent-linux-arm64",
+		"/downloads/aven-agent-v2-linux-arm64", "/downloads/aven-agent-v2-linux-arm64.sha256", "/downloads/aven-agent-v2-linux-386",
+		"/downloads/..%2faven.db", "/downloads/aven-server",
+	} {
 		if code, _ := get(p); code != 404 {
 			t.Errorf("%s: %d, want 404", p, code)
 		}
@@ -61,7 +68,7 @@ func TestInstallScriptAndAgentDownloadsArePublic(t *testing.T) {
 func TestCLIDownloadsArePublic(t *testing.T) {
 	dir := t.TempDir()
 	bin := []byte("\x7fELF fake cli")
-	for _, n := range []string{"keel-linux-amd64", "keel-windows-amd64.exe", "keel-freebsd-amd64"} {
+	for _, n := range []string{"aven-linux-amd64", "aven-windows-amd64.exe", "aven-freebsd-amd64", "keel-darwin-arm64"} {
 		if err := os.WriteFile(filepath.Join(dir, n), bin, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +87,7 @@ func TestCLIDownloadsArePublic(t *testing.T) {
 	}
 	sum := sha256.Sum256(bin)
 	hexSum := hex.EncodeToString(sum[:])
-	for _, n := range []string{"keel-linux-amd64", "keel-windows-amd64.exe"} {
+	for _, n := range []string{"aven-linux-amd64", "aven-windows-amd64.exe"} {
 		if code, body := get("/downloads/" + n); code != 200 || body != string(bin) {
 			t.Errorf("%s: %d %q", n, code, body)
 		}
@@ -88,7 +95,10 @@ func TestCLIDownloadsArePublic(t *testing.T) {
 			t.Errorf("%s.sha256: %d %q", n, code, body)
 		}
 	}
-	for _, p := range []string{"/downloads/keel-darwin-arm64", "/downloads/keel-freebsd-amd64", "/downloads/keel-windows-amd64", "/downloads/aven"} {
+	for _, p := range []string{
+		"/downloads/keel-linux-amd64", "/downloads/keel-windows-amd64.exe.sha256", "/downloads/keel-darwin-arm64",
+		"/downloads/aven-darwin-arm64", "/downloads/aven-darwin-arm64.sha256", "/downloads/aven-freebsd-amd64", "/downloads/aven-windows-amd64", "/downloads/aven",
+	} {
 		if code, _ := get(p); code != 404 {
 			t.Errorf("%s: %d, want 404", p, code)
 		}
@@ -128,13 +138,25 @@ func TestInstallScriptIsValidPOSIXShell(t *testing.T) {
 				t.Errorf("%s -n %s: %v %s", sh, name, err, out)
 			}
 		}
+		cmd := exec.Command(p, "-s", "--", "--env=KEEL_PRIVATE_ADDRESS=unused", "--help")
+		cmd.Stdin = bytes.NewReader(installAgentScript)
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "--env key must start with AVEN_") {
+			t.Errorf("%s accepted retired --env option: %s", sh, out)
+		}
 	}
-	if !strings.Contains(string(installCLIScriptBody), "--proto =https") {
-		t.Error("install-cli.sh does not force https")
+	cli := string(installCLIScriptBody)
+	for _, want := range []string{"--proto =https", "AVEN_URL", "AVEN_INSTALL_DIR"} {
+		if !strings.Contains(cli, want) {
+			t.Errorf("install-cli.sh lacks %q", want)
+		}
 	}
 	s := string(installAgentScript)
 	// 토큰은 unit 파일이나 agent argv가 아니라 0600 env 파일로만 넘긴다.
-	for _, want := range []string{"EnvironmentFile=/etc/keel-agent/agent.env", "ExecStart=/usr/local/bin/aven-agent\n", "chmod 600", "--proto =https"} {
+	for _, want := range []string{
+		"CONF_DIR=/etc/aven-agent", "DATA_DIR=/var/lib/aven-agent", "UNIT=/etc/systemd/system/aven-agent.service",
+		"EnvironmentFile=/etc/aven-agent/agent.env", "ExecStart=/usr/local/bin/aven-agent\n", "systemctl enable aven-agent", "systemctl restart aven-agent",
+		"AVEN_SERVER_URL=", "AVEN_JOIN_TOKEN=", "chmod 600", "--proto =https",
+	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("install script lacks %q", want)
 		}
@@ -142,13 +164,108 @@ func TestInstallScriptIsValidPOSIXShell(t *testing.T) {
 	if strings.Contains(s, "--join-token") {
 		t.Error("install script passes the token on the agent command line")
 	}
-	for _, want := range []string{"AVEN_SERVER_URL=", "AVEN_JOIN_TOKEN", "AVEN_*|KEEL_*"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("install-agent.sh lacks %q", want)
-		}
+}
+
+func TestStandaloneAgentInstallerUnitMigration(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh unavailable")
 	}
-	if strings.Contains(s, "must start with KEEL_") {
-		t.Error("install-agent.sh still rejects AVEN_ settings")
+	// Run the served installer in a temporary root with local downloads and systemd state.
+	script := strings.NewReplacer("/usr/local/bin/", "./usr/local/bin/", "/etc/", "./etc/", "/var/lib/", "./var/lib/", "/run/systemd/system", ".").Replace(string(installAgentScript))
+	const commands = `
+id() { echo 0; }
+uname() { case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac; }
+docker() { return 0; }
+sleep() { return 0; }
+systemctl() {
+	case "$*" in
+		'is-active --quiet keel-agent.service') [ "$OLD_ACTIVE" = yes ] ;;
+		'is-enabled keel-agent.service') echo "$OLD_ENABLED"; [ "$OLD_ENABLED" != disabled ] ;;
+		'daemon-reload'|'enable aven-agent'|'restart aven-agent'|'is-active --quiet aven-agent') return 0 ;;
+		'show -p NRestarts --value aven-agent') echo 0 ;;
+		*) echo "unexpected systemctl $*" >&2; return 1 ;;
+	esac
+}
+curl() {
+	while [ "$1" != -o ]; do shift; done
+	case "$3" in
+		*/downloads/aven-agent-v2-linux-amd64) printf %s "$NEW_BINARY" > "$2" ;;
+		*/downloads/aven-agent-v2-linux-amd64.sha256) printf '%s  aven-agent-v2-linux-amd64\n' "$NEW_SHA256" > "$2" ;;
+		*) return 1 ;;
+	esac
+}
+`
+	const bin = "usr/local/bin/aven-agent"
+	const env = "etc/aven-agent/agent.env"
+	const cred = "var/lib/aven-agent/credentials.json"
+	const unit = "etc/systemd/system/aven-agent.service"
+	const replacement = "new agent binary"
+	sum := sha256.Sum256([]byte(replacement))
+	for _, tc := range []struct {
+		name, active, enabled string
+		refuse                bool
+	}{
+		{"active", "yes", "disabled", true},
+		{"enabled", "no", "enabled", true},
+		{"enabled at runtime", "no", "enabled-runtime", true},
+		{"inactive with old files", "no", "disabled", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			files := map[string]string{
+				bin: "installed binary", env: "AVEN_PRIVATE_ADDRESS=before\n", cred: "saved identity", unit: "installed unit",
+				"etc/systemd/system/keel-agent.service": "inactive unit file",
+				"etc/keel-agent/agent.env":              "KEEL_PRIVATE_ADDRESS=unused\n",
+				"var/lib/keel-agent/credentials.json":   "unused identity",
+			}
+			for name, value := range files {
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"-s", "--", "--server", "https://aven.example", "--env", "AVEN_PRIVATE_ADDRESS=after"}
+			if tc.refuse {
+				args = append(args, "--reenroll", "--token", "onetime")
+			}
+			cmd := exec.Command(sh, args...)
+			cmd.Dir = root
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + root, "KEEL_JOIN_TOKEN=unused!",
+				"OLD_ACTIVE=" + tc.active, "OLD_ENABLED=" + tc.enabled, "NEW_BINARY=" + replacement, "NEW_SHA256=" + hex.EncodeToString(sum[:])}
+			cmd.Stdin = strings.NewReader(commands + script)
+			out, err := cmd.CombinedOutput()
+			if tc.refuse {
+				if err == nil {
+					t.Fatal("installer replaced a binary still used by the old unit")
+				}
+				for _, want := range []string{"systemctl disable --now keel-agent.service", "/etc/keel-agent", "/etc/aven-agent", "/var/lib/keel-agent", "/var/lib/aven-agent", "credentials.json"} {
+					if !strings.Contains(string(out), want) {
+						t.Errorf("missing recovery instruction %q: %s", want, out)
+					}
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("upgrade: %v\n%s", err, out)
+				}
+				files[bin] = replacement
+				files[env] = "AVEN_PRIVATE_ADDRESS=after\nAVEN_SERVER_URL=https://aven.example\n"
+				delete(files, unit)
+				body, err := os.ReadFile(filepath.Join(root, unit))
+				if err != nil || !strings.Contains(string(body), "ExecStart=./"+bin+"\n") {
+					t.Fatalf("installed unit: %v\n%s", err, body)
+				}
+			}
+			for name, want := range files {
+				got, err := os.ReadFile(filepath.Join(root, name))
+				if err != nil || string(got) != want {
+					t.Errorf("%s: %q, %v; want %q", name, got, err, want)
+				}
+			}
+		})
 	}
 }
 

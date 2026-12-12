@@ -26,9 +26,9 @@ func TestFormatIACPlan(t *testing.T) {
 			{"action":"change","resource":"service.web","field":"variables.NEW","to":"«hidden»"},
 			{"action":"destroy","resource":"service.old","destructive":true,"detail":"deletes the service in every environment"}],
 		"claims":["service.web"]}`), &p)
-	out := formatIACPlan(".keel/aven.ts", &p, false)
+	out := formatIACPlan(".aven/aven.ts", &p, false)
 	for _, s := range []string{
-		"Using        .keel/aven.ts", "Partial      api", "Plan: 1 to add, 1 to change, 1 to destroy",
+		"Using        .aven/aven.ts", "Partial      api", "Plan: 1 to add, 1 to change, 1 to destroy",
 		"+ Create service worker (image)", "~ Update service web", "    ~ replicas: 1 → 2", "  ! - variables.OLD",
 		"    + variables.NEW = «hidden»", "! Destroy service old (deletes the service in every environment)",
 		"partial api claims service.web", "Run aven config apply",

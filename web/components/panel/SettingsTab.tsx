@@ -45,7 +45,7 @@ type SectionId = "server" | "source" | "networking" | "edge" | "scaling" | "buil
 
 const SECTIONS: { id: SectionId; title: string; icon: ReactNode; keywords: string }[] = [
   // aven-server 자신(self 서비스)에만 있다: env 파일의 서버 설정.
-  { id: "server", title: t("서버 설정"), icon: <ServerCog />, keywords: "server config env keel_" },
+  { id: "server", title: t("서버 설정"), icon: <ServerCog />, keywords: "server config env aven_" },
   { id: "source", title: t("소스"), icon: <Code />, keywords: "source" },
   { id: "networking", title: t("네트워킹"), icon: <Network />, keywords: "networking network" },
   { id: "edge", title: t("엣지"), icon: <Zap />, keywords: "edge" },
@@ -106,8 +106,8 @@ const parsePort = (v: string) => (v ? Number(v) : null);
 
 /**
  * Networking group, modeled on Railway's dashboard: Public networking (domains, TCP proxy), Private Networking (endpoint rename, cross-node
- * ports), Outbound IPv6 and static outbound IPs. The service port stays as keel's last item: the Railway-style layout only has the
- * per-domain target port, but keel's port also drives PORT, healthchecks and the mesh.
+ * ports), Outbound IPv6 and static outbound IPs. The service port stays as Aven's last item: the Railway-style layout only has the
+ * per-domain target port, but Aven's port also drives PORT, healthchecks and the mesh.
  */
 function Networking({ svc, env, inst, draft, stage }: { svc: CanvasService; env: Environment; inst: ServiceInstance; draft: ServiceInstance; stage: Stage }) {
   const { view } = useNetworkingView(svc, env, inst);
@@ -427,8 +427,8 @@ function autoscaleForm(inst: ServiceInstance): AutoscaleForm {
 }
 
 /**
- * Scale group, modeled on Railway's dashboard: regions and replicas (keel nodes: a node dropdown + replica count per row, more rows = multi-node
- * placement), replica limits (sliders) and keel's autoscaling.
+ * Scale group, modeled on Railway's dashboard: regions and replicas (Aven nodes: a node dropdown + replica count per row, more rows = multi-node
+ * placement), replica limits (sliders) and Aven's autoscaling.
  */
 function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: Environment; inst: ServiceInstance; draft: ServiceInstance; stage: Stage }) {
   const qc = useQueryClient();
@@ -996,10 +996,10 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                 )}
                 <Item
                   label={t("설정 파일")}
-                  keywords="config as code aven.json keel.json railway.json"
+                  keywords="config as code aven.json aven.toml railway.json railway.toml"
                   description={tr("저장소의 {aven}이나 {railway}이 여기 설정보다 우선합니다.", {
-                    aven: <span className="font-mono text-foreground">aven.json</span>,
-                    railway: <span className="font-mono text-foreground">railway.json</span>,
+                    aven: <span className="font-mono text-foreground">aven.json / aven.toml</span>,
+                    railway: <span className="font-mono text-foreground">railway.json / railway.toml</span>,
                   })}
                 />
               </Section>

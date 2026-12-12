@@ -17,13 +17,13 @@ export type FlagDefinition = {
 export type FlagSnapshot = { project_id: string; environment_id: string; flags: FlagDefinition[] };
 
 export type FlagClientOptions = {
-  /** Aven server URL. Defaults to AVEN_URL (KEEL_URL still works). */
+  /** Aven server URL. Defaults to AVEN_URL. */
   baseUrl?: string;
-  /** API token. Defaults to AVEN_TOKEN (project token), then AVEN_API_TOKEN (account token). KEEL_TOKEN and KEEL_API_TOKEN still work. */
+  /** API token. Defaults to AVEN_TOKEN (project token), then AVEN_API_TOKEN (account token). */
   token?: string;
-  /** "project-token" infers the project from the token; "account-token" needs scope.projectId or AVEN_PROJECT_ID (KEEL_PROJECT_ID still works). */
+  /** "project-token" infers the project from the token. "account-token" needs scope.projectId or AVEN_PROJECT_ID. */
   authType?: "project-token" | "account-token";
-  /** Project and environment to read. environmentId defaults to AVEN_ENVIRONMENT_ID (KEEL_ENVIRONMENT_ID still works), then the project's default environment. */
+  /** Project and environment to read. environmentId defaults to AVEN_ENVIRONMENT_ID, then the project's default environment. */
   scope?: { projectId?: string; environmentId?: string };
   /** Background refresh interval (default 30s, minimum 1s). 0 disables polling. */
   pollIntervalMs?: number;
@@ -315,24 +315,6 @@ export function evaluateFlag(flag: FlagDefinition, context: Context): Evaluation
   return { value: flag.default_value, reason: conflict ? "CONFLICT" : "NO_MATCH", trace };
 }
 
-const warnedEnv = new Set<string>();
-
-function environmentValue(suffix: string): string | undefined {
-  const root = globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } };
-  const env = root.process?.env;
-  const next = env?.[`AVEN_${suffix}`];
-  if (next) return next;
-  const old = env?.[`KEEL_${suffix}`];
-  if (old) {
-    if (!warnedEnv.has(suffix)) {
-      warnedEnv.add(suffix);
-      console.warn(`KEEL_${suffix} is set; use AVEN_${suffix} instead (the old name still works)`);
-    }
-    return old;
-  }
-  return undefined;
-}
-
 /**
  * Keeps an in-memory copy of one environment's flags, refreshed in the background, so reads are synchronous.
  * Rules are evaluated locally with the same semantics (and the same bucket hash) as the server.
@@ -359,25 +341,26 @@ export class FlagClient {
   /** Loads the first snapshot (throws if it fails) and starts polling. Safe to call again with new options. */
   async init(options: FlagClientOptions = {}): Promise<void> {
     const o: FlagClientOptions = { ...this.defaults, ...options, scope: { ...this.defaults.scope, ...options.scope } };
-    const baseUrl = o.baseUrl ?? environmentValue("URL");
-    if (!baseUrl) throw new Error("aven flags: baseUrl or AVEN_URL is required (KEEL_URL still works)");
+    const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+    const baseUrl = o.baseUrl ?? env?.AVEN_URL;
+    if (!baseUrl) throw new Error("aven flags: baseUrl or AVEN_URL is required");
     let token = o.token;
     let authType = o.authType;
-    if (!token && environmentValue("TOKEN")) {
-      token = environmentValue("TOKEN");
+    if (!token && env?.AVEN_TOKEN) {
+      token = env.AVEN_TOKEN;
       authType ??= "project-token";
-    } else if (!token && environmentValue("API_TOKEN")) {
-      token = environmentValue("API_TOKEN");
+    } else if (!token && env?.AVEN_API_TOKEN) {
+      token = env.AVEN_API_TOKEN;
       authType ??= "account-token";
     }
-    if (!token) throw new Error("aven flags: token, AVEN_TOKEN or AVEN_API_TOKEN is required (KEEL_TOKEN and KEEL_API_TOKEN still work)");
+    if (!token) throw new Error("aven flags: token, AVEN_TOKEN or AVEN_API_TOKEN is required");
     authType ??= o.scope?.projectId ? "account-token" : "project-token";
-    const environmentId = o.scope?.environmentId ?? environmentValue("ENVIRONMENT_ID");
+    const environmentId = o.scope?.environmentId ?? env?.AVEN_ENVIRONMENT_ID;
     const query = environmentId ? `?environment_id=${encodeURIComponent(environmentId)}` : "";
     const base = baseUrl.replace(/\/+$/, "");
     if (authType === "account-token") {
-      const projectId = o.scope?.projectId ?? environmentValue("PROJECT_ID");
-      if (!projectId) throw new Error("aven flags: an account token needs scope.projectId or AVEN_PROJECT_ID (KEEL_PROJECT_ID still works)");
+      const projectId = o.scope?.projectId ?? env?.AVEN_PROJECT_ID;
+      if (!projectId) throw new Error("aven flags: an account token needs scope.projectId or AVEN_PROJECT_ID");
       this.url = `${base}/api/projects/${encodeURIComponent(projectId)}/flags${query}`;
     } else {
       this.url = `${base}/api/feature-flags${query}`;
@@ -475,5 +458,5 @@ export function createFlagClient(options: FlagClientOptions = {}): FlagClient {
   return new FlagClient(options);
 }
 
-/** Default singleton. Set AVEN_URL and a project AVEN_TOKEN on the service (KEEL_URL and KEEL_TOKEN still work), then `await flags.init()`. */
+/** Default singleton. Set AVEN_URL and a project AVEN_TOKEN on the service, then `await flags.init()`. */
 export const flags = new FlagClient();

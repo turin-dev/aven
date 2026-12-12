@@ -191,6 +191,8 @@ func TestRuleValidation(t *testing.T) {
 		`{"version":1,"rules":[{"priority":1,"if":{"attr":"http.path","op":"eq","value":"/"},"then":{"action":"allow","params":{"status":200}}}]}`,
 		`{"version":1,"rules":[{"priority":1,"if":{"attr":"http.path","op":"eq","value":"/"},"then":{"action":"rewrite","params":{"path":"relative"}}}]}`,
 		`{"version":1,"rules":[{"priority":1,"if":{"attr":"http.path","op":"eq","value":"/"},"then":{"action":"set_header","params":{"name":"Host","value":"x"}}}]}`,
+		`{"version":1,"rules":[{"priority":1,"if":{"attr":"http.path","op":"eq","value":"/"},"then":{"action":"set_header","params":{"name":"x-aven-client-ip","value":"x"}}}]}`,
+		`{"version":1,"rules":[{"priority":1,"if":{"attr":"http.path","op":"eq","value":"/"},"then":{"action":"set_header","params":{"name":"x-keel-gateway","value":"x"}}}]}`,
 		`{"version":1,"rules":[{"priority":1,"if":{"attr":"http.cookie","op":"eq","value":"/"},"then":{"action":"allow"}}]}`,
 		`{"version":1,"rules":[{"priority":1,"then":{"action":"allow"}}]}`,
 	}

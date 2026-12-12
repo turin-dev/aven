@@ -70,20 +70,20 @@ func TestRuleHelpers(t *testing.T) {
 
 func TestFlagTargetPrefersProjectToken(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/feature-flags" || r.Header.Get("Authorization") != "Bearer keel_proj" {
+		if r.URL.Path != "/api/feature-flags" || r.Header.Get("Authorization") != "Bearer aven_proj" {
 			w.WriteHeader(403)
 			return
 		}
 		json.NewEncoder(w).Encode(cliFlagSnapshot{ProjectID: "prj_tok", EnvironmentID: "env_tok"})
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_FLAGS_SCOPE", "")
-	t.Setenv("KEEL_TOKEN", "keel_proj")
+	t.Setenv("AVEN_FLAGS_SCOPE", "")
+	t.Setenv("AVEN_TOKEN", "aven_proj")
 	c := &config{URL: srv.URL, Links: map[string]*link{}}
 	if pid, eid := flagTarget(c, flagOpts{}); pid != "prj_tok" || eid != "env_tok" {
 		t.Fatalf("token target: %s %s", pid, eid)
 	}
-	t.Setenv("KEEL_FLAGS_SCOPE", "project:prj_scope")
+	t.Setenv("AVEN_FLAGS_SCOPE", "project:prj_scope")
 	if pid, eid := flagTarget(c, flagOpts{}); pid != "prj_scope" || eid != "" {
 		t.Fatalf("scope target: %s %s", pid, eid)
 	}

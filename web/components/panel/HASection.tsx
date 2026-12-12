@@ -351,7 +351,7 @@ function ClusterOverview({
       </div>
 
       <div className="mt-5 divide-y divide-gray-200 rounded-lg border border-gray-200 bg-secondaryBg">
-        {(cluster.aven_failover ?? cluster.keel_failover) && (
+        {cluster.aven_failover && (
           <ToggleRow
             className="px-4 py-3"
             label={t("자동 failover")}

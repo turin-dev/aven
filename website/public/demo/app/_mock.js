@@ -405,9 +405,9 @@ function createAvenMock(opts) {
         const host = sv.instance.domains[0] && sv.instance.domains[0].host;
         return ok({
             detected_ports: [{ port: 8080, source: 'proc' }], effective_port: 8080,
-            domains: sv.instance.domains.map((d) => ({ ...d, dns: [{ type: 'AAAA', name: d.host, value: '2001:db8:1943::15', status: 'ok' }], ipv6: '2001:db8:1943::15', effective_port: 8080, cert: { status: 'valid', not_after: ago(-80 * 86400e3) }, verification: { method: 'dns', verified_at: created, txt: { name: `_aven-verify.${d.host}`, value: 'x' } } })),
+            domains: sv.instance.domains.map((d) => ({ ...d, dns: [{ type: 'AAAA', name: d.host, value: '2001:db8:1943::15', status: 'ok' }], ipv6: '2001:db8:1943::15', effective_port: 8080, cert: { status: 'valid', not_after: ago(-80 * 86400e3) }, verification: { method: 'dns', verified_at: created, txt: { name: `_aven-verify.${d.host}`, value: `aven-verify=${sv.id}` } } })),
             tcp_proxy: { enabled: false, host: '', public_port: null, container_port: null, available: true },
-            private: { dns_name: sv.name, fqdn: sv.instance.private_domain, aliases: [sv.name], ipv4: ['10.42.0.5'], ipv6: ['fd8b:ca60:ccbd:c::5'], mesh_ports: [8080] },
+            private: { dns_name: sv.name, fqdn: sv.instance.private_domain, aliases: [sv.name, sv.instance.private_domain], ipv4: ['10.42.0.5'], ipv6: ['fd8b:ca60:ccbd:c::5'], mesh_ports: [8080] },
             outbound: { ipv6_enabled: true, node_ipv6_egress: true, static_ips: { ipv4: null, ipv6: host ? '2001:db8:1943::15' : null } },
         });
     });
@@ -421,6 +421,16 @@ function createAvenMock(opts) {
     });
     on('DELETE', new RegExp(inst.source + '/domains/([^/]+)$'), (m) => { const sv = findSvc(m[1]); sv.instance.domains = sv.instance.domains.filter((d) => d.host !== decodeURIComponent(m[2])); return none(); });
     on('GET', new RegExp(inst.source + '/edge$'), () => ok(null));
+    on('PUT', new RegExp(inst.source + '/edge/rules$'), (_m, b) => {
+        for (const rule of Array.isArray(b.rules) ? b.rules : []) {
+            const action = rule?.then;
+            const name = action?.params?.name;
+            if (action?.action === 'set_header' && /^(x-aven-|x-keel-|host$|content-length$|transfer-encoding$|connection$)/i.test(name)) {
+                return { status: 400, json: { error: `${name} cannot be set by a rule` } };
+            }
+        }
+        return ok(b);
+    });
     on('GET', new RegExp(inst.source + '/pitr$'), () => ok({ supported: true, kind: 'postgres', config: { enabled: true, retention_days: 7, destination_id: 'dest_s3', epoch: 1, enabled_at: ago(9 * 86400e3), last_base_at: ago(20 * 3600e3), last_sync_at: ago(40e3) }, window: { earliest: ago(7 * 86400e3), latest: ago(40e3), bases: 7, logs: 1834, bytes: 2.4e9 }, running: [], restore: null }));
     on('GET', new RegExp(inst.source + '/data/tables$'), () => ok({ kind: 'postgres', truncated: false, tables: TABLES.map(([name, rows]) => ({ schema: 'public', name, kind: 'table', rows })) }));
     on('GET', new RegExp(inst.source + '/data/tables/([^/?]+)$'), (m, b, url) => {
@@ -629,7 +639,7 @@ function createAvenMock(opts) {
             [1600, '#1 [internal] load build definition from Dockerfile'], [1900, '#2 [internal] load metadata for docker.io/library/node:22-alpine'],
             [2400, '#5 [stage-0 1/6] FROM docker.io/library/node:22-alpine'], [2900, '#6 [stage-0 2/6] WORKDIR /app'],
             [3400, '#7 [stage-0 3/6] COPY package.json package-lock.json ./'], [4300, '#8 [stage-0 4/6] RUN npm ci'],
-            [5300, '#9 [stage-0 5/6] COPY . .'], [5900, '#10 [stage-0 6/6] RUN npm run build'], [6600, `#12 naming to docker.io/keel/${sv.id}:${d.id} done`],
+            [5300, '#9 [stage-0 5/6] COPY . .'], [5900, '#10 [stage-0 6/6] RUN npm run build'], [6600, `#12 naming to docker.io/aven/${sv.id}:${d.id} done`],
             [7000, `${at(7000)} ==> deploying`], [8800, `${at(8800)} ==> healthchecking`], [9600, `${at(9600)} healthcheck OK: GET http://[fd8b:ca60:ccbd:c::4]:8080/ → 200`],
             [10400, `${at(10400)} status: live`],
         ];

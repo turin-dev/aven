@@ -17,7 +17,7 @@ return [
         ['phase', '04:07:53 ==> building'],
         ['out', '04:07:53 builder=auto → dockerfile'],
         ['dim', '#14 [stage-1 3/4] COPY --from=vendor /app /app'],
-        ['dim', '#16 naming to docker.io/keel/svc-lhfpqo7x46vmo:dep-fpmcakh2bq5k6 done'],
+        ['dim', '#16 naming to docker.io/aven/svc-lhfpqo7x46vmo:dep-fpmcakh2bq5k6 done'],
         ['phase', '04:08:01 ==> deploying'],
         ['phase', '04:08:01 ==> healthchecking'],
         ['out', '04:08:03 healthcheck OK: GET http://[fd8b:ca60:ccbd:c::4]:8080/ → 200'],

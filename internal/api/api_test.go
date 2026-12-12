@@ -39,7 +39,7 @@ func TestNormalizeRepo(t *testing.T) {
 			t.Errorf("%s → %s", u, got)
 		}
 	}
-	if NormalizeRepo("file:///tmp/keel-e2e/good") != "/tmp/keel-e2e/good" {
+	if NormalizeRepo("file:///tmp/aven-e2e/good") != "/tmp/aven-e2e/good" {
 		t.Error("file url")
 	}
 }

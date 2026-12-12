@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { INJECTED_VARS, previewInjectedVars } from "@/lib/api";
 import { refProblems, refsIn, resolvePreview, referencedServices, tokenize } from "@/lib/refs";
 
 const scope = {
@@ -10,6 +11,20 @@ const scope = {
     postgres: { PGHOST: "postgres.internal", PGPASSWORD: undefined, DATABASE_URL: "postgresql://u:${{PGPASSWORD}}@${{PGHOST}}/db" },
   },
 };
+
+test("reference previews know Aven-injected names and respect user-defined variables", () => {
+  const service = { id: "svc_api", name: "api", instance: { port: 3000, domains: [{ host: "api.example.com" }] } };
+  const env = { id: "env_prod", name: "production" };
+  const vars = previewInjectedVars(service, env);
+  const scope = { self: "api", scopes: { api: vars } };
+  assert.ok(INJECTED_VARS.every((name) => name === "PORT" || name.startsWith("AVEN_")));
+  assert.equal(resolvePreview("${{ AVEN_SERVICE_NAME }}:${{ PORT }}", scope).value, "api:3000");
+  assert.equal(resolvePreview("${{ AVEN_PUBLIC_DOMAIN }}", scope).value, "api.example.com");
+  assert.deepEqual(refProblems("${{ AVEN_DEPLOYMENT_ID }}", scope), []);
+  assert.deepEqual(refProblems("${{ KEEL_SERVICE_NAME }}", scope).map((p) => p.kind), ["variable"]);
+  vars.KEEL_SERVICE_NAME = "custom";
+  assert.equal(resolvePreview("${{ KEEL_SERVICE_NAME }}", scope).value, "custom");
+});
 
 test("refsIn / tokenize / referencedServices", () => {
   assert.deepEqual(refsIn("a ${{ postgres.X }} ${{Y}}"), [

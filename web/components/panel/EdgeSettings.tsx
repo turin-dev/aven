@@ -29,7 +29,7 @@ import { toast } from "@/lib/uiState";
 import { Button, Dialog, ErrorBox, IconButton, InlineToggle, Input, Segmented, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "../ui";
 import { FIELD, Hint, SettingItem as Item, WarnBanner } from "./settings/primitives";
 import { t, tr } from "@/lib/i18n";
-import { actionProblem, clauseProblem, invalidIPs, type ActionProblem, type ClauseProblem } from "./networking/validate";
+import { actionProblem, clauseProblem, invalidIPs, reservedRuleHeader, type ActionProblem, type ClauseProblem } from "./networking/validate";
 
 
 export function EdgeSettings({ svc, env }: { svc: CanvasService; env: Environment }) {
@@ -579,6 +579,11 @@ function RulesSection({ s, busy, save, lastError }: { s: EdgeSettingsT; busy: st
                 }
                 if (!parsed || typeof parsed !== "object" || parsed.version !== 1 || !Array.isArray(parsed.rules)) {
                   setJsonErr(t("JSON은 version 1과 rules 배열이 있는 객체여야 합니다"));
+                  return;
+                }
+                const header = reservedRuleHeader(parsed.rules);
+                if (header) {
+                  setJsonErr(`${header}: ${actionProblemText("header_reserved")}`);
                   return;
                 }
                 setJsonErr(null);

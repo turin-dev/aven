@@ -1,7 +1,7 @@
 "use client";
 
 /* Outbound IPv6 switch card and static outbound IPs, modeled on Railway's dashboard (the addresses this
-   service's outbound traffic leaves from — on keel they are the node's public addresses, so they don't change). */
+   service's outbound traffic leaves from — on Aven they are the node's public addresses, so they don't change). */
 
 import { api, type CanvasService, type Environment, type InstanceNetworking } from "@/lib/api";
 import { t } from "@/lib/i18n";

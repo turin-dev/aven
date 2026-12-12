@@ -28,21 +28,6 @@ func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "install-agent.sh", time.Time{}, strings.NewReader(string(installAgentScript)))
 }
 
-// agentBinary는 KEEL_AGENT_BIN_DIR(기본: aven-server 실행 파일과 같은 디렉터리)의 aven-agent-linux-<arch>를 찾는다.
-func (s *Server) agentBinary(arch string) (string, error) {
-	name := "aven-agent-linux-" + arch
-	p, _, err := s.releaseFile(name)
-	if err == nil {
-		return p, nil
-	}
-	// Existing deployments may still have the previous artifact name beside the server.
-	p, _, legacyErr := s.releaseFile("keel-agent-linux-" + arch)
-	if legacyErr != nil {
-		return "", err
-	}
-	return p, nil
-}
-
 type sumEntry struct {
 	size int64
 	mod  time.Time
@@ -93,34 +78,16 @@ var cliFiles = func() []cliFile {
 	return out
 }()
 
-func canonicalCLIFile(name string) (string, bool) {
+func isCLIFile(name string) bool {
 	for _, f := range cliFiles {
 		if f.Name == name {
-			return f.Name, true
+			return true
 		}
 	}
-	if strings.HasPrefix(name, "keel-") {
-		candidate := "aven-" + strings.TrimPrefix(name, "keel-")
-		for _, f := range cliFiles {
-			if f.Name == candidate {
-				return f.Name, true
-			}
-		}
-	}
-	return "", false
+	return false
 }
 
-// cliBinary accepts existing keel-* files when a deployment has not yet copied the Aven artifacts.
-func (s *Server) cliBinary(name string) (string, os.FileInfo, error) {
-	p, st, err := s.releaseFile(name)
-	if err == nil {
-		return p, st, nil
-	}
-	legacy := "keel-" + strings.TrimPrefix(name, "aven-")
-	return s.releaseFile(legacy)
-}
-
-// binDir는 배포 바이너리 디렉터리다: KEEL_AGENT_BIN_DIR, 비우면 aven-server 실행 파일과 같은 디렉터리.
+// binDir는 배포 바이너리 디렉터리다: AVEN_AGENT_BIN_DIR, 비우면 aven-server 실행 파일과 같은 디렉터리.
 func (s *Server) binDir() (string, error) {
 	if s.AgentBinDir != "" {
 		return s.AgentBinDir, nil
@@ -160,7 +127,7 @@ func (s *Server) cliDownloads(w http.ResponseWriter, r *http.Request) {
 	}
 	files := []entry{}
 	for _, f := range cliFiles {
-		p, st, err := s.cliBinary(f.Name)
+		p, st, err := s.releaseFile(f.Name)
 		if err != nil {
 			continue
 		}
@@ -187,7 +154,7 @@ func (s *Server) installCLIScript(w http.ResponseWriter, r *http.Request) {
 //go:embed install-cli.sh
 var installCLIScriptBody []byte
 
-// downloadAgent: GET /downloads/{aven-agent-linux-{amd64,arm64}, aven-<os>-<arch>[.exe]}[.sha256] (인증 없음).
+// downloadAgent: GET /downloads/{aven-agent-v2-linux-{amd64,arm64}, aven-<os>-<arch>[.exe]}[.sha256] (인증 없음).
 func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if name == hyperVHostScriptName || name == hyperVHostScriptName+".sha256" {
@@ -195,27 +162,24 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, checksum := strings.CutSuffix(name, ".sha256")
-	var p string
-	if cliName, ok := canonicalCLIFile(base); ok {
-		var err error
-		if p, _, err = s.cliBinary(cliName); err != nil {
-			writeErr(w, 404, base+" is not available on this server")
-			return
-		}
-	} else {
-		arch, ok := strings.CutPrefix(base, "aven-agent-linux-")
-		if !ok {
-			arch, ok = strings.CutPrefix(base, "keel-agent-linux-")
-		}
-		if !ok || !agentArches[arch] {
-			writeErr(w, 404, "not found")
-			return
-		}
-		var err error
-		if p, err = s.agentBinary(arch); err != nil {
+	// Pre-0.5 agents probe /downloads/aven-agent-linux-<arch>.sha256 even under
+	// keel-agent.service. Only the migrated installer and updater use the v2 URL.
+	arch, isAgent := strings.CutPrefix(base, "aven-agent-v2-linux-")
+	filename := base
+	if isAgent && agentArches[arch] {
+		filename = "aven-agent-linux-" + arch
+	} else if !isCLIFile(base) {
+		writeErr(w, 404, "not found")
+		return
+	}
+	p, _, err := s.releaseFile(filename)
+	if err != nil {
+		if isAgent {
 			writeErr(w, 404, "aven-agent binary for linux/"+arch+" is not available on this server")
-			return
+		} else {
+			writeErr(w, 404, base+" is not available on this server")
 		}
+		return
 	}
 	f, err := os.Open(p)
 	if err != nil {

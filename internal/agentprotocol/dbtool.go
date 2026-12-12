@@ -21,11 +21,11 @@ const UploadDBTool = "db.restore"
 // DBToolRequest는 db.backup과 upload.begin{kind:"db.restore"}의 대상이다(agent가 엄격하게 검사한다).
 type DBToolRequest struct {
 	Kind      string `json:"kind"`      // postgres | mysql | mariadb | redis | mongo
-	Container string `json:"container"` // 이 노드의 aven DB 컨테이너(keel.role=app)
+	Container string `json:"container"` // 이 노드의 aven DB 컨테이너(aven.role=app)
 	Network   string `json:"network"`   // 컨테이너가 붙은 환경 네트워크
 	Port      int    `json:"port"`      // DB가 listen하는 포트
 	Image     string `json:"image"`     // helper 컨테이너 이미지(DB 이미지: 도구가 들어 있다)
-	Job       string `json:"job"`       // helper 컨테이너 이름 접미사(keel-dbb-<job> / keel-dbr-<job>)
+	Job       string `json:"job"`       // helper 컨테이너 이름 접미사(aven-dbb-<job> / aven-dbr-<job>)
 	User      string `json:"user,omitempty"`
 	Database  string `json:"database,omitempty"`
 	Password  string `json:"password,omitempty"`

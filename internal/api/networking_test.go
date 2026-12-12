@@ -89,7 +89,7 @@ func newNetFixture(t *testing.T, nodeID string) *netFixture {
 	}
 	img := "ghcr.io/acme/web:1"
 	d := &store.Deployment{ServiceID: f.web.ID, EnvironmentID: f.prod.ID, InstanceID: in.ID, Status: store.DepLive, Trigger: "manual",
-		NodeID: nodeID, Image: &img, Containers: []string{"keel-web-a", "keel-web-b"},
+		NodeID: nodeID, Image: &img, Containers: []string{"aven-web-a", "aven-web-b"},
 		VarsRaw: map[string]string{}, Env: map[string]string{"PORT": "8080"}}
 	if err := f.st.CreateDeployment(f.ctx, d); err != nil {
 		t.Fatal(err)
@@ -148,9 +148,8 @@ func TestNetworkingHandler(t *testing.T) {
 		t.Errorf("tcp: %+v", tp)
 	}
 	pr := v.Private
-	fqdn := f.web.Name + "." + f.prod.Name + ".keel.internal"
-	avenName := f.web.Name + "." + f.prod.Name + ".aven.internal"
-	if pr.DNSName != f.web.Name || pr.FQDN != fqdn || !reflect.DeepEqual(pr.Aliases, []string{f.web.Name, fqdn, avenName}) ||
+	fqdn := f.web.Name + "." + f.prod.Name + ".aven.internal"
+	if pr.DNSName != f.web.Name || pr.FQDN != fqdn || !reflect.DeepEqual(pr.Aliases, []string{f.web.Name, fqdn}) ||
 		!reflect.DeepEqual(pr.IPv4, []string{"10.20.0.5"}) || !reflect.DeepEqual(pr.IPv6, []string{"fd00:1::5"}) || !reflect.DeepEqual(pr.MeshPorts, []int{8080}) {
 		t.Errorf("private: %+v", pr)
 	}
@@ -160,7 +159,7 @@ func TestNetworkingHandler(t *testing.T) {
 	}
 	// 첫 replica만 inspect하고, 포트는 노드 단위로 한 번 묻는다(agent가 replica를 합친다).
 	want := map[string]bool{"ports:" + store.LocalNodeID + ":" + f.in.ID: true, "expose:" + store.LocalNodeID + ":ghcr.io/acme/web:1": true,
-		"inspect:" + store.LocalNodeID + ":keel-web-a": true}
+		"inspect:" + store.LocalNodeID + ":aven-web-a": true}
 	if len(f.fake.calls) != 3 {
 		t.Errorf("calls %v", f.fake.calls)
 	}
@@ -236,7 +235,7 @@ func TestNetworkingTunnelNode(t *testing.T) {
 	d, _ := f.st.GetDeployment(f.ctx, *f.in.CurrentDeploymentID)
 	img := "x:1"
 	d2 := &store.Deployment{ServiceID: d.ServiceID, EnvironmentID: d.EnvironmentID, InstanceID: d.InstanceID, Status: store.DepLive,
-		Trigger: "manual", NodeID: n.ID, Image: &img, Containers: []string{"keel-web-k"}}
+		Trigger: "manual", NodeID: n.ID, Image: &img, Containers: []string{"aven-web-k"}}
 	if err := f.st.CreateDeployment(f.ctx, d2); err != nil {
 		t.Fatal(err)
 	}

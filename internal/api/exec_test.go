@@ -84,7 +84,7 @@ func newExecEnv(t *testing.T) *execEnv {
 	f.srv.SessionKey = []byte("0123456789abcdef0123456789abcdef")
 	in, _ := f.st.GetInstanceFor(f.ctx, f.web.ID, f.prod.ID)
 	d := &store.Deployment{ServiceID: f.web.ID, EnvironmentID: f.prod.ID, InstanceID: in.ID, Status: store.DepLive, Trigger: "manual",
-		Containers: []string{"keel-web-a", "keel-web-b"}}
+		Containers: []string{"aven-web-a", "aven-web-b"}}
 	if err := f.st.CreateDeployment(f.ctx, d); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestExecShellSession(t *testing.T) {
 	e := newExecEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, e.url+"?replica=keel-web-b&cols=100&rows=30", &websocket.DialOptions{HTTPHeader: bearer()})
+	conn, _, err := websocket.Dial(ctx, e.url+"?replica=aven-web-b&cols=100&rows=30", &websocket.DialOptions{HTTPHeader: bearer()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestExecShellSession(t *testing.T) {
 	e.fake.mu.Lock()
 	call, sess := e.fake.calls[0], e.fake.sess[0]
 	e.fake.mu.Unlock()
-	if !strings.Contains(call, `"c":"keel-web-b"`) || !strings.Contains(call, `"cols":100`) || !strings.Contains(call, `"rows":30`) ||
+	if !strings.Contains(call, `"c":"aven-web-b"`) || !strings.Contains(call, `"cols":100`) || !strings.Contains(call, `"rows":30`) ||
 		!strings.Contains(call, `"node":"node_local"`) || !strings.Contains(call, "exec bash") {
 		t.Errorf("exec call: %s", call)
 	}
@@ -149,7 +149,7 @@ func TestExecShellSession(t *testing.T) {
 	for _, ev := range evs {
 		if ev.Kind == "service.exec" {
 			found = true
-			if !strings.Contains(ev.Message, "keel-web-b") || !strings.Contains(ev.Message, "API token") || strings.Contains(ev.Message, "echo") {
+			if !strings.Contains(ev.Message, "aven-web-b") || !strings.Contains(ev.Message, "API token") || strings.Contains(ev.Message, "echo") {
 				t.Errorf("event message: %s", ev.Message)
 			}
 		}
@@ -177,7 +177,7 @@ func TestExecShellRejects(t *testing.T) {
 	if got := status(e.url, nil); got != 401 {
 		t.Errorf("no auth: %d", got)
 	}
-	if got := status(e.url+"?replica=keel-other", bearer()); got != 404 {
+	if got := status(e.url+"?replica=aven-other", bearer()); got != 404 {
 		t.Errorf("unknown replica: %d", got)
 	}
 	if got := status(e.url+"?cmd="+strings.Repeat("x", 5000), bearer()); got != 400 {

@@ -2,8 +2,8 @@
 // 패킷 헤더만 읽는다(promiscuous, 수동 관찰. 컨테이너 설정이나 이름 해석 경로는 바꾸지 않는다):
 //
 //   - DNS: 컨테이너가 보내는 UDP 53 질의와 응답을 짝지어 이름, 타입, rcode, 응답을 기록한다. docker 내장 DNS(127.0.0.11)는
-//     컨테이너 네임스페이스 안에서 답하므로, 같은 네트워크의 alias(`<svc>`, `<svc>.<env>.keel.internal`)로 바로 풀린 조회는
-//     bridge를 지나지 않아 보이지 않는다. 외부 이름과, 내장 DNS가 모르는 이름(예: 틀린 `*.keel.internal`)은 upstream으로
+//     컨테이너 네임스페이스 안에서 답하므로, 같은 네트워크의 alias(`<svc>`, `<svc>.<env>.aven.internal`)로 바로 풀린 조회는
+//     bridge를 지나지 않아 보이지 않는다. 외부 이름과, 내장 DNS가 모르는 이름(예: 틀린 `*.aven.internal`)은 upstream으로
 //     넘어가므로 기록된다.
 //   - Flow: TCP/UDP 연결마다 방향, 상대(서비스/인터넷/edge proxy/호스트), 포트, 바이트, 패킷, 지속 시간, 연결 지연과 상태를 기록한다.
 //
@@ -20,7 +20,7 @@ type DNSQuery struct {
 	Replica     string    `json:"replica,omitempty"`
 	QName       string    `json:"qname"`
 	QType       string    `json:"qtype"`
-	// Zone은 internal(사설 네트워크 이름: *.keel.internal, *.internal, 점 없는 이름) 또는 external이다.
+	// Zone은 internal(사설 네트워크 이름: *.aven.internal, *.internal, 점 없는 이름) 또는 external이다.
 	Zone       string   `json:"zone"`
 	RCode      string   `json:"rcode"`  // NOERROR, NXDOMAIN, SERVFAIL, REFUSED, TIMEOUT, ...
 	Status     string   `json:"status"` // ok | failed

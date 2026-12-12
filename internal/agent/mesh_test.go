@@ -41,7 +41,7 @@ func meshHandler(t *testing.T) (*Handler, *meshDocker) {
 	gw := &mesh.Gateway{NodeID: "nod_aaaaaaaaaaaaa", Roots: ca.Pool(), Cert: func() (*tls.Certificate, error) { return cert, nil }}
 	t.Cleanup(gw.Close)
 	d := &meshDocker{fakeDocker: fakeDocker{states: map[string]*node.ContainerState{}}, nets: map[string]*node.NetworkInfo{
-		"keel-env_aaaaaaaaaaaaa": {Subnets: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, Gateways: []netip.Addr{netip.MustParseAddr("127.0.0.1")}},
+		"aven-env_aaaaaaaaaaaaa": {Subnets: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, Gateways: []netip.Addr{netip.MustParseAddr("127.0.0.1")}},
 	}}
 	return &Handler{Docker: d, Proxy: &fakeProxy{}, Mesh: gw, MeshPort: 7443, NodeID: "nod_aaaaaaaaaaaaa"}, d
 }
@@ -68,7 +68,7 @@ func TestMeshEnsureStrict(t *testing.T) {
 		t.Fatalf("forwarder not created: %+v", d.ran)
 	}
 	s := d.ran[0]
-	if len(s.Publish) != 0 || len(s.Mounts) != 0 || s.Image != node.TCPForwardImage || s.Labels[node.LabelRole] != node.RoleMeshProxy || s.Network != "keel-env_aaaaaaaaaaaaa" {
+	if len(s.Publish) != 0 || len(s.Mounts) != 0 || s.Image != node.TCPForwardImage || s.Labels[node.LabelRole] != node.RoleMeshProxy || s.Network != "aven-env_aaaaaaaaaaaaa" {
 		t.Fatalf("forwarder spec: %+v", s)
 	}
 	// 알 수 없는 필드(listen 주소, publish, image 등)는 거부한다: 서버는 listen 주소나 컨테이너 스펙을 정하지 못한다.

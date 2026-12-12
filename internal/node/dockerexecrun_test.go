@@ -50,7 +50,7 @@ func TestDemuxExec(t *testing.T) {
 }
 
 func TestValidateExecEnv(t *testing.T) {
-	if err := ValidateExecEnv([]string{"PGPASSWORD=x=y", "A_1=", "KEEL_NULL=\x01N\x01"}); err != nil {
+	if err := ValidateExecEnv([]string{"PGPASSWORD=x=y", "A_1=", "AVEN_NULL=\x01N\x01"}); err != nil {
 		t.Errorf("valid env rejected: %v", err)
 	}
 	for _, bad := range [][]string{{"NOEQ"}, {"1A=x"}, {"A-B=x"}, {"A=x\x00"}, {"=x"}, {strings.Repeat("K", 129) + "=x"}} {

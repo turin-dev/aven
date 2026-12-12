@@ -21,14 +21,13 @@ func TestCheckEnv(t *testing.T) {
 		listen string
 		want   string
 	}{
-		{"ok", map[string]string{"KEEL_ADMIN_PASSWORD": "long-enough"}, "[::1]:7070", ""},
-		{"short password", map[string]string{"KEEL_ADMIN_PASSWORD": "short"}, "[::1]:7070", "KEEL_ADMIN_PASSWORD"},
-		{"no port", map[string]string{"KEEL_ADMIN_PASSWORD": "long-enough"}, "localhost", "AVEN_LISTEN"},
-		{"empty listen", map[string]string{"KEEL_ADMIN_PASSWORD": "long-enough"}, " ", "listen address is empty"},
-		{"cert without key", map[string]string{"KEEL_ADMIN_PASSWORD": "long-enough", "KEEL_TLS_CERT": "/c.pem"}, ":7070", "set together"},
-		{"bad proxies", map[string]string{"KEEL_ADMIN_PASSWORD": "long-enough", "KEEL_TRUSTED_PROXIES": "10.0.0.0/8,nope"}, ":7070", "KEEL_TRUSTED_PROXIES"},
-		{"new name", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough"}, "[::1]:7070", ""},
-		{"new name short", map[string]string{"AVEN_ADMIN_PASSWORD": "short"}, "[::1]:7070", "AVEN_ADMIN_PASSWORD"},
+		{"ok", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough"}, "[::1]:7070", ""},
+		{"retired password ignored", map[string]string{"KEEL_ADMIN_PASSWORD": "long-enough"}, ":7070", "AVEN_ADMIN_PASSWORD"},
+		{"short password", map[string]string{"AVEN_ADMIN_PASSWORD": "short"}, "[::1]:7070", "AVEN_ADMIN_PASSWORD"},
+		{"no port", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough"}, "localhost", "AVEN_LISTEN"},
+		{"empty listen", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough"}, " ", "listen address is empty"},
+		{"cert without key", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough", "AVEN_TLS_CERT": "/c.pem"}, ":7070", "set together"},
+		{"bad proxies", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough", "AVEN_TRUSTED_PROXIES": "10.0.0.0/8,nope"}, ":7070", "AVEN_TRUSTED_PROXIES"},
 		{"tcp allowlist", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough", "AVEN_TCP_PORT_ALLOW_CIDRS": "10.0.0.0/8, 203.0.113.7"}, "[::1]:7070", ""},
 		{"session max age days", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough", "AVEN_SESSION_MAX_AGE": "30d"}, "[::1]:7070", ""},
 		{"session max age off", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough", "AVEN_SESSION_MAX_AGE": "off"}, "[::1]:7070", ""},
@@ -36,7 +35,7 @@ func TestCheckEnv(t *testing.T) {
 		{"bad tcp allowlist", map[string]string{"AVEN_ADMIN_PASSWORD": "long-enough", "AVEN_TCP_PORT_ALLOW_CIDRS": "10.0.0.0/8,nope"}, "[::1]:7070", "TCP_PORT_ALLOW_CIDRS"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, k := range []string{"AVEN_ADMIN_PASSWORD", "AVEN_TLS_CERT", "AVEN_TLS_KEY", "AVEN_TRUSTED_PROXIES", "KEEL_ADMIN_PASSWORD", "KEEL_TLS_CERT", "KEEL_TLS_KEY", "KEEL_TRUSTED_PROXIES", "AVEN_TCP_PORT_ALLOW_CIDRS", "KEEL_TCP_PORT_ALLOW_CIDRS", "AVEN_SESSION_MAX_AGE", "KEEL_SESSION_MAX_AGE"} {
+			for _, k := range []string{"AVEN_ADMIN_PASSWORD", "KEEL_ADMIN_PASSWORD", "AVEN_TLS_CERT", "AVEN_TLS_KEY", "AVEN_TRUSTED_PROXIES", "AVEN_TCP_PORT_ALLOW_CIDRS", "AVEN_SESSION_MAX_AGE"} {
 				t.Setenv(k, tc.env[k])
 			}
 			err := checkEnv(tc.listen)
