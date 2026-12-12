@@ -52,7 +52,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Before installing 0.5.0, back up the control plane and application volumes, move legacy state and credentials to the Aven paths, and update repo config, private DNS references and integrations. Earlier Aven installers also used `keel-agent.service` on region nodes. Follow the [migration steps](docs/self-hosting.md#upgrading-from-keel) for the server and every node.
 - Open pre-upgrade AI conversations and pending approvals from the signed-in account. Each scoped API token gets its own agent thread history on upgrade.
 - Agents installed before this release need one manual `install-agent.sh` run to get self-updates. (#55)
-- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept.
+- aven-server and each agent recreate an unbounded json-file proxy on startup when Docker defaults to json-file or local. Existing rotating local proxies and other logging drivers are kept by the log migration. If the default driver is incompatible or cannot be detected, migration is skipped; configure retention separately. Sites served by a recreated proxy are briefly unreachable while Caddy restarts. Certificates are kept. The old proxy is kept until the new one answers and is restarted if the replacement fails; when the proxy image cannot be pulled, the migration is skipped.
 
 ## [0.4.0] - 2026-11-27
 

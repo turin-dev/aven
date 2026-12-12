@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -284,6 +285,12 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 			return fmt.Errorf("create wake volume: %v: %s", err, out)
 		}
 	}
+	// A replacement interrupted after the rename leaves only the previous proxy; give it its name back.
+	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", ContainerName).CombinedOutput(); err != nil {
+		if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", replacedContainer).CombinedOutput(); err == nil {
+			exec.CommandContext(ctx, c.cfg.DockerBin, "rename", replacedContainer, ContainerName).Run()
+		}
+	}
 	// wake volume이 없는 예전 proxy는 다시 만든다(인증서는 caddy data 볼륨에 남는다).
 	if mounts, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{range .Mounts}}{{.Name}} {{end}}", ContainerName).CombinedOutput(); err == nil &&
 		!slices.Contains(strings.Fields(string(mounts)), WakeVolume) {
@@ -301,12 +308,11 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", ContainerName).CombinedOutput(); err == nil && !c.traceEnvMatches(ctx) {
 		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", ContainerName).Run()
 	}
-	// Only migrate unbounded json-file logs when the replacement driver supports rotation.
+	// Only migrate unbounded json-file logs when the replacement driver supports rotation. The old proxy is kept
+	// (stopped and renamed) until the new one answers, so a failed replacement does not leave the node without one.
 	if logConfig, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{json .HostConfig.LogConfig}}", ContainerName).Output(); err == nil &&
 		proxyLogNeedsMigration(logConfig, logDriver) {
-		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", ContainerName).CombinedOutput(); err != nil {
-			return fmt.Errorf("remove proxy for log rotation: %v: %s", err, out)
-		}
+		return c.replaceProxy(ctx, network, logDriver)
 	}
 	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{.State.Running}}", ContainerName).CombinedOutput()
 	if err == nil && strings.TrimSpace(string(out)) == "true" {
@@ -318,6 +324,14 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 		}
 		return c.waitAdmin(ctx)
 	}
+	if err := c.runProxy(ctx, network, logDriver); err != nil {
+		return err
+	}
+	return c.waitAdmin(ctx)
+}
+
+// runProxy creates and starts the proxy container. The caller waits for the admin API.
+func (c *Caddy) runProxy(ctx context.Context, network, logDriver string) error {
 	// admin은 공유 볼륨 안의 unix socket에서만 연다(네트워크로는 닿지 않는다).
 	bootstrap := `{"admin":{"listen":"` + adminListen + `"}}`
 	args := []string{"run", "-d", "--name", ContainerName, "--network", network, "--restart", "unless-stopped",
@@ -341,6 +355,57 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	cmd.Env = append(append(os.Environ(), "CADDY_BOOTSTRAP="+bootstrap), c.traceEnv()...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("run proxy: %v: %s", err, out)
+	}
+	return nil
+}
+
+// replacedContainer holds the previous proxy while replaceProxy starts its successor.
+const replacedContainer = ContainerName + "-replaced"
+
+// replaceProxy recreates a running proxy with log rotation. It checks the image first and keeps the old container,
+// stopped and renamed, until the new one answers on its admin API; if that fails the old proxy is started again.
+// When the image is not available the migration is skipped and the current proxy keeps serving.
+func (c *Caddy) replaceProxy(ctx context.Context, network, logDriver string) error {
+	docker := func(args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, c.cfg.DockerBin, args...).CombinedOutput()
+	}
+	if _, err := docker("image", "inspect", c.cfg.Image); err != nil {
+		if out, err := docker("pull", c.cfg.Image); err != nil {
+			log.Printf("proxy: keeping the current proxy without log rotation: image %s is not available: %v: %s", c.cfg.Image, err, out)
+			return c.startExisting(ctx)
+		}
+	}
+	docker("rm", "-f", replacedContainer)
+	if out, err := docker("stop", ContainerName); err != nil {
+		return fmt.Errorf("stop proxy for log rotation: %v: %s", err, out)
+	}
+	if out, err := docker("rename", ContainerName, replacedContainer); err != nil {
+		docker("start", ContainerName)
+		return fmt.Errorf("rename proxy for log rotation: %v: %s", err, out)
+	}
+	err := c.runProxy(ctx, network, logDriver)
+	if err == nil {
+		err = c.waitAdmin(ctx)
+	}
+	if err != nil {
+		docker("rm", "-f", ContainerName)
+		if out, rerr := docker("rename", replacedContainer, ContainerName); rerr != nil {
+			return fmt.Errorf("replace proxy for log rotation: %v; restore previous proxy: %v: %s", err, rerr, out)
+		}
+		c.forgetApplied()
+		if rerr := c.startExisting(ctx); rerr != nil {
+			return fmt.Errorf("replace proxy for log rotation: %v; restart previous proxy: %v", err, rerr)
+		}
+		return fmt.Errorf("replace proxy for log rotation (the previous proxy was restored): %w", err)
+	}
+	docker("rm", "-f", replacedContainer)
+	return nil
+}
+
+// startExisting starts the proxy container if it is stopped and waits for its admin API.
+func (c *Caddy) startExisting(ctx context.Context) error {
+	if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "start", ContainerName).CombinedOutput(); err != nil {
+		return fmt.Errorf("start proxy: %v: %s", err, out)
 	}
 	return c.waitAdmin(ctx)
 }
