@@ -524,7 +524,8 @@ func TestSelfUpdateManualDeployBootstrapsCurrentTag(t *testing.T) {
 	}
 }
 
-func TestSelfUpdatePatchAndDeployUsesSelectedRelease(t *testing.T) {
+// A settings save with deploy=true must not install a release the owner has not reviewed.
+func TestSelfUpdatePatchAndDeployRefusesUnreviewedRelease(t *testing.T) {
 	f := newSelfUpdateFixture(t, sha('a'))
 	feed := singleTestRelease(testStableTag, sha('b'))
 	feed.releases = append(feed.releases, publishedTestRelease(testPreviewTag, testPublishedAt, true))
@@ -533,12 +534,47 @@ func TestSelfUpdatePatchAndDeployUsesSelectedRelease(t *testing.T) {
 	f.review(t, "PUT", "prerelease", "unchecked")
 	path := fmt.Sprintf("/api/services/%s/instances/%s?deploy=true", f.in.ServiceID, f.in.EnvironmentID)
 	w := req(f.h, "PATCH", path, `{"branch":"workbench"}`, f.owner)
-	requireUpdateCode(t, w, 200)
-	in := decodeBody[store.Instance](t, w)
-	if in.ID != f.in.ID || in.Branch != "workbench" {
-		t.Fatalf("patch-and-deploy returned %s", w.Body)
+	requireUpdateCode(t, w, 409)
+	if !strings.Contains(w.Body.String(), testPreviewTag) {
+		t.Fatalf("the refusal should name the release to review: %s", w.Body)
 	}
+	if ids := f.queued(); len(ids) != 0 {
+		t.Fatalf("dispatched an unreviewed release: %v", ids)
+	}
+	// The reviewed path still installs it.
+	requireRelease(t, f.review(t, "POST", "prerelease", "available"), publishedTestRelease(testPreviewTag, testPublishedAt, true), sha('c'))
+	f.acceptedID(t, f.apply(t, f.in.ID, "prerelease", testPreviewTag, sha('c'), 202), sha('c'))
 	f.dispatchedRelease(t, testPreviewTag, sha('c'), "workbench")
+}
+
+// After a release is installed, Deploy rebuilds that release even when a newer one has been published since.
+func TestSelfUpdateManualDeployPinsInstalledRelease(t *testing.T) {
+	f := newSelfUpdateFixture(t, "")
+	f.review(t, "POST", "stable", "available")
+	id := f.acceptedID(t, f.apply(t, f.in.ID, "stable", testStableTag, sha('b'), 202), sha('b'))
+	if err := f.st.SetDeploymentStatus(f.ctx, id, store.DepLive); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetInstanceStatus(f.ctx, f.in.ID, store.InstOnline, &id); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.dispatched = nil // only the redeploy below should be dispatched
+	f.mu.Unlock()
+
+	newer := publishedTestRelease("spring-rollout", "2026-11-01T10:00:00Z", false)
+	feed := singleTestRelease(testStableTag, sha('b'))
+	feed.releases = append([]testGitHubRelease{newer}, feed.releases...)
+	feed.pins[newer.Tag] = sha('d')
+	f.feed.Store(feed)
+
+	path := fmt.Sprintf("/api/services/%s/instances/%s/deploy", f.in.ServiceID, f.in.EnvironmentID)
+	w := req(f.h, "POST", path, `{"force_build":true}`, f.owner)
+	next := f.acceptedID(t, w, sha('b'))
+	d := f.dispatchedRelease(t, testStableTag, sha('b'), "stable")
+	if d.ID != next || d.ID == id || !d.ForceBuild {
+		t.Fatalf("redeploy returned %s, dispatched %+v", next, d)
+	}
 }
 
 func TestSelfUpdateOtherDeploymentInProgress(t *testing.T) {

@@ -18,7 +18,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 ### Changed
 
 - The dashboard AI assistant and `aven agent` now share durable runs. Close a client and reconnect to review completed steps, approve a pending change or stop the run. Existing conversations and pending approvals migrate automatically.
-- Aven on Aven follows published GitHub releases. Owners choose a stable or prerelease channel in server settings, review the release notes and deploy the selected tag. The settings form groups common controls by purpose.
+- Aven on Aven follows published GitHub releases. Owners choose a stable or prerelease channel in server settings, review the release notes and deploy the selected tag. Deploy and a settings save with deploy rebuild the installed release; a new release is installed only from the review. The settings form groups common controls by purpose.
 - Pull request branches are named `dev/YYYY-MM-feature-name` (epic branches `epic/YYYY[-MM]-name` for the owner and maintainers), titles follow Conventional Commits, and pull requests are squash-merged. CI checks the branch name and title. See [CONTRIBUTING.md](CONTRIBUTING.md). (#52)
 - `docs/selfhost.md` is now [`docs/aven-on-aven.md`](docs/aven-on-aven.md); the old path points to it. The obsolete v0 API document `docs/api.md` is removed; [`docs/api-v1.md`](docs/api-v1.md) is the HTTP API reference.
 - Dependency updates for Go, the web UI and the website. (#48, #50, #53, #54)

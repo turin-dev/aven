@@ -413,18 +413,60 @@ func (s *Server) applySelfUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "instance_id, release channel, tag and full commit SHA are required")
 		return
 	}
-	if d := s.queueSelfRelease(w, r, selection, false, false); d != nil {
+	if d := s.queueSelfRelease(w, r, selection, selfApplyReviewed, false); d != nil {
 		writeJSON(w, http.StatusAccepted, d)
 	}
 }
 
-// A manual Deploy can also bootstrap or rebuild the currently installed release.
+// selfQueueMode says what a self-service deployment request may install.
+type selfQueueMode int
+
+const (
+	selfApplyReviewed  selfQueueMode = iota // the release the owner reviewed (tag and SHA from the review)
+	selfBootstrap                           // no release deployed yet: only the release the running binary already is
+	selfRedeployPinned                      // the release that is deployed now, without asking GitHub
+)
+
+// installedSelfRelease is the release the current deployment installed, if it came from a release.
+func (s *Server) installedSelfRelease(ctx context.Context, in *store.Instance) (*store.Deployment, error) {
+	if in.CurrentDeploymentID == nil {
+		return nil, nil
+	}
+	d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID)
+	if err != nil || d.Trigger != deploy.TriggerSelfUpdate || d.Branch == nil || *d.Branch == "" || d.CommitSHA == nil || !fullSHARe.MatchString(*d.CommitSHA) {
+		return nil, err
+	}
+	return d, nil
+}
+
+// manualSelfDeploy handles Deploy and a settings save with deploy=true. It redeploys the installed release, pinned
+// to its tag and commit. A different release is installed only through applySelfUpdate with the tag and SHA the owner
+// reviewed, so a release published after the page loaded cannot arrive through what looked like a redeploy. Before
+// any release is deployed, it installs the channel's release only when that is the version already running.
 func (s *Server) manualSelfDeploy(w http.ResponseWriter, r *http.Request, instanceID string, forceBuild bool) *store.Deployment {
 	if s.DisableSelfService {
 		selfServiceUnavailable(w, r)
 		return nil
 	}
-	u, err := s.checkSelfUpdate(r.Context())
+	ctx := r.Context()
+	_, in, _, err := s.selfTarget(ctx)
+	if errors.Is(err, errNoSelfService) || errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusConflict, "Aven on Aven is no longer configured for this instance")
+		return nil
+	}
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	installed, err := s.installedSelfRelease(ctx, in)
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	if installed != nil {
+		return s.queueSelfRelease(w, r, selfReleaseSelection{InstanceID: instanceID, Tag: *installed.Branch, SHA: *installed.CommitSHA}, selfRedeployPinned, forceBuild)
+	}
+	u, err := s.checkSelfUpdate(ctx)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return nil
@@ -437,10 +479,14 @@ func (s *Server) manualSelfDeploy(w http.ResponseWriter, r *http.Request, instan
 		writeErr(w, http.StatusConflict, "there is no published release to deploy in the selected channel")
 		return nil
 	}
-	return s.queueSelfRelease(w, r, selfReleaseSelection{instanceID, u.Channel, u.Release.Tag, u.Latest.SHA}, true, forceBuild)
+	if u.Status != updateCurrent {
+		writeErr(w, http.StatusConflict, fmt.Sprintf("release %s is not the running version. Review it under Aven on Aven and apply it there", u.Release.Tag))
+		return nil
+	}
+	return s.queueSelfRelease(w, r, selfReleaseSelection{instanceID, u.Channel, u.Release.Tag, u.Latest.SHA}, selfBootstrap, forceBuild)
 }
 
-func (s *Server) queueSelfRelease(w http.ResponseWriter, r *http.Request, selection selfReleaseSelection, allowCurrent, forceBuild bool) *store.Deployment {
+func (s *Server) queueSelfRelease(w http.ResponseWriter, r *http.Request, selection selfReleaseSelection, mode selfQueueMode, forceBuild bool) *store.Deployment {
 	s.selfUpdateMu.Lock()
 	defer s.selfUpdateMu.Unlock()
 	ctx := r.Context()
@@ -453,21 +499,54 @@ func (s *Server) queueSelfRelease(w http.ResponseWriter, r *http.Request, select
 		s.storeErr(w, err)
 		return nil
 	}
-	channel, err := s.selfChannel(ctx)
-	if err != nil {
-		s.storeErr(w, err)
-		return nil
-	}
-	u := s.reviewedSelfUpdate(ctx, in, cur, channel)
-	ready := u.Available || (allowCurrent && u.Status == updateCurrent)
-	if !ready || svc.SourceType != "repo" || in.ID != selection.InstanceID || channel != selection.Channel || u.Release == nil || u.Release.Tag != selection.Tag || u.Latest == nil || u.Latest.SHA != selection.SHA {
+	if svc.SourceType != "repo" || in.ID != selection.InstanceID {
 		writeErr(w, http.StatusConflict, "the reviewed update has changed or is unavailable. Check for updates again")
 		return nil
+	}
+	var commit node.Commit
+	if mode == selfRedeployPinned {
+		// The deployment may have changed since the request started; redeploy only what is still installed.
+		installed, err := s.installedSelfRelease(ctx, in)
+		if err != nil {
+			s.storeErr(w, err)
+			return nil
+		}
+		if installed == nil || *installed.Branch != selection.Tag || *installed.CommitSHA != selection.SHA {
+			writeErr(w, http.StatusConflict, "the installed release has changed. Reload and try again")
+			return nil
+		}
+		commit = node.Commit{SHA: selection.SHA}
+		if installed.CommitMessage != nil {
+			commit.Message = *installed.CommitMessage
+		}
+		if installed.CommitAuthor != nil {
+			commit.Author = *installed.CommitAuthor
+		}
+	} else {
+		channel, err := s.selfChannel(ctx)
+		if err != nil {
+			s.storeErr(w, err)
+			return nil
+		}
+		u := s.reviewedSelfUpdate(ctx, in, cur, channel)
+		ready := u.Available
+		if mode == selfBootstrap {
+			ready = u.Status == updateCurrent
+		}
+		if !ready || channel != selection.Channel || u.Release == nil || u.Release.Tag != selection.Tag || u.Latest == nil || u.Latest.SHA != selection.SHA {
+			writeErr(w, http.StatusConflict, "the reviewed update has changed or is unavailable. Check for updates again")
+			return nil
+		}
+		commit = node.Commit{SHA: u.Latest.SHA, Message: u.Latest.Message, Author: u.Latest.Author}
+	}
+	repo := ""
+	if in.RepoURL != nil {
+		repo = *in.RepoURL
 	}
 	pending, err := s.Store.PendingServiceDeployment(ctx, svc.ID)
 	switch {
 	case err == nil:
-		sameRelease := pending.Spec.RepoURL != nil && *pending.Spec.RepoURL == u.Repo && pending.Spec.Branch == selection.Tag
+		sameRelease := pending.Spec.RepoURL != nil && *pending.Spec.RepoURL == repo && pending.Spec.Branch == selection.Tag
 		if sameRelease && pending.InstanceID == in.ID && pending.Trigger == deploy.TriggerSelfUpdate && pending.CommitSHA != nil && *pending.CommitSHA == selection.SHA {
 			return pending
 		}
@@ -483,10 +562,10 @@ func (s *Server) queueSelfRelease(w http.ResponseWriter, r *http.Request, select
 		return nil
 	}
 	spec := in.Spec
-	spec.Branch = u.Release.Tag
+	spec.Branch = selection.Tag
 	d, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{
 		Trigger: deploy.TriggerSelfUpdate,
-		Commit:  &node.Commit{SHA: u.Latest.SHA, Message: u.Latest.Message, Author: u.Latest.Author},
+		Commit:  &commit,
 		Spec:    &spec, ReqSpec: &in.Spec, ForceBuild: forceBuild,
 	})
 	if err != nil {

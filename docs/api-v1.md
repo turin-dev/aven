@@ -266,7 +266,7 @@ Instance roles grant no membership in any workspace, including `ws_default`. Wor
 Status values, ownership checks, ACME gating, node ingress, the TCP proxy on remote nodes, private names and outbound IPv6 are in "Networking" at the end of this document.
 
 ### Deployments
-- `POST /services/{sid}/instances/{eid}/deploy` `{force_build?: boolean}` → `202 Deployment` (repo services build the latest commit, image services pull again and the Aven self service builds the selected release)
+- `POST /services/{sid}/instances/{eid}/deploy` `{force_build?: boolean}` → `202 Deployment` (repo services build the latest commit, image services pull again and the Aven self service rebuilds the installed release, pinned to its tag and commit; before any release is installed it accepts only the channel release that matches the running version, otherwise `409`. A different release is installed only through `POST /owner/self-service/update`)
 - `POST /deployments/{did}/redeploy` → `202 Deployment` (redeploys with the same image and current variables)
 - `POST /deployments/{did}/rollback` → `202 Deployment` (restores that deployment's image **and its variable snapshot**)
 - `POST /deployments/{did}/cancel` → `204`
