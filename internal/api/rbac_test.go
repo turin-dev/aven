@@ -283,6 +283,9 @@ var selfService = map[string][2]bool{
 	"POST /api/invites":                      {true, true}, // 비admin은 자기가 admin인 프로젝트로만(TestSessionLifecycleAndInviteFlow)
 	"PUT /api/auth/notification-preferences": {true, true}, // 자기 구독 설정
 	"POST /api/notifications/read":           {true, true}, // 자기 알림함
+	"POST /api/ai/runs":                      {true, true}, // Each run belongs to the caller; tools check resource permissions.
+	"POST /api/ai/runs/{id}/decision":        {true, true},
+	"POST /api/ai/runs/{id}/cancel":          {true, true},
 	"POST /api/ai/chat":                      {true, true}, // 대화 기록은 각 사용자 소유, 도구별 권한은 호출 때 검사한다
 	"POST /api/ai/confirm":                   {true, true}, // 확인 뒤에도 도구가 리소스 권한을 다시 검사한다
 	"DELETE /api/ai/threads/{id}":            {true, true}, // 자기 대화만 삭제한다

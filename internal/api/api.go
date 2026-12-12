@@ -97,6 +97,8 @@ type Server struct {
 	// netImpl이 있으면 networking 화면의 노드 조회(포트 감지 등)를 Deploy 대신 이것으로 한다(테스트용).
 	netImpl networkingBackend
 
+	agentRuns agentRuntime
+
 	// routes는 Handler()가 등록한 인증 라우트와 권한 선언이다(Routes()).
 	routes []Route
 	// publicRoutes는 권한 계층 밖에서 등록한 라우트 패턴이다(PublicRoutes()).
@@ -235,6 +237,11 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/ai/settings", instanceAdmin, s.putAgentSettings)
 	h("POST /api/ai/settings/test", instanceAdmin, s.testAgentSettings)
 	h("GET /api/ai/threads", anyUser(), s.listAgentThreads)
+	h("POST /api/ai/runs", anyUser(), s.createAgentRun)
+	h("GET /api/ai/runs/{id}", anyUser(), s.getAgentRun)
+	h("GET /api/ai/runs/{id}/events", anyUser(), s.streamAgentRun)
+	h("POST /api/ai/runs/{id}/decision", anyUser(), s.submitAgentDecision)
+	h("POST /api/ai/runs/{id}/cancel", anyUser(), s.cancelAgentRun)
 	h("POST /api/ai/chat", anyUser(), s.agentChat)
 	h("POST /api/ai/confirm", anyUser(), s.confirmAgentAction)
 	h("GET /api/ai/threads/{id}", anyUser(), s.getAgentThread)

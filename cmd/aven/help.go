@@ -403,6 +403,7 @@ Access and automation:
                                    add the aven MCP server to the MCP client config in this directory
   agent [-p prompt] [--json] [-y]  chat with Aven Agent (interactive without -p; -y approves actions)
   agent --list | --thread-id <id>  list previous agent threads / continue one
+  agent --run-id <id> [--cancel]   follow a saved run or stop it
   completion bash|zsh|fish|powershell
                                    print a shell completion script
   version [--json]                 print CLI and server versions

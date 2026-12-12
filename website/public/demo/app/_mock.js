@@ -4,9 +4,9 @@
 // live demo loads it in the browser as public/demo/app/_mock.js, where shim.js routes fetch and EventSource to it.
 // State changes the dashboard makes (deploys, new services, moved cards, variables, ...) stay until the page reloads.
 //
-// createAvenMock({ lang }) → { handle(method, url, body) } resolving to
+// createAvenMock({ lang }).handle(method, url, body?, headers?) resolves to
 //   { status, json }                          a JSON (or empty) response
-//   { status, stream: (signal) => AsyncIterator<{ event, data }> }   a server-sent event stream
+//   { status, stream: (signal) => AsyncIterator<{ id?, event, data }> }   a server-sent event stream
 /* eslint-disable */
 'use strict';
 
@@ -270,6 +270,8 @@ function createAvenMock(opts) {
     const ok = (json) => ({ status: 200, json });
     const none = () => ({ status: 204, json: undefined });
     const missing = () => ({ status: 404, json: { error: 'not found' } });
+    const bad = (error) => ({ status: 400, json: { error } });
+    const conflict = (error) => ({ status: 409, json: { error } });
     const sse = (gen) => ({ status: 200, stream: gen });
     const inst = /^\/api\/services\/([^/]+)\/instances\/[^/]+/;
     const routes = [];
@@ -516,10 +518,90 @@ function createAvenMock(opts) {
     on('GET', /^\/api\/owner\/setup$/, () => ok({ items: [], required: 0, required_done: 0, complete: true, dismissed: true, dismissed_at: created, server: { public_url: '', base_domain: '', github_callback_url: '', github_webhook_url: '' } }));
     on('GET', /^\/api\/cli\/downloads$/, () => ok({ version: 'v0.4.0', install_script: 'curl -fsSL https://aven.example.com/install-cli.sh | sh', files: [['linux', 'amd64'], ['linux', 'arm64'], ['darwin', 'amd64'], ['darwin', 'arm64'], ['windows', 'amd64']].map(([os, arch]) => ({ name: `aven-${os}-${arch}${os === 'windows' ? '.exe' : ''}`, os, arch, url: '#', size: 14.2e6 + arch.length * 1e5, sha256: 'a3f1c9d2e8b74f6a0c5d3e9b1f7a2c4d6e8f0a1b3c5d7e9f1a3b5c7d9e1f3a5b', updated_at: ago(3 * 86400e3) })) }));
     on('GET', /^\/api\/ai\/settings$/, () => ok({ endpoint: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', key_set: true, key_hint: 'sk-…3f9c', configured: true }));
-    const threads = [];
-    on('GET', /^\/api\/ai\/threads$/, () => ok(threads.map(({ messages, ...t }) => t)));
-    on('GET', /^\/api\/ai\/threads\/([^/]+)$/, (m) => { const t = threads.find((x) => x.id === m[1]); return t ? ok(t) : missing(); });
-    on('POST', /^\/api\/ai\/chat$/, (m, b) => sse((signal) => agent(b, signal)));
+    const threads = new Map();
+    const runs = new Map();
+    const threadItem = ({ messages, latest, ...item }) => item;
+    on('GET', /^\/api\/ai\/threads$/, (m, b, url) => {
+        const projectId = url.searchParams.get('project_id');
+        return ok([...threads.values()].filter((t) => !projectId || t.project_id === projectId)
+            .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 50).map(threadItem));
+    });
+    on('GET', /^\/api\/ai\/threads\/([^/]+)$/, (m) => {
+        const thread = threads.get(m[1]);
+        if (!thread) return missing();
+        const { snapshot, journal } = thread.latest;
+        const view = { ...threadItem(thread), messages: thread.messages.slice(), latest_run: snapshot, active_run_cursor: 0 };
+        if (snapshot.status === 'running') {
+            view.active_run_id = snapshot.id;
+            view.active_run_cursor = journal.length;
+        }
+        return ok(view);
+    });
+    on('DELETE', /^\/api\/ai\/threads\/([^/]+)$/, (m) => {
+        const thread = threads.get(m[1]);
+        if (!thread) return missing();
+        if (thread.latest.snapshot.status === 'running') return conflict('Finish or cancel the active run before deleting the thread.');
+        threads.delete(thread.id);
+        for (const [id, run] of runs) if (run.snapshot.thread_id === thread.id) runs.delete(id);
+        return none();
+    });
+    on('POST', /^\/api\/ai\/(runs|chat)$/, (m, b) => {
+        const legacy = m[1] === 'chat';
+        const input = b.prompt || (legacy && b.message);
+        const prompt = typeof input === 'string' ? input.trim() : '';
+        const bytes = new TextEncoder().encode(prompt);
+        if (!prompt || bytes.length > 20000) return bad('prompt is required (max 20000 bytes)');
+        const runId = b.run_id ?? '';
+        if (typeof runId !== 'string' || (runId && !/^run_[0-9a-f]{32}$/.test(runId))) return bad('invalid run_id');
+        let thread = threads.get(b.thread_id);
+        if (runs.has(runId) || thread?.latest.snapshot.status === 'running') {
+            return conflict('This run ID already exists or the thread has an active run. Open the run to see its status.');
+        }
+        if (b.thread_id && !thread) return missing();
+        if (b.project_id && b.project_id !== P) return missing();
+        if (!thread) {
+            thread = { id: id('th'), title: new TextDecoder().decode(bytes.subarray(0, 120)), created_at: iso(Date.now()), messages: [] };
+            threads.set(thread.id, thread);
+        }
+        if (b.project_id) thread.project_id = b.project_id;
+        addAgentMessage(thread, { role: 'user', content: prompt });
+        const snapshot = { id: runId || id('run'), thread_id: thread.id, status: 'running' };
+        const run = { snapshot, journal: [], waiters: new Set(), controller: new AbortController() };
+        runs.set(snapshot.id, run);
+        thread.latest = run;
+        executeAgentRun(run, thread, prompt).catch((err) => {
+            if (run.snapshot.status !== 'running') return;
+            run.snapshot = { ...snapshot, status: 'failed', error: err.message };
+            appendRunEvent(run, 'error', { message: err.message });
+        });
+        return legacy ? sse((signal) => legacyAgentStream(run, signal)) : { status: 201, json: snapshot };
+    });
+    on('GET', /^\/api\/ai\/runs\/([^/]+)$/, (m) => {
+        const run = runs.get(m[1]);
+        return run ? ok(run.snapshot) : missing();
+    });
+    on('GET', /^\/api\/ai\/runs\/([^/]+)\/events$/, (m, b, url, headers) => {
+        const run = runs.get(m[1]);
+        if (!run) return missing();
+        const raw = url.searchParams.get('after') || new Headers(headers).get('Last-Event-ID') || '0';
+        const cursor = Number(raw);
+        if (!/^[+-]?\d+$/.test(raw) || cursor < 0 || cursor > run.journal.length) return bad('invalid event cursor');
+        return sse((signal) => followAgentRun(run, cursor, signal));
+    });
+    on('POST', /^\/api\/ai\/runs\/([^/]+)\/cancel$/, (m) => {
+        const run = runs.get(m[1]);
+        if (!run) return missing();
+        if (run.snapshot.status === 'running') {
+            run.controller.abort();
+            run.snapshot = { ...run.snapshot, status: 'cancelled' };
+            appendRunEvent(run, 'cancelled', {});
+        }
+        return ok(run.snapshot);
+    });
+    on('POST', /^\/api\/ai\/runs\/([^/]+)\/decision$/, (m, b) => {
+        if (typeof b.call_id !== 'string' || !b.call_id || typeof b.approve !== 'boolean') return bad('call_id and approve are required');
+        return runs.has(m[1]) ? conflict('This call is no longer waiting for a decision.') : missing();
+    });
 
     /* ── streams ───────────────────────────────────────────────────────── */
 
@@ -604,54 +686,88 @@ function createAvenMock(opts) {
         }
     }
 
-    // The agent: two read-only tool calls on the live state, then an answer that uses what they returned.
-    async function* agent(b, signal) {
-        const text = String((b && (b.prompt || b.message)) || '').trim();
-        let th = threads.find((t) => t.id === (b && b.thread_id));
-        if (!th) { th = { id: id('th'), project_id: P, title: text.slice(0, 60) || 'Chat', created_at: iso(Date.now()), updated_at: iso(Date.now()), messages: [] }; threads.unshift(th); }
-        th.messages.push({ role: 'user', content: text });
-        yield { event: 'thread', data: JSON.stringify({ thread_id: th.id }) };
-        tick();
+    function addAgentMessage(thread, message) {
+        thread.messages.push(message);
+        thread.updated_at = iso(Date.now());
+    }
+
+    function appendRunEvent(run, event, data) {
+        run.journal.push({ id: run.journal.length + 1, event, data: JSON.stringify(data) });
+        for (const wake of run.waiters) wake();
+    }
+
+    async function* followAgentRun(run, cursor, signal) {
+        while (!signal.aborted) {
+            if (cursor < run.journal.length) {
+                yield run.journal[cursor++];
+                continue;
+            }
+            if (run.snapshot.status !== 'running') return;
+            await new Promise((resolve) => {
+                const wake = () => {
+                    run.waiters.delete(wake);
+                    signal.removeEventListener('abort', wake);
+                    resolve();
+                };
+                run.waiters.add(wake);
+                signal.addEventListener('abort', wake, { once: true });
+            });
+        }
+    }
+
+    async function* legacyAgentStream(run, signal) {
+        const { thread_id } = run.snapshot;
+        yield { event: 'thread', data: JSON.stringify({ thread_id }) };
+        for await (const { event, data } of followAgentRun(run, 0, signal)) {
+            if (event === 'done') yield { event, data: JSON.stringify({ thread_id, response: run.snapshot.response }) };
+            else if (event === 'cancelled') yield { event: 'error', data: JSON.stringify({ message: 'run cancelled' }) };
+            else yield { event: event === 'message' ? 'token' : event, data };
+        }
+    }
+
+    // Only the creating POST starts this work. Each reader follows the same journal with its own cursor.
+    async function executeAgentRun(run, thread, text) {
+        const { signal } = run.controller;
         const online = services.filter((s) => s.instance.status === 'online').length;
         const deploying = services.filter((s) => deployments.get(s.id).some((d) => !['live', 'removed', 'cancelled', 'failed'].includes(d.status)));
         const lower = text.toLowerCase();
         let calls, reply;
         if (/log|error|오류|로그|에러/.test(lower)) {
-            calls = [['search_logs', { level: 'error', since: '24h' }, { count: ERRORS.length }]];
+            calls = [['search_logs', { level: 'error', since: '24h' }]];
             reply = ko
                 ? `지난 24시간 오류 로그는 ${ERRORS.length}건입니다. api의 POST /api/checkout이 결제 대행사 타임아웃(10초)으로 502를 냈고, 같은 시각 storefront가 그 502를 받아 500을 냈습니다. worker는 주문 18211 동기화 중 교착이 한 번 있었지만 재시도로 끝났습니다. 결제 대행사 호출에 타임아웃과 재시도를 두는 게 좋겠습니다.`
                 : `There were ${ERRORS.length} error lines in the last 24 hours. api's POST /api/checkout returned 502 after the payment provider timed out (10 s), and storefront turned that into a 500 at the same time. worker hit one deadlock syncing order 18211 and the retry succeeded. A shorter timeout with a retry on the payment call would help.`;
         } else if (/cpu|memory|메모리|사용|usage/.test(lower)) {
-            calls = [['get_environment_metrics', { range: '1h' }, { services: services.length }]];
+            calls = [['get_environment_metrics', { range: '1h' }]];
             reply = ko
                 ? `지난 1시간 CPU는 redis가 평균 7%로 가장 높고 나머지는 3~5%입니다. 메모리는 redis 약 350MB, postgres 약 300MB, api 약 220MB이고 상한(1GB)까지 여유가 있습니다. 지금은 늘릴 필요가 없어 보입니다.`
                 : `Over the last hour redis has the highest CPU at about 7% on average; the rest sit at 3–5%. Memory is about 350 MB for redis, 300 MB for postgres and 220 MB for api, well under the 1 GB limits. Nothing needs scaling right now.`;
         } else if (/deploy|fail|배포|실패/.test(lower)) {
-            const latest = services.map((s) => [s, deployments.get(s.id)[0]]).sort((x, y) => Date.parse(y[1].created_at) - Date.parse(x[1].created_at))[0];
-            calls = [['list_deployments', { limit: 5 }, { count: 5 }]];
-            reply = ko
+            const latest = services.map((s) => [s, deployments.get(s.id)[0]]).filter(([, d]) => d)
+                .sort((x, y) => Date.parse(y[1].created_at) - Date.parse(x[1].created_at))[0];
+            calls = [['list_deployments', { limit: 5 }]];
+            if (!latest) reply = ko ? '아직 배포가 없습니다.' : 'There are no deployments yet.';
+            else reply = ko
                 ? `최근 배포는 ${latest[0].name}이고 상태는 ${latest[1].status}입니다. 실패한 배포는 없습니다.${deploying.length ? ` 지금 ${deploying.map((s) => s.name).join(', ')} 배포가 진행 중입니다.` : ''}`
                 : `The latest deployment is ${latest[0].name}, now ${latest[1].status}. No deployments have failed.${deploying.length ? ` ${deploying.map((s) => s.name).join(', ')} ${deploying.length > 1 ? 'are' : 'is'} deploying right now.` : ''}`;
         } else {
-            calls = [['list_services', { environment: 'production' }, { count: services.length }], ['get_service_metrics', { service: 'api', range: '1h' }, { p95_ms: 87, errors: 0 }]];
+            calls = [['list_services', { environment: 'production' }], ['get_service_metrics', { service: 'api', range: '1h' }]];
             reply = ko
                 ? `production에 서비스 ${services.length}개가 있고 ${online}개가 온라인입니다.${deploying.length ? ` ${deploying.map((s) => s.name).join(', ')}는 배포 중입니다.` : ''} api는 지난 1시간 p95 87ms에 오류가 없습니다. 가장 느린 요청은 POST /api/checkout(312ms)이고 그중 35%가 postgres의 SELECT orders입니다. orders.customer_id에 인덱스를 추가하면 줄어들 겁니다.`
                 : `production has ${services.length} services and ${online} are online.${deploying.length ? ` ${deploying.map((s) => s.name).join(', ')} ${deploying.length > 1 ? 'are' : 'is'} deploying.` : ''} api's p95 over the last hour is 87 ms with no errors. The slowest route is POST /api/checkout (312 ms); about 35% of it is the SELECT on orders in postgres. An index on orders.customer_id should cut that down.`;
         }
-        for (const [i, [name, args, result]] of calls.entries()) {
+        for (const [i, [name, args]] of calls.entries()) {
             await sleep(500, signal);
-            yield { event: 'tool', data: JSON.stringify({ call_id: `c${i}`, name, arguments: args, result, is_error: false }) };
-            th.messages.push({ role: 'tool', tool: name, content: JSON.stringify(result) });
+            if (signal.aborted) return;
+            addAgentMessage(thread, { role: 'tool', tool: name });
+            appendRunEvent(run, 'tool', { call_id: `c${i}`, name, arguments: args, is_error: false });
         }
         await sleep(300, signal);
-        for (const w of reply.split(/(?<= )/)) {
-            if (signal.aborted) return;
-            await sleep(28, signal);
-            yield { event: 'token', data: JSON.stringify({ text: w }) };
-        }
-        th.messages.push({ role: 'assistant', content: reply });
-        th.updated_at = iso(Date.now());
-        yield { event: 'done', data: JSON.stringify({ thread_id: th.id, response: reply }) };
+        if (signal.aborted) return;
+        addAgentMessage(thread, { role: 'assistant', content: reply });
+        run.snapshot = { ...run.snapshot, status: 'completed', response: reply };
+        appendRunEvent(run, 'message', { text: reply });
+        appendRunEvent(run, 'done', { response: reply });
     }
 
     /* ── entry ─────────────────────────────────────────────────────────── */
@@ -660,14 +776,19 @@ function createAvenMock(opts) {
     return {
         state: { services, deployments, events },
         deploy: (name) => { const sv = byName(name); return sv ? deploy(sv) : null; },
-        async handle(method, rawUrl, body) {
+        sseText({ id, event, data }) {
+            const idLine = id == null ? '' : `id: ${id}\n`;
+            const lines = String(data).split('\n').map((line) => `data: ${line}`);
+            return `${idLine}event: ${event}\n${lines.join('\n')}\n\n`;
+        },
+        async handle(method, rawUrl, body, headers) {
             const url = new URL(rawUrl, 'http://aven.local');
             const path = url.pathname.replace(/\/+$/, '');
             tick();
             for (const [m, re, fn] of routes) {
                 if (m !== method) continue;
                 const mm = re.exec(path);
-                if (mm) return fn(mm, body || {}, url);
+                if (mm) return fn(mm, body || {}, url, headers);
             }
             // Anything else: an empty answer of the shape the dashboard expects for that kind of path.
             if (method === 'GET') return /stream$/.test(path) ? sse((signal) => idle(signal)) : ok(GET_LIST.test(path) ? [] : null);

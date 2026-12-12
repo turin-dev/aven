@@ -19,7 +19,6 @@
         try { return new URL(u, location.href).pathname.startsWith('/api/'); } catch (e) { return false; }
     };
     const pathOf = (u) => { const x = new URL(u, location.href); return x.pathname + x.search; };
-    const sseText = (ev) => `event: ${ev.event}\n${String(ev.data).split('\n').map((l) => `data: ${l}`).join('\n')}\n\n`;
 
     /* fetch */
     const realFetch = self.fetch.bind(self);
@@ -27,21 +26,32 @@
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (!isApi(url)) return realFetch(input, init);
         const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-        let body = init && init.body;
+        let body = init?.body;
+        if (body == null && input?.body) body = await input.text();
         if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { /* not JSON */ } }
-        const res = await mock.handle(method, pathOf(url), body);
+        const res = await mock.handle(method, pathOf(url), body, init?.headers ?? input?.headers);
         if (res.stream) {
             const ctl = new AbortController();
-            const signal = init && init.signal;
-            if (signal) signal.addEventListener('abort', () => ctl.abort(), { once: true });
+            const signal = init?.signal ?? input?.signal;
             const it = res.stream(ctl.signal);
             const enc = new TextEncoder();
             const stream = new ReadableStream({
+                start(c) {
+                    const disconnect = () => {
+                        c.close();
+                        ctl.abort();
+                        void it.return();
+                    };
+                    if (signal?.aborted) disconnect();
+                    else signal?.addEventListener('abort', disconnect, { once: true, signal: ctl.signal });
+                },
                 async pull(c) {
                     const { value, done } = await it.next();
-                    if (done || ctl.signal.aborted) c.close(); else c.enqueue(enc.encode(sseText(value)));
+                    if (ctl.signal.aborted) return;
+                    if (done) { c.close(); ctl.abort(); }
+                    else c.enqueue(enc.encode(mock.sseText(value)));
                 },
-                cancel() { ctl.abort(); },
+                cancel() { ctl.abort(); return it.return(); },
             });
             return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
         }
@@ -70,9 +80,11 @@
             this.dispatchEvent(open);
             if (this.onopen) this.onopen(open);
             if (!res.stream) return;
+            let lastEventId = '';
             for await (const ev of res.stream(this._ctl.signal)) {
                 if (this.readyState === 2) return;
-                const m = new MessageEvent(ev.event, { data: String(ev.data) });
+                if (ev.id != null) lastEventId = String(ev.id);
+                const m = new MessageEvent(ev.event, { data: String(ev.data), lastEventId });
                 this.dispatchEvent(m);
                 if (ev.event === 'message' && this.onmessage) this.onmessage(m);
             }

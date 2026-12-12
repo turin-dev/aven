@@ -129,20 +129,8 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 	if s.blockSuspended(w, r, in) { // 배포할 수 없으면 변수도 되돌리지 않는다
 		return
 	}
-	prevVars := copyMap(in.Variables)
-	in.Variables = copyMap(target.VarsRaw)
-	if err := s.Store.UpdateInstanceConfig(ctx, in); err != nil {
-		s.storeErr(w, err)
-		return
-	}
-	d, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "rollback", Image: target.Image, Spec: &target.Spec, ReqSpec: &target.ReqSpec,
-		VarsRaw: target.VarsRaw, Commit: deploy.CommitOf(target), Branch: target.Branch, BuilderUsed: target.BuilderUsed})
+	d, err := s.Deploy.EnqueueRollback(ctx, in, target)
 	if err != nil {
-		// 롤백 배포가 큐에 들어가지 못했다(정지, 보류, 출처 정책 등). 변수만 옛 값으로 남지 않게 되돌린다.
-		in.Variables = prevVars
-		if rerr := s.Store.UpdateInstanceConfig(context.WithoutCancel(ctx), in); rerr != nil {
-			s.Log.Warn("rollback: restore variables", "instance", in.ID, "err", rerr)
-		}
 		s.storeErr(w, err)
 		return
 	}
