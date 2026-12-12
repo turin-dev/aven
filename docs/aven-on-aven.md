@@ -35,6 +35,7 @@ A fresh install puts this service on the canvas for the server owner (project `a
    The dedicated workspace keeps the service out of the default workspace's members and resource limits (the self service runs no containers, so the workspace has no limits). The project is visible only to server owners, even to admins of its workspace: deploying it runs code as root on the host. While it is the self service, the service, its environment and its project cannot be deleted (`409`).
 
 2. **Deploy** `aven-server` from the canvas. The canvas card carries the Aven mark and the service panel explains what a deployment does.
+   - **Deploy** rebuilds the installed release at its tagged commit, even if a newer release has been published. A new release is installed only by applying it from the release review. The first deployment needs the channel's release to match the version that is running; otherwise review and apply that release instead.
    - If the server still runs as the systemd unit, the first deployment builds the image and then moves the server into the `aven-server` container: it starts a transient unit (`systemd-run`, `aven-selfbootstrap-<deployment>`) that runs `aven-server selfhost bootstrap`, which stops and disables the systemd unit and starts the container. If the container does not become healthy, bootstrap removes it, restarts the systemd unit, and that server marks the deployment as failed.
    - Once the server runs as the container, every deployment (release update, redeploy, rollback to an earlier deployment) swaps it as described above.
 

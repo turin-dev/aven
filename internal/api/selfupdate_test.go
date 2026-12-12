@@ -524,7 +524,8 @@ func TestSelfUpdateManualDeployBootstrapsCurrentTag(t *testing.T) {
 	}
 }
 
-func TestSelfUpdatePatchAndDeployUsesSelectedRelease(t *testing.T) {
+// A settings save with deploy=true must not install a release the owner has not reviewed.
+func TestSelfUpdatePatchAndDeployRefusesUnreviewedRelease(t *testing.T) {
 	f := newSelfUpdateFixture(t, sha('a'))
 	feed := singleTestRelease(testStableTag, sha('b'))
 	feed.releases = append(feed.releases, publishedTestRelease(testPreviewTag, testPublishedAt, true))
@@ -533,12 +534,91 @@ func TestSelfUpdatePatchAndDeployUsesSelectedRelease(t *testing.T) {
 	f.review(t, "PUT", "prerelease", "unchecked")
 	path := fmt.Sprintf("/api/services/%s/instances/%s?deploy=true", f.in.ServiceID, f.in.EnvironmentID)
 	w := req(f.h, "PATCH", path, `{"branch":"workbench"}`, f.owner)
-	requireUpdateCode(t, w, 200)
-	in := decodeBody[store.Instance](t, w)
-	if in.ID != f.in.ID || in.Branch != "workbench" {
-		t.Fatalf("patch-and-deploy returned %s", w.Body)
+	requireUpdateCode(t, w, 409)
+	if !strings.Contains(w.Body.String(), testPreviewTag) {
+		t.Fatalf("the refusal should name the release to review: %s", w.Body)
 	}
+	if ids := f.queued(); len(ids) != 0 {
+		t.Fatalf("dispatched an unreviewed release: %v", ids)
+	}
+	// The reviewed path still installs it.
+	requireRelease(t, f.review(t, "POST", "prerelease", "available"), publishedTestRelease(testPreviewTag, testPublishedAt, true), sha('c'))
+	f.acceptedID(t, f.apply(t, f.in.ID, "prerelease", testPreviewTag, sha('c'), 202), sha('c'))
 	f.dispatchedRelease(t, testPreviewTag, sha('c'), "workbench")
+}
+
+// goLive records a simulated cutover: the deployment is live and current, with an image when it has none yet.
+func (f *selfUpdateFixture) goLive(t *testing.T, id string) {
+	t.Helper()
+	d, err := f.st.GetDeployment(f.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Image == nil {
+		img := "aven/self:" + id
+		d.Image = &img
+		if err := f.st.UpdateDeployment(f.ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.st.SetDeploymentStatus(f.ctx, id, store.DepLive); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetInstanceStatus(f.ctx, f.in.ID, store.InstOnline, &id); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.dispatched = nil // later assertions only see what comes after this cutover
+	f.mu.Unlock()
+}
+
+// After a release is installed, Deploy rebuilds that release even when a newer one has been published since,
+// also after the release image was redeployed (Save and deploy) or rolled back under another trigger.
+func TestSelfUpdateManualDeployPinsInstalledRelease(t *testing.T) {
+	f := newSelfUpdateFixture(t, "")
+	f.review(t, "POST", "stable", "available")
+	built := f.acceptedID(t, f.apply(t, f.in.ID, "stable", testStableTag, sha('b'), 202), sha('b'))
+	f.goLive(t, built)
+
+	newer := publishedTestRelease("spring-rollout", "2026-11-01T10:00:00Z", false)
+	feed := singleTestRelease(testStableTag, sha('b'))
+	feed.releases = append([]testGitHubRelease{newer}, feed.releases...)
+	feed.pins[newer.Tag] = sha('d')
+	f.feed.Store(feed)
+
+	deployPath := fmt.Sprintf("/api/services/%s/instances/%s/deploy", f.in.ServiceID, f.in.EnvironmentID)
+	requirePinned := func(step string, previous string) string {
+		t.Helper()
+		w := req(f.h, "POST", deployPath, `{"force_build":true}`, f.owner)
+		if w.Code != 202 {
+			t.Fatalf("%s: Deploy returned HTTP %d: %s", step, w.Code, w.Body)
+		}
+		next := f.acceptedID(t, w, sha('b'))
+		d := f.dispatchedRelease(t, testStableTag, sha('b'), "stable")
+		if d.ID != next || d.ID == previous || !d.ForceBuild {
+			t.Fatalf("%s: redeploy returned %s, dispatched %+v", step, next, d)
+		}
+		// End it so the next step's Deploy is not answered with this queued deployment.
+		if err := f.st.SetDeploymentStatus(f.ctx, next, store.DepRemoved); err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		f.dispatched = nil
+		f.mu.Unlock()
+		return next
+	}
+	requirePinned("after the release build", built)
+
+	for _, action := range []string{"redeploy", "rollback"} {
+		w := req(f.h, "POST", fmt.Sprintf("/api/deployments/%s/%s", built, action), ``, f.owner)
+		requireUpdateCode(t, w, 202)
+		copied := decodeBody[store.Deployment](t, w)
+		if copied.Trigger != action {
+			t.Fatalf("%s recorded trigger %q", action, copied.Trigger)
+		}
+		f.goLive(t, copied.ID)
+		requirePinned("after "+action, copied.ID)
+	}
 }
 
 func TestSelfUpdateOtherDeploymentInProgress(t *testing.T) {
