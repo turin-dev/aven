@@ -52,8 +52,10 @@ class ReportController extends Controller
     public static function meta(string $body): array
     {
         $version = '(?:unknown|v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3})';
+        // The Aven release may carry a bounded SemVer pre-release suffix (v0.5.0-rc.1); Docker's version may not.
+        $aven = '(?:unknown|v?[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}(?:-[0-9a-z]{1,10}(?:\.[0-9a-z]{1,10}){0,3})?)';
         $pattern = '/\Aaven install report\n'.
-            'version: (?P<version>'.$version.')\n'.
+            'version: (?P<version>'.$aven.')\n'.
             'role: (?P<role>main|region|unknown)\n'.
             'step: (?P<step>uninstall|docker-install|agent-download|agent-install|release-download|backup|files|railpack-install|config|server-start|unknown)\n'.
             'arch: (?P<arch>amd64|arm64|unknown)\n'.

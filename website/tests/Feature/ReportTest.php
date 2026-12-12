@@ -78,6 +78,22 @@ class ReportTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_keeps_the_release_candidate_version(): void
+    {
+        Storage::fake('local');
+        $rc = str_replace('version: v0.2.0', 'version: v0.5.0-rc.1', $this->report());
+
+        $this->postReport($rc)->assertStatus(201);
+        $this->assertSame('v0.5.0-rc.1', ReportController::meta($rc)['version']);
+        $this->assertSame('v0.5.0-rc.2', ReportController::meta(str_replace('rc.1', 'rc.2', $rc))['version']);
+
+        // Bounded: uppercase, build metadata, long or many identifiers are rejected, and Docker keeps the numeric rule.
+        foreach (['v0.5.0-RC.1', 'v0.5.0-rc.1+build', 'v0.5.0-abcdefghijk', 'v0.5.0-a.b.c.d.e', 'v0.5.0-'] as $bad) {
+            $this->assertSame([], ReportController::meta(str_replace('v0.5.0-rc.1', $bad, $rc)), $bad);
+        }
+        $this->assertSame([], ReportController::meta(str_replace('docker: 27.5.1', 'docker: 27.5.1-rc.1', $rc)));
+    }
+
     public function test_meta_reads_the_header_lines(): void
     {
         $meta = ReportController::meta($this->report());
