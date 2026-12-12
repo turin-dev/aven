@@ -110,7 +110,11 @@ func (s *Server) selfTarget(ctx context.Context) (*store.Service, *store.Instanc
 		}
 		if d.CommitSHA != nil {
 			cur.sha = *d.CommitSHA
-			if d.Trigger == deploy.TriggerSelfUpdate && d.Branch != nil {
+			release, err := s.isReleaseDeployment(ctx, in, d)
+			if err != nil {
+				return nil, nil, selfRevision{}, err
+			}
+			if release {
 				cur.tag = *d.Branch
 			} else if cur.tag == "dev" || (len(cur.tag) >= 7 && strings.HasPrefix(cur.sha, cur.tag)) {
 				cur.tag = "" // Older source builds embedded the short SHA.
@@ -427,13 +431,45 @@ const (
 	selfRedeployPinned                      // the release that is deployed now, without asking GitHub
 )
 
-// installedSelfRelease is the release the current deployment installed, if it came from a release.
+// isReleaseDeployment reports whether d runs a release image. A self-update deployment built it; a redeploy or
+// rollback (including Save and deploy in server settings) copies the image, commit and tag of an earlier deployment
+// under its own trigger, so those are traced back to the self-update deployment that built the same image.
+func (s *Server) isReleaseDeployment(ctx context.Context, in *store.Instance, d *store.Deployment) (bool, error) {
+	if d.Branch == nil || *d.Branch == "" || d.CommitSHA == nil || !fullSHARe.MatchString(*d.CommitSHA) {
+		return false, nil
+	}
+	if d.Trigger == deploy.TriggerSelfUpdate {
+		return true, nil
+	}
+	if d.Image == nil || *d.Image == "" {
+		return false, nil
+	}
+	recent, err := s.Store.ListDeployments(ctx, in.ID, releaseLookback)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range recent {
+		if o.Trigger == deploy.TriggerSelfUpdate && o.Image != nil && *o.Image == *d.Image &&
+			o.CommitSHA != nil && *o.CommitSHA == *d.CommitSHA && o.Branch != nil && *o.Branch == *d.Branch {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// releaseLookback bounds how many deployments of the self service are searched for the build of a redeployed image.
+const releaseLookback = 500
+
+// installedSelfRelease is the current deployment if it runs a release, else nil.
 func (s *Server) installedSelfRelease(ctx context.Context, in *store.Instance) (*store.Deployment, error) {
 	if in.CurrentDeploymentID == nil {
 		return nil, nil
 	}
 	d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID)
-	if err != nil || d.Trigger != deploy.TriggerSelfUpdate || d.Branch == nil || *d.Branch == "" || d.CommitSHA == nil || !fullSHARe.MatchString(*d.CommitSHA) {
+	if err != nil {
+		return nil, err
+	}
+	if ok, err := s.isReleaseDeployment(ctx, in, d); err != nil || !ok {
 		return nil, err
 	}
 	return d, nil
