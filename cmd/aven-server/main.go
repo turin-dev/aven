@@ -545,6 +545,17 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			log.Warn("self project", "err", err)
 		}
 	}
+	// Acquire the API listener before recovering work left by the previous server.
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		shutdownServers(log, servers, cancelRequests)
+		return fmt.Errorf("listen on %s: %w (set -listen or AVEN_LISTEN)", listen, err)
+	}
+	defer ln.Close()
+	if err := st.InterruptAgentRuns(ctx); err != nil {
+		return fmt.Errorf("recover agent runs: %w", err)
+	}
+	defer srv.StopAgentRuns()
 	handler := srv.Handler()
 	goLoop(&bg, ctx, log, "sandboxes", func() { srv.SandboxLoop(ctx) })
 	if runtime.GOOS != "windows" {
@@ -617,11 +628,6 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		servers = append(servers, selfServer)
 		go selfServer.Serve(selfListener)
 		log.Info("aven-server listening for the proxy (own public host)", "host", selfHost, "addr", proxy.NativeSelfListen)
-	}
-	ln, err := net.Listen("tcp", listen)
-	if err != nil {
-		shutdownServers(log, servers, cancelRequests)
-		return fmt.Errorf("listen on %s: %w (set -listen or AVEN_LISTEN)", listen, err)
 	}
 	// 원격 agent의 enroll/connect는 TLS가 필요하다. 직접 TLS로 열거나(AVEN_TLS_CERT/AVEN_TLS_KEY),
 	// TLS를 끝내는 reverse proxy 뒤라면 AVEN_TRUSTED_PROXIES로 그 proxy만 믿는다.

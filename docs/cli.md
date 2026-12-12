@@ -152,9 +152,11 @@ Most service commands take `-s/--service <name|id>` and `-e/--environment <name|
 | `aven flag unset <name> --rule-id id` | Remove a targeting rule |
 | `aven flag delete <name>` | Delete the flag in every environment (aliases `rm`, `remove`) |
 
-| `aven agent` | Interactive chat with Aven Agent (the dashboard AI assistant; see `docs/api-v1.md`, "Aven Agent"). Type `exit` or Ctrl+C to quit. Uses the link (project/environment/service) as context when there is one; `-s/-e` override it. Actions (restart, redeploy, variables, rollback) ask `실행할까요? [y/N]` before they run |
-| `aven agent -p "<prompt>" [--json] [-y]` | One prompt, streamed answer, then exit (the prompt can also be given as plain arguments). `--json` prints `{threadId, response, toolCalls: [{toolName, args, result?, isError}]}`. Without a terminal, actions are declined unless `-y` approves them |
-| `aven agent --list [--json]` / `aven agent --thread-id <id>` | List your agent threads (of the linked project) / continue one: the last 10 messages are replayed, a pending action is offered for approval, then interactive mode starts |
+| `aven agent` | Start an interactive session. A linked project, environment and service supply context. Use `-s/-e` to override the target. Each prompt gets a run ID. Type `exit` or press Ctrl+C to leave. |
+| `aven agent -p "<prompt>" [--json] [-y]` | Start one run and follow it. The CLI asks before each change. Noninteractive runs decline changes by default, and `-y` approves them. JSON output includes `runId`, `threadId`, `status`, `response` and `toolCalls` with call IDs and outcomes when available. |
+| `aven agent --list [--json]` / `aven agent --thread-id <id>` | List the linked project's threads or reopen a conversation. The CLI shows recent messages and picks up any active run and its pending approval. |
+| `aven agent --run-id <id> [--json] [-y]` | Reattach to an individual run and replay its recorded messages and tool outcomes. |
+| `aven agent --run-id <id> --cancel` | Stop further work on that run. Closing the terminal leaves a running job on the server. |
 
 | `aven sandbox create [--image img] [--checkpoint name] [--idle-timeout-minutes n] [--memory-mb n] [--cpu n] [--private-network] [--variable K=V]... [--env-file f]... [--node id] [--json]` | Create a sandbox in the linked (or `-e`) environment and make it the **active sandbox** (aliases `sandboxes`, `sbx`; `new`). `--idle-timeout-minutes 0` disables idle destruction. `--variable` is repeatable and comma-separable (split only when every part is `KEY=VALUE`); `--variable` wins over `--env-file` |
 | `aven sandbox fork [id] [same options except image/checkpoint]` | Fork the active (or given) sandbox's filesystem into a new one, which becomes active. Settings are not inherited |

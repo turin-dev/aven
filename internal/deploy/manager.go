@@ -270,7 +270,22 @@ type EnqueueOpts struct {
 	Error        string
 
 	// ImageUpdateID가 있으면 이 배포를 이미지 업데이트 기록(image_updates)에 연결한다.
-	ImageUpdateID string
+	ImageUpdateID    string
+	restoreVariables bool
+}
+
+// EnqueueRollback restores the target's variable snapshot only if its rollback
+// deployment can be recorded. The worker sees both changes after commit.
+func (m *Manager) EnqueueRollback(ctx context.Context, in *store.Instance, target *store.Deployment) (*store.Deployment, error) {
+	if target.InstanceID != in.ID || target.Image == nil || !target.Status.Succeeded() {
+		return nil, errors.New("rollback requires a successful deployment of this instance")
+	}
+	vars := target.VarsRaw
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	return m.Enqueue(ctx, in, EnqueueOpts{Trigger: "rollback", Image: target.Image, Spec: &target.Spec, ReqSpec: &target.ReqSpec,
+		VarsRaw: vars, Commit: CommitOf(target), Branch: target.Branch, BuilderUsed: target.BuilderUsed, restoreVariables: true})
 }
 
 // Enqueue는 새 배포를 만들고 인스턴스 큐에 넣는다.
@@ -351,7 +366,22 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 		now := time.Now().UTC()
 		d.FinishedAt = &now
 	}
-	if err := m.Store.CreateDeployment(ctx, d); err != nil {
+	if o.restoreVariables {
+		err = m.Store.Tx(ctx, func(tx *store.Store) error {
+			current, err := tx.GetInstance(ctx, in.ID)
+			if err != nil {
+				return err
+			}
+			current.Variables = d.VarsRaw
+			if err := tx.UpdateInstanceConfig(ctx, current); err != nil {
+				return err
+			}
+			return tx.CreateDeployment(ctx, d)
+		})
+	} else {
+		err = m.Store.CreateDeployment(ctx, d)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if o.ImageUpdateID != "" {
