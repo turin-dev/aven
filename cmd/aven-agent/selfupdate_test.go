@@ -13,17 +13,19 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/turin-dev/aven/internal/api"
 )
 
 func testUpdateServer(t *testing.T, bin []byte, sum string) *httptest.Server {
 	t.Helper()
-	name := "/downloads/aven-agent-linux-" + runtime.GOARCH
+	name := "/downloads/aven-agent-v2-linux-" + runtime.GOARCH
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case name:
 			w.Write(bin)
 		case name + ".sha256":
-			io.WriteString(w, sum+"  aven-agent-linux-"+runtime.GOARCH+"\n")
+			io.WriteString(w, sum+"  aven-agent-v2-linux-"+runtime.GOARCH+"\n")
 		default:
 			http.NotFound(w, r)
 		}
@@ -34,17 +36,40 @@ func testUpdateServer(t *testing.T, bin []byte, sum string) *httptest.Server {
 
 func hexSum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 
-func TestSelfUpdateReplacesBinary(t *testing.T) {
+func TestSelfUpdateAfterServerFirstUpgrade(t *testing.T) {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skip("no Linux agent artifact for this architecture")
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	newBin := []byte("new agent binary")
-	srv := testUpdateServer(t, newBin, hexSum(newBin))
+	dir := t.TempDir()
+	name := "aven-agent-linux-" + runtime.GOARCH
+	if err := os.WriteFile(filepath.Join(dir, name), newBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer((&api.Server{AgentBinDir: dir, Log: log}).Handler())
+	defer srv.Close()
+	// The updater running under keel-agent.service sends a plain GET for this
+	// checksum before reconnecting. A 404 makes it keep its installed binary.
+	for _, suffix := range []string{".sha256", ""} {
+		resp, err := srv.Client().Get(srv.URL + "/downloads/" + name + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("legacy GET %s%s = %d, want 404", name, suffix, resp.StatusCode)
+		}
+	}
+
+	// Once install-agent.sh has installed the migrated agent, the same server
+	// supplies its next update, including the usual confirmation and rollback files.
 	exe := filepath.Join(t.TempDir(), "aven-agent")
 	old := []byte("old agent binary")
 	if err := os.WriteFile(exe, old, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	u := &selfUpdater{client: srv.Client(), server: srv.URL, exe: exe, running: hexSum(old), enabled: true}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-
 	updated, err := u.check(context.Background(), log)
 	if err != nil || !updated {
 		t.Fatalf("check = %v, %v; want updated", updated, err)
@@ -201,7 +226,7 @@ func TestSelfUpdateSkipsRolledBackDigestButAcceptsAnother(t *testing.T) {
 	if err := os.WriteFile(exe+".update-rejected", []byte(hexSum(bad)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	name := "/downloads/aven-agent-linux-" + runtime.GOARCH
+	name := "/downloads/aven-agent-v2-linux-" + runtime.GOARCH
 	badSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != name+".sha256" {
 			http.Error(w, "must not fetch rejected binary", http.StatusInternalServerError)

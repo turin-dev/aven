@@ -141,7 +141,7 @@ fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
-URL="$SERVER/downloads/aven-agent-linux-$ARCH"
+URL="$SERVER/downloads/aven-agent-v2-linux-$ARCH"
 say "downloading $URL"
 curl "$@" -o "$TMP/aven-agent" "$URL" || die "download failed"
 curl "$@" -o "$TMP/aven-agent.sha256" "$URL.sha256" || die "checksum download failed"

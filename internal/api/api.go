@@ -56,7 +56,7 @@ type Server struct {
 	PublicURL          string // webhook URL 안내용(예: https://aven.example.com)
 	// TrustedProxies는 X-Forwarded-Proto를 믿을 reverse proxy 주소 대역이다(agent 연결의 TLS 판단용). 비우면 믿지 않는다.
 	TrustedProxies []netip.Prefix
-	// AgentBinDir는 /downloads/aven-agent-linux-<arch>로 내보낼 바이너리 디렉터리다(비우면 aven-server 실행 파일 옆).
+	// AgentBinDir는 /downloads/aven-agent-v2-linux-<arch>로 내보낼 바이너리 디렉터리다(비우면 aven-server 실행 파일 옆).
 	AgentBinDir string
 	// DisableSelfService is set when the server binary is managed by a native service instead of its own container.
 	DisableSelfService bool
