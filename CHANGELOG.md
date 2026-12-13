@@ -6,6 +6,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+### Changed
+
+- Pull requests target `preview`. `main` changes only through promotions from `preview` and hotfixes, promotions and back-merges use a merge commit, and both branches are protected the same way. Only the owner and maintainers can push `v*` tags, which cannot be moved or deleted afterwards. See [CONTRIBUTING.md](CONTRIBUTING.md). (#77)
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
