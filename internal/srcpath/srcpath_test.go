@@ -1,4 +1,4 @@
-package deploy
+package srcpath
 
 import (
 	"os"
@@ -36,7 +36,7 @@ func TestSourcePathsRejectEscapingLinks(t *testing.T) {
 	}{
 		{"plain root", "/apps/web", "", false},
 		{"root through outside link", "/escape", "", true},
-		{"root traversal", "/../..", "", false}, // safeJoin가 저장소 루트로 자른다
+		{"root traversal", "/../..", "", false}, // join이 저장소 루트로 자른다
 		{"dockerfile link outside", "/apps/web", "Dockerfile", true},
 		{"dockerfile link inside", "/apps/web", "Dockerfile.ok", false},
 		{"missing dockerfile", "/apps/web", "nope/Dockerfile", false},
@@ -44,9 +44,9 @@ func TestSourcePathsRejectEscapingLinks(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			root, err := sourceRoot(src, c.root)
+			root, err := Root(src, c.root)
 			if err == nil && c.file != "" {
-				_, err = sourceFile(src, root, c.file)
+				_, err = File(src, root, c.file)
 			}
 			if (err != nil) != c.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, c.wantErr)
@@ -57,17 +57,21 @@ func TestSourcePathsRejectEscapingLinks(t *testing.T) {
 		})
 	}
 
-	root, _ := sourceRoot(src, "/apps/web")
-	if err := checkConfigLinks(src, root); err == nil {
+	root, _ := Root(src, "/apps/web")
+	if err := CheckConfigLinks(src, root); err == nil {
 		t.Fatal("config-as-code link outside the repository was accepted")
 	}
-	if err := checkConfigLinks(src, filepath.Join(src, "shared")); err != nil {
+	if err := CheckConfigLinks(src, filepath.Join(src, "shared")); err != nil {
 		t.Fatalf("no config file: %v", err)
 	}
 
 	// railpack: 밖을 가리키는 링크만 지운다.
-	if err := stripEscapingLinks(src, src, nil); err != nil {
+	removed, err := StripEscapingLinks(src, src)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := "apps/web/Dockerfile,apps/web/railway.json,escape"; strings.Join(removed, ",") != want {
+		t.Errorf("removed = %v, want %s", removed, want)
 	}
 	for _, p := range []string{"escape", "apps/web/Dockerfile", "apps/web/railway.json"} {
 		if _, err := os.Lstat(filepath.Join(src, p)); !os.IsNotExist(err) {

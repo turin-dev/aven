@@ -14,6 +14,14 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 - Project settings and server administration have searchable, grouped sections and a section picker on small screens. (#76)
 
+### Security
+
+- Remote nodes no longer build from repository symbolic links that point outside the repository. A committed link used as the root directory, Dockerfile or config-as-code file let any signed-in user read files on a remote node host, including the node credentials in `/var/lib/aven-agent/credentials.json`. aven-agent now resolves links like the main server does, and railpack builds drop links that point outside the repository. Builds on the main server were not affected. ([GHSA-j86x-cjqc-5f62](https://github.com/turin-dev/aven/security/advisories/GHSA-j86x-cjqc-5f62))
+
+### Upgrade notes
+
+- Update every remote node's aven-agent. Agents installed with 0.5.0 update themselves when they reconnect to the upgraded server; older agents need one `install-agent.sh` run.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

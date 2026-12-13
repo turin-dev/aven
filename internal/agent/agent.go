@@ -32,6 +32,7 @@ import (
 	"github.com/turin-dev/aven/internal/netlog"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
+	"github.com/turin-dev/aven/internal/srcpath"
 	"github.com/turin-dev/aven/internal/sysstat"
 )
 
@@ -287,14 +288,6 @@ func checkRepo(repo string) error {
 		}
 	}
 	return errors.New("repository URL must be https, http or ssh (file:// is not allowed on agents)")
-}
-
-func safeJoin(root, rel string) (string, error) {
-	p := filepath.Join(root, filepath.Clean("/"+rel))
-	if p != root && !strings.HasPrefix(p, root+string(filepath.Separator)) {
-		return "", fmt.Errorf("invalid path: %s", rel)
-	}
-	return p, nil
 }
 
 func (h *Handler) workspace(id string) (string, error) {
@@ -939,12 +932,16 @@ func (h *Handler) fetch(ctx context.Context, r agentprotocol.FetchRequest, out f
 		return nil, err
 	}
 	res := &agentprotocol.FetchResult{Workspace: id, Commit: *c, KnownHosts: knownHosts}
-	root, err := safeJoin(filepath.Join(dir, "src"), r.RootDir)
+	src := filepath.Join(dir, "src")
+	root, err := srcpath.Root(src, r.RootDir)
 	if err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
-	res.ConfigName, res.Config = readConfig(root)
+	if res.ConfigName, res.Config, err = readConfig(src, root); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
 	return res, nil
 }
 
@@ -963,14 +960,16 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 		return nil, err
 	}
 	src := filepath.Join(dir, "src")
-	root, err := safeJoin(src, r.RootDir)
+	// 저장소에 커밋된 심볼릭 링크로 root_dir나 Dockerfile이 이 노드의 호스트 파일(예: credentials.json)을 가리키지 못하게
+	// 링크를 풀어서 소스 안인지 본다.
+	root, err := srcpath.Root(src, r.RootDir)
 	if err != nil {
 		return nil, err
 	}
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return nil, fmt.Errorf("root_dir %s does not exist in the repository", r.RootDir)
 	}
-	dockerfile, err := safeJoin(root, r.DockerfilePath)
+	dockerfile, err := srcpath.File(src, root, r.DockerfilePath)
 	if err != nil {
 		return nil, err
 	}
@@ -998,6 +997,15 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 	case "railpack":
 		var rp string
 		rp, err = h.railpackPath(ctx, out)
+		if err != nil {
+			return nil, err
+		}
+		// railpack prepare는 소스 파일을 호스트에서 직접 읽는다. 저장소 밖을 가리키는 링크는 빼고 빌드한다.
+		var removed []string
+		removed, err = srcpath.StripEscapingLinks(src, root)
+		if len(removed) > 0 {
+			out("WARN: removed symbolic links that point outside the repository: " + strings.Join(removed, ", "))
+		}
 		if err != nil {
 			return nil, err
 		}
