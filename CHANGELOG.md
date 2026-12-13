@@ -22,7 +22,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Upgrade notes
 
-- Update every remote node's aven-agent. Agents installed with 0.5.0 update themselves when they reconnect to the upgraded server; older agents need one `install-agent.sh` run. (#82)
+- Update every remote node's aven-agent to 0.5.1. Agents running under `aven-agent.service` with auto-update on replace themselves when they reconnect to the upgraded server, but they keep the old binary if the update fails or times out. After the server upgrade, check the agent version of every remote node and re-run `install-agent.sh` on any node that is not on 0.5.1, including nodes with `AVEN_AGENT_AUTO_UPDATE=off` and agents installed before 0.5.0. See [Backups and upgrades](docs/self-hosting.md#8-backups-and-upgrades). (#82)
 
 ## [0.5.0] - 2026-12-12
 
