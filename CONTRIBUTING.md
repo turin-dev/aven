@@ -82,6 +82,8 @@ The scope is optional and names the area, such as `api`, `web`, `agent`, `nodes`
 
 ## Releases
 
+Aven releases at most once a month. A month with no change a user or operator would notice since the last release is skipped, and the version is not bumped for it. Patch releases after a hotfix go out whenever they are needed.
+
 Only the repository owner and maintainers can push `v*` tags. A pushed tag can never be moved or deleted, because Aven on Aven deploys the exact commit a release tag points to. The release workflow only publishes release tags that are on `main` and release candidate tags that are on `preview`.
 
 To publish a release candidate, tag the head of `preview` `vX.Y.Z-rc.N` after its CI passes and push the tag. The release workflow publishes it as a pre-release that is never marked latest, with the **Unreleased** section as its notes. Servers on the Prerelease channel can then install it.
