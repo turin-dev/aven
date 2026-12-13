@@ -6,6 +6,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
 ### Added
 
 - Choose Aven Classic or Railway under **Account → Theme and language**. The theme and light, dark or system mode follow your account across devices. (#76)
@@ -16,11 +18,11 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Security
 
-- Remote nodes no longer build from repository symbolic links that point outside the repository. A committed link used as the root directory, Dockerfile or config-as-code file let any signed-in user read files on a remote node host, including the node credentials in `/var/lib/aven-agent/credentials.json`. aven-agent now resolves links like the main server does, and railpack builds drop links that point outside the repository. Builds on the main server were not affected. ([GHSA-j86x-cjqc-5f62](https://github.com/turin-dev/aven/security/advisories/GHSA-j86x-cjqc-5f62))
+- Remote nodes no longer build from repository symbolic links that point outside the repository. A committed link used as the root directory, Dockerfile or config-as-code file let any signed-in user read files on a remote node host, including the node credentials in `/var/lib/aven-agent/credentials.json`. aven-agent now resolves links like the main server does, and railpack builds drop links that point outside the repository. Builds on the main server were not affected. ([GHSA-j86x-cjqc-5f62](https://github.com/turin-dev/aven/security/advisories/GHSA-j86x-cjqc-5f62), #82)
 
 ### Upgrade notes
 
-- Update every remote node's aven-agent. Agents installed with 0.5.0 update themselves when they reconnect to the upgraded server; older agents need one `install-agent.sh` run.
+- Update every remote node's aven-agent to 0.5.1. Agents running under `aven-agent.service` with auto-update on replace themselves when they reconnect to the upgraded server, but they keep the old binary if the update fails or times out. After the server upgrade, check the agent version of every remote node and re-run `install-agent.sh` on any node that is not on 0.5.1, including nodes with `AVEN_AGENT_AUTO_UPDATE=off` and agents installed before 0.5.0. See [Backups and upgrades](docs/self-hosting.md#8-backups-and-upgrades). (#82)
 
 ## [0.5.0] - 2026-12-12
 
@@ -160,7 +162,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 First public release of Aven, continuing the earlier Keel project.
 
-[Unreleased]: https://github.com/turin-dev/aven/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/turin-dev/aven/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/turin-dev/aven/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/turin-dev/aven/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/turin-dev/aven/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/turin-dev/aven/compare/v0.2.0...v0.3.0
