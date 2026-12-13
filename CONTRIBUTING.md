@@ -63,6 +63,8 @@ A **hotfix** is a fix that cannot wait for the next release. Branch it from `mai
 
 The title follows [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`, for example `feat(nodes): record node machine traits` or `fix(proxy): keep HTTP/3 on reload`. CI checks it.
 
+GitHub requests a review from the code owners in [.github/CODEOWNERS](.github/CODEOWNERS) when a pull request opens. It reads the file from the pull request's base branch, so a change to it applies to pull requests into `main` only after the next promotion.
+
 | Type | For |
 | --- | --- |
 | `feat` | a new user-visible capability |

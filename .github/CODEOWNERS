@@ -1,0 +1,7 @@
+# Code owners are requested for review on every pull request that touches their files.
+# The last matching pattern wins. See CONTRIBUTING.md.
+* @turin-dev
+
+# Documentation
+/docs/ @flyingsquirrel0419 @turin-dev
+README*.md @flyingsquirrel0419 @turin-dev
