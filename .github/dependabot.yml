@@ -1,7 +1,7 @@
 version: 2
 # Pull request titles follow Conventional Commits (see CONTRIBUTING.md): build(deps): ...
-# Version updates target preview. Security updates always go to the default branch (main) and ignore these options.
-# Merge them like a hotfix (see CONTRIBUTING.md).
+# Version updates target preview. Security updates always go to the default branch (main) and ignore these options,
+# so retitle one as build(deps): ... when the title check fails, then merge it like a hotfix (see CONTRIBUTING.md).
 updates:
   - package-ecosystem: gomod
     directory: /
