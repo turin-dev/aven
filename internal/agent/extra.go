@@ -22,6 +22,7 @@ import (
 	"github.com/turin-dev/aven/internal/config"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
+	"github.com/turin-dev/aven/internal/srcpath"
 	"github.com/turin-dev/aven/internal/tarx"
 )
 
@@ -383,12 +384,15 @@ func (h *Handler) uploadFinish(ctx context.Context, r agentprotocol.UploadFinish
 			return nil, fmt.Errorf("extract upload: %w", err)
 		}
 		res := &agentprotocol.FetchResult{Workspace: id}
-		root, err := safeJoin(src, r.RootDir)
+		root, err := srcpath.Root(src, r.RootDir)
 		if err != nil {
 			os.RemoveAll(dir)
 			return nil, err
 		}
-		res.ConfigName, res.Config = readConfig(root)
+		if res.ConfigName, res.Config, err = readConfig(src, root); err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
 		return res, nil
 	}
 }
@@ -423,7 +427,11 @@ func (h *Handler) volumeIdle(ctx context.Context, volume string) error {
 	return nil
 }
 
-func readConfig(root string) (name string, data []byte) {
+// readConfig는 root의 config-as-code 파일을 읽는다. 링크로 소스 src 밖을 가리키는 파일은 읽지 않고 오류를 돌려준다.
+func readConfig(src, root string) (name string, data []byte, err error) {
+	if err := srcpath.CheckConfigLinks(src, root); err != nil {
+		return "", nil, err
+	}
 	for _, n := range config.Files {
 		f, err := os.Open(filepath.Join(root, n))
 		if err != nil {
@@ -432,11 +440,11 @@ func readConfig(root string) (name string, data []byte) {
 		b, err := io.ReadAll(io.LimitReader(f, 1<<20))
 		f.Close()
 		if err == nil {
-			return n, b
+			return n, b, nil
 		}
 		break
 	}
-	return "", nil
+	return "", nil, nil
 }
 
 // ---------------- 서버로 보내는 요청 (agent → server) ----------------
