@@ -6,6 +6,14 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+### Added
+
+- Choose Aven Classic or Railway under **Account → Theme and language**. The theme and light, dark or system mode follow your account across devices. (#76)
+
+### Changed
+
+- Project settings and server administration have searchable, grouped sections and a section picker on small screens. (#76)
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

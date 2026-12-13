@@ -93,6 +93,7 @@ export function useRecentProblems(enabled: boolean) {
     events: events.slice(0, 8),
     total: events.length,
     loading: projects.isPending || qs.some((q) => q.isPending && q.fetchStatus !== "idle"),
+    failed: projects.isError || qs.some((q) => q.isError),
     truncated: (projects.data?.length ?? 0) > MAX_PROJECTS,
   };
 }

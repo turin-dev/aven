@@ -26,7 +26,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     // Server default is dark; ThemeScript swaps the class before first paint, hence suppressHydrationWarning.
-    <html lang="ko" className="dark" suppressHydrationWarning>
+    <html lang="ko" className="dark" data-theme="classic" data-mode="dark" suppressHydrationWarning>
       <head>
         <ThemeScript />
       </head>
