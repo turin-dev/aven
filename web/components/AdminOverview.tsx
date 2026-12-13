@@ -76,7 +76,7 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
   if (setupLink.href && self.data && update?.status === "error" && update.error) attention.push({ key: "update-error", tone: "warn", text: t("업데이트를 확인하지 못했습니다: {error}", { error: update.error }), link: { href: selfServiceHref(self.data), label: self.data.enabled ? t("캔버스에서 열기") : setupLink.label } });
 
   const checking = problems.loading || sys.isPending || nodes.isPending || (!!setupLink.href && (setup.isPending || self.isPending));
-  const checkFailed = sys.isError || nodes.isError || (!!setupLink.href && (setup.isError || self.isError));
+  const checkFailed = problems.failed || sys.isError || nodes.isError || (!!setupLink.href && (setup.isError || self.isError));
   const dockerState: HealthState = !s ? "unknown" : s.docker === "ok" ? "ok" : "bad";
   const proxyState: HealthState = !s ? "unknown" : s.proxy === "ok" ? "ok" : "bad";
   const localDisk = s ? diskLevel(s.disk_free_bytes) : "ok";
