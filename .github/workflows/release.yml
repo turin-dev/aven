@@ -17,6 +17,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Check the tag's branch
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          # Releases are tagged on main and release candidates (v1.2.3-rc.1) on preview, see CONTRIBUTING.md.
+          branch=main
+          case "$VERSION" in
+            *-*) branch=preview ;;
+          esac
+          if ! git merge-base --is-ancestor HEAD "origin/$branch"; then
+            echo "::error::$VERSION is not on $branch. Tag releases on main and release candidates on preview."
+            exit 1
+          fi
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
