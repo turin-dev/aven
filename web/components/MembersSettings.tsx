@@ -8,7 +8,7 @@ import type { Workspace } from "@/lib/workspace";
 import { fmtRelative, fmtTime } from "@/lib/format";
 import type { User } from "@/lib/api";
 import { t, tr } from "@/lib/i18n";
-import { removeStorage } from "@/lib/legacyStorage";
+import { rememberSelection } from "@/lib/workspaceSelection";
 import { WorkspaceResourceSummary } from "./ResourceLimitsSettings";
 import { ChevronDown, Clock, Eye, KeyRound, LogOut, MoreHorizontal, Pencil, ScrollText, ShieldCheck, ShieldOff, Trash2, UserCog, UserMinus, UserPlus } from "lucide-react";
 import { Avatar, Button, Card, CenterSpinner, CopyField, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, Notice, RowList, Segmented, Select, cx, useConfirm } from "./ui";
@@ -820,7 +820,7 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
       {node}
       <Card
         title={t("작업 공간 · {name}", { name: cur.name })}
-        description={t("이 작업 공간의 멤버십과 프로젝트 접근을 관리합니다. 인스턴스 운영 역할은 별도로 관리합니다.")}
+        description={t("이 작업 공간의 멤버십과 프로젝트 접근을 관리합니다.")}
         action={
           canManage && (
             <Button variant="outline" size="sm" onClick={() => (setName(cur.name), setRenaming(true))}>
@@ -1061,7 +1061,7 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
               onClick={() =>
                 run(async () => {
                   await api.deleteWorkspace(wsid!);
-                  removeStorage("aven.workspace.v1", "keel.workspace.v1");
+                  rememberSelection("workspace", null);
                   await refreshWorkspaces();
                   setDeleting(false);
                   const next = ws.wsList.find((w) => w.id !== wsid);

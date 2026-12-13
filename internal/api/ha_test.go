@@ -295,7 +295,11 @@ func TestHAPostgresConvertFailoverRevert(t *testing.T) {
 		t.Fatalf("cluster not active: %+v", cl)
 	}
 	_, out = f.haCall("GET", "ha", "", pg)
-	members := out["cluster"].(map[string]any)["members"].([]any)
+	cluster := out["cluster"].(map[string]any)
+	if _, old := cluster["keel_failover"]; old || cluster["aven_failover"] != true {
+		t.Errorf("unexpected failover fields: %v", cluster)
+	}
+	members := cluster["members"].([]any)
 	if len(members) != 4 || members[0].(map[string]any)["db_role"] != "primary" || members[2].(map[string]any)["lag_bytes"] != float64(0x80) {
 		t.Errorf("members: %v", members)
 	}
@@ -465,7 +469,7 @@ func TestHARedisConvertAndSwitchover(t *testing.T) {
 		t.Errorf("primary after switchover: %+v", cl)
 	}
 	if !f.exec.sent("cache-replica-2", "CONFIG SET replica-priority 1") || !f.exec.sent("cache", "CONFIG SET replica-priority 100") ||
-		!f.exec.sent("cache-replica-2", "SENTINEL FAILOVER keel") {
+		!f.exec.sent("cache-replica-2", "SENTINEL FAILOVER aven") {
 		t.Errorf("sentinel commands: %+v", f.exec.calls)
 	}
 	// Sentinel이 스스로 승격하면 기록만 바꾼다.
@@ -520,7 +524,7 @@ func TestHAMongoReplicaSet(t *testing.T) {
 		return `{"isWritablePrimary":true}`, nil
 	}
 	f.srv.HAOnce(f.ctx)
-	if !f.exec.sent("docs", `"docs.production.keel.internal:27017","docs-replica-1.production.keel.internal:27017"`) {
+	if !f.exec.sent("docs", `"docs.production.aven.internal:27017","docs-replica-1.production.aven.internal:27017"`) {
 		t.Errorf("reconcile hosts: %+v", f.exec.calls)
 	}
 	// revert는 주 노드인 root만 남기도록 replica set을 줄인다.

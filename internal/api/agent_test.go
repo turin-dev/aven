@@ -34,10 +34,8 @@ func TestJoinTokenNamesCurrentPublicURLSetting(t *testing.T) {
 		t.Fatalf("join HTTP %d: %s", w.Code, w.Body.String())
 	}
 	body := w.Body.String()
-	aven := strings.Index(body, "AVEN_PUBLIC_URL")
-	keel := strings.Index(body, "KEEL_PUBLIC_URL")
-	if aven < 0 || keel < 0 || aven > keel {
-		t.Fatalf("body should name AVEN_PUBLIC_URL before the old name: %s", body)
+	if !strings.Contains(body, "AVEN_PUBLIC_URL") || strings.Contains(body, "KEEL_") {
+		t.Fatalf("join token configuration error: %s", body)
 	}
 }
 
@@ -50,10 +48,8 @@ func TestGitHubWebhookNamesCurrentSecretSetting(t *testing.T) {
 	if w.Code != 403 {
 		t.Fatalf("webhook HTTP %d: %s", w.Code, body)
 	}
-	aven := strings.Index(body, "AVEN_GITHUB_WEBHOOK_SECRET")
-	keel := strings.Index(body, "KEEL_GITHUB_WEBHOOK_SECRET")
-	if aven < 0 || keel < 0 || aven > keel {
-		t.Fatalf("body should name AVEN_GITHUB_WEBHOOK_SECRET before the old name: %s", body)
+	if !strings.Contains(body, "AVEN_GITHUB_WEBHOOK_SECRET") || strings.Contains(body, "KEEL_") {
+		t.Fatalf("webhook configuration error: %s", body)
 	}
 }
 

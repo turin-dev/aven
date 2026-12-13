@@ -119,7 +119,7 @@ func TestNotificationChannelsAPI(t *testing.T) {
 		t.Errorf("test: %v", tr)
 	}
 	r := <-got
-	if r.Header.Get("X-Keel-Event") != "notification.test" || !strings.HasPrefix(r.Header.Get("X-Keel-Signature"), "sha256=") {
+	if r.Header.Get("X-Aven-Event") != "notification.test" || !strings.HasPrefix(r.Header.Get("X-Aven-Signature"), "sha256=") {
 		t.Errorf("test request headers: %v", r.Header)
 	}
 	ds := decodeBody[[]store.Delivery](t, req(h, "GET", base+"/"+ch.ID+"/deliveries", "", legacy))
@@ -387,7 +387,7 @@ func TestInviteEmailAndSMTPTest(t *testing.T) {
 	}
 	addr, sink := startSMTPSink(t)
 	host, port, _ := net.SplitHostPort(addr)
-	env := map[string]string{"KEEL_SMTP_HOST": host, "KEEL_SMTP_PORT": port, "KEEL_SMTP_FROM": "aven <noreply@example.com>", "KEEL_SMTP_TLS": "none"}
+	env := map[string]string{"AVEN_SMTP_HOST": host, "AVEN_SMTP_PORT": port, "AVEN_SMTP_FROM": "aven <noreply@example.com>", "AVEN_SMTP_TLS": "none"}
 	m, err := notify.MailerFromEnv(func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)

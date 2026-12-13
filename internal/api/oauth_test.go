@@ -73,8 +73,8 @@ func newOAuthFixture(t *testing.T) *oauthFixture {
 		Secret string         `json:"client_secret"`
 	}](t, w)
 	f.clientID, f.secret = created.App.ClientID, created.Secret
-	if !strings.HasPrefix(f.secret, oauthClientSecretPrefix) {
-		t.Fatalf("client secret %q", f.secret)
+	if !strings.HasPrefix(f.clientID, "aven_client_") || !strings.HasPrefix(f.secret, "aven_secret_") {
+		t.Fatal("unexpected OAuth client ID or secret prefix")
 	}
 	w = req(f.h, "POST", "/api/oauth/apps", `{"name":"CLI","client_type":"public","redirect_uris":["http://127.0.0.1:8765/cb","com.example.cli:/cb"]}`, withCookie(f.adminC))
 	if w.Code != 201 {
@@ -124,6 +124,9 @@ func (f *oauthFixture) consent(cookie, authorize string, decision map[string]any
 	}
 	frag, _ := url.ParseQuery(loc.Fragment)
 	reqID := frag.Get("request")
+	if !strings.HasPrefix(reqID, "aven_req_") {
+		f.t.Fatal("unexpected consent request prefix")
+	}
 	if w := req(f.h, "GET", "/api/oauth/requests/"+reqID, "", withCookie(cookie)); w.Code != 200 {
 		f.t.Fatalf("consent request: %d %s", w.Code, w.Body)
 	}
@@ -232,13 +235,13 @@ func TestOAuthAuthorizationCodeFlow(t *testing.T) {
 		t.Fatalf("redirected to %s", back)
 	}
 	q := back.Query()
-	if q.Get("state") != "st4te" || q.Get("iss") != oauthTestIssuer || !strings.HasPrefix(q.Get("code"), oauthCodePrefix) {
+	if q.Get("state") != "st4te" || q.Get("iss") != oauthTestIssuer || !strings.HasPrefix(q.Get("code"), "aven_code_") {
 		t.Fatalf("authorization response %v", q)
 	}
 	code := q.Get("code")
 
 	w, tr := f.exchange(code, oauthTestVerifier)
-	if w.Code != 200 || tr.TokenType != "Bearer" || !strings.HasPrefix(tr.AccessToken, oauthAccessTokenPrefix) || !strings.HasPrefix(tr.RefreshToken, oauthRefreshTokenPrefix) {
+	if w.Code != 200 || tr.TokenType != "Bearer" || !strings.HasPrefix(tr.AccessToken, "aven_at_") || !strings.HasPrefix(tr.RefreshToken, "aven_rt_") {
 		t.Fatalf("token: %d %s", w.Code, w.Body)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" || tr.ExpiresIn < 3500 || tr.ExpiresIn > 3600 || tr.Scope != "email offline_access openid profile project:viewer" {
@@ -271,7 +274,7 @@ func TestOAuthAuthorizationCodeFlow(t *testing.T) {
 	if me["sub"] != f.member.ID || me["email"] != f.member.Email || me["name"] != f.member.Display() {
 		t.Fatalf("userinfo %v", me)
 	}
-	if w := req(f.h, "GET", "/oauth/me", "", withBearer("keel_at_bogus.AAAA")); w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), "invalid_token") {
+	if w := req(f.h, "GET", "/oauth/me", "", withBearer("aven_at_bogus.AAAA")); w.Code != 401 || !strings.Contains(w.Header().Get("WWW-Authenticate"), "invalid_token") {
 		t.Fatalf("userinfo with bad token: %d", w.Code)
 	}
 
@@ -371,10 +374,18 @@ func TestOAuthRefreshRotation(t *testing.T) {
 
 func TestOAuthAuthorizeValidation(t *testing.T) {
 	f := newOAuthFixture(t)
+	retired := &store.OAuthApp{ClientID: "keel_client_prior", Name: "previous app", CreatedBy: f.admin.ID, ClientType: "public", RedirectURIs: []string{oauthTestRedirect}}
+	if err := f.st.CreateOAuthApp(context.Background(), retired); err != nil {
+		t.Fatal(err)
+	}
+	if w := tokenReq(f.h, url.Values{"client_id": {retired.ClientID}, "grant_type": {"authorization_code"}}, "", ""); w.Code != 401 || !strings.Contains(w.Body.String(), "invalid_client") {
+		t.Errorf("token endpoint accepted retired client ID: %d %s", w.Code, w.Body)
+	}
 	good := authorizeURL(f.clientID, oauthTestRedirect, "openid", pkce())
 	// client_id나 redirect_uri가 틀리면 앱으로 redirect하지 않는다(open redirect 방지).
 	for _, bad := range []string{
-		authorizeURL("keel_client_nope", oauthTestRedirect, "openid", pkce()),
+		authorizeURL("aven_client_nope", oauthTestRedirect, "openid", pkce()),
+		authorizeURL(retired.ClientID, oauthTestRedirect, "openid", pkce()),
 		authorizeURL(f.clientID, oauthTestRedirect+"/", "openid", pkce()),
 		authorizeURL(f.clientID, "https://APP.example.com/callback", "openid", pkce()),
 		authorizeURL(f.clientID, oauthTestRedirect+"?x=1", "openid", pkce()),
@@ -487,11 +498,11 @@ func TestOAuthConsentDecisions(t *testing.T) {
 		}
 	}
 	// API 토큰으로는 동의할 수 없다.
-	tok := &store.APIToken{UserID: f.member.ID, Name: "t", Prefix: "keel_m", Scope: store.ScopeWorkspace, Role: store.RoleMember}
-	if err := f.st.CreateAPIToken(context.Background(), tok, hashSecret("keel_membertoken")); err != nil {
+	tok := &store.APIToken{UserID: f.member.ID, Name: "t", Prefix: "aven_m", Scope: store.ScopeWorkspace, Role: store.RoleMember}
+	if err := f.st.CreateAPIToken(context.Background(), tok, hashSecret("aven_membertoken")); err != nil {
 		t.Fatal(err)
 	}
-	if w := req(f.h, "POST", "/api/oauth/requests/"+id, `{"decision":"approve","scopes":["openid"]}`, withBearer("keel_membertoken")); w.Code != 403 {
+	if w := req(f.h, "POST", "/api/oauth/requests/"+id, `{"decision":"approve","scopes":["openid"]}`, withBearer("aven_membertoken")); w.Code != 403 {
 		t.Fatalf("consent with API token: %d", w.Code)
 	}
 	// 일부 scope만 승인할 수 있다.
@@ -585,7 +596,7 @@ func TestOAuthClientAuthAndPKCE(t *testing.T) {
 		"no secret":      tokenReq(f.h, merge(form(code), url.Values{"client_id": {f.clientID}}), "", ""),
 		"basic and post": tokenReq(f.h, merge(form(code), url.Values{"client_secret": {f.secret}}), f.clientID, f.secret),
 		"other client":   tokenReq(f.h, form(code), f.publicID, ""),
-		"unknown client": tokenReq(f.h, form(code), "keel_client_nope", f.secret),
+		"unknown client": tokenReq(f.h, form(code), "aven_client_nope", f.secret),
 	} {
 		if w.Code != 401 || !strings.Contains(w.Body.String(), "invalid_client") {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
@@ -673,7 +684,7 @@ func TestOAuthRevokeEndpointAndAppDeletion(t *testing.T) {
 		}).Code
 	}
 	// 모르는 토큰도 200(RFC 7009), 다른 앱의 토큰은 건드리지 않는다.
-	if code := revoke("keel_rt_unknown.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", f.clientID, f.secret); code != 200 {
+	if code := revoke("aven_rt_unknown.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", f.clientID, f.secret); code != 200 {
 		t.Fatalf("unknown token: %d", code)
 	}
 	if code := revoke(tr.RefreshToken, f.clientID, "wrong"); code != 401 {
@@ -784,7 +795,7 @@ func TestOAuthScopeLevels(t *testing.T) {
 			t.Errorf("parseOAuthScopes(%q) accepted", bad)
 		}
 	}
-	for _, bad := range []string{"keel_at_x", "keel_at_.AAAA", "keel_at_ID.AAAA", "keel_at_id." + strings.Repeat("A", 20), "keel_rt_id." + strings.Repeat("A", 43)} {
+	for _, bad := range []string{"aven_at_x", "aven_at_.AAAA", "aven_at_ID.AAAA", "aven_at_id." + strings.Repeat("A", 20), "aven_rt_id." + strings.Repeat("A", 43)} {
 		if _, _, ok := parseOAuthOpaque(bad, oauthAccessTokenPrefix); ok {
 			t.Errorf("parseOAuthOpaque(%q) accepted", bad)
 		}

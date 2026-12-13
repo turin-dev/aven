@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,7 +113,7 @@ func TestAllocateTCPPortRemoteProbe(t *testing.T) {
 func TestTCPProxyEndpoint(t *testing.T) {
 	ctx := context.Background()
 	m, st, mkNode := tcpFixture(t)
-	t.Setenv("KEEL_INGRESS_MODE", "")
+	t.Setenv("AVEN_INGRESS_MODE", "")
 	v6, v4 := "2001:db8::1", "203.0.113.9"
 	us := mkNode("us", store.NodeAddress{IPv6: &v6})
 	dual := mkNode("dual", store.NodeAddress{IPv6: &v6, IPv4: &v4})
@@ -132,7 +133,7 @@ func TestTCPProxyEndpoint(t *testing.T) {
 			t.Errorf("%s: TCPProxyHostFor differs", name)
 		}
 	}
-	// 로컬: 지금 운영과 같은 설정(KEEL_TCP_PROXY_DOMAIN 없음) → KEEL_BASE_DOMAIN 그대로
+	// 로컬: 지금 운영과 같은 설정(AVEN_TCP_PROXY_DOMAIN 없음) → AVEN_BASE_DOMAIN 그대로
 	check("local default", on(store.LocalNodeID), "aven.example.com", true)
 	check("nil instance", nil, "aven.example.com", true)
 	check("us (IPv6 only)", on(us.ID), v6, true)
@@ -140,7 +141,7 @@ func TestTCPProxyEndpoint(t *testing.T) {
 	check("remote (no address)", on(kr.ID), "", false)
 	check("tunnel", on(tun.ID), "", false)
 
-	// 노드 tcp_hostname이 있으면 그것이 먼저다(원격). 로컬은 KEEL_TCP_PROXY_DOMAIN이 우선.
+	// 노드 tcp_hostname이 있으면 그것이 먼저다(원격). 로컬은 AVEN_TCP_PROXY_DOMAIN이 우선.
 	if err := st.SetNodeIngress(ctx, us.ID, store.NodeIngress{TCPHostname: "tcp-us.example.com"}); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestTCPProxyEndpoint(t *testing.T) {
 	check("local tcp_hostname", on(store.LocalNodeID), "tcp-main.example.com", true)
 	m.Cfg.TCPProxyDomain = "env.example.com"
 	check("local env wins", on(store.LocalNodeID), "env.example.com", true)
-	t.Setenv("KEEL_INGRESS_MODE", store.IngressCloudflareTunnel)
+	t.Setenv("AVEN_INGRESS_MODE", store.IngressCloudflareTunnel)
 	check("local tunnel (env)", on(store.LocalNodeID), "", false)
 }
 
@@ -197,6 +198,31 @@ func TestTCPAllowRemote(t *testing.T) {
 	m.Agents = hub
 	if err := m.tcpEnsureRemote(context.Background(), "nod_x", req); err != nil || len(hub.reqs) != 1 || hub.reqs[0].AllowCIDRs[0] != "10.0.0.0/8" {
 		t.Fatalf("new agent: %v %+v", err, hub.reqs)
+	}
+}
+
+func TestSyncTCPUsesCanonicalForwarder(t *testing.T) {
+	ctx := context.Background()
+	f := newScaleFixture(t)
+	target, err := f.m.Load(ctx, f.in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.in.TCPProxy = &store.TCPProxy{PublicPort: 25001, ContainerPort: 5432}
+	old := "keel-tcp-" + strings.TrimPrefix(f.in.ID, "ins_")
+	f.local.run(old)
+	if err := f.m.syncTCPOn(ctx, target, f.in, store.LocalNodeID, true); err != nil {
+		t.Fatal(err)
+	}
+	name := tcpName(f.in.ID)
+	if f.log.index("local:run:"+name) < 0 || !f.local.running[old] {
+		t.Fatalf("unexpected forwarder selection: %v", f.log.list())
+	}
+	// The fake reports a running container without ownership labels at the canonical name.
+	for _, want := range []bool{true, false} {
+		if err := f.m.syncTCPOn(ctx, target, f.in, store.LocalNodeID, want); err == nil || !f.local.running[name] {
+			t.Fatalf("accepted unowned container (want=%v): %v", want, err)
+		}
 	}
 }
 

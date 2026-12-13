@@ -53,17 +53,17 @@ func TestNormalizeTCPAllowCIDRs(t *testing.T) {
 }
 
 func TestTCPForwardWithoutAllowlistIsUnchanged(t *testing.T) {
-	f := TCPForward{Port: 5432, Target: "db.production.keel.internal"}
-	if got, want := f.Signature(20001), "20001:5432:db.production.keel.internal"; got != want {
+	f := TCPForward{Port: 5432, Target: "db.production.aven.internal"}
+	if got, want := f.Signature(20001), "20001:5432:db.production.aven.internal"; got != want {
 		t.Errorf("signature %q, want the pre-allowlist value %q", got, want)
 	}
-	if got, want := f.Cmd(), []string{"TCP-LISTEN:5432,fork,reuseaddr", "TCP:db.production.keel.internal:5432"}; !reflect.DeepEqual(got, want) {
+	if got, want := f.Cmd(), []string{"TCP-LISTEN:5432,fork,reuseaddr", "TCP:db.production.aven.internal:5432"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("cmd %v, want %v", got, want)
 	}
 	if f.Env() != nil {
 		t.Error("env set without an allowlist")
 	}
-	open := TCPForward{Port: 5432, Target: "db.production.keel.internal", Allow: []string{TCPAllowAll}}
+	open := TCPForward{Port: 5432, Target: "db.production.aven.internal", Allow: []string{TCPAllowAll}}
 	if open.Signature(20001) != f.Signature(20001) || !reflect.DeepEqual(open.Cmd(), f.Cmd()) {
 		t.Error("an explicit 0.0.0.0/0 should be the plain forwarder")
 	}
@@ -76,7 +76,7 @@ func TestTCPForwardWithoutAllowlistIsUnchanged(t *testing.T) {
 }
 
 func TestTCPForwardWithAllowlist(t *testing.T) {
-	f := TCPForward{Port: 5432, Target: "db.production.keel.internal", Allow: []string{"10.0.0.0/8", "203.0.113.7/32"}}
+	f := TCPForward{Port: 5432, Target: "db.production.aven.internal", Allow: []string{"10.0.0.0/8", "203.0.113.7/32"}}
 	if sig := f.Signature(20001); !strings.HasSuffix(sig, ":allow=10.0.0.0/8,203.0.113.7/32") {
 		t.Errorf("signature %q does not include the allowlist", sig)
 	}
@@ -85,7 +85,7 @@ func TestTCPForwardWithAllowlist(t *testing.T) {
 		t.Errorf("cmd %v: the SYSTEM address must not contain commas", cmd)
 	}
 	env := f.Env()
-	if env["AVEN_TCP_ALLOW"] != "10.0.0.0/8 203.0.113.7/32" || env["AVEN_TCP_TARGET"] != "db.production.keel.internal:5432" {
+	if env["AVEN_TCP_ALLOW"] != "10.0.0.0/8 203.0.113.7/32" || env["AVEN_TCP_TARGET"] != "db.production.aven.internal:5432" {
 		t.Errorf("env %v", env)
 	}
 	if strings.Contains(env["AVEN_TCP_CHECK"], ",") {

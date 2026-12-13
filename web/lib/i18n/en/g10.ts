@@ -57,7 +57,7 @@ const en: Record<string, string> = {
   "풀 안의 다른 주소(건드리지 않음): {addrs}": "Other addresses in the pool (left untouched): {addrs}",
   "{name} 노드 제거": "Remove {name} node",
   "제거": "Remove",
-  "노드의 인증 정보가 지워지고 이 노드에는 더 이상 배포하지 않습니다. 그 서버의 컨테이너와 aven-proxy(예전 이름의 keel-proxy 포함)는 직접 정리해야 합니다.": "The node's credentials are deleted and no more deploys go to it. You must clean up its containers and aven-proxy (including a proxy still named keel-proxy) on that server yourself.",
+  "노드의 인증 정보가 지워지고 이 노드에는 더 이상 배포하지 않습니다. 그 서버의 컨테이너와 aven-proxy는 직접 정리해야 합니다.": "The node's credentials are deleted and no more deploys go to it. You must clean up its containers and aven-proxy on that server yourself.",
   "이 노드에 배치된 서비스가 {count}개 있습니다. 먼저 그 서비스를 다른 노드로 옮기거나 삭제하세요.": "{count} {count|service is|services are} placed on this node. First move them to another node or delete them.",
   "에이전트가 연결되어 있습니다. 먼저 그 서버에서 {cmd}로 에이전트를 멈추세요.": "The agent is connected. First stop it on that server with {cmd}.",
   "노드 간 사설 네트워크 꺼짐": "Private network between nodes is off",
@@ -113,7 +113,6 @@ const en: Record<string, string> = {
   "{left} 후 만료": "Expires in {left}",
   "Windows Server의 Hyper-V 호스트에 VM 시작 명령을 보냅니다.": "Send a VM start command to the Hyper-V host on Windows Server.",
   "VM을 종료하면 이 리전에 배포된 앱이 중단됩니다. Ubuntu에 정상 종료를 요청하며 강제 전원 차단은 하지 않습니다.": "Stopping the VM interrupts apps deployed to this region. Ubuntu receives a graceful shutdown request; the host will not force power it off.",
-  "서비스를 배포할 수 있는 서버입니다. 서비스마다 설정 › 배포에서 노드를 고릅니다. 두 노드 모두 사설 주소(Tailscale/WireGuard)가 있으면 다른 노드의 서비스도 같은 환경 안에서 비공개 주소로 연결됩니다(노드 간 사설 네트워크).": "Servers where services can be deployed. Pick a node for each service under Settings › Deployments. If both nodes have private addresses (Tailscale/WireGuard), services on other nodes also connect within the same environment over private addresses (private network between nodes).",
   "노드가 없습니다": "No nodes",
 
   // AdminOverview

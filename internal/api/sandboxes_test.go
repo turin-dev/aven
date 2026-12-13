@@ -165,7 +165,7 @@ func TestSandboxLifecycle(t *testing.T) {
 
 	// 잘못된 입력.
 	for _, in := range []map[string]any{
-		{"image": "keel/sandbox:scp-other"}, {"image": "-rm"}, {"memory_mb": 64}, {"cpu_cores": 100},
+		{"image": "aven/sandbox:scp-other"}, {"image": "-rm"}, {"memory_mb": 64}, {"cpu_cores": 100},
 		{"network": "public"}, {"idle_timeout_minutes": 999999}, {"variables": map[string]string{"1BAD": "x"}},
 		{"checkpoint": "missing"},
 	} {

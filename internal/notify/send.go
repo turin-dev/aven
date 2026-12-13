@@ -152,7 +152,7 @@ func postOnce(ctx context.Context, client *http.Client, rawURL string, body []by
 		return 0, redactURL(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "keel-notify/1")
+	req.Header.Set("User-Agent", "aven-notify/1")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

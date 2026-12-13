@@ -190,8 +190,8 @@ func TestParseProbe(t *testing.T) {
 	if err != nil || p.Role != "primary" || p.Followers != 2 || p.Offset != 1234 {
 		t.Errorf("redis master %+v %v", p, err)
 	}
-	p, err = ParseProbe("redis", "role:slave\r\nmaster_host:cache.production.keel.internal\r\nmaster_link_status:up\r\nslave_repl_offset:99\r\n")
-	if err != nil || p.Role != "replica" || !p.Streaming || p.Upstream != "cache.production.keel.internal" || p.Offset != 99 {
+	p, err = ParseProbe("redis", "role:slave\r\nmaster_host:cache.production.aven.internal\r\nmaster_link_status:up\r\nslave_repl_offset:99\r\n")
+	if err != nil || p.Role != "replica" || !p.Streaming || p.Upstream != "cache.production.aven.internal" || p.Offset != 99 {
 		t.Errorf("redis replica %+v %v", p, err)
 	}
 	p, err = ParseProbe("mongo", `{"isWritablePrimary":true,"setName":"rs0","me":"a:27017","primary":"a:27017","hosts":["a:27017","b:27017"]}`)

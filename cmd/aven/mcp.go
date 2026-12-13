@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"io"
 	"net/http"
 	"os"
@@ -29,14 +29,14 @@ func cmdMCP(c *config, args []string) {
 	}
 	if len(args) > 0 {
 		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-			fmt.Println("usage: aven mcp                 serve the hosted Aven MCP endpoint over stdio (uses AVEN_TOKEN or the aven login session; KEEL_TOKEN still works)\n       aven mcp install [--agent claude-code|cursor|vscode]...   write MCP client config in the current directory")
+			fmt.Println("usage: aven mcp                 serve the hosted Aven MCP endpoint over stdio (uses AVEN_TOKEN or the aven login session)\n       aven mcp install [--agent claude-code|cursor|vscode]...   write MCP client config in the current directory")
 			return
 		}
 		usage()
 	}
-	auth := mcpAuth{token: compat.Env("TOKEN"), cookie: c.Cookie}
+	auth := mcpAuth{token: platform.Env("TOKEN"), cookie: c.Cookie}
 	if auth.token == "" && auth.cookie == "" {
-		die("aven mcp needs credentials: run aven login <url>, or set AVEN_TOKEN to an API token (aven tokens create --name mcp --project <project> --role member; KEEL_TOKEN still works)")
+		die("aven mcp needs credentials: run aven login <url>, or set AVEN_TOKEN to an API token (aven tokens create --name mcp --project <project> --role member)")
 	}
 	if err := runMCPProxy(c, auth, os.Stdin, os.Stdout, os.Stderr, http.DefaultClient); err != nil {
 		die("mcp: %v", err)

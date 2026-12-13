@@ -56,7 +56,7 @@ func TestPricingFromEnv(t *testing.T) {
 		t.Error("no env should mean no pricing")
 	}
 	p, err := PricingFromEnv(func(k string) string {
-		if k == "KEEL_PRICE_VCPU_HOUR" {
+		if k == "AVEN_PRICE_VCPU_HOUR" {
 			return "0.5"
 		}
 		return ""

@@ -1,0 +1,47 @@
+/* The existing Settings filter (settings/nav.ts) hides the navigation note and
+   individual fields. Show matching fields across categories while it is active. */
+.category,
+.searchHeading,
+.rawName {
+  display: none;
+}
+
+.category[data-current="true"],
+.navigation[hidden] ~ .category {
+  display: grid;
+  gap: 1rem;
+}
+
+.navigation[hidden] ~ .category .searchHeading,
+.navigation[hidden] ~ .category .rawName {
+  display: block;
+}
+
+.category:not(:has([data-setting]:not([hidden], :empty))),
+.fieldGroup:not(:has([data-setting]:not([hidden], :empty))) {
+  display: none;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "description actions" "control control";
+  align-items: start;
+  gap: 0.5rem 0.75rem;
+}
+
+.description { grid-area: description; }
+.control { grid-area: control; }
+.actions { grid-area: actions; }
+
+@container (min-width: 30rem) {
+  .field {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-areas: "description control";
+    column-gap: 1.5rem;
+  }
+  .field:has(.actions) {
+    grid-template-areas: "description control" "description actions";
+    row-gap: 0.125rem;
+  }
+}

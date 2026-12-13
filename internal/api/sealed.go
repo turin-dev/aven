@@ -27,7 +27,7 @@ import (
 const SealedValue = "<sealed>"
 
 // sealSentinel은 해석된 값이 봉인 값에서 왔는지 찾는 표시다(변수 값에 나올 수 없는 NUL 포함).
-const sealSentinel = "\x00keel-sealed\x00"
+const sealSentinel = "\x00aven-sealed\x00"
 
 // instanceSealed는 인스턴스 변수 중 봉인된 키 집합이다. 읽지 못하면 모든 키를 봉인으로 본다(값을 흘리지 않는다).
 func (s *Server) instanceSealed(ctx context.Context, in *store.Instance) map[string]bool {

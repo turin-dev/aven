@@ -9,11 +9,11 @@ import (
 )
 
 func TestGenerateDeployKey(t *testing.T) {
-	k, err := GenerateDeployKey("keel-deploy-api")
+	k, err := GenerateDeployKey("aven-deploy-api")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(k.PublicKey, "ssh-ed25519 ") || !strings.HasSuffix(k.PublicKey, " keel-deploy-api") {
+	if !strings.HasPrefix(k.PublicKey, "ssh-ed25519 ") || !strings.HasSuffix(k.PublicKey, " aven-deploy-api") {
 		t.Errorf("public key line: %s", k.PublicKey)
 	}
 	if !strings.HasPrefix(k.PrivatePEM, "-----BEGIN OPENSSH PRIVATE KEY-----") {

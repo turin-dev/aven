@@ -10,7 +10,7 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// 도메인 확인(P3) 라우트 필드: Route.CheckToken(/.well-known/keel/domain-check 응답)과 Route.Unverified(확인 전 신규 도메인의
+// 도메인 확인(P3) 라우트 필드: Route.CheckToken(/.well-known/aven/domain-check 응답)과 Route.Unverified(확인 전 신규 도메인의
 // ACME 보류). 옛 agent는 proxy.apply에서 모르는 필드를 거부한다(`json: unknown field "CheckToken"`). 그런 노드에는 두 필드를 빼고
 // 다시 보내고, 그 노드를 noDomainCheckRetry 동안 기억해 처음부터 빼고 보낸다(mesh의 aliases fallback과 같은 방식).
 // 빼고 보낸 노드는 HTTP 확인 응답이 없으므로 DNS/TXT로만 확인되고, 신규 도메인도 예전처럼 바로 관리 ACME 정책에 들어간다.
@@ -131,7 +131,7 @@ func domainTLSOK(st *store.DomainState) bool {
 
 // decorateDomainRoutes는 서비스 도메인 라우트에 도메인 확인 토큰을 채우고, 확인 전 신규 커스텀 도메인은 Unverified로 표시한다.
 // kinds는 호스트 → 도메인 종류(spec의 kind)다. aven-server 자신의 라우트처럼 kinds에 없는 호스트는 건드리지 않는다.
-// 생성 도메인(KEEL_BASE_DOMAIN 아래)은 운영자 소유라 ACME 보류 대상이 아니다. domain_states를 못 읽으면 아무것도 보류하지 않는다
+// 생성 도메인(AVEN_BASE_DOMAIN 아래)은 운영자 소유라 ACME 보류 대상이 아니다. domain_states를 못 읽으면 아무것도 보류하지 않는다
 // (예전 동작). claim 행이 없는 호스트(마이그레이션 이전 경합 등)도 보류하지 않는다.
 func (m *Manager) decorateDomainRoutes(ctx context.Context, routes map[string][]proxy.Route, kinds map[string]string) {
 	states := map[string]*store.DomainState{}

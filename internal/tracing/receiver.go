@@ -1,7 +1,7 @@
 // Package tracing는 OTLP trace 수신기(OTLP/HTTP protobuf·JSON, OTLP/gRPC)와 trace 검색 문법을 제공한다.
 //
-// 서비스 컨테이너는 tracing을 켠 인스턴스마다 발급한 토큰(X-Keel-Trace-Token)으로 span을 보낸다. 수신기는 토큰으로
-// 프로젝트/환경/서비스를 정하므로 앱이 보낸 resource 속성으로 다른 서비스를 사칭할 수 없다. keel-proxy(Caddy)의 edge span은
+// 서비스 컨테이너는 tracing을 켠 인스턴스마다 발급한 토큰(X-Aven-Trace-Token)으로 span을 보낸다. 수신기는 토큰으로
+// 프로젝트/환경/서비스를 정하므로 앱이 보낸 resource 속성으로 다른 서비스를 사칭할 수 없다. aven-proxy(Caddy)의 edge span은
 // 서버 전용 proxy 토큰으로 오고, 라우트에 붙인 aven.* span 속성으로 서비스를 정한다.
 package tracing
 
@@ -33,16 +33,14 @@ const (
 	ReplicaSpanLimit = 1000
 	RateWindow       = 10 * time.Second
 	// TokenHeader는 수신기가 요구하는 자격 증명 헤더다(OTEL_EXPORTER_OTLP_HEADERS로 주입).
-	TokenHeader       = "X-Aven-Trace-Token"
-	LegacyTokenHeader = "X-Keel-Trace-Token"
+	TokenHeader = "X-Aven-Trace-Token"
 
-	TraceIDHeader       = "X-Aven-Trace-Id"
-	LegacyTraceIDHeader = "X-Keel-Trace-Id"
+	TraceIDHeader = "X-Aven-Trace-Id"
 
 	grpcExportPath = "/opentelemetry.proto.collector.trace.v1.TraceService/Export"
 )
 
-// DefaultRetention은 span 보관 기간 기본값이다(KEEL_TRACE_RETENTION으로 바꾼다).
+// DefaultRetention은 span 보관 기간 기본값이다(AVEN_TRACE_RETENTION으로 바꾼다).
 const DefaultRetention = 7 * 24 * time.Hour
 
 type Receiver struct {
@@ -210,9 +208,6 @@ func (h *Receiver) serveGRPC(w http.ResponseWriter, r *http.Request) {
 
 func requestToken(r *http.Request) string {
 	if t := r.Header.Get(TokenHeader); t != "" {
-		return t
-	}
-	if t := r.Header.Get(LegacyTokenHeader); t != "" {
 		return t
 	}
 	if a := r.Header.Get("Authorization"); len(a) > 7 && strings.EqualFold(a[:7], "bearer ") {
@@ -390,10 +385,10 @@ func convertRequest(req []otlpResourceSpans, identity *store.TraceIdentity, isPr
 				} else {
 					id = *identity
 					// 배포/replica는 컨테이너마다 다르므로 주입한 resource 속성을 쓴다(서비스 범위는 토큰이 정한다).
-					if v := stringValue(resource["keel.deployment.id"]); v != "" {
+					if v := stringValue(resource["aven.deployment.id"]); v != "" {
 						id.DeploymentID = v
 					}
-					if v := stringValue(resource["keel.replica.id"]); v != "" {
+					if v := stringValue(resource["aven.replica.id"]); v != "" {
 						id.ReplicaID = v
 					}
 				}
@@ -407,7 +402,7 @@ func convertRequest(req []otlpResourceSpans, identity *store.TraceIdentity, isPr
 					id.Component = "service"
 				}
 				if raw.Dropped > 0 {
-					attrs["keel.dropped_count"] = int64(raw.Dropped)
+					attrs["aven.dropped_count"] = int64(raw.Dropped)
 				}
 				if raw.StatusMessage != "" {
 					attrs["otel.status_description"] = raw.StatusMessage
@@ -439,14 +434,14 @@ func proxyIdentity(attrs, resource map[string]any) store.TraceIdentity {
 		}
 		return stringValue(resource[key])
 	}
-	component := value("keel.component")
+	component := value("aven.component")
 	if component == "" {
 		component = "edge"
 	}
 	return store.TraceIdentity{
-		ProjectID: value("keel.project.id"), EnvironmentID: value("keel.environment.id"),
-		ServiceID: value("keel.service.id"), ServiceName: value("keel.service.name"),
-		DeploymentID: value("keel.deployment.id"), ReplicaID: value("keel.replica.id"), Component: component,
+		ProjectID: value("aven.project.id"), EnvironmentID: value("aven.environment.id"),
+		ServiceID: value("aven.service.id"), ServiceName: value("aven.service.name"),
+		DeploymentID: value("aven.deployment.id"), ReplicaID: value("aven.replica.id"), Component: component,
 	}
 }
 

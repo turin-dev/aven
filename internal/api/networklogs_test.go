@@ -56,7 +56,7 @@ func TestNetworkLogEndpoints(t *testing.T) {
 	go hub.Run(ctx)
 	t0 := time.Now().UTC().Add(-time.Minute)
 	hub.Add("node_local", netlog.Event{ID: "d1", Kind: "dns", DNS: &netlog.DNSQuery{T: t0, Environment: f.prod.ID, ServiceID: f.web.ID,
-		QName: "db.production.keel.internal", QType: "A", Zone: "internal", RCode: "NXDOMAIN", Status: "failed", Answers: []string{}}})
+		QName: "db.production.aven.internal", QType: "A", Zone: "internal", RCode: "NXDOMAIN", Status: "failed", Answers: []string{}}})
 	hub.Add("node_local", netlog.Event{ID: "d2", Kind: "dns", DNS: &netlog.DNSQuery{T: t0.Add(time.Second), Environment: f.prod.ID, ServiceID: f.web.ID,
 		QName: "api.github.com", QType: "AAAA", Zone: "external", RCode: "NOERROR", Status: "ok", Answers: []string{"2001:db8::1"}}})
 	hub.Add("node_local", netlog.Event{ID: "f1", Kind: "network", Flow: &netlog.Flow{T: t0, Environment: f.prod.ID, ServiceID: f.web.ID,
@@ -98,7 +98,7 @@ func TestNetworkLogEndpoints(t *testing.T) {
 
 	code, ev := get(call("sdns"), "/x?follow=0", webPV)
 	if code != 200 || len(ev) != 4 || ev[0][0] != "capture" || !strings.Contains(ev[0][1], `"inactive_nodes":1`) || !strings.Contains(ev[0][1], "CAP_NET_RAW") ||
-		!strings.Contains(ev[1][1], "db.production.keel.internal") || !strings.Contains(ev[2][1], "api.github.com") || ev[3][0] != "done" {
+		!strings.Contains(ev[1][1], "db.production.aven.internal") || !strings.Contains(ev[2][1], "api.github.com") || ev[3][0] != "done" {
 		t.Fatalf("dns: %d %v", code, ev)
 	}
 	// 필터와 tail: 맞는 것만, 마지막 tail개.
@@ -189,19 +189,19 @@ func (d *diagRunner) ExecRun(_ context.Context, nodeID, container string, req no
 
 func TestNetworkDiagnostics(t *testing.T) {
 	df := newDataFixture(t)
-	run := &diagRunner{exit: map[string]int{"keel-dns": 0, "keel-tcp": 1}, out: map[string]string{"keel-dns": "10.0.0.5 STREAM db", "keel-tcp": ""}}
+	run := &diagRunner{exit: map[string]int{"aven-dns": 0, "aven-tcp": 1}, out: map[string]string{"aven-dns": "10.0.0.5 STREAM db", "aven-tcp": ""}}
 	df.srv.dataExec = run
 	pv := pvFor(df, "postgres", nil)
-	code, out := df.call(df.srv.networkDiagnostics, "POST", "/x", `{"host":"db.production.keel.internal","port":5432}`, pv)
+	code, out := df.call(df.srv.networkDiagnostics, "POST", "/x", `{"host":"db.production.aven.internal","port":5432}`, pv)
 	if code != 200 {
 		t.Fatalf("%d %v", code, out)
 	}
 	dns, tcp := out["dns"].(map[string]any), out["tcp"].(map[string]any)
-	if dns["ok"] != true || dns["output"] != "10.0.0.5 STREAM db" || tcp["ok"] != false || tcp["available"] != true || out["replica"] != "keel-postgres-1" {
+	if dns["ok"] != true || dns["output"] != "10.0.0.5 STREAM db" || tcp["ok"] != false || tcp["available"] != true || out["replica"] != "aven-postgres-1" {
 		t.Fatalf("result: %v", out)
 	}
 	// 호스트와 포트는 셸 문자열이 아니라 위치 인자로만 넘어간다.
-	if len(run.cmds) != 2 || run.cmds[0][0] != "sh" || run.cmds[0][4] != "db.production.keel.internal" || run.cmds[1][5] != "5432" ||
+	if len(run.cmds) != 2 || run.cmds[0][0] != "sh" || run.cmds[0][4] != "db.production.aven.internal" || run.cmds[1][5] != "5432" ||
 		strings.Contains(run.cmds[0][2], "db.production") {
 		t.Fatalf("cmds: %q", run.cmds)
 	}

@@ -16,6 +16,9 @@ func TestNodeCertForMesh(t *testing.T) {
 		t.Fatal(err)
 	}
 	cert, _ := ParseCert(iss.CertPEM)
+	if len(cert.URIs) != 1 || cert.URIs[0].String() != "keel-node://nod_mesh" {
+		t.Fatalf("persisted node identity: %v", cert.URIs)
+	}
 	has := map[x509.ExtKeyUsage]bool{}
 	for _, u := range cert.ExtKeyUsage {
 		has[u] = true

@@ -9,7 +9,7 @@ import (
 // An env_file that is a symlink out of the cloned repository must not be read.
 func TestReadEnvFileRejectsSymlinkOutOfRepo(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "secret.env")
-	if err := os.WriteFile(outside, []byte("KEEL_ADMIN_PASSWORD=hunter2\n"), 0o600); err != nil {
+	if err := os.WriteFile(outside, []byte("AVEN_ADMIN_PASSWORD=hunter2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()

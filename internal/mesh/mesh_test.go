@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,7 +131,7 @@ func TestEndToEndForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	msg := strings.Repeat("keel-mesh ", 5000) // 여러 TLS 레코드
+	msg := strings.Repeat("aven-mesh ", 5000) // 여러 TLS 레코드
 	go func() { c.Write([]byte(msg)); c.(*net.TCPConn).CloseWrite() }()
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	got, err := io.ReadAll(c)
@@ -191,6 +192,15 @@ func TestHandshakeRejectsOtherCAAndRevoked(t *testing.T) {
 	ga.Apply(Config{Peers: []Peer{peerOf(gb, b)}}, nil, nil)
 	if _, err := ga.Ping(context.Background(), nodB); err != nil {
 		t.Fatalf("valid ping: %v", err)
+	}
+	cfg := ga.clientConfig(nodB)
+	if !slices.Equal(cfg.NextProtos, []string{"aven-mesh/1"}) {
+		t.Fatalf("offered ALPNs: %v", cfg.NextProtos)
+	}
+	cfg.NextProtos = []string{"keel-mesh/1"}
+	if c, err := tls.Dial("tcp", gb.Addr(), cfg); err == nil {
+		c.Close()
+		t.Fatal("negotiated the old mesh ALPN")
 	}
 	// 다른 CA가 서명한 같은 node ID 인증서
 	other, _ := agentpki.NewCA()
@@ -315,7 +325,7 @@ func TestValidate(t *testing.T) {
 		"export bad port":     func(c *Config) { c.Exports[0].Ports = []int{0} },
 		"export dup port":     func(c *Config) { c.Exports[0].Ports = []int{80, 80} },
 		"export no ports":     func(c *Config) { c.Exports[0].Ports = nil },
-		"export bad env":      func(c *Config) { c.Exports[0].EnvID = "keel-env_x" },
+		"export bad env":      func(c *Config) { c.Exports[0].EnvID = "aven-env_x" },
 		"import unknown node": func(c *Config) { c.Imports[0].Node = "nod_zzzzzzzzzzzzz" },
 		"import bad service":  func(c *Config) { c.Imports[0].Service = "a b" },
 		"import bad env name": func(c *Config) { c.Imports[0].EnvName = "prod;rm" },
@@ -341,7 +351,7 @@ func TestForwarderSpecAndSignature(t *testing.T) {
 	if len(s.Publish) != 0 || len(s.Mounts) != 0 || s.Image != node.TCPForwardImage || s.Network != "aven-"+envA {
 		t.Fatalf("spec: %+v", s)
 	}
-	if s.Labels[node.LabelRole] != node.RoleMeshProxy || s.Aliases[0] != "db" || s.Aliases[1] != "db.production.keel.internal" || s.Aliases[2] != "db.production.aven.internal" {
+	if s.Labels[node.LabelRole] != node.RoleMeshProxy || !slices.Equal(s.Aliases, []string{"db", "db.production.aven.internal"}) {
 		t.Fatalf("labels/aliases: %+v %v", s.Labels, s.Aliases)
 	}
 	if !strings.Contains(s.Cmd[1], "TCP-LISTEN:5432,fork,reuseaddr TCP4:172.18.0.1:40001") || !strings.HasSuffix(s.Cmd[1], "wait") {
@@ -410,10 +420,15 @@ func TestEnsureForwarders(t *testing.T) {
 	ga, gb, a, b, ca := pair(t, int(up.Port()))
 	stale := ContainerName(envB, "old")
 	f := &fakeDocker{labels: map[string]map[string]string{
-		stale:      {node.LabelManaged: "true", node.LabelRole: node.RoleMeshProxy},
-		"keel-app": {node.LabelManaged: "true", node.LabelRole: node.RoleApp},
+		stale:                         {node.LabelManaged: "true", node.LabelRole: node.RoleMeshProxy},
+		"keel-mesh-aaaaaaaaaaaaa-api": {node.LabelManaged: "true", node.LabelRole: node.RoleMeshProxy},
+		"aven-app":                    {node.LabelManaged: "true", node.LabelRole: node.RoleApp},
 	}, nets: map[string]*node.NetworkInfo{"keel-" + envA: {Subnets: loopNet.Subnets, Gateways: []netip.Addr{loopNet.Gateway}}}}
 	cfg := Config{Peers: []Peer{peerOf(gb, b)}, Imports: []Import{{EnvID: envA, EnvName: "production", Service: "api", Ports: []int{int(up.Port())}, Node: nodB}}}
+	if _, err := Ensure(context.Background(), ga, f, cfg); err == nil || len(f.ran) != 0 {
+		t.Fatalf("used old environment network: err=%v ran=%v", err, f.ran)
+	}
+	f.nets[EnvNetwork(envA)] = f.nets["keel-"+envA]
 	if _, err := Ensure(context.Background(), ga, f, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +436,7 @@ func TestEnsureForwarders(t *testing.T) {
 	if len(f.ran) != 1 || f.ran[0] != name || len(f.removed) != 1 || f.removed[0] != stale {
 		t.Fatalf("ran=%v removed=%v", f.ran, f.removed)
 	}
-	if _, ok := f.labels["keel-app"]; !ok {
+	if _, ok := f.labels["aven-app"]; !ok {
 		t.Fatal("non-mesh container removed")
 	}
 	// 두 번째 적용은 아무것도 바꾸지 않는다(같은 로컬 포트, 같은 서명).

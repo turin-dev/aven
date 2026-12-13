@@ -10,13 +10,13 @@ import (
 	"strings"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 )
 
 // DB 논리 백업/복원(db.backup, upload kind db.restore). 서버가 정할 수 있는 것은 DBToolRequest의 필드뿐이다:
 // 스크립트는 agentprotocol의 고정 표에서 고르고, 접속 주소는 agent가 DB 컨테이너를 조회해 정한다.
-// 대상은 이 노드의 aven 앱 컨테이너(keel.role=app)여야 하고, helper 컨테이너는 그 컨테이너의 project/env/service 라벨과
+// 대상은 이 노드의 aven 앱 컨테이너(aven.role=app)여야 하고, helper 컨테이너는 그 컨테이너의 project/env/service 라벨과
 // 환경 네트워크를 그대로 쓴다(다른 환경 네트워크에 helper를 붙이지 못한다).
 
 var dbJobRe = regexp.MustCompile(`^[a-z0-9]{6,40}$`)
@@ -104,15 +104,10 @@ func (h *Handler) dbToolSpec(ctx context.Context, r agentprotocol.DBToolRequest,
 	}
 	l := st.Labels
 	if l[node.LabelManaged] != "true" || l[node.LabelRole] != node.RoleApp || l[node.LabelEnv] == "" || l[node.LabelService] == "" || l[node.LabelProject] == "" {
-		return node.RunSpec{}, fmt.Errorf("container %s is not a aven database container", r.Container)
+		return node.RunSpec{}, fmt.Errorf("container %s is not an Aven database container", r.Container)
 	}
-	wantNet := compat.Prefix + "-" + l[node.LabelEnv]
-	legacyNet := compat.LegacyPrefix + "-" + l[node.LabelEnv]
-	if r.Network != wantNet && r.Network != legacyNet {
+	if r.Network != platform.Prefix+"-"+l[node.LabelEnv] {
 		return node.RunSpec{}, fmt.Errorf("container %s is not in network %s", r.Container, r.Network)
-	}
-	if r.Network == legacyNet {
-		compat.NoteLegacyResource("network:"+legacyNet, "docker network "+legacyNet, "docker network "+wantNet)
 	}
 	if r.Action != "" {
 		return h.pitrToolSpec(ctx, r, restore, st)

@@ -167,7 +167,10 @@ export const invalidIPs = (list: string[]) => list.filter((x) => !isIPOrCIDR(x))
 export const isToken = (s: string) => s.length > 0 && s.length <= 128 && /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(s);
 
 const RESERVED_HEADERS = new Set(["host", "content-length", "transfer-encoding", "connection"]);
-export const isReservedHeader = (name: string) => RESERVED_HEADERS.has(name.toLowerCase()) || name.toLowerCase().startsWith("x-keel-");
+export function isReservedHeader(name: string): boolean {
+  const header = name.toLowerCase();
+  return RESERVED_HEADERS.has(header) || header.startsWith("x-aven-") || header.startsWith("x-keel-");
+}
 
 export type ClauseInput = { attr: string; op: string; key?: string; value: string | string[] };
 export type ClauseProblem = "empty" | "too_many" | "too_long" | "key" | "ip" | "ipv4" | "method" | "wildcards";
@@ -201,6 +204,16 @@ export type ActionInput = {
     value?: string;
   };
 };
+
+/** The first protected header a ruleset tries to write, including rules from the JSON editor. */
+export function reservedRuleHeader(rules: { then?: ActionInput }[]): string | undefined {
+  for (const rule of rules) {
+    const action = rule?.then;
+    const name = action?.params?.name;
+    if (action?.action === "set_header" && typeof name === "string" && isReservedHeader(name)) return name;
+  }
+}
+
 export type ActionProblem =
   | "block_status"
   | "body_long"

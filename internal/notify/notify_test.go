@@ -220,7 +220,12 @@ func TestDispatchSignsAndLogsDeliveries(t *testing.T) {
 	recv := make(chan got, 10)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		recv <- got{r.Header.Get("X-Keel-Signature"), b}
+		for _, key := range []string{"X-Keel-Signature", "X-Keel-Event", "X-Keel-Delivery"} {
+			if r.Header.Get(key) != "" {
+				t.Errorf("unexpected legacy webhook header %s", key)
+			}
+		}
+		recv <- got{r.Header.Get("X-Aven-Signature"), b}
 	}))
 	defer srv.Close()
 	pid := p.ID
@@ -312,7 +317,7 @@ func TestLegacyProjectWebhookStillDelivered(t *testing.T) {
 	st.CreateEvent(ctx, e)
 	n2.Dispatch(e)
 	if len(recv) != 0 {
-		t.Error("legacy webhook reached a loopback address without KEEL_NOTIFY_ALLOW_PRIVATE")
+		t.Error("legacy webhook reached a loopback address without AVEN_NOTIFY_ALLOW_PRIVATE")
 	}
 }
 
@@ -499,8 +504,8 @@ func TestBuildMessageFormatting(t *testing.T) {
 func TestMailerSendsViaSMTP(t *testing.T) {
 	f := startFakeSMTP(t)
 	host, port, _ := net.SplitHostPort(f.addr)
-	env := map[string]string{"KEEL_SMTP_HOST": host, "KEEL_SMTP_PORT": port, "KEEL_SMTP_FROM": "aven <noreply@example.com>", "KEEL_SMTP_TLS": "none",
-		"KEEL_SMTP_USERNAME": "user", "KEEL_SMTP_PASSWORD": "pw"}
+	env := map[string]string{"AVEN_SMTP_HOST": host, "AVEN_SMTP_PORT": port, "AVEN_SMTP_FROM": "aven <noreply@example.com>", "AVEN_SMTP_TLS": "none",
+		"AVEN_SMTP_USERNAME": "user", "AVEN_SMTP_PASSWORD": "pw"}
 	m, err := MailerFromEnv(func(k string) string { return env[k] })
 	if err != nil || m == nil || m.Port == 0 {
 		t.Fatalf("mailer: %+v %v", m, err)
@@ -535,7 +540,7 @@ func TestMailerSendsViaSMTP(t *testing.T) {
 	if err := m.Send(context.Background(), []string{"ops@example.com"}, "s", "b"); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Errorf("starttls downgrade: %v", err)
 	}
-	for _, bad := range []map[string]string{{"KEEL_SMTP_HOST": "x"}, {"KEEL_SMTP_HOST": "x", "KEEL_SMTP_FROM": "a@b.c", "KEEL_SMTP_TLS": "ssl"}, {"KEEL_SMTP_HOST": "x", "KEEL_SMTP_FROM": "a@b.c", "KEEL_SMTP_PORT": "0"}} {
+	for _, bad := range []map[string]string{{"AVEN_SMTP_HOST": "x"}, {"AVEN_SMTP_HOST": "x", "AVEN_SMTP_FROM": "a@b.c", "AVEN_SMTP_TLS": "ssl"}, {"AVEN_SMTP_HOST": "x", "AVEN_SMTP_FROM": "a@b.c", "AVEN_SMTP_PORT": "0"}} {
 		if _, err := MailerFromEnv(func(k string) string { return bad[k] }); err == nil {
 			t.Errorf("bad env accepted: %v", bad)
 		}
@@ -552,7 +557,7 @@ func TestEmailChannelDelivery(t *testing.T) {
 	st.CreateProject(ctx, p)
 	f := startFakeSMTP(t)
 	host, port, _ := net.SplitHostPort(f.addr)
-	env := map[string]string{"KEEL_SMTP_HOST": host, "KEEL_SMTP_PORT": port, "KEEL_SMTP_FROM": "noreply@example.com", "KEEL_SMTP_TLS": "none"}
+	env := map[string]string{"AVEN_SMTP_HOST": host, "AVEN_SMTP_PORT": port, "AVEN_SMTP_FROM": "noreply@example.com", "AVEN_SMTP_TLS": "none"}
 	m, _ := MailerFromEnv(func(k string) string { return env[k] })
 	ch := &store.NotificationChannel{Kind: store.ChannelEmail, Name: "ops", Config: store.ChannelConfig{Recipients: []string{"ops@example.com"}}, Events: []string{"*"}, Enabled: true}
 	st.CreateChannel(ctx, ch)

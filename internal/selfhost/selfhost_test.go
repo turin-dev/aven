@@ -30,15 +30,15 @@ func has(list []string, v string) bool {
 }
 
 func TestRunArgs(t *testing.T) {
-	args := RunArgs("keel/self:abc", Paths{DataDir: "/data/aven", EnvFile: "/etc/aven/aven.env", DockerRoot: "/srv/docker"})
-	if args[0] != "run" || args[len(args)-1] != "keel/self:abc" {
+	args := RunArgs("aven/self:abc", Paths{DataDir: "/data/aven", EnvFile: "/etc/aven/aven.env", DockerRoot: "/srv/docker"})
+	if args[0] != "run" || args[len(args)-1] != "aven/self:abc" {
 		t.Fatalf("args: %v", args)
 	}
 	if n := argAfter(args, "--name"); len(n) != 1 || n[0] != ContainerName {
 		t.Fatalf("name: %v", n)
 	}
 	envs := argAfter(args, "-e")
-	for _, want := range []string{EnvActive + "=1", EnvImage + "=keel/self:abc", "KEEL_DATA=/data/aven", "KEEL_RAILPACK_BIN=/usr/local/bin/railpack", "KEEL_AGENT_BIN_DIR=/usr/local/bin"} {
+	for _, want := range []string{EnvActive + "=1", EnvImage + "=aven/self:abc", "AVEN_DATA=/data/aven", "AVEN_RAILPACK_BIN=/usr/local/bin/railpack", "AVEN_AGENT_BIN_DIR=/usr/local/bin"} {
 		if !has(envs, want) {
 			t.Errorf("missing -e %s: %v", want, envs)
 		}
@@ -53,7 +53,7 @@ func TestRunArgs(t *testing.T) {
 		t.Errorf("env-file: %v", f)
 	}
 	// reconcile이 앱 컨테이너로 보지 않도록 managed 라벨을 덮어쓴다.
-	if l := argAfter(args, "--label"); !has(l, "keel.managed=false") || !has(l, LabelSelf+"=server") {
+	if l := argAfter(args, "--label"); !has(l, "aven.managed=false") || !has(l, LabelSelf+"=server") {
 		t.Errorf("labels: %v", l)
 	}
 	if h := argAfter(args, "--health-cmd"); len(h) != 1 || h[0] != "aven-server selfhost health" {
@@ -77,9 +77,9 @@ func TestRunArgsDefaults(t *testing.T) {
 }
 
 func TestUpgraderArgs(t *testing.T) {
-	args := UpgraderArgs(UpgradeOpts{Image: "keel/self:new", Deployment: "dep_1", Previous: "dep_0", Paths: Paths{DataDir: "/d", EnvFile: "/e/aven.env", DockerRoot: "/r"}})
+	args := UpgraderArgs(UpgradeOpts{Image: "aven/self:new", Deployment: "dep_1", Previous: "dep_0", Paths: Paths{DataDir: "/d", EnvFile: "/e/aven.env", DockerRoot: "/r"}})
 	s := strings.Join(args, " ")
-	for _, want := range []string{"--name " + UpgraderName, "keel/self:new aven-server selfhost upgrade", "--image keel/self:new", "--deployment dep_1", "--previous dep_0", "--data /d", "--env-file /e/aven.env", "--docker-root /r"} {
+	for _, want := range []string{"--name " + UpgraderName, "aven/self:new aven-server selfhost upgrade", "--image aven/self:new", "--deployment dep_1", "--previous dep_0", "--data /d", "--env-file /e/aven.env", "--docker-root /r"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q: %s", want, s)
 		}
@@ -128,8 +128,8 @@ func TestHealth(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_TLS_CERT", "")
-	t.Setenv("KEEL_LISTEN", strings.TrimPrefix(srv.URL, "http://"))
+	t.Setenv("AVEN_TLS_CERT", "")
+	t.Setenv("AVEN_LISTEN", strings.TrimPrefix(srv.URL, "http://"))
 	if err := Health(context.Background()); err != nil {
 		t.Fatalf("healthy: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestHealth(t *testing.T) {
 
 func TestCheckEnvFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "aven.env")
-	os.WriteFile(p, []byte("# comment\nKEEL_ADMIN_PASSWORD=plain\nKEEL_PUBLIC_URL=https://a.example\nEMPTY=\nONE=\"\n"), 0o600)
+	os.WriteFile(p, []byte("# comment\nAVEN_ADMIN_PASSWORD=plain\nAVEN_PUBLIC_URL=https://a.example\nEMPTY=\nONE=\"\n"), 0o600)
 	if err := CheckEnvFile(p); err != nil {
 		t.Fatalf("plain values: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestCheckEnvFile(t *testing.T) {
 func TestUnitFromCgroup(t *testing.T) {
 	for in, want := range map[string]string{
 		"0::/system.slice/aven-server.service\n":                 "aven-server",
-		"12:pids:/system.slice/keel-server.service\n0::/foo\n":   "keel-server",
+		"12:pids:/system.slice/custom-server.service\n0::/foo\n": "custom-server",
 		"0::/user.slice/user-1000.slice/session-3.scope\n":       "",
 		"0::/system.slice/aven-server.service/aven-server.extra": "aven-server",
 	} {

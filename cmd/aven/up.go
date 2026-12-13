@@ -30,7 +30,7 @@ const maxUpload = 512 << 20
 var skipDirs = map[string]bool{".git": true, "node_modules": true, ".next": true, "__pycache__": true, ".venv": true}
 
 // ignoreFiles hold extra upload exclusions (gitignore syntax) in the uploaded directory.
-var ignoreFiles = []string{".avenignore", ".keelignore", ".railwayignore"}
+var ignoreFiles = []string{".avenignore", ".railwayignore"}
 
 type deployment struct {
 	ID     string  `json:"id"`

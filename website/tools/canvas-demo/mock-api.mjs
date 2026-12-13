@@ -20,7 +20,7 @@ http.createServer(async (req, res) => {
     for await (const chunk of req) raw += chunk;
     let body;
     try { body = raw ? JSON.parse(raw) : undefined; } catch { body = undefined; }
-    const out = await mock.handle(req.method, req.url, body);
+    const out = await mock.handle(req.method, req.url, body, req.headers);
     if (out.stream) {
         if (res.destroyed) return;
         const ctl = new AbortController();
@@ -31,7 +31,7 @@ http.createServer(async (req, res) => {
             res.flushHeaders();
             for await (const ev of out.stream(ctl.signal)) {
                 if (ctl.signal.aborted) break;
-                res.write(`event: ${ev.event}\ndata: ${ev.data}\n\n`);
+                res.write(mock.sseText(ev));
             }
         } finally {
             res.removeListener('close', onClose);

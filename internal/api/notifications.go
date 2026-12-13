@@ -332,7 +332,7 @@ func (s *Server) mailer() *notify.Mailer {
 func (s *Server) testSMTP(w http.ResponseWriter, r *http.Request) {
 	m := s.mailer()
 	if m == nil {
-		writeErr(w, 503, "SMTP가 설정되지 않았습니다 (KEEL_SMTP_HOST, KEEL_SMTP_FROM)")
+		writeErr(w, 503, "SMTP가 설정되지 않았습니다 (AVEN_SMTP_HOST, AVEN_SMTP_FROM)")
 		return
 	}
 	var body struct {

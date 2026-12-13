@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/config"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
@@ -29,7 +28,7 @@ import (
 var (
 	instanceRe = regexp.MustCompile(`^ins_[a-z2-7]{4,40}$`)
 	projectRe  = regexp.MustCompile(`^[a-zA-Z0-9_]{1,64}$`)
-	targetRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.[a-zA-Z0-9]([a-zA-Z0-9_-]{0,62}[a-zA-Z0-9])?\.(?:aven|keel)\.internal$`)
+	targetRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\.[a-zA-Z0-9]([a-zA-Z0-9_-]{0,62}[a-zA-Z0-9])?\.aven\.internal$`)
 	uploadIDRe = regexp.MustCompile(`^[a-f0-9]{24}$`)
 )
 
@@ -58,9 +57,6 @@ func ValidateTCPProxy(r agentprotocol.TCPProxyRequest) error {
 	if !targetRe.MatchString(r.Target) {
 		return fmt.Errorf("tcp proxy target %q is not allowed (only <service>.<env>.aven.internal)", r.Target)
 	}
-	if strings.HasSuffix(r.Target, ".keel.internal") {
-		compat.NoteLegacyDNS()
-	}
 	if r.PublicPort < minTCPPublicPort || r.PublicPort > 65535 {
 		return fmt.Errorf("public port must be %d..65535", minTCPPublicPort)
 	}
@@ -77,9 +73,8 @@ func ValidateTCPProxy(r agentprotocol.TCPProxyRequest) error {
 	return nil
 }
 
-func tcpName(instanceID string) (next, prev string) {
-	base := strings.TrimPrefix(instanceID, "ins_")
-	return "aven-tcp-" + base, "keel-tcp-" + base
+func tcpName(instanceID string) string {
+	return "aven-tcp-" + strings.TrimPrefix(instanceID, "ins_")
 }
 
 // bindPrefix는 publish 주소 앞에 붙는 bind 주소다(agent 설정; 서버는 정하지 못한다).
@@ -99,27 +94,18 @@ func (h *Handler) tcpEnsure(ctx context.Context, r agentprotocol.TCPProxyRequest
 	if err := ValidateTCPProxy(r); err != nil {
 		return err
 	}
-	next, prev := tcpName(r.InstanceID)
+	name := tcpName(r.InstanceID)
 	fwd := node.TCPForward{Port: r.ContainerPort, Target: r.Target, Allow: r.AllowCIDRs}
 	sig := fwd.Signature(r.PublicPort)
-	states, err := h.Docker.InspectMany(ctx, []string{next, prev})
+	states, err := h.Docker.InspectMany(ctx, []string{name})
 	if err != nil {
 		return err
 	}
-	name := next
-	if states[prev] != nil && states[next] == nil {
-		name = prev
-		compat.NoteLegacyResource("tcp-proxy", "container "+prev, "container "+next)
-	}
 	if st := states[name]; st != nil {
 		if st.Labels[node.LabelManaged] != "true" || st.Labels[node.LabelRole] != node.RoleTCPProxy {
-			return fmt.Errorf("container %s is not a aven TCP proxy", name)
+			return fmt.Errorf("container %s is not an Aven TCP proxy", name)
 		}
-		got := st.Labels["aven.tcp"]
-		if got == "" {
-			got = st.Labels["keel.tcp"]
-		}
-		if got == sig && st.Running {
+		if st.Labels["aven.tcp"] == sig && st.Running {
 			return nil
 		}
 		if err := h.Docker.Remove(ctx, name, 1); err != nil {
@@ -129,7 +115,7 @@ func (h *Handler) tcpEnsure(ctx context.Context, r agentprotocol.TCPProxyRequest
 	return h.Docker.Run(ctx, node.RunSpec{
 		Name: name, Image: node.TCPForwardImage, Network: r.Network, Restart: "unless-stopped",
 		Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleTCPProxy, node.LabelInstance: r.InstanceID,
-			node.LabelEnv: r.EnvID, node.LabelProject: r.ProjectID, "aven.tcp": sig, "keel.tcp": sig},
+			node.LabelEnv: r.EnvID, node.LabelProject: r.ProjectID, "aven.tcp": sig},
 		Publish: []string{h.tcpPublish(r.PublicPort, r.ContainerPort)},
 		Env:     fwd.Env(),
 		Cmd:     fwd.Cmd(),
@@ -140,32 +126,26 @@ func (h *Handler) tcpRemove(ctx context.Context, r agentprotocol.TCPRemoveReques
 	if !instanceRe.MatchString(r.InstanceID) {
 		return fmt.Errorf("instance %q is not allowed", r.InstanceID)
 	}
-	next, prev := tcpName(r.InstanceID)
-	states, err := h.Docker.InspectMany(ctx, []string{next, prev})
+	name := tcpName(r.InstanceID)
+	states, err := h.Docker.InspectMany(ctx, []string{name})
 	if err != nil {
 		return err
 	}
-	var last error
-	for _, name := range []string{next, prev} {
-		st := states[name]
-		if st == nil {
-			continue
-		}
-		if st.Labels[node.LabelManaged] != "true" || st.Labels[node.LabelRole] != node.RoleTCPProxy {
-			return fmt.Errorf("container %s is not a aven TCP proxy", name)
-		}
-		if err := h.Docker.Remove(ctx, name, 1); err != nil {
-			last = err
-		}
+	st := states[name]
+	if st == nil {
+		return nil
 	}
-	return last
+	if st.Labels[node.LabelManaged] != "true" || st.Labels[node.LabelRole] != node.RoleTCPProxy {
+		return fmt.Errorf("container %s is not an Aven TCP proxy", name)
+	}
+	return h.Docker.Remove(ctx, name, 1)
 }
 
-// keelLabels는 aven.* 라벨만 남긴다(이벤트로 서버에 보내는 라벨).
-func keelLabels(in map[string]string) map[string]string {
+// avenLabels는 aven.* 라벨만 남긴다(이벤트로 서버에 보내는 라벨).
+func avenLabels(in map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range in {
-		if (strings.HasPrefix(k, "aven.") || strings.HasPrefix(k, "keel.")) && labelKeyRe.MatchString(k) && labelValRe.MatchString(v) {
+		if labelKeyRe.MatchString(k) && labelValRe.MatchString(v) {
 			out[k] = v
 		}
 	}
@@ -254,8 +234,8 @@ func (h *Handler) uploadBegin(r agentprotocol.UploadBeginRequest) (*agentprotoco
 		}
 		limit = maxVolumeUpload
 	case agentprotocol.UploadImage:
-		if r.Volume != "" || r.DB != nil || !keelImageRe.MatchString(r.Image) {
-			return nil, fmt.Errorf("image %q is not allowed (only keel/<service>:<tag>)", r.Image)
+		if r.Volume != "" || r.DB != nil || !avenImageRe.MatchString(r.Image) {
+			return nil, fmt.Errorf("image %q is not allowed (only aven/<service>:<tag>)", r.Image)
 		}
 		limit = maxImageUpload
 	case agentprotocol.UploadSource:
@@ -382,7 +362,7 @@ func (h *Handler) uploadFinish(ctx context.Context, r agentprotocol.UploadFinish
 		if err := h.volumeIdle(ctx, u.volume); err != nil {
 			return nil, err
 		}
-		return nil, h.Docker.ImportVolume(ctx, u.volume, "keel-import-"+r.UploadID[:12], f)
+		return nil, h.Docker.ImportVolume(ctx, u.volume, "aven-import-"+r.UploadID[:12], f)
 	case agentprotocol.UploadDBTool:
 		return nil, h.dbRestore(ctx, *u.db, f)
 	case agentprotocol.UploadImage:
@@ -558,7 +538,7 @@ func ValidateWakeResult(r agentprotocol.WakeResult) error {
 	return nil
 }
 
-// WakeHandler는 이 노드의 keel-proxy가 잠든 서비스로 보낸 요청을 받는다.
+// WakeHandler는 이 노드의 aven-proxy가 잠든 서비스로 보낸 요청을 받는다.
 // 서버에 깨워 달라고 요청한 뒤, 깨어난 컨테이너(이 노드의 aven 앱)로 요청을 넘긴다.
 // 같은 socket에서 와일드카드 도메인의 on-demand TLS 허가 확인(proxy.TLSAskHost)도 받는다.
 func (h *Handler) WakeHandler() http.Handler {
@@ -656,7 +636,7 @@ func (h *Handler) setRouteHosts(routes []proxy.Route) {
 	h.hostsMu.Unlock()
 }
 
-// TLSAllowed는 이 노드의 keel-proxy가 host의 인증서를 on-demand로 받아도 되는지다:
+// TLSAllowed는 이 노드의 aven-proxy가 host의 인증서를 on-demand로 받아도 되는지다:
 // 서버가 이 노드에 적용한 라우트의 호스트(정확히 같은 것이 먼저, 없으면 와일드카드)이고, 그 라우트가 Unverified가 아닐 때만.
 // agent에는 DB가 없으므로 확인 여부는 서버가 라우트에 실어 보낸다(확인되면 서버가 Unverified 없이 다시 보낸다).
 func (h *Handler) TLSAllowed(host string) bool {
@@ -669,7 +649,7 @@ func (h *Handler) TLSAllowed(host string) bool {
 	return w != "" && h.hosts[w]
 }
 
-// WakeRoute는 잠든 서비스의 라우트가 가리키는 upstream이다(keel-proxy와 같이 쓰는 볼륨의 unix socket).
+// WakeRoute는 잠든 서비스의 라우트가 가리키는 upstream이다(aven-proxy와 같이 쓰는 볼륨의 unix socket).
 const WakeUpstream = proxy.WakeDial
 
 // lineTail은 helper 컨테이너 stderr의 마지막 몇 줄을 모은다(오류 메시지용).

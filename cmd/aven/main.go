@@ -1,4 +1,4 @@
-// aven login <url>                     비밀번호로 로그인(AVEN_PASSWORD 또는 프롬프트, KEEL_PASSWORD도 동작). AVEN_TOKEN이 있으면 Bearer 사용
+// aven login <url>                     비밀번호로 로그인(AVEN_PASSWORD 또는 프롬프트). AVEN_TOKEN이 있으면 Bearer 사용
 // aven link [-p project] [-e env] [-s service]   현재 디렉터리를 서비스에 연결
 // aven dev [up|down|clean|configure] [-e env]   프로젝트 서비스를 로컬에서 실행
 // aven up [-d]                         현재 디렉터리를 tar.gz로 올려 배포하고 빌드 로그를 따라간다
@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
 	"io"
 	"io/fs"
 	"net/http"
@@ -23,6 +22,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/turin-dev/aven/internal/platform"
 )
 
 type link struct {
@@ -42,14 +43,14 @@ type config struct {
 	Cookie string           `json:"cookie,omitempty"`
 	Links  map[string]*link `json:"links"`
 
-	envURL  string // KEEL_URL as applied by loadCfg
-	fileURL string // the URL stored in the file, kept when only KEEL_URL changed c.URL
+	envURL  string // AVEN_URL as applied by loadCfg
+	fileURL string // the URL stored in the file, kept when only AVEN_URL changed c.URL
 }
 
-// cfgDir is the per-OS CLI config directory: KEEL_CONFIG_DIR if set, else <user config dir>/aven
+// cfgDir is the per-OS CLI config directory: AVEN_CONFIG_DIR if set, else <user config dir>/aven
 // (~/.config/aven on Linux, ~/Library/Application Support/aven on macOS, %AppData%\aven on Windows).
 func cfgDir() string {
-	if d := compat.Env("CONFIG_DIR"); d != "" {
+	if d := platform.Env("CONFIG_DIR"); d != "" {
 		return d
 	}
 	dir, err := os.UserConfigDir()
@@ -62,37 +63,23 @@ func cfgDir() string {
 
 func cfgPath() string { return filepath.Join(cfgDir(), "config.json") }
 
-// legacyCfgPath is where the keel CLI kept its config (only used when KEEL_CONFIG_DIR is not set).
-func legacyCfgPath() string {
-	if compat.Env("CONFIG_DIR") != "" {
-		return ""
-	}
-	return filepath.Join(filepath.Dir(cfgDir()), "keel", "config.json")
-}
-
 func loadCfg() *config {
-	c, warn := readCfg(cfgPath(), legacyCfgPath())
+	c, warn := readCfg(cfgPath())
 	if warn != "" {
 		warnf("%s", warn)
 	}
 	c.fileURL = c.URL
-	if u := compat.Env("URL"); u != "" {
+	if u := platform.Env("URL"); u != "" {
 		c.URL, c.envURL = u, u
 	}
 	return c
 }
 
-// readCfg reads the config file (or the legacy keel one). A damaged file is reported instead of silently
+// readCfg reads the config file. A damaged file is reported instead of silently
 // looking like a logged-out CLI.
-func readCfg(path, legacy string) (*config, string) {
+func readCfg(path string) (*config, string) {
 	c := &config{Links: map[string]*link{}}
 	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) && legacy != "" {
-		// Logins made by the keel CLI keep working until the next save writes the aven path.
-		compat.WarnOnce("cli-config", "config %s is in use; %s is the new path (the old path still works)", legacy, path)
-		path = legacy
-		b, err = os.ReadFile(legacy)
-	}
 	warn := ""
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -110,7 +97,7 @@ func readCfg(path, legacy string) (*config, string) {
 	return c, warn
 }
 
-// save writes the config. A KEEL_URL override is not persisted: `KEEL_URL=x aven link` must not
+// save writes the config. An AVEN_URL override is not persisted: `AVEN_URL=x aven link` must not
 // repoint every later command (only aven login changes the stored URL).
 func (c *config) save() error {
 	stored := *c
@@ -199,9 +186,9 @@ func (c *config) req(method, path string, body io.Reader, ctype string) (*http.R
 	return resp, netHint(c.URL, err)
 }
 
-// authorize adds KEEL_TOKEN as a Bearer token, or the stored session cookie.
+// authorize adds AVEN_TOKEN as a Bearer token, or the stored session cookie.
 func (c *config) authorize(r *http.Request) {
-	if t := compat.Env("TOKEN"); t != "" {
+	if t := platform.Env("TOKEN"); t != "" {
 		r.Header.Set("Authorization", "Bearer "+t)
 	} else if c.Cookie != "" {
 		r.AddCookie(&http.Cookie{Name: "aven_session", Value: c.Cookie})
@@ -252,7 +239,7 @@ func responseError(method, path string, resp *http.Response) error {
 	}
 	switch {
 	case resp.StatusCode == 401:
-		return errors.New("unauthorized: the session expired or the token is invalid\nhint: run aven login <url>, or check KEEL_TOKEN")
+		return errors.New("unauthorized: the session expired or the token is invalid\nhint: run aven login <url>, or check AVEN_TOKEN")
 	case resp.StatusCode == 403 && e.Error == "mfa_setup_required":
 		return errors.New("this workspace requires two-factor authentication: set up an authenticator app or passkey in the dashboard (Account → Security), then retry")
 	}
@@ -298,27 +285,27 @@ func cmdLogin(c *config, args []string) {
 		die("url must start with http:// or https:// and name a host, e.g. https://aven.example.com")
 	}
 	if u.User != nil {
-		die("the url must not contain credentials (they would be stored and printed); use --email and KEEL_PASSWORD or the prompt")
+		die("the url must not contain credentials (they would be stored and printed); use --email and AVEN_PASSWORD or the prompt")
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
 		die("the url must not have a query or fragment: use the dashboard address, e.g. %s://%s", u.Scheme, u.Host)
 	}
 	c.URL = strings.TrimRight(raw, "/")
 	c.envURL = "" // an explicit login replaces the stored URL
-	if compat.Env("TOKEN") != "" {
+	if platform.Env("TOKEN") != "" {
 		if err := c.call("GET", "/auth/me", nil, nil); err != nil {
 			die("%v", err)
 		}
 		if err := c.save(); err != nil {
 			die("%v", err)
 		}
-		fmt.Printf("saved %s; requests authenticate with "+tokenEnvName()+" while it is set (the token itself is not stored)\n", c.URL)
+		fmt.Printf("saved %s; requests authenticate with AVEN_TOKEN while it is set (the token itself is not stored)\n", c.URL)
 		return
 	}
 	if email == "" {
-		email = compat.Env("EMAIL")
+		email = platform.Env("EMAIL")
 	}
-	pw := compat.Env("PASSWORD")
+	pw := platform.Env("PASSWORD")
 	if pw == "" {
 		fmt.Fprint(os.Stderr, "password: ")
 		pw = readSecret()
@@ -349,7 +336,7 @@ func cmdLogin(c *config, args []string) {
 	}
 	resp, msg := post()
 	if resp.StatusCode == 401 && msg == "totp_required" {
-		code := compat.Env("TOTP")
+		code := platform.Env("TOTP")
 		if code == "" {
 			fmt.Fprint(os.Stderr, secondFactorPrompt(methods))
 			code = readSecret()
@@ -367,11 +354,9 @@ func cmdLogin(c *config, args []string) {
 		}
 		die("login failed: %s", resp.Status)
 	}
+	c.Cookie = ""
 	for _, ck := range resp.Cookies() {
-		if ck.Name == "keel_session" {
-			compat.NoteLegacyResource("session-cookie", "cookie keel_session", "cookie aven_session")
-		}
-		if ck.Name == "aven_session" || ck.Name == "keel_session" {
+		if ck.Name == "aven_session" {
 			c.Cookie = ck.Value
 		}
 	}
