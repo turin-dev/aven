@@ -55,6 +55,8 @@ Every change to `main` goes through a pull request, and CI has to pass before it
 
 The title follows [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`, for example `feat(nodes): record node machine traits` or `fix(proxy): keep HTTP/3 on reload`. CI checks it.
 
+GitHub requests a review from the code owners in [.github/CODEOWNERS](.github/CODEOWNERS) when a pull request opens.
+
 | Type | For |
 | --- | --- |
 | `feat` | a new user-visible capability |
