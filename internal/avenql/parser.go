@@ -17,10 +17,9 @@ type parser struct {
 
 // ambiguity는 한 단계에서 AND와 OR를 섞은 필터와 그 두 가지 해석이다.
 type ambiguity struct {
-	node         *OrFilter
-	andFirst     FilterNode // (a b) OR c
-	orFirst      FilterNode // a (b OR c)
-	replacements map[FilterNode]FilterNode
+	node     *OrFilter
+	andFirst FilterNode // (a b) OR c
+	orFirst  FilterNode // a (b OR c)
 }
 
 type parseFailure struct{ d Diagnostic }
