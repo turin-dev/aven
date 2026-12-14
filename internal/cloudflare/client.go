@@ -52,6 +52,15 @@ func Forbidden(err error) bool {
 	return errors.As(err, &e) && (e.Status == http.StatusForbidden || e.Status == http.StatusUnauthorized || e.Status == http.StatusPaymentRequired)
 }
 
+// Retryable은 다시 시도하면 될 수 있는 실패(연결 오류, 시간 초과, 요청 한도, Cloudflare 서버 오류)인지다.
+func Retryable(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return err != nil
+	}
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500
+}
+
 type envelope struct {
 	Success    bool            `json:"success"`
 	Errors     []apiMsg        `json:"errors"`
@@ -158,18 +167,30 @@ func list[T any](ctx context.Context, c *Client, path string, q url.Values, perP
 
 // VerifyToken은 토큰이 유효하고 active인지 확인한다.
 // 계정 소유 토큰(Account API Tokens)은 /user/tokens/verify에서 거부되므로, 그때는 토큰이 볼 수 있는 존의 계정으로
-// /accounts/{account_id}/tokens/verify를 확인한다.
+// /accounts/{account_id}/tokens/verify를 계정마다 한 번 확인한다. 그 사이의 다시 시도할 수 있는 실패는 원래 거부 대신 돌려준다.
 func (c *Client) VerifyToken(ctx context.Context) error {
 	status, err := c.tokenStatus(ctx, "/user/tokens/verify")
 	if err != nil && Forbidden(err) {
 		zones, zerr := c.Zones(ctx)
+		if Retryable(zerr) {
+			return zerr
+		}
 		if zerr != nil {
 			return err
 		}
+		checked := map[string]bool{}
 		for _, z := range zones {
-			if s, aerr := c.tokenStatus(ctx, "/accounts/"+url.PathEscape(z.Account.ID)+"/tokens/verify"); aerr == nil {
+			if z.Account.ID == "" || checked[z.Account.ID] {
+				continue
+			}
+			checked[z.Account.ID] = true
+			s, aerr := c.tokenStatus(ctx, "/accounts/"+url.PathEscape(z.Account.ID)+"/tokens/verify")
+			if aerr == nil {
 				status, err = s, nil
 				break
+			}
+			if Retryable(aerr) {
+				return aerr
 			}
 		}
 	}
