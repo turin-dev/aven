@@ -74,6 +74,7 @@ func init() {
 		{names: []string{"flag", "flags"}, run: cmdFlag},
 		{names: []string{"usage"}, run: cmdUsage},
 		{names: []string{"trace", "traces", "tracing"}, run: cmdTrace},
+		{names: []string{"observability", "o11y"}, run: cmdObservability},
 		{names: []string{"templates", "template"}, run: cmdTemplates},
 		{names: []string{"api"}, run: cmdAPI},
 		{names: []string{"mcp"}, run: cmdMCP},
@@ -242,6 +243,15 @@ var examples = map[string][]string{
 	"api":        {"aven api '{ me { email } }'", "aven api -F id=prj_1 @query.graphql"},
 	"open":       {"aven open", "aven open --print"},
 	"whoami":     {"aven whoami", "aven whoami --json"},
+	"observability": {
+		"aven o11y query 'logs{service=api level=error}' --since 6h",
+		"aven o11y query 'http{service=api http_status>=500} rollup count by path | rate' --since 1d",
+		"aven o11y query 'metric aven.memory.usage | sum by service | to MiB'",
+		"aven o11y query 'http{http_status>=500} rollup count by service' --step 0",
+		"aven o11y query 'http{service=api}' --follow",
+		"aven o11y check 'metric aven.memory.limit | sum'",
+		"aven o11y query --file slow-routes.avenql",
+	},
 }
 
 // sortedKeys is used by tests to check every example belongs to a command.
@@ -383,6 +393,12 @@ Observability and feature flags:
                                    resource usage of the linked project (--all: per project, workspace admin)
   trace on|off|status|list|get [TRACE_ID] [-s service] [-e env] [-p project]
                                    enable per-service tracing or inspect traces (--all, --filter, --json)
+  observability query [QUERY|-] [--file f] [-S 1h] [-U time] [--step 5m|0] [-n 100] [--before c|--after c]
+                    [--columns a,b] [-f] [-e env] [-p project] [--json]
+                                   run an avenQL query: metrics, logs, http, dns, flows, spans, traces (alias: o11y q)
+  observability check [QUERY|-] [--file f]
+                                   check a query without running it: result shape, canonical form, problems
+  observability schema             metrics, event sources and services the environment's queries can read
   flag list [--full]               feature flags (project from AVEN_TOKEN or link; -e env, --scope project:<id>, --json)
   flag set <name> <value> [--when expr] [--rule-id id] [--type bool|string|number|json] [--force]
                                    set the default, or add/replace a targeting rule with --when
