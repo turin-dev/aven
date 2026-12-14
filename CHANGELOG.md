@@ -6,6 +6,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+### Added
+
+- avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
+
 ## [0.5.1] - 2026-12-13
 
 ### Added
