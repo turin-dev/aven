@@ -110,6 +110,7 @@ if [ "$LEGACY_ACTIVE$LEGACY_ENABLED" != 00 ] || { [ -f "$LEGACY_UNIT_FILE" ] && 
 	for d in "$CONF_DIR" "$DATA_DIR" "$UNIT.d"; do
 		[ -z "$(ls -A "$d" 2>/dev/null)" ] || die "cannot move $LEGACY_UNIT to aven-agent.service: $d already has files. Keep one node identity (credentials.json). To keep the one in $LEGACY_DATA_DIR, back up and remove $CONF_DIR, $DATA_DIR and $UNIT.d so $LEGACY_CONF_DIR and $LEGACY_DATA_DIR can move there. To keep the one in $DATA_DIR, run 'systemctl disable --now $LEGACY_UNIT'. Then retry."
 	done
+	[ ! -e "$UNIT" ] || die "cannot move $LEGACY_UNIT to aven-agent.service: $UNIT already exists, from an earlier aven-agent install. Keep one agent: remove $UNIT (after 'systemctl disable --now aven-agent') to move $LEGACY_UNIT, or run 'systemctl disable --now $LEGACY_UNIT' to keep aven-agent. Then retry."
 	[ "$REENROLL" -eq 0 ] || die "--reenroll cannot be used while $LEGACY_UNIT is moved to aven-agent.service. Run without it first."
 	MIGRATE=1
 fi
@@ -141,6 +142,7 @@ restore_old_agent() {
 	[ -e "$LEGACY_DATA_DIR" ] || mv "$DATA_DIR" "$LEGACY_DATA_DIR"
 	[ "$MOVED_DROPIN" -eq 0 ] || mv "$UNIT.d" "$LEGACY_UNIT_FILE.d"
 	cp "$TMP/keel-agent.env" "$LEGACY_CONF_DIR/agent.env"
+	if [ -f "$TMP/keel-agent.ca.pem" ]; then cp -p "$TMP/keel-agent.ca.pem" "$LEGACY_CONF_DIR/ca.pem"; else rm -f "$LEGACY_CONF_DIR/ca.pem"; fi
 	[ ! -f "$TMP/keel-agent.bin" ] || { cp -p "$TMP/keel-agent.bin" "$BIN.new" && mv -f "$BIN.new" "$BIN"; }
 	systemctl daemon-reload
 	[ "$LEGACY_ENABLED" -eq 0 ] || systemctl enable "$LEGACY_UNIT" >/dev/null 2>&1
@@ -212,6 +214,7 @@ chmod 755 "$TMP/aven-agent"
 if [ "$MIGRATE" -eq 1 ]; then
 	say "moving $LEGACY_UNIT to aven-agent.service; containers keep running"
 	cp "$LEGACY_CONF_DIR/agent.env" "$TMP/keel-agent.env"
+	[ ! -f "$LEGACY_CONF_DIR/ca.pem" ] || cp -p "$LEGACY_CONF_DIR/ca.pem" "$TMP/keel-agent.ca.pem"
 	[ ! -f "$BIN" ] || cp -p "$BIN" "$TMP/keel-agent.bin"
 	MIGRATING=1
 	systemctl stop "$LEGACY_UNIT"

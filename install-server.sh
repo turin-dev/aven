@@ -823,7 +823,12 @@ agent_get() { # agent_get AVEN_KEY: the saved agent setting. A keel-agent env fi
 	printf '%s' "$_v"
 }
 fetch_agent_script() { # the main server's agent installer, so the agent matches the server version
-	curl --proto =https --tlsv1.2 -fsSL --retry 2 -o "$TMP/install-agent.sh" "$1/install-agent.sh" 2>/dev/null &&
+	_url=$1/install-agent.sh
+	set --
+	# A main server with a private CA is trusted through the CA an earlier agent install saved.
+	_ca=${SAVED_AGENT_ENV%/*}/ca.pem
+	if [ -n "$(agent_get AVEN_CA_FILE)" ] && [ -f "$_ca" ]; then set -- --cacert "$_ca"; fi
+	curl --proto =https --tlsv1.2 -fsSL --retry 2 "$@" -o "$TMP/install-agent.sh" "$_url" 2>/dev/null &&
 		grep -q 'agent installer' "$TMP/install-agent.sh"
 }
 have_railpack() { command -v railpack >/dev/null 2>&1 || [ -x "$BIN_DIR/railpack" ]; }

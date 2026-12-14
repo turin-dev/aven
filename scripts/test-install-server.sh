@@ -37,9 +37,12 @@ esac
 EOF
 cat >/tmp/mock/curl <<'EOF'
 #!/bin/sh
+cacert=''
 while [ "$#" -gt 0 ]; do
-	case "$1" in -o) output=$2; shift 2 ;; *) url=$1; shift ;; esac
+	case "$1" in -o) output=$2; shift 2 ;; --cacert) cacert=$2; shift 2 ;; *) url=$1; shift ;; esac
 done
+# With /run/private-ca the main server is trusted only through that CA certificate.
+if [ -f /run/private-ca ] && ! cmp -s "$cacert" /run/private-ca; then exit 60; fi
 cp "/tmp/release/${url##*/}" "$output"
 EOF
 chmod +x /tmp/mock/*
@@ -188,16 +191,23 @@ touch '/run/keel.managed=true.running'
 refuses 'Docker resources from Keel' agent_install
 rm '/run/keel.managed=true.running'
 touch /run/aven-agent.broken
-refuses 'did not start' agent_install
+printf -- '-----BEGIN CERTIFICATE-----\nnew\n' >/tmp/new-ca.pem
+refuses 'did not start' sh /src/internal/api/install-agent.sh --server https://main.example --ca-file /tmp/new-ca.pem
 rm /run/aven-agent.broken
 test -f /run/keel-agent.active
 cmp /tmp/keel-agent.env /etc/keel-agent/agent.env
+printf -- '-----BEGIN CERTIFICATE-----\n' | cmp - /etc/keel-agent/ca.pem
 grep -qx backup /var/lib/keel-agent/credentials.json
 grep -qx 'agent v1' /usr/local/bin/aven-agent
 test -f /etc/systemd/system/keel-agent.service.d/override.conf
 test ! -e /etc/aven-agent
 test ! -e /etc/systemd/system/aven-agent.service
+touch /etc/systemd/system/aven-agent.service
+refuses 'aven-agent.service already exists' agent_install
+rm /etc/systemd/system/aven-agent.service
 
+# The old agent's CA is the only one that trusts the main server.
+cp /etc/keel-agent/ca.pem /run/private-ca
 agent_install
 test -f /run/aven-agent.active
 test ! -f /run/keel-agent.active
@@ -218,6 +228,7 @@ rm -rf /etc/aven-agent /var/lib/aven-agent /etc/systemd/system/aven-agent.servic
 mkdir -p /etc/keel-agent /var/lib/keel-agent
 cp /tmp/keel-agent.env /etc/keel-agent/agent.env
 printf 'backup\n' >/var/lib/keel-agent/credentials.json
+cp /run/private-ca /etc/keel-agent/ca.pem
 touch /etc/systemd/system/keel-agent.service /run/keel-agent.active
 printf '# Moves keel-agent.service to aven-agent.service\n' >>/tmp/release/install-agent.sh
 installer >/tmp/region
