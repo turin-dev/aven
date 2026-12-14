@@ -47,7 +47,7 @@ import { BootSplash } from "./Providers";
 import { useTheme } from "./ThemeProvider";
 import { InboxMenu } from "./InboxMenu";
 import { CommandPalette, openCommandPalette } from "./CommandPalette";
-import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, cx, errorMessage } from "./ui";
+import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, Tooltip, cx, errorMessage } from "./ui";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { t, tr } from "@/lib/i18n";
 
@@ -531,7 +531,7 @@ function ProjectMenu({ ws }: { ws: Workspace }) {
         trigger={(p) => (
           <button type="button" {...p} className={cx(crumbBtn, "select-project max-md:!h-[24px] max-md:!px-1.5 max-md:text-[15px] max-md:font-semibold")} aria-label={t("프로젝트: {name}. 프로젝트 바꾸기", { name })}>
             <span className="hidden size-4 shrink-0 overflow-hidden rounded-full sm:inline-block" aria-hidden>
-              <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-[9px] font-semibold leading-none text-white">
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-[9px] font-semibold leading-none text-white">
                 {(user ?? "?").slice(0, 1).toUpperCase()}
               </span>
             </span>
@@ -826,7 +826,7 @@ function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom"
           <span className="relative flex items-center">
             <span
               title={user}
-              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-xs font-semibold text-white"
+              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold text-white"
             >
               {initial}
             </span>
@@ -984,34 +984,38 @@ function Rail({ user, railway }: { user?: string; railway: boolean }) {
   const expanded = railway && !collapsed;
   const nav = SHELL_NAV.filter((n) => n.href !== "/admin/" || me?.instance_admin);
   const collapseLabel = expanded ? t("사이드바 접기") : t("사이드바 펼치기");
+  // Settings and admin sit at the bottom of the rail, above the account menu.
+  const renderLink = (n: ShellNavItem) => {
+    const active = n.match(pathname);
+    const Icon = n.icon;
+    return (
+      <Tooltip key={n.href} side="right" delay={150} content={expanded ? null : n.label} className="flex">
+        <Link
+          href={n.href === "/admin/" ? n.href : href(n.href)}
+          aria-label={n.label}
+          aria-current={active ? "page" : undefined}
+          className={cx(
+            "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
+            expanded ? "w-full gap-3 px-3 text-sm" : "w-10 justify-center",
+            active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
+          )}
+        >
+          <Icon aria-hidden="true" className={cx("size-4 shrink-0", active && "text-pink-600")} />
+          {expanded && <span className="truncate">{n.label}</span>}
+        </Link>
+      </Tooltip>
+    );
+  };
   return (
     <nav
       aria-label={t("주 메뉴")}
       className={cx("hidden min-h-0 flex-shrink-0 flex-col px-2 pb-3 pt-4 md:flex", expanded ? "w-40 lg:w-52" : "w-14")}
     >
       <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-        {nav.map((n, i) => {
-          const active = n.match(pathname);
-          const Icon = n.icon;
-          return (
-            <div key={n.href} className={cx(railway && n.bottom && !nav[i - 1]?.bottom && "mt-2 border-t border-gray-200 pt-2")}>
-              <Link
-                href={n.href === "/admin/" ? n.href : href(n.href)}
-                aria-label={n.label}
-                title={expanded ? undefined : n.label}
-                aria-current={active ? "page" : undefined}
-                className={cx(
-                  "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
-                  expanded ? "gap-3 px-3 text-sm" : "w-10 justify-center",
-                  active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
-                )}
-              >
-                <Icon aria-hidden="true" className={cx("size-4 shrink-0", railway && active && "text-pink-600")} />
-                {expanded && <span className="truncate">{n.label}</span>}
-              </Link>
-            </div>
-          );
-        })}
+        {nav.filter((n) => !n.bottom).map(renderLink)}
+      </div>
+      <div className="mt-2 flex shrink-0 flex-col gap-1 border-t border-gray-200 pt-2">
+        {nav.filter((n) => n.bottom).map(renderLink)}
       </div>
       {railway ? (
         <button
@@ -1032,7 +1036,7 @@ function EnvTab({ ws }: { ws: Workspace }) {
   return (
     <div
       className="pointer-events-none absolute left-1/2 top-0 z-[41] -translate-x-1/2 rounded-b-[6px] px-[10px] pb-[2px] text-xs font-semibold tracking-[0.02em]"
-      style={{ background: envColor(ws.env.name), color: "#13111c" }}
+      style={{ background: envColor(ws.env.name), color: "#11130f" }}
     >
       {t("{name} 환경", { name: ws.env.name })}
     </div>
@@ -1219,7 +1223,7 @@ function MoreSheetBody({
   return (
     <div className="px-1 pb-1">
       <Link href={href("/account/")} onClick={close} className="mb-3 mt-1 flex items-center gap-3 rounded-2xl border border-gray-200 bg-secondaryBg p-3 active:scale-[0.99] dark:border-white/[0.08] dark:bg-white/[0.03]">
-        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-base font-semibold text-white">
+        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-base font-semibold text-white">
           {(user ?? "?").slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">

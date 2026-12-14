@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#13111C",
+  themeColor: "#121410",
   // Both themes are supported; ThemeScript picks one and sets color-scheme on <html> before first paint.
   colorScheme: "dark light",
   // Draw under the notch / home indicator; the shell pads itself with env(safe-area-inset-*).

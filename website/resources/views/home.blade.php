@@ -27,10 +27,11 @@
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="theme-color" content="#ffffff">
+    <meta name="theme-color" content="#FBFBF8">
     <script id="discord:component-embed" type="application/json">{!! $discord !!}</script>
     <script type="application/ld+json">{!! $jsonld !!}</script>
     <link rel="alternate" type="text/markdown" href="{{ route('llms.full') }}" title="Aven (Markdown, for AI tools)">
+    <link rel="icon" href="{{ asset('img/icon.svg') }}" type="image/svg+xml">
     <link rel="icon" href="{{ asset('img/icon-32.png') }}" sizes="32x32" type="image/png">
     <link rel="icon" href="{{ asset('img/icon-192.png') }}" sizes="192x192" type="image/png">
     <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}">
@@ -42,7 +43,7 @@
 
 <header class="nav">
     <div class="wrap nav-in">
-        <a class="logo" href="{{ $home }}"><img src="{{ asset('img/logo.webp') }}" alt="Aven" width="222" height="52"></a>
+        <a class="logo" href="{{ $home }}"><img src="{{ asset('img/logo.svg') }}" alt="Aven" width="245" height="52"></a>
         <nav aria-label="Primary">
             <a class="hide-sm" href="#features">{{ __('site.nav.features') }}</a>
             <a class="hide-sm" href="#compare">{{ __('site.nav.compare') }}</a>
@@ -70,7 +71,7 @@
                     <button type="button" data-copy="{{ $install }}" data-done="{{ __('site.hero.copied') }}">{{ __('site.hero.copy') }}</button>
                 </div>
                 <div class="actions">
-                    <a class="btn btn-blue" href="#install">{{ __('site.hero.primary') }}</a>
+                    <a class="btn btn-brand" href="#install">{{ __('site.hero.primary') }}</a>
                     <a class="btn" href="{{ $repo }}">{{ __('site.hero.secondary') }}</a>
                 </div>
             </div>
@@ -211,7 +212,7 @@
 <footer class="foot">
     <div class="wrap foot-in">
         <div>
-            <img class="foot-logo" src="{{ asset('img/logo-dark.webp') }}" alt="Aven" width="189" height="44" loading="lazy">
+            <img class="foot-logo" src="{{ asset('img/logo-dark.svg') }}" alt="Aven" width="208" height="44" loading="lazy">
             <p>{{ __('site.footer.line') }}</p>
         </div>
         <nav aria-label="Footer">

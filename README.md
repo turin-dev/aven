@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/img/logo-dark.svg">
+  <img src="website/public/img/logo.svg" alt="Aven" height="48">
+</picture>
+
 # Aven
 
 [English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [日本語](README.ja.md)

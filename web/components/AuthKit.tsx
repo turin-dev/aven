@@ -42,7 +42,7 @@ export function AuthShell({ children, footer, wide }: { children: ReactNode; foo
 export function AuthHeader({ title, subtitle, mark }: { title: ReactNode; subtitle?: ReactNode; mark?: ReactNode }) {
   return (
     <div className="flex flex-col items-center px-8 pb-6 pt-9 text-center">
-      {mark ?? <AvenMark className="size-12 drop-shadow-[0_6px_18px_rgba(135,59,206,0.45)]" />}
+      {mark ?? <AvenMark className="size-12 drop-shadow-[0_6px_18px_rgba(96,132,38,0.35)]" />}
       <h1 className="mt-5 text-lg font-semibold leading-7">{title}</h1>
       {subtitle && <p className="mt-1 text-sm text-gray-500">{subtitle}</p>}
     </div>

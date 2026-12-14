@@ -19,6 +19,21 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
 const nav = document.querySelector('.nav');
 addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 8), { passive: true });
 
+// Feature rows rise in once, the first time they come into view.
+(() => {
+    if (reduced || !('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver((entries) => {
+        entries.filter((e) => e.isIntersecting).forEach((e) => {
+            e.target.classList.add('in');
+            io.unobserve(e.target);
+        });
+    }, { rootMargin: '0px 0px -10% 0px' });
+    document.querySelectorAll('.feature').forEach((row) => {
+        row.classList.add('reveal');
+        io.observe(row);
+    });
+})();
+
 // Deploy transcript: replay once when it comes into view, with the real pauses compressed.
 (() => {
     const term = document.querySelector('[data-term]');

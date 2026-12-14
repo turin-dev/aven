@@ -10,6 +10,12 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
 
+### Changed
+
+- New brand colour, olive `#608426`. The logo is redrawn as SVG and is the same in the dashboard, website, favicons and link previews. The Aven Classic theme uses the olive accent with matching neutral greys at the same contrast as before. The Railway theme is unchanged. The dashboard now has a favicon.
+- The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier with dashes that move in the direction of the reference, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
+- Account and Admin no longer have their own title bar and close button. They fill the page like project settings.
+
 ## [0.5.1] - 2026-12-13
 
 ### Added

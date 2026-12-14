@@ -31,7 +31,7 @@ function modeLine(s: SelfServerInfo) {
   }
 }
 
-/** 캔버스 카드의 이름 옆 표시(이름이 잘리지 않게 아이콘만). 새 버전이 있으면 분홍 점을 붙인다. */
+/** 캔버스 카드의 이름 옆 표시(이름이 잘리지 않게 아이콘만). 새 버전이 있으면 강조색 점을 붙인다. */
 export function SelfServiceBadge({ self }: { self: SelfServerInfo }) {
   const label = t("이 대시보드를 돌리는 aven-server입니다");
   const update = self.update_available ? t("배포할 릴리스가 있습니다") : null;
@@ -55,7 +55,7 @@ export function SelfServiceNotice({ self, svcId, envId, instanceId }: { self: Se
     return <Link href={selfServiceHref(data)} className="mb-4 inline-block text-sm text-pink-600 hover:underline">{t("기본 환경에서 Aven 업데이트 열기")}</Link>;
   }
   return (
-    <div role="note" className="mb-6 rounded-lg border border-purple-200 bg-purple-50 text-sm text-gray-600 dark:border-purple-800 dark:bg-purple-950/30">
+    <div role="note" className="mb-6 rounded-lg border border-pink-200 bg-pink-50 text-sm text-gray-600">
       <div className="flex gap-3 p-4">
         <AvenMark className="mt-0.5 size-5 shrink-0" />
         <div className="min-w-0 space-y-1.5">
@@ -70,7 +70,7 @@ export function SelfServiceNotice({ self, svcId, envId, instanceId }: { self: Se
           </p>
         </div>
       </div>
-      <div className="border-t border-purple-200 px-4 py-3 dark:border-purple-800">
+      <div className="border-t border-pink-200 px-4 py-3">
         <ErrorBox error={query.error} />
         <SelfUpdateFlow self={data} panelInstanceId={instanceId} />
       </div>

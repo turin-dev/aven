@@ -753,11 +753,17 @@ export function MenuItem({
 }
 
 
+/** The Aven logo mark (website/public/img/mark.svg), centred in a square box. The olive leg and LED keep the brand colour; the rest follows the text colour. */
 export function AvenMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={cx("size-6", className)}>
-      <rect width="24" height="24" rx="6" fill="#9C6BFF" />
-      <path d="M12 4.25 4.6 19.5h4.05L12 12.35l3.35 7.15h4.05L12 4.25Zm0 5.4 1.3 2.8h-2.6l1.3-2.8Z" fill="#fff" fillRule="evenodd" />
+    <svg viewBox="0 -26.5 153 153" aria-hidden="true" className={cx("size-6 text-foreground", className)}>
+      <path fill="#608426" d="M1.03 98.29L56.4 6Q60 0 67 0L93 0L40.2 88Q33 100 19 100L2 100Q0 100 1.03 98.29Z" />
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M76.5 27.5L92.23 1.29Q93 0 93.77 1.29L119.23 43.71Q121.8 48 116.8 48L91.3 48Q88.8 48 87.51 45.86L76.5 27.5ZM75 74L75 56L122.6 56Q126.6 56 128.66 59.43L135.34 70.57Q137.4 74 133.4 74L75 74A9.0 9.0 0 0 1 75 56ZM75 100L75 82L138.2 82Q142.2 82 144.26 85.43L150.94 96.57Q153 100 149 100L75 100A9.0 9.0 0 0 1 75 82ZM71.6 65a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z"
+      />
+      <circle fill="#608426" cx="75" cy="91" r="3.4" />
     </svg>
   );
 }

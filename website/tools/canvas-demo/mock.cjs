@@ -536,6 +536,110 @@ function createAvenMock(opts) {
     on('GET', /^\/api\/instance\/notice$/, () => ok({ announcement: null, maintenance: { enabled: false, message: '', block_logins: false, started_at: null }, exempt: true }));
     on('GET', /^\/api\/owner\/setup$/, () => ok({ items: [], required: 0, required_done: 0, complete: true, dismissed: true, dismissed_at: created, server: { public_url: '', base_domain: '', github_callback_url: '', github_webhook_url: '' } }));
     on('GET', /^\/api\/cli\/downloads$/, () => ok({ version: 'v0.4.0', install_script: 'curl -fsSL https://aven.example.com/install-cli.sh | sh', files: [['linux', 'amd64'], ['linux', 'arm64'], ['darwin', 'amd64'], ['darwin', 'arm64'], ['windows', 'amd64']].map(([os, arch]) => ({ name: `aven-${os}-${arch}${os === 'windows' ? '.exe' : ''}`, os, arch, url: '#', size: 14.2e6 + arch.length * 1e5, sha256: 'a3f1c9d2e8b74f6a0c5d3e9b1f7a2c4d6e8f0a1b3c5d7e9f1a3b5c7d9e1f3a5b', updated_at: ago(3 * 86400e3) })) }));
+    // Accounts, access and server-owner settings
+    const browser = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+    const people = [
+        ['usr_admin', 'admin@local', 'Admin', 'admin'],
+        ['usr_mina', 'mina@acme.dev', 'Mina Park', 'member'],
+        ['usr_jonas', 'jonas@acme.dev', 'Jonas Weber', 'viewer'],
+    ];
+    const sessions = [
+        { id: 'ses_current', user_id: 'usr_admin', created_at: ago(2 * 3600e3), expires_at: ago(-28 * 86400e3), last_seen: ago(10e3), ip: '100.80.1.21', user_agent: browser, current: true },
+        { id: 'ses_phone', user_id: 'usr_admin', created_at: ago(5 * 86400e3), expires_at: ago(-25 * 86400e3), last_seen: ago(9 * 3600e3), ip: '100.80.1.34', user_agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', current: false },
+    ];
+    const tokens = [
+        { id: 'tok_ci', user_id: 'usr_admin', name: 'GitHub Actions', prefix: 'aven_ci7k', scope: 'environment', workspace_id: 'ws_default', project_id: P, environment_id: E, role: 'member', expires_at: ago(-60 * 86400e3), last_used_at: ago(3 * 3600e3), created_at: ago(30 * 86400e3) },
+        { id: 'tok_cli', user_id: 'usr_admin', name: 'aven CLI (laptop)', prefix: 'aven_x2mq', scope: 'instance', workspace_id: null, project_id: null, environment_id: null, role: 'admin', expires_at: null, last_used_at: ago(20 * 60e3), created_at: ago(12 * 86400e3) },
+    ];
+    const maintenance = { enabled: false, message: '', block_logins: false, pause_webhooks: false, started_at: null, started_by: '' };
+    const announcement = { enabled: false, message: '', level: 'info', updated_at: null };
+    const defaultNotifyEvents = ['deploy.failed', 'deploy.crashed', 'volume.limit_exceeded', 'alert.*'];
+    let notifyEvents = defaultNotifyEvents;
+    const notifyPrefs = () => ({ events: notifyEvents, defaults: defaultNotifyEvents, available: ['deploy.failed', 'deploy.crashed', 'deploy.live', 'alert.*', 'volume.limit_exceeded', 'volume.near_limit', 'backup.failed', 'cron.failed', 'node.unavailable'] });
+    const flags = [
+        { id: 'flg_checkout', project_id: P, name: 'new-checkout', type: 'bool', environment_id: E, default_value: false, rules: [{ id: 'r1', when: 'user.email endsWith "@acme.dev"', value: true }], configured: true, updated_at: ago(2 * 86400e3) },
+        { id: 'flg_banner', project_id: P, name: 'promo-banner', type: 'string', environment_id: E, default_value: 'winter-sale', rules: [], configured: true, updated_at: ago(6 * 86400e3) },
+    ];
+    const capLabels = { users: 'Users', workspaces: 'Workspaces', resources: 'Resource limits', nodes: 'Nodes', security: 'Security', sso: 'SSO', oauth_apps: 'OAuth apps', notifications: 'Notifications', audit: 'Audit log', agent: 'Agent', backups: 'Backups', usage: 'Usage', service_controls: 'Service controls' };
+    const day = (msAgo) => new Date(Date.now() - msAgo).toISOString().slice(0, 10);
+    const dbBackups = (sv) => series(6, (i) => ({ id: 'dbb' + i, service_id: sv.id, environment_id: E, instance_id: sv.instance.id, kind: sv.database_kind, status: 'done', trigger: i === 2 ? 'manual' : 'schedule', destination_id: 'dest_s3', file_name: sv.name + '-' + day((i + 0.2) * 86400e3) + '.dump', size_bytes: 4.1e7 - i * 6e5, error: null, created_at: ago((i + 0.2) * 86400e3), finished_at: ago((i + 0.2) * 86400e3 - 42e3) }));
+
+    on('GET', /^\/api\/auth\/sessions$/, () => ok(sessions));
+    on('GET', /^\/api\/auth\/passkeys$/, () => ok([{ id: 'pk_mac', rp_id: 'aven.example.com', name: 'MacBook Touch ID', created_at: ago(20 * 86400e3), last_used_at: ago(2 * 3600e3) }]));
+    on('GET', /^\/api\/tokens$/, () => ok(tokens));
+    on('GET', /^\/api\/users$/, () => ok(people.map(([uid, email, name], i) => ({ id: uid, email, name, role: i === 0 ? 'owner' : 'member', totp_enabled: i < 2, passkey_count: i === 0 ? 1 : 0, builtin: false, disabled: false, created_at: ago((40 - i * 9) * 86400e3), last_login_at: ago((i * 30 + 2) * 3600e3) }))));
+    on('GET', /^\/api\/auth\/notification-preferences$/, () => ok(notifyPrefs()));
+    on('PUT', /^\/api\/auth\/notification-preferences$/, (m, b) => { notifyEvents = b.events || []; return ok(notifyPrefs()); });
+    on('GET', /^\/api\/github\/connection$/, () => ok({ app_configured: true, connected: true, source: 'oauth', login: 'acme-admin', scopes: 'repo', connected_at: ago(30 * 86400e3), expires_at: null, refresh_expires_at: null, callback_url: 'https://aven.example.com/api/github/callback', webhook_url: 'https://aven.example.com/api/github/webhook', secret_configured: true }));
+    on('GET', /^\/api\/projects\/[^/]+\/members$/, () => ok(people.map(([uid, email, name, role], i) => ({ project_id: P, user_id: uid, role, created_at: ago((40 - i * 9) * 86400e3), email, name, workspace_role: i === 0 ? 'owner' : 'member' }))));
+    on('GET', /^\/api\/workspaces\/[^/]+\/members$/, () => ok(people.map(([uid, email, name], i) => ({ disabled: false, workspace_id: 'ws_default', user_id: uid, role: i === 0 ? 'owner' : 'member', created_at: ago((40 - i * 9) * 86400e3), email, name }))));
+    on('GET', /^\/api\/workspaces\/[^/]+\/resource-limits$/, () => ok({ workspace: me.workspaces[0], limits: { cpu_cores: 16, memory_mb: 32768, volume_mb: 204800 }, allocated: { cpu_cores: 5, memory_mb: 7168, volume_mb: 30720, unlimited_cpu: 0, unlimited_memory: 0, unlimited_volume: 0, instances: services.length, sandboxes: 0, volumes: services.filter((x) => x.volumes.length).length } }));
+    on('GET', /^\/api\/workspaces\/[^/]+\/access-group-settings$/, () => ok({ access_groups_enabled: false }));
+    on('GET', /^\/api\/projects\/[^/]+\/access-groups$/, () => ok({ enabled: false, groups: [], group_grants: [] }));
+    on('GET', /^\/api\/access-controls\/policies$/, () => ok({ access_groups_enabled: false, restrict_generated_domains: false, restrict_tcp_proxy: false, restrict_deployment_sources: false, instance_admin: true, workspace_admin: true }));
+    on('GET', /^\/api\/projects\/[^/]+\/flags$/, () => ok({ project_id: P, environment_id: E, flags }));
+    on('GET', /^\/api\/projects\/[^/]+\/notification-channels$/, () => ok([{ id: 'ch_discord', project_id: P, kind: 'discord', name: '#deploys', url: 'https://discord.com/api/webhooks/…', secret_set: false, recipients: [], events: ['deploy.failed', 'deploy.crashed', 'alert.*'], enabled: true, created_at: ago(25 * 86400e3) }]));
+    on('GET', /^\/api\/projects\/[^/]+\/environments\/[^/]+\/config$/, () => ok({ version: 1, project_name: project.name, services: services.map((x) => (x.database_kind ? { name: x.name, source_type: 'database', database_kind: x.database_kind } : { name: x.name, source_type: x.source_type })) }));
+    on('GET', /^\/api\/projects\/[^/]+\/environments\/[^/]+\/config\/partials$/, () => ok({ environment_id: E, environment_name: env.name, config_etag: 'W/"demo"', iac_partials: {}, whole_project_available: true }));
+    on('GET', new RegExp(inst.source + '/db-backups$'), (m) => { const sv = services.find((x) => x.id === m[1]); return sv ? ok(dbBackups(sv)) : missing(); });
+    on('GET', new RegExp(inst.source + '/db-backups/config$'), () => ok({ enabled: true, cron: '0 3 * * *', retention: 7, destination_id: 'dest_s3' }));
+
+    // Redis browser: a few keys the example app would keep, shaped like RedisValue in internal/api/dbdata.go.
+    const redisKeys = {
+        'session:7f3a9c': { type: 'hash', ttl: 3540, value: [{ field: 'user_id', value: '1042' }, { field: 'cart', value: '3 items' }, { field: 'locale', value: 'en' }] },
+        'session:b21e04': { type: 'hash', ttl: 1820, value: [{ field: 'user_id', value: '877' }, { field: 'cart', value: 'empty' }, { field: 'locale', value: 'ko' }] },
+        'cache:home:products': { type: 'string', ttl: 240, value: '[{"id":12,"name":"Linen shirt"},{"id":31,"name":"Canvas tote"}]' },
+        'queue:emails': { type: 'list', ttl: -1, value: ['order-confirmation:5521', 'password-reset:877'] },
+        'ratelimit:api:100.80.1.21': { type: 'string', ttl: 42, value: '17' },
+        'leaderboard:weekly': { type: 'zset', ttl: -1, value: [{ member: 'mina', score: '1240' }, { member: 'jonas', score: '980' }, { member: 'admin', score: '455' }] },
+    };
+    on('GET', new RegExp(inst.source + '/data/keys$'), (m, b, url) => {
+        const pattern = new RegExp('^' + (url.searchParams.get('pattern') || '*').replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+        return ok({ cursor: '0', db: 0, keys: Object.entries(redisKeys).filter(([key]) => pattern.test(key)).map(([key, k]) => ({ key, type: k.type, ttl: k.ttl })) });
+    });
+    on('GET', new RegExp(inst.source + '/data/keys/([^/?]+)$'), (m) => {
+        const key = decodeURIComponent(m[2]);
+        const k = redisKeys[key];
+        return k ? ok({ key, type: k.type, ttl: k.ttl, db: 0, length: k.value.length, value: k.value, truncated: false }) : missing();
+    });
+
+    on('GET', /^\/api\/instance\/overview$/, () => ok({
+        users: { total: people.length, active: people.length, disabled: 0, admins: 1 }, pending_invites: 0, generated_at: iso(Date.now()),
+        workspaces: [{ ...me.workspaces[0], members: people.length, projects: 1, services: services.length, instances: services.length, unhealthy_instances: 0 }],
+        nodes: nodes.map((n) => ({ id: n.id, name: n.name, status: n.status, is_local: n.is_local, schedulable: n.schedulable })),
+    }));
+    on('GET', /^\/api\/owner$/, () => ok({
+        owners: [{ id: 'usr_admin', email: 'admin@local', name: 'Admin', builtin: false, disabled: false, totp_enabled: true, superadmin: false, source: 'role', last_login_at: ago(2 * 3600e3), created_at: created }],
+        superadmins: [], maintenance, announcement,
+        admin_caps: Object.entries(capLabels).map(([capId, label]) => ({ id: capId, label, allowed: capId !== 'backups' })),
+        counts: { sessions: sessions.length, api_tokens: tokens.length, users: people.length },
+        server: {
+            version: 'v0.5.1', node: 'eu1', go_version: 'go1.25.4', pid: 1184, started_at: ago(6 * 86400e3), uptime_seconds: 6 * 86400,
+            systemd: true, data_dir: '/var/lib/aven', db_name: 'aven.db', db_bytes: 4.6e7, public_url: 'https://aven.example.com',
+            admin_password_set: false, legacy_api_token_set: false, github_webhook_secret_set: true, github_oauth_configured: true,
+            legacy_agents_disabled: true, secure_cookie: true, trusted_proxies: 0, smtp_configured: true,
+        },
+    }));
+    on('PUT', /^\/api\/owner\/maintenance$/, (m, b) => {
+        Object.assign(maintenance, b, { started_at: b.enabled ? maintenance.started_at || iso(Date.now()) : null, started_by: b.enabled ? 'admin@local' : '' });
+        return ok(maintenance);
+    });
+    on('PUT', /^\/api\/owner\/announcement$/, (m, b) => { Object.assign(announcement, b, { updated_at: iso(Date.now()) }); return ok(announcement); });
+    on('GET', /^\/api\/owner\/sessions$/, () => ok(sessions.map((s) => ({ ...s, saml_authenticated: false, email: 'admin@local', name: 'Admin', user_role: 'owner', builtin: false, disabled: false }))));
+    on('GET', /^\/api\/owner\/tokens$/, () => ok(tokens.map((tok) => ({ ...tok, email: 'admin@local', user_name: 'Admin', user_role: 'owner' }))));
+    on('GET', /^\/api\/owner\/backups$/, () => ok(series(5, (i) => ({ name: 'aven-' + day(i * 86400e3) + '.db.gz', bytes: 1.21e7 - i * 9e4, modified_at: ago((i + 0.15) * 86400e3) }))));
+    on('GET', /^\/api\/owner\/self-service$/, () => ok({ enabled: false, from_env: false, server: { mode: 'systemd', unit: 'aven-server.service', version: 'v0.5.1', update_available: false } }));
+    on('GET', /^\/api\/owner\/github-connections$/, () => ok([{ user_id: 'usr_admin', user_name: 'Admin', email: 'admin@local', login: 'acme-admin' }]));
+    on('GET', /^\/api\/owner\/cloudflare$/, () => ok({
+        enabled: true, has_token: true, token_hint: '…9f2c', mode: 'dns', proxied: false, wildcards: false, zones: ['example.com'],
+        status: {
+            enabled: true, syncing: false, last_sync: ago(4 * 60e3), load_balancing: 'unavailable', changes: 0,
+            zones: [{ id: 'zone_example', name: 'example.com', account: 'Acme', plan: 'Free', records: 4, load_balancers: 0 }],
+            hosts: services.flatMap((x) => x.instance.domains).map((d) => ({ host: d.host, zone: 'example.com', mode: 'dns', nodes: ['node_local'] })),
+            pools: [],
+        },
+    }));
+
     on('GET', /^\/api\/ai\/settings$/, () => ok({ endpoint: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', key_set: true, key_hint: 'sk-…3f9c', configured: true }));
     const threads = new Map();
     const runs = new Map();
