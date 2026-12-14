@@ -157,17 +157,37 @@ func list[T any](ctx context.Context, c *Client, path string, q url.Values, perP
 }
 
 // VerifyToken은 토큰이 유효하고 active인지 확인한다.
+// 계정 소유 토큰(Account API Tokens)은 /user/tokens/verify에서 거부되므로, 그때는 토큰이 볼 수 있는 존의 계정으로
+// /accounts/{account_id}/tokens/verify를 확인한다.
 func (c *Client) VerifyToken(ctx context.Context) error {
+	status, err := c.tokenStatus(ctx, "/user/tokens/verify")
+	if err != nil && Forbidden(err) {
+		zones, zerr := c.Zones(ctx)
+		if zerr != nil {
+			return err
+		}
+		for _, z := range zones {
+			if s, aerr := c.tokenStatus(ctx, "/accounts/"+url.PathEscape(z.Account.ID)+"/tokens/verify"); aerr == nil {
+				status, err = s, nil
+				break
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if status != "active" {
+		return fmt.Errorf("cloudflare: token status is %q", status)
+	}
+	return nil
+}
+
+func (c *Client) tokenStatus(ctx context.Context, path string) (string, error) {
 	var r struct {
 		Status string `json:"status"`
 	}
-	if _, err := c.do(ctx, http.MethodGet, "/user/tokens/verify", nil, nil, &r); err != nil {
-		return err
-	}
-	if r.Status != "active" {
-		return fmt.Errorf("cloudflare: token status is %q", r.Status)
-	}
-	return nil
+	_, err := c.do(ctx, http.MethodGet, path, nil, nil, &r)
+	return r.Status, err
 }
 
 // Zone은 토큰으로 볼 수 있는 존이다.

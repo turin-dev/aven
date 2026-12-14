@@ -41,6 +41,15 @@ func TestCloudflareSettingsAPI(t *testing.T) {
 	if w := req(h, "PUT", "/api/owner/cloudflare", `{"token":"wrong-token-xxxxxxxx"}`, ownerC); w.Code != 400 || !strings.Contains(w.Body.String(), "rejected") {
 		t.Fatalf("bad token: %d %s", w.Code, w.Body)
 	}
+	// 계정 소유 토큰은 /accounts/{id}/tokens/verify로 확인한다
+	cf.AccountToken = true
+	if w := req(h, "PUT", "/api/owner/cloudflare", `{"token":"good-token-1234567890"}`, ownerC); w.Code != 200 {
+		t.Fatalf("account token: %d %s", w.Code, w.Body)
+	}
+	if res := decodeBody[map[string]any](t, req(h, "POST", "/api/owner/cloudflare/test", "", ownerC)); res["ok"] != true {
+		t.Fatalf("account token test %v", res)
+	}
+	cf.AccountToken = false
 	if w := req(h, "PUT", "/api/owner/cloudflare", `{"mode":"geo"}`, ownerC); w.Code != 400 {
 		t.Fatalf("bad mode: %d", w.Code)
 	}
