@@ -47,7 +47,7 @@ import { BootSplash } from "./Providers";
 import { useTheme } from "./ThemeProvider";
 import { InboxMenu } from "./InboxMenu";
 import { CommandPalette, openCommandPalette } from "./CommandPalette";
-import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, cx, errorMessage } from "./ui";
+import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, Tooltip, cx, errorMessage } from "./ui";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { t, tr } from "@/lib/i18n";
 
@@ -984,34 +984,38 @@ function Rail({ user, railway }: { user?: string; railway: boolean }) {
   const expanded = railway && !collapsed;
   const nav = SHELL_NAV.filter((n) => n.href !== "/admin/" || me?.instance_admin);
   const collapseLabel = expanded ? t("사이드바 접기") : t("사이드바 펼치기");
+  // Settings and admin sit at the bottom of the rail, above the account menu.
+  const renderLink = (n: ShellNavItem) => {
+    const active = n.match(pathname);
+    const Icon = n.icon;
+    return (
+      <Tooltip key={n.href} side="right" delay={150} content={expanded ? null : n.label} className="flex">
+        <Link
+          href={n.href === "/admin/" ? n.href : href(n.href)}
+          aria-label={n.label}
+          aria-current={active ? "page" : undefined}
+          className={cx(
+            "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
+            expanded ? "w-full gap-3 px-3 text-sm" : "w-10 justify-center",
+            active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
+          )}
+        >
+          <Icon aria-hidden="true" className={cx("size-4 shrink-0", active && "text-pink-600")} />
+          {expanded && <span className="truncate">{n.label}</span>}
+        </Link>
+      </Tooltip>
+    );
+  };
   return (
     <nav
       aria-label={t("주 메뉴")}
       className={cx("hidden min-h-0 flex-shrink-0 flex-col px-2 pb-3 pt-4 md:flex", expanded ? "w-40 lg:w-52" : "w-14")}
     >
       <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-        {nav.map((n, i) => {
-          const active = n.match(pathname);
-          const Icon = n.icon;
-          return (
-            <div key={n.href} className={cx(railway && n.bottom && !nav[i - 1]?.bottom && "mt-2 border-t border-gray-200 pt-2")}>
-              <Link
-                href={n.href === "/admin/" ? n.href : href(n.href)}
-                aria-label={n.label}
-                title={expanded ? undefined : n.label}
-                aria-current={active ? "page" : undefined}
-                className={cx(
-                  "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
-                  expanded ? "gap-3 px-3 text-sm" : "w-10 justify-center",
-                  active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
-                )}
-              >
-                <Icon aria-hidden="true" className={cx("size-4 shrink-0", railway && active && "text-pink-600")} />
-                {expanded && <span className="truncate">{n.label}</span>}
-              </Link>
-            </div>
-          );
-        })}
+        {nav.filter((n) => !n.bottom).map(renderLink)}
+      </div>
+      <div className="mt-2 flex shrink-0 flex-col gap-1 border-t border-gray-200 pt-2">
+        {nav.filter((n) => n.bottom).map(renderLink)}
       </div>
       {railway ? (
         <button

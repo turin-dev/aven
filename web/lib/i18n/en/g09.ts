@@ -11,7 +11,6 @@ const en: Record<string, string> = {
   "경로 규칙 {count}": "Path rules {count}",
   "경로 {count}": "Paths {count}",
   "계정": "Account",
-  "계정 닫기": "Close account",
   "계정 메뉴": "Account menu",
   "고급 설정": "Advanced settings",
   "고정 아웃바운드 IP": "Static outbound IPs",

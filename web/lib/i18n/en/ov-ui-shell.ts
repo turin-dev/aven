@@ -2,6 +2,7 @@
 const en: Record<string, string> = {
   "테마 및 언어": "Theme and language",
   "계정 설정 검색": "Search account settings",
+  "어드민 검색": "Search admin",
   "Aven 클래식": "Aven Classic",
   "선택한 테마와 색상 모드는 이 계정으로 로그인한 모든 기기에 적용됩니다.": "Your theme and color mode apply wherever you sign in to this account.",
   "색상 모드": "Color mode",
