@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Box, ChartNoAxesColumn, FileText, Gauge, LayoutTemplate, Network, Server, Settings, ShieldCheck, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
+import { Box, Braces, ChartNoAxesColumn, FileText, Gauge, LayoutTemplate, Network, Server, Settings, ShieldCheck, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
 import { t } from "./i18n";
 import type { Deployment, SelfServiceStatus } from "./api";
 
@@ -137,6 +137,7 @@ export const SHELL_NAV: ShellNavItem[] = [
   { href: "/observability/", label: t("관측"), icon: ChartNoAxesColumn, match: (p) => p.startsWith("/observability") },
   { href: "/logs/", label: t("로그"), icon: FileText, match: (p) => p.startsWith("/logs") },
   { href: "/traces/", label: t("트레이스"), icon: Waypoints, match: (p) => p.startsWith("/traces") },
+  { href: "/query/", label: t("쿼리"), icon: Braces, match: (p) => p.startsWith("/query") },
   { href: "/nodes/", label: t("노드"), icon: Server, match: (p) => p.startsWith("/nodes") },
   { href: "/sandboxes/", label: t("샌드박스"), icon: Box, match: (p) => p.startsWith("/sandboxes") },
   { href: "/usage/", label: t("사용량"), icon: Gauge, match: (p) => p.startsWith("/usage") },

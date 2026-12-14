@@ -324,6 +324,18 @@ DNS and network flow logs. Each node (aven-server for the local node, aven-agent
 - `GET /services/{sid}/instances/{eid}/metrics?range=1h|6h|24h|7d` → `{ points: MetricPoint[]; step_s: number; replicas: number }` (sampled every 10s, kept 7 days, downsampled)
 - `GET /environments/{eid}/metrics?range=...` → `{ services: { service_id: ID; points: MetricPoint[] }[] }`
 
+### avenQL
+
+One query language over the environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces. The language, result shapes and error codes are in [`docs/avenql.md`](avenql.md).
+
+| Method | Path | Role | Body / result |
+| --- | --- | --- | --- |
+| POST | `/environments/{eid}/avenql/query` | viewer | `{query, since?, until?, step?, limit?, before?, after?, columns?}` → `{resultType: "series" \| "rows" \| "scalar", canonical, from, until, warnings, …}` |
+| POST | `/environments/{eid}/avenql/check` | viewer | `{query}` → `{resultType, kind?, unit?, labels?, source?, columns?, canonical, warnings}` |
+| GET | `/environments/{eid}/avenql/schema` | viewer | `{sources, metrics, services}` |
+
+A refused query answers `400 {error, code, diagnostics: [{code, severity, message, start, end, fix?}]}` with positions in characters. `E_QUERY_TIMEOUT` answers 504 and `E_SOURCE_UNAVAILABLE` 503.
+
 ### Volumes / Backups
 - `POST   /environments/{eid}/volumes` `{service_id, mount_path, name?}` → `201 Volume` (takes effect on the next deploy)
 - `PATCH  /volumes/{vid}` `{name?, mount_path?, service_instance_id?: ID | null}` → `Volume`
