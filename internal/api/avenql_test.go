@@ -129,3 +129,33 @@ func TestAvenQLRoutes(t *testing.T) {
 		t.Errorf("schema: %d %.400s", w.Code, w.Body)
 	}
 }
+
+// 기간 뒤에 배포가 avenqlMaxDeployments개보다 많아도 기간 안에 돌던 배포를 읽는다.
+func TestAvenQLDeploymentsBeforeNewerOnes(t *testing.T) {
+	f, _ := authServer(t)
+	ctx := f.ctx
+	web, err := f.st.GetInstanceFor(ctx, f.web.ID, f.prod.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &store.Deployment{ServiceID: f.web.ID, EnvironmentID: f.prod.ID, InstanceID: web.ID, Trigger: "manual"}
+	if err := f.st.CreateDeployment(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	until := time.Now()
+	time.Sleep(2 * time.Millisecond)
+	for range avenqlMaxDeployments + 1 {
+		if err := f.st.CreateDeployment(ctx, &store.Deployment{ServiceID: f.web.ID, EnvironmentID: f.prod.ID, InstanceID: web.ID, Trigger: "manual"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rd, err := f.srv.newAvenqlReader(ctx, f.prod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps, err := rd.deployments(ctx, web, until.Add(-time.Hour), until)
+	if err != nil || len(deps) != 1 || deps[0].ID != old.ID {
+		t.Fatalf("deployments before %s = %v, %v; want only %s", until, deps, err, old.ID)
+	}
+}

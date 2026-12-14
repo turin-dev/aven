@@ -290,15 +290,13 @@ func (rd *avenqlReader) Scan(ctx context.Context, req avenql.ScanRequest, fn fun
 // deployments는 기간에 돌았을 수 있는 배포다: until 전에 만들어졌고, from(에서 lookback만큼 앞) 이후에 만들어졌거나
 // 그때 돌고 있던 배포(그 앞에 만들어진 것 중 가장 최근). 최신 것부터 최대 avenqlMaxDeployments개.
 func (rd *avenqlReader) deployments(ctx context.Context, in *store.Instance, from, until time.Time) ([]*store.Deployment, error) {
-	deps, err := rd.s.Store.ListDeployments(ctx, in.ID, avenqlMaxDeployments)
+	// until 조건을 개수 제한보다 먼저 건다. 그렇지 않으면 기간 뒤의 배포가 많을 때 기간 안의 배포를 놓친다.
+	deps, err := rd.s.Store.ListDeploymentsBefore(ctx, in.ID, until, avenqlMaxDeployments)
 	if err != nil {
 		return nil, err
 	}
 	var out []*store.Deployment
 	for _, d := range deps {
-		if !d.CreatedAt.Before(until) {
-			continue
-		}
 		out = append(out, d)
 		if !d.CreatedAt.After(from) {
 			break
