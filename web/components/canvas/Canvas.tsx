@@ -215,8 +215,8 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
   const ordered = anyHot ? [...edges.filter((e) => !hot(e)), ...edges.filter(hot)] : edges;
   return (
     <svg className="absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden="true">
-      {/* Dashes move along the reference direction: slowly on every edge, faster on the highlighted ones. */}
-      <style>{`@media (prefers-reduced-motion: no-preference){.aven-edge-drift{animation:aven-edge-flow 2.4s linear infinite}.aven-edge-flow{animation:aven-edge-flow 0.8s linear infinite}}@keyframes aven-edge-flow{to{stroke-dashoffset:-10}}`}</style>
+      {/* Idle edges stay still. Dashes move along the reference direction only on the highlighted ones. */}
+      <style>{`@media (prefers-reduced-motion: no-preference){.aven-edge-flow{animation:aven-edge-flow 0.8s linear infinite}}@keyframes aven-edge-flow{to{stroke-dashoffset:-10}}`}</style>
       <defs>
         {/* React Flow arrow marker: closed polyline, round joins, fill = stroke = edge colour. */}
         {(
@@ -249,7 +249,7 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
             <path
               d={e.d}
               fill="none"
-              className={hl ? "aven-edge-flow" : "aven-edge-drift"}
+              className={hl ? "aven-edge-flow" : undefined}
               stroke={hl ? "var(--canvas-accent)" : "var(--gray-400)"}
               strokeWidth={hl ? 1.75 : 1.25}
               strokeDasharray="5 5"
