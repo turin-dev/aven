@@ -380,7 +380,7 @@ func printO11yResult(out io.Writer, res o11yResult) {
 		}
 		return
 	}
-	fmt.Fprintf(out, "%s · %s · step %s · %s – %s\n", res.Kind, unitOrNone(res.Unit), time.Duration(res.Step*float64(time.Second)),
+	fmt.Fprintf(out, "%s · %s · step %s · %s – %s\n", res.Kind, unitOrNone(res.Unit), fmtStep(res.Step),
 		res.From.Local().Format("2006-01-02 15:04"), res.Until.Local().Format("2006-01-02 15:04"))
 	if len(res.Series) == 0 {
 		fmt.Fprintln(out, "no series")
@@ -442,6 +442,17 @@ func seriesStats(values []json.RawMessage, single bool) []string {
 		lo, hi, sum = math.Min(lo, n), math.Max(hi, n), sum+n
 	}
 	return []string{fmtO11y(nums[len(nums)-1]), fmtO11y(lo), fmtO11y(sum / float64(len(nums))), fmtO11y(hi)}
+}
+
+// fmtStep은 step을 짧게 쓴다(30s, 5m, 1h, 1h30m).
+func fmtStep(seconds float64) string {
+	out := time.Duration(seconds * float64(time.Second)).String()
+	for _, zero := range []string{"0s", "0m"} {
+		if strings.HasSuffix(out, zero) && out != zero {
+			out = strings.TrimSuffix(out, zero)
+		}
+	}
+	return out
 }
 
 func fmtO11y(v float64) string {
@@ -520,8 +531,10 @@ func o11ySchema(c *config, base string, jsonOut bool) {
 	for _, m := range schema.Metrics {
 		fmt.Fprintf(w, "metric %s\t%s\t%s\t%s\n", m.Name, m.Kind, m.Unit, strings.Join(m.Labels, ", "))
 	}
-	fmt.Fprintln(w, "\t\t\t")
-	fmt.Fprintln(w, "SOURCE\tLABELS\tNUMERIC FIELDS\t")
+	w.Flush()
+	fmt.Println()
+	w = tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "SOURCE\tLABELS\tNUMERIC FIELDS")
 	for _, s := range schema.Sources {
 		var labels, fields []string
 		for _, f := range s.Fields {
@@ -535,7 +548,7 @@ func o11ySchema(c *config, base string, jsonOut bool) {
 		if s.CustomFields {
 			labels = append(labels, "@custom")
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t\n", s.Name, strings.Join(labels, ", "), strings.Join(fields, ", "))
+		fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name, strings.Join(labels, ", "), strings.Join(fields, ", "))
 	}
 	w.Flush()
 	sort.Strings(schema.Services)

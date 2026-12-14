@@ -338,7 +338,9 @@ func (rd *avenqlReader) scanRuntimeLogs(ctx context.Context, req avenql.ScanRequ
 			})
 			cancel()
 			if err != nil && ctx.Err() == nil {
-				return "", err
+				// 노드가 꺼졌거나 docker가 답하지 않는 배포는 건너뛰고 나머지 로그를 읽는다.
+				partial = fmt.Sprintf("the runtime logs of deployment %s could not be read: %v", d.ID, err)
+				continue
 			}
 			if stop {
 				return partial, nil
