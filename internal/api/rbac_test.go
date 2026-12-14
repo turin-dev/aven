@@ -304,6 +304,9 @@ var selfService = map[string][2]bool{
 	// 서비스 어드민 탭: 프로젝트를 볼 수 있으면 라우트를 통과하고, 서버 관리자인지는 핸들러가 검사한다(TestServiceAdminHoldsBlockDeploys)
 	"POST /api/services/{sid}/admin/holds":           {true, false},
 	"DELETE /api/services/{sid}/admin/holds/{scope}": {true, false},
+	// avenQL 실행과 확인은 읽기 전용이다. 쿼리가 길어 POST 본문으로 받는다(TestAvenQLRoutes)
+	"POST /api/environments/{eid}/avenql/query": {true, false},
+	"POST /api/environments/{eid}/avenql/check": {true, false},
 }
 
 func TestRouteAuthzMatrix(t *testing.T) {

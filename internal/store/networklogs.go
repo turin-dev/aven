@@ -86,6 +86,16 @@ func (s *Store) ListNetworkLogs(ctx context.Context, f NetworkLogQuery) ([]*Netw
 	if f.Limit <= 0 || f.Limit > 5000 {
 		f.Limit = 500
 	}
+	var out []*NetworkLog
+	err := s.ScanNetworkLogs(ctx, f, func(l *NetworkLog) bool {
+		out = append(out, l)
+		return true
+	})
+	return out, err
+}
+
+// ScanNetworkLogs는 조건에 맞는 기록을 최신 것부터 fn에 넘긴다. Limit이 0이면 개수 제한이 없고, fn이 false를 내면 멈춘다.
+func (s *Store) ScanNetworkLogs(ctx context.Context, f NetworkLogQuery, fn func(*NetworkLog) bool) error {
 	q := `SELECT id, environment_id, service_id, related_service_id, kind, recorded_at, data
 		FROM network_logs WHERE environment_id=?`
 	args := []any{f.EnvironmentID}
@@ -110,25 +120,29 @@ func (s *Store) ListNetworkLogs(ctx context.Context, f NetworkLogQuery) ([]*Netw
 		q += ` AND recorded_at <= ?`
 		args = append(args, ts(f.Until))
 	}
-	q += ` ORDER BY recorded_at DESC, id DESC LIMIT ?`
-	args = append(args, f.Limit)
+	q += ` ORDER BY recorded_at DESC, id DESC`
+	if f.Limit > 0 {
+		q += ` LIMIT ?`
+		args = append(args, f.Limit)
+	}
 	rows, err := s.q.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var out []*NetworkLog
 	for rows.Next() {
 		var l NetworkLog
 		var recorded, data string
 		if err := rows.Scan(&l.ID, &l.EnvironmentID, &l.ServiceID, &l.RelatedServiceID, &l.Kind, &recorded, &data); err != nil {
-			return nil, err
+			return err
 		}
 		l.RecordedAt = parseTS(recorded)
 		l.Data = json.RawMessage(data)
-		out = append(out, &l)
+		if !fn(&l) {
+			break
+		}
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // PruneNetworkLogs는 cutoff보다 오래된 기록을 지우고, 그래도 maxRows보다 많으면 오래된 것부터 지운다(0이면 개수 제한 없음).
