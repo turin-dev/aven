@@ -10,6 +10,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
 
+### Changed
+
+- `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
+
 ## [0.5.1] - 2026-12-13
 
 ### Added

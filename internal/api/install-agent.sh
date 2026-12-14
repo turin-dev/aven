@@ -15,6 +15,12 @@
 # Re-running the script upgrades the binary and rewrites the unit; saved credentials are kept. The agent generates its own
 # private key at enrollment (credentials.json, root 0600) and gets an Aven CA certificate; a node enrolled by an older agent
 # upgrades itself to a certificate on the agent's next start.
+#
+# Moves keel-agent.service to aven-agent.service: earlier Aven installers ran this binary as keel-agent.service with
+# /etc/keel-agent and /var/lib/keel-agent. The new binary is downloaded and verified first. Then the old unit stops, its
+# directories, drop-ins and credentials move to the Aven paths, KEEL_ settings become AVEN_ settings and aven-agent starts,
+# so the node keeps its identity. Containers and the proxy keep running while the agent restarts. If aven-agent does not
+# come up, the old unit, directories and binary are restored.
 set -eu
 
 BIN=/usr/local/bin/aven-agent
@@ -24,6 +30,10 @@ CA_DEST=$CONF_DIR/ca.pem
 DATA_DIR=/var/lib/aven-agent
 CRED=$DATA_DIR/credentials.json
 UNIT=/etc/systemd/system/aven-agent.service
+LEGACY_UNIT=keel-agent.service
+LEGACY_UNIT_FILE=/etc/systemd/system/keel-agent.service
+LEGACY_CONF_DIR=/etc/keel-agent
+LEGACY_DATA_DIR=/var/lib/keel-agent
 
 SERVER=""
 TOKEN="${AVEN_JOIN_TOKEN:-}"
@@ -87,38 +97,83 @@ case "$TOKEN" in *[!A-Za-z0-9]*) die "the join token has unexpected characters" 
 
 command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] || die "systemd is required"
 # Both units use the same binary. Check before writing files or reenrolling.
-old_unit=keel-agent.service
-old_enabled=$(systemctl is-enabled "$old_unit" 2>/dev/null) || old_enabled=""
-if systemctl is-active --quiet "$old_unit" 2>/dev/null || [ "$old_enabled" = enabled ] || [ "$old_enabled" = enabled-runtime ]; then
-	die "$old_unit uses $BIN. Run 'systemctl disable --now $old_unit', move the config and CA from /etc/keel-agent/ into $CONF_DIR/ and the data (including credentials.json) from /var/lib/keel-agent/ into $DATA_DIR/, update agent.env to use AVEN_ settings and paths, then retry."
+LEGACY_ACTIVE=0
+LEGACY_ENABLED=0
+systemctl is-active --quiet "$LEGACY_UNIT" 2>/dev/null && LEGACY_ACTIVE=1
+case "$(systemctl is-enabled "$LEGACY_UNIT" 2>/dev/null || true)" in enabled|enabled-runtime) LEGACY_ENABLED=1 ;; esac
+MIGRATE=0
+# A stopped old unit still moves while its unit file and credentials are there and this node has no Aven credentials.
+if [ "$LEGACY_ACTIVE$LEGACY_ENABLED" != 00 ] || { [ -f "$LEGACY_UNIT_FILE" ] && [ ! -e "$CRED" ] && [ -s "$LEGACY_DATA_DIR/credentials.json" ]; }; then
+	for f in "$LEGACY_CONF_DIR/agent.env" "$LEGACY_DATA_DIR/credentials.json"; do
+		[ -s "$f" ] || die "cannot move $LEGACY_UNIT to aven-agent.service: $f is missing. Run 'systemctl disable --now $LEGACY_UNIT', then install again with a join token."
+	done
+	for d in "$CONF_DIR" "$DATA_DIR" "$UNIT.d"; do
+		[ -z "$(ls -A "$d" 2>/dev/null)" ] || die "cannot move $LEGACY_UNIT to aven-agent.service: $d already has files. Keep one node identity (credentials.json). To keep the one in $LEGACY_DATA_DIR, back up and remove $CONF_DIR, $DATA_DIR and $UNIT.d so $LEGACY_CONF_DIR and $LEGACY_DATA_DIR can move there. To keep the one in $DATA_DIR, run 'systemctl disable --now $LEGACY_UNIT'. Then retry."
+	done
+	[ "$REENROLL" -eq 0 ] || die "--reenroll cannot be used while $LEGACY_UNIT is moved to aven-agent.service. Run without it first."
+	MIGRATE=1
 fi
 command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v docker >/dev/null 2>&1 || die "Docker is required (for example: curl -fsSL https://get.docker.com | sh)"
 docker info >/dev/null 2>&1 || die "Docker is installed but not running"
+if [ "$MIGRATE" -eq 1 ]; then
+	# aven-agent manages only Aven-named resources. Containers, the proxy or the bridge left from Keel would lose their agent.
+	keel_only=$(docker ps -a --filter label=keel.managed=true --format '{{.Names}} {{.Label "aven.managed"}}') || die "could not list Docker containers"
+	keel_only=$(printf '%s\n' "$keel_only" | awk 'NF && ($1 == "keel-proxy" || $2 != "true") { printf "%s ", $1 }')
+	if docker network inspect keel >/dev/null 2>&1 && ! docker network inspect aven >/dev/null 2>&1; then
+		keel_only="${keel_only}network keel "
+	fi
+	[ -z "$keel_only" ] || die "Docker resources from Keel are still on this node: ${keel_only% }. Move them to Aven resources first (docs/self-hosting.md#upgrading-from-keel). Nothing was changed."
+fi
 
 umask 077
-mkdir -p "$CONF_DIR" "$DATA_DIR"
-chmod 700 "$CONF_DIR" "$DATA_DIR"
+TMP=$(mktemp -d)
+MIGRATING=0
+MOVED_DROPIN=0
+
+restore_old_agent() {
+	set +e
+	say "restoring $LEGACY_UNIT"
+	systemctl stop aven-agent 2>/dev/null
+	systemctl disable aven-agent >/dev/null 2>&1
+	rm -f "$UNIT"
+	[ -e "$LEGACY_CONF_DIR" ] || mv "$CONF_DIR" "$LEGACY_CONF_DIR"
+	[ -e "$LEGACY_DATA_DIR" ] || mv "$DATA_DIR" "$LEGACY_DATA_DIR"
+	[ "$MOVED_DROPIN" -eq 0 ] || mv "$UNIT.d" "$LEGACY_UNIT_FILE.d"
+	cp "$TMP/keel-agent.env" "$LEGACY_CONF_DIR/agent.env"
+	[ ! -f "$TMP/keel-agent.bin" ] || { cp -p "$TMP/keel-agent.bin" "$BIN.new" && mv -f "$BIN.new" "$BIN"; }
+	systemctl daemon-reload
+	[ "$LEGACY_ENABLED" -eq 0 ] || systemctl enable "$LEGACY_UNIT" >/dev/null 2>&1
+	[ "$LEGACY_ACTIVE" -eq 0 ] || systemctl start "$LEGACY_UNIT"
+}
+on_exit() {
+	[ "$MIGRATING" -eq 0 ] || restore_old_agent
+	rm -rf "$TMP"
+}
+trap on_exit EXIT
+trap 'exit 1' INT TERM
 
 if [ -n "$CA_FILE" ]; then
 	[ -r "$CA_FILE" ] || die "cannot read --ca-file $CA_FILE"
 	grep -q 'BEGIN CERTIFICATE' "$CA_FILE" || die "--ca-file is not a PEM certificate"
-	if [ "$CA_FILE" != "$CA_DEST" ]; then
-		cp "$CA_FILE" "$CA_DEST.tmp" && mv -f "$CA_DEST.tmp" "$CA_DEST"
-	fi
-	chmod 644 "$CA_DEST"
+	cp "$CA_FILE" "$TMP/ca.pem"
+	DOWNLOAD_CA=$TMP/ca.pem
+elif [ "$MIGRATE" -eq 1 ] && grep -q -e '^AVEN_CA_FILE=' -e '^KEEL_CA_FILE=' "$LEGACY_CONF_DIR/agent.env" && [ -f "$LEGACY_CONF_DIR/ca.pem" ]; then
+	DOWNLOAD_CA=$LEGACY_CONF_DIR/ca.pem
 elif [ -f "$ENV_FILE" ] && grep -q '^AVEN_CA_FILE=' "$ENV_FILE" && [ -f "$CA_DEST" ]; then
-	CA_FILE=$CA_DEST # keep the CA from an earlier run
+	DOWNLOAD_CA=$CA_DEST
+else
+	DOWNLOAD_CA=""
 fi
 set -- --proto =https --tlsv1.2 -fsSL --retry 3
-[ -n "$CA_FILE" ] && set -- "$@" --cacert "$CA_DEST"
+[ -n "$DOWNLOAD_CA" ] && set -- "$@" --cacert "$DOWNLOAD_CA"
 
 if [ "$REENROLL" -eq 1 ]; then
 	systemctl stop aven-agent 2>/dev/null || true
 	rm -f "$CRED"
 fi
-if [ -f "$CRED" ]; then
-	[ -n "$TOKEN" ] && say "already enrolled ($CRED exists); the token is not used (pass --reenroll to join again)"
+if [ -f "$CRED" ] || [ "$MIGRATE" -eq 1 ]; then
+	[ -n "$TOKEN" ] && say "already enrolled; the token is not used (pass --reenroll to join again)"
 	TOKEN=""
 elif [ -z "$TOKEN" ]; then
 	# Only in the foreground of the terminal: piped into `sudo sh`, sudo-rs (Ubuntu 25.10+) keeps the
@@ -139,8 +194,6 @@ elif [ -z "$TOKEN" ]; then
 	[ -n "$TOKEN" ] || die "--token is required for the first install"
 fi
 
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT INT TERM
 URL="$SERVER/downloads/aven-agent-v2-linux-$ARCH"
 say "downloading $URL"
 curl "$@" -o "$TMP/aven-agent" "$URL" || die "download failed"
@@ -155,6 +208,41 @@ else
 fi
 [ -n "$want" ] && [ "$want" = "$got" ] || die "checksum mismatch for $URL"
 chmod 755 "$TMP/aven-agent"
+
+if [ "$MIGRATE" -eq 1 ]; then
+	say "moving $LEGACY_UNIT to aven-agent.service; containers keep running"
+	cp "$LEGACY_CONF_DIR/agent.env" "$TMP/keel-agent.env"
+	[ ! -f "$BIN" ] || cp -p "$BIN" "$TMP/keel-agent.bin"
+	MIGRATING=1
+	systemctl stop "$LEGACY_UNIT"
+	for d in "$CONF_DIR" "$DATA_DIR" "$UNIT.d"; do
+		[ ! -d "$d" ] || rmdir "$d"
+	done
+	mv "$LEGACY_CONF_DIR" "$CONF_DIR"
+	mv "$LEGACY_DATA_DIR" "$DATA_DIR"
+	if [ -d "$LEGACY_UNIT_FILE.d" ]; then
+		mv "$LEGACY_UNIT_FILE.d" "$UNIT.d"
+		MOVED_DROPIN=1
+	fi
+	# KEEL_X becomes AVEN_X unless AVEN_X is already set, as the old agent preferred AVEN_X. Paths follow the move.
+	awk '
+		NR == FNR { if ($0 ~ /^AVEN_[A-Z0-9_]*=/) { sub(/=.*/, ""); aven[$0] = 1 } next }
+		/^KEEL_[A-Z0-9_]*=/ { key = "AVEN_" substr($0, 6); sub(/=.*/, "", key); if (key in aven) next; $0 = "AVEN_" substr($0, 6) }
+		{ gsub("/etc/keel-agent", "/etc/aven-agent"); gsub("/var/lib/keel-agent", "/var/lib/aven-agent"); print }
+	' "$ENV_FILE" "$ENV_FILE" > "$TMP/agent.env.moved"
+	chmod 600 "$TMP/agent.env.moved"
+	mv -f "$TMP/agent.env.moved" "$ENV_FILE"
+fi
+
+mkdir -p "$CONF_DIR" "$DATA_DIR"
+chmod 700 "$CONF_DIR" "$DATA_DIR"
+if [ -n "$CA_FILE" ]; then
+	cp "$TMP/ca.pem" "$CA_DEST.tmp" && mv -f "$CA_DEST.tmp" "$CA_DEST"
+	chmod 644 "$CA_DEST"
+elif [ -f "$ENV_FILE" ] && grep -q '^AVEN_CA_FILE=' "$ENV_FILE" && [ -f "$CA_DEST" ]; then
+	CA_FILE=$CA_DEST # keep the CA from an earlier run
+fi
+
 cp "$TMP/aven-agent" "$BIN.new"
 chmod 755 "$BIN.new"
 mv -f "$BIN.new" "$BIN"
@@ -224,5 +312,12 @@ restarts=$(systemctl show -p NRestarts --value aven-agent 2>/dev/null || echo 0)
 if ! systemctl is-active --quiet aven-agent || [ "${restarts:-0}" != 0 ]; then
 	journalctl -u aven-agent -n 5 --no-pager 2>/dev/null || true
 	die "aven-agent is not running steadily (journalctl -u aven-agent)"
+fi
+if [ "$MIGRATE" -eq 1 ]; then
+	MIGRATING=0
+	systemctl disable "$LEGACY_UNIT" >/dev/null 2>&1 || true
+	rm -f "$LEGACY_UNIT_FILE"
+	systemctl daemon-reload
+	say "moved $LEGACY_UNIT to aven-agent.service"
 fi
 say "aven-agent is running"

@@ -12,7 +12,12 @@ for arg do unit=${arg%.service}; done
 case "$1" in
 	is-active) test -f "/run/$unit.active" ;;
 	is-enabled) cat "/run/$unit.enabled" 2>/dev/null ;;
-	*) echo "$*" >>/run/systemctl-changes ;;
+	*)
+		echo "$*" >>/run/systemctl-changes
+		case "$1" in
+			start|restart) test ! -f "/run/$unit.broken" && touch "/run/$unit.active" ;;
+			stop) rm -f "/run/$unit.active" ;;
+		esac ;;
 esac
 EOF
 cat >/tmp/mock/docker <<'EOF'
@@ -162,5 +167,60 @@ test -f /var/lib/aven-agent/unrelated
 test -f /etc/systemd/system/keel-agent.service
 grep -qx backup /var/lib/keel-agent/credentials.json
 if grep -i keel /run/systemctl-changes /run/docker-changes; then exit 1; fi
+
+# An agent from an earlier Aven installer moves to aven-agent.service with its credentials.
+# Keel-only Docker resources stop the move first, and a failed start restores keel-agent.service.
+rm -rf /run/docker-offline /etc/aven-agent /var/lib/aven-agent
+printf 'agent v2\n' >"/tmp/release/aven-agent-v2-linux-$arch"
+(cd /tmp/release && sha256sum "aven-agent-v2-linux-$arch" >"aven-agent-v2-linux-$arch.sha256")
+printf 'agent v1\n' >/usr/local/bin/aven-agent
+mkdir -p /etc/systemd/system/keel-agent.service.d
+touch /etc/systemd/system/keel-agent.service.d/override.conf
+printf 'KEEL_SERVER_URL=https://main.example\nKEEL_CA_FILE=/etc/keel-agent/ca.pem\nKEEL_PRIVATE_ADDRESS=10.0.0.2\nAVEN_TLS=internal\nKEEL_TLS=off\n' >/etc/keel-agent/agent.env
+cp /etc/keel-agent/agent.env /tmp/keel-agent.env
+printf -- '-----BEGIN CERTIFICATE-----\n' >/etc/keel-agent/ca.pem
+touch /run/keel-agent.active
+echo enabled >/run/keel-agent.enabled
+agent_install() { sh /src/internal/api/install-agent.sh --server https://main.example; }
+
+refuses 'cannot move keel-agent.service' installer --role region
+touch '/run/keel.managed=true.running'
+refuses 'Docker resources from Keel' agent_install
+rm '/run/keel.managed=true.running'
+touch /run/aven-agent.broken
+refuses 'did not start' agent_install
+rm /run/aven-agent.broken
+test -f /run/keel-agent.active
+cmp /tmp/keel-agent.env /etc/keel-agent/agent.env
+grep -qx backup /var/lib/keel-agent/credentials.json
+grep -qx 'agent v1' /usr/local/bin/aven-agent
+test -f /etc/systemd/system/keel-agent.service.d/override.conf
+test ! -e /etc/aven-agent
+test ! -e /etc/systemd/system/aven-agent.service
+
+agent_install
+test -f /run/aven-agent.active
+test ! -f /run/keel-agent.active
+test ! -e /etc/keel-agent
+test ! -e /var/lib/keel-agent
+test ! -e /etc/systemd/system/keel-agent.service
+grep -qx backup /var/lib/aven-agent/credentials.json
+grep -qx 'agent v2' /usr/local/bin/aven-agent
+test -f /etc/systemd/system/aven-agent.service.d/override.conf
+test -f /etc/aven-agent/ca.pem
+for line in AVEN_SERVER_URL=https://main.example AVEN_CA_FILE=/etc/aven-agent/ca.pem AVEN_PRIVATE_ADDRESS=10.0.0.2 AVEN_TLS=internal; do
+	grep -qx "$line" /etc/aven-agent/agent.env
+done
+if grep -e KEEL_ -e keel-agent /etc/aven-agent/agent.env; then exit 1; fi
+
+# install-server.sh hands a keel-agent node to an install-agent.sh that can move it.
+rm -rf /etc/aven-agent /var/lib/aven-agent /etc/systemd/system/aven-agent.service /run/aven-agent.active
+mkdir -p /etc/keel-agent /var/lib/keel-agent
+cp /tmp/keel-agent.env /etc/keel-agent/agent.env
+printf 'backup\n' >/var/lib/keel-agent/credentials.json
+touch /etc/systemd/system/keel-agent.service /run/keel-agent.active
+printf '# Moves keel-agent.service to aven-agent.service\n' >>/tmp/release/install-agent.sh
+installer >/tmp/region
+grep -Fq 'keel-agent moved to aven-agent' /tmp/region
 echo 'Installer ownership and migration checks passed.'
 TEST
