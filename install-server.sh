@@ -47,9 +47,10 @@
 #                          locale, else English; on a terminal the installer asks first
 #   -y, --yes              never prompt
 #
-# If a step fails, a summary of standard versions, the role and the failed step is saved to
-# /var/log/aven-install-*.log. Logs and machine-specific details are not included. The installer asks
-# before sending the summary to report.aven.turin.my (AVEN_REPORT_URL).
+# If a step fails, a report with standard versions, the role, the failed step, the check results, the
+# error and the last lines of the logs is saved to /var/log/aven-install-*.log. Passwords, tokens, keys,
+# e-mail and IP addresses and host names are removed first. The installer asks before sending the
+# report to report.aven.turin.my (AVEN_REPORT_URL).
 #
 # On a terminal the script asks for every first-install setting it was not given, shows a summary and
 # asks before changing anything. Upgrades ask once for confirmation. With -y or without a terminal it
@@ -843,20 +844,24 @@ gh_curl() {
 # ---- preflight, diagnosis, reports ----
 
 PF_FAIL=0
-pf() { # pf ok|warn|fail|info LABEL TEXT [HINT]
-	case "$1" in
+CHECKS="" # KEY=STATUS pairs for the error report
+pf() { # pf ok|warn|fail|info KEY LABEL TEXT [HINT]
+	_ps=$1
+	CHECKS="$CHECKS $2=$_ps"
+	shift 2
+	case "$_ps" in
 		ok) _pc=$GRN _pg=$G_OK ;;
 		warn) _pc=$YEL _pg=$G_WARN ;;
 		fail) _pc=$RED _pg=$G_ERR; PF_FAIL=1 ;;
 		*) _pc=$DIM _pg=$G_INFO ;;
 	esac
-	printf '[%s] %s: %s%s\n' "$1" "$2" "$3" "${4:+ ($4)}" >>"$TMP/checks.txt"
+	printf '[%s] %s: %s%s\n' "$_ps" "$1" "$2" "${3:+ ($3)}" >>"$TMP/checks.txt"
 	if [ "$FANCY" -eq 1 ]; then
-		printf '  %s%s%s %s%s%s%s  %s\n' "$_pc" "$_pg" "$RST" "$DIM" "$2" "$RST" "$(rep ' ' $((12 - $(dw "$2"))))" "$3"
-		[ -z "${4:-}" ] || printf '  %s%s%s  %s%s%s\n' "$DIM" "$(rep ' ' 14)" "$G_ELB" "$4" "$RST" ""
+		printf '  %s%s%s %s%s%s%s  %s\n' "$_pc" "$_pg" "$RST" "$DIM" "$1" "$RST" "$(rep ' ' $((12 - $(dw "$1"))))" "$2"
+		[ -z "${3:-}" ] || printf '  %s%s%s  %s%s%s\n' "$DIM" "$(rep ' ' 14)" "$G_ELB" "$3" "$RST" ""
 	else
-		printf 'aven:   [%s] %s: %s\n' "$1" "$2" "$3"
-		[ -z "${4:-}" ] || printf 'aven:          %s\n' "$4"
+		printf 'aven:   [%s] %s: %s\n' "$_ps" "$1" "$2"
+		[ -z "${3:-}" ] || printf 'aven:          %s\n' "$3"
 	fi
 }
 kib_to_gib() { awk -v k="$1" 'BEGIN { printf "%.1f", k / 1048576 }'; }
@@ -877,28 +882,30 @@ port_user() {
 # preflight main|region
 preflight() {
 	PF_FAIL=0
+	CHECKS=""
 	section "$(m "Checking this server" "서버 점검")"
 	if [ "$1" = main ]; then
 		if command -v ss >/dev/null 2>&1; then
 			for _pp in tcp/80 tcp/443 udp/443; do
 				_who=$(port_user "${_pp%/*}" "${_pp#*/}")
 				_pl="$(m Port 포트) ${_pp#*/}/${_pp%/*}"
+				_pk="port-${_pp#*/}-${_pp%/*}"
 				case "$_who" in
-					"") pf ok "$_pl" "$(m free "비어 있음")" ;;
-					*" aven-proxy") pf ok "$_pl" "$(m "$_who (an earlier install)" "$_who (이전 설치)")" ;;
-					*) pf fail "$_pl" "$(m "used by $_who" "$_who 사용 중")" "$(m "Aven's proxy needs it. Stop $_who, or see 'Port 80 or 443 is in use' in docs/self-hosting.md" "Aven 프록시가 이 포트를 써야 합니다. $_who 프로세스를 멈추거나 docs/self-hosting.ko.md의 '80 또는 443 포트를 쓰는 중'을 보세요")" ;;
+					"") pf ok "$_pk" "$_pl" "$(m free "비어 있음")" ;;
+					*" aven-proxy") pf ok "$_pk" "$_pl" "$(m "$_who (an earlier install)" "$_who (이전 설치)")" ;;
+					*) pf fail "$_pk" "$_pl" "$(m "used by $_who" "$_who 사용 중")" "$(m "Aven's proxy needs it. Stop $_who, or see 'Port 80 or 443 is in use' in docs/self-hosting.md" "Aven 프록시가 이 포트를 써야 합니다. $_who 프로세스를 멈추거나 docs/self-hosting.ko.md의 '80 또는 443 포트를 쓰는 중'을 보세요")" ;;
 				esac
 			done
 		else
-			pf warn "$(m Ports 포트)" "$(m "not checked" "확인 못 함")" "$(m "ss was not found" "ss 명령이 없습니다")"
+			pf warn ports "$(m Ports 포트)" "$(m "not checked" "확인 못 함")" "$(m "ss was not found" "ss 명령이 없습니다")"
 		fi
 	fi
 	_mk=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null)
 	if [ -n "$_mk" ]; then
 		_ml=$(m Memory 메모리)
-		if [ "$_mk" -lt 524288 ]; then pf fail "$_ml" "$(kib_to_gib "$_mk") GiB" "$(m "Aven, its proxy and one app need about 1 GiB" "Aven, 프록시, 앱 하나에 약 1 GiB가 필요합니다")"
-		elif [ "$_mk" -lt 1000000 ]; then pf warn "$_ml" "$(kib_to_gib "$_mk") GiB" "$(m "Enough to start; builds may run out of memory" "시작은 되지만 빌드 중 메모리가 모자랄 수 있습니다")"
-		else pf ok "$_ml" "$(kib_to_gib "$_mk") GiB"; fi
+		if [ "$_mk" -lt 524288 ]; then pf fail memory "$_ml" "$(kib_to_gib "$_mk") GiB" "$(m "Aven, its proxy and one app need about 1 GiB" "Aven, 프록시, 앱 하나에 약 1 GiB가 필요합니다")"
+		elif [ "$_mk" -lt 1000000 ]; then pf warn memory "$_ml" "$(kib_to_gib "$_mk") GiB" "$(m "Enough to start; builds may run out of memory" "시작은 되지만 빌드 중 메모리가 모자랄 수 있습니다")"
+		else pf ok memory "$_ml" "$(kib_to_gib "$_mk") GiB"; fi
 	fi
 	_dirs=/var/lib
 	if command -v docker >/dev/null 2>&1; then
@@ -914,18 +921,18 @@ preflight() {
 		case " $_seen " in *" $_mnt "*) continue ;; esac
 		_seen="$_seen $_mnt"
 		_dl=$(m Disk 디스크) _dt=$(m "$(kib_to_gib "$_free") GiB free on $_mnt" "${_mnt}: $(kib_to_gib "$_free") GiB 남음")
-		if [ "$_free" -lt 2097152 ]; then pf fail "$_dl" "$_dt" "$(m "Images and builds need at least 2 GiB" "이미지와 빌드에 최소 2 GiB가 필요합니다")"
-		elif [ "$_free" -lt 10485760 ]; then pf warn "$_dl" "$_dt" "$(m "10 GiB or more is comfortable" "10 GiB 이상이면 넉넉합니다")"
-		else pf ok "$_dl" "$_dt"; fi
+		if [ "$_free" -lt 2097152 ]; then pf fail disk "$_dl" "$_dt" "$(m "Images and builds need at least 2 GiB" "이미지와 빌드에 최소 2 GiB가 필요합니다")"
+		elif [ "$_free" -lt 10485760 ]; then pf warn disk "$_dl" "$_dt" "$(m "10 GiB or more is comfortable" "10 GiB 이상이면 넉넉합니다")"
+		else pf ok disk "$_dl" "$_dt"; fi
 	done
 	if [ "$NEED_DOCKER" -eq 1 ]; then
-		pf info "Docker" "$(m "installed in a later step" "다음 단계에서 설치")"
+		pf info docker "Docker" "$(m "installed in a later step" "다음 단계에서 설치")"
 	else
 		_dv=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || _dv=""
 		case "$_dv" in
-			"") pf warn "Docker" "$(m "version unknown" "버전을 알 수 없음")" ;;
-			1[0-9].*|20.0*) pf warn "Docker" "$_dv" "$(m "Older than 20.10; Aven is not tested on it" "20.10보다 오래된 버전이라 Aven으로 테스트하지 않았습니다")" ;;
-			*) pf ok "Docker" "$_dv" ;;
+			"") pf warn docker "Docker" "$(m "version unknown" "버전을 알 수 없음")" ;;
+			1[0-9].*|20.0*) pf warn docker "Docker" "$_dv" "$(m "Older than 20.10; Aven is not tested on it" "20.10보다 오래된 버전이라 Aven으로 테스트하지 않았습니다")" ;;
+			*) pf ok docker "Docker" "$_dv" ;;
 		esac
 	fi
 	echo
@@ -955,60 +962,79 @@ diagnose() {
 	if [ "${ROLE:-main}" = region ]; then DIAG_UNIT=aven-agent; else DIAG_UNIT=aven-server; fi
 	journalctl -u "$DIAG_UNIT" -n 120 --no-pager >>"$_src" 2>/dev/null || true
 	if command -v docker >/dev/null 2>&1; then docker logs --tail 60 aven-proxy >>"$_src" 2>&1 || true; fi
-	DIAG=""
-	hint() { DIAG="$DIAG$1$NL  -> $2$NL"; }
+	DIAG="" CAUSES=""
+	hint() { # hint CODE TEXT FIX; CODE goes into the error report
+		CAUSES="$CAUSES $1"
+		DIAG="$DIAG$2$NL  -> $3$NL"
+	}
 	has() { grep -qiE "$1" "$_src"; }
 	if has 'must be free|address already in use|bind: address'; then
 		_who=""
 		command -v ss >/dev/null 2>&1 && _who=$(port_user tcp 80)$(port_user tcp 443)
-		hint "$(m "Port 80 or 443 is taken${_who:+ ($_who)}." "80 또는 443 포트를 누가 쓰고 있습니다${_who:+ ($_who)}.")" \
+		hint port-in-use "$(m "Port 80 or 443 is taken${_who:+ ($_who)}." "80 또는 443 포트를 누가 쓰고 있습니다${_who:+ ($_who)}.")" \
 			"$(m "Stop that program, or set AVEN_HTTP_PORT, AVEN_HTTPS_PORT and AVEN_PROXY_BIND=127.0.0.1 in $ENV_FILE, then: systemctl restart aven-server" "그 프로그램을 멈추거나 ${ENV_FILE}에 AVEN_HTTP_PORT, AVEN_HTTPS_PORT, AVEN_PROXY_BIND=127.0.0.1을 넣은 뒤: systemctl restart aven-server")"
 	fi
 	if has 'ADMIN_PASSWORD.*(must|at least)'; then
-		hint "$(m "The admin password is missing or shorter than 8 characters." "admin 비밀번호가 없거나 8자보다 짧습니다.")" "$(m "Set AVEN_ADMIN_PASSWORD in $ENV_FILE, then: systemctl restart aven-server" "${ENV_FILE}의 AVEN_ADMIN_PASSWORD를 고친 뒤: systemctl restart aven-server")"
+		hint admin-password "$(m "The admin password is missing or shorter than 8 characters." "admin 비밀번호가 없거나 8자보다 짧습니다.")" "$(m "Set AVEN_ADMIN_PASSWORD in $ENV_FILE, then: systemctl restart aven-server" "${ENV_FILE}의 AVEN_ADMIN_PASSWORD를 고친 뒤: systemctl restart aven-server")"
 	fi
 	if has 'docker\.sock.*permission denied|permission denied.*docker\.sock|cannot use its socket'; then
-		hint "$(m "Docker's socket refused this user." "Docker 소켓이 이 사용자를 거부했습니다.")" "$(m "Run the installer as root; check: ls -l /var/run/docker.sock" "root로 실행하세요. 확인: ls -l /var/run/docker.sock")"
+		hint docker-socket "$(m "Docker's socket refused this user." "Docker 소켓이 이 사용자를 거부했습니다.")" "$(m "Run the installer as root; check: ls -l /var/run/docker.sock" "root로 실행하세요. 확인: ls -l /var/run/docker.sock")"
 	elif has 'cannot connect to the docker daemon|docker is not reachable|is the docker daemon running'; then
-		hint "$(m "Docker is not running." "Docker가 실행 중이 아닙니다.")" "systemctl start docker; systemctl status docker"
+		hint docker-down "$(m "Docker is not running." "Docker가 실행 중이 아닙니다.")" "systemctl start docker; systemctl status docker"
 	fi
 	if has 'no space left on device'; then
-		hint "$(m "The disk is full." "디스크가 가득 찼습니다.")" "$(m "df -h; 'docker system prune' removes stopped containers and unused images" "df -h; 'docker system prune'으로 멈춘 컨테이너와 안 쓰는 이미지를 지울 수 있습니다")"
+		hint disk-full "$(m "The disk is full." "디스크가 가득 찼습니다.")" "$(m "df -h; 'docker system prune' removes stopped containers and unused images" "df -h; 'docker system prune'으로 멈춘 컨테이너와 안 쓰는 이미지를 지울 수 있습니다")"
 	fi
 	if has 'database is locked'; then
-		hint "$(m "Another process holds the database." "다른 프로세스가 데이터베이스를 잡고 있습니다.")" "$(m "Check systemctl status aven-server and which process has $DATA/aven.db open" "systemctl status aven-server와 $DATA/aven.db 파일을 연 프로세스를 확인하세요")"
+		hint db-locked "$(m "Another process holds the database." "다른 프로세스가 데이터베이스를 잡고 있습니다.")" "$(m "Check systemctl status aven-server and which process has $DATA/aven.db open" "systemctl status aven-server와 $DATA/aven.db 파일을 연 프로세스를 확인하세요")"
 	fi
 	if has 'toomanyrequests|pull rate limit'; then
-		hint "$(m "Docker Hub's pull limit was reached." "Docker Hub 다운로드 한도에 걸렸습니다.")" "$(m "Wait a few hours, or run 'docker login'" "몇 시간 기다리거나 'docker login'을 하세요")"
+		hint pull-limit "$(m "Docker Hub's pull limit was reached." "Docker Hub 다운로드 한도에 걸렸습니다.")" "$(m "Wait a few hours, or run 'docker login'" "몇 시간 기다리거나 'docker login'을 하세요")"
 	elif has 'pull access denied|failed to resolve reference|registry-1\.docker\.io.*(timeout|refused)'; then
-		hint "$(m "Docker could not pull the proxy image." "Docker가 프록시 이미지를 받지 못했습니다.")" "$(m "Check this server's internet access: docker pull caddy:2-alpine" "이 서버의 인터넷 연결을 확인하세요: docker pull caddy:2-alpine")"
+		hint image-pull "$(m "Docker could not pull the proxy image." "Docker가 프록시 이미지를 받지 못했습니다.")" "$(m "Check this server's internet access: docker pull caddy:2-alpine" "이 서버의 인터넷 연결을 확인하세요: docker pull caddy:2-alpine")"
 	fi
 	if has 'x509|certificate has expired|certificate is not yet valid|signed by unknown authority'; then
-		hint "$(m "A TLS certificate check failed on this server." "이 서버에서 TLS 인증서 확인이 실패했습니다.")" "$(m "Check the clock (timedatectl) and the ca-certificates package" "시계(timedatectl)와 ca-certificates 패키지를 확인하세요")"
+		hint tls "$(m "A TLS certificate check failed on this server." "이 서버에서 TLS 인증서 확인이 실패했습니다.")" "$(m "Check the clock (timedatectl) and the ca-certificates package" "시계(timedatectl)와 ca-certificates 패키지를 확인하세요")"
 	fi
 	if has 'could not resolve host|temporary failure in name resolution'; then
-		hint "$(m "This server cannot resolve names." "이 서버가 이름을 해석하지 못합니다.")" "$(m "Check /etc/resolv.conf; then: curl -I https://github.com" "/etc/resolv.conf를 확인한 뒤: curl -I https://github.com")"
+		hint dns "$(m "This server cannot resolve names." "이 서버가 이름을 해석하지 못합니다.")" "$(m "Check /etc/resolv.conf; then: curl -I https://github.com" "/etc/resolv.conf를 확인한 뒤: curl -I https://github.com")"
 	fi
 	if has 'status=203/EXEC|exec format error'; then
-		hint "$(m "The binary does not run on this machine ($(uname -m))." "바이너리가 이 머신($(uname -m))에서 실행되지 않습니다.")" "$(m "Run the installer again; if it repeats, send the report" "다시 실행해 보고, 반복되면 보고서를 보내 주세요")"
+		hint exec-format "$(m "The binary does not run on this machine ($(uname -m))." "바이너리가 이 머신($(uname -m))에서 실행되지 않습니다.")" "$(m "Run the installer again; if it repeats, send the report" "다시 실행해 보고, 반복되면 보고서를 보내 주세요")"
 	fi
 	if has 'checksum mismatch'; then
-		hint "$(m "A download was corrupted or changed." "내려받은 파일이 손상되었거나 바뀌었습니다.")" "$(m "Run the installer again; if it repeats, send the report" "다시 실행해 보고, 반복되면 보고서를 보내 주세요")"
+		hint checksum "$(m "A download was corrupted or changed." "내려받은 파일이 손상되었거나 바뀌었습니다.")" "$(m "Run the installer again; if it repeats, send the report" "다시 실행해 보고, 반복되면 보고서를 보내 주세요")"
 	fi
 	if has 'HTTP 401|invalid (or expired )?join token|did not join'; then
-		hint "$(m "The join token was refused. Tokens are single-use and expire (1 hour by default)." "조인 토큰이 거부됐습니다. 토큰은 한 번만 쓸 수 있고 만료됩니다 (기본 1시간).")" \
+		hint join-token "$(m "The join token was refused. Tokens are single-use and expire (1 hour by default)." "조인 토큰이 거부됐습니다. 토큰은 한 번만 쓸 수 있고 만료됩니다 (기본 1시간).")" \
 			"$(m "Create a new one in Admin > Server nodes > Add node on the main server and run again with it" "메인 서버의 어드민 > 서버 노드 > 노드 추가에서 새 토큰을 만들어 다시 실행하세요")"
 	fi
 	if has 'master\.key.*(permission|invalid|decrypt|corrupt)'; then
-		hint "$(m "master.key cannot be used." "master.key를 쓸 수 없습니다.")" "$(m "Restore it from your backup; it must be readable by root only" "백업에서 복원하세요. root만 읽을 수 있어야 합니다")"
+		hint master-key "$(m "master.key cannot be used." "master.key를 쓸 수 없습니다.")" "$(m "Restore it from your backup; it must be readable by root only" "백업에서 복원하세요. root만 읽을 수 있어야 합니다")"
 	fi
 	if has '(acme|obtain).*(error|fail)'; then
-		hint "$(m "Let's Encrypt did not issue a certificate." "Let's Encrypt가 인증서를 발급하지 않았습니다.")" "$(m "DNS must point at this server and ports 80 and 443 must be open from the internet; docker logs aven-proxy" "DNS가 이 서버를 가리키고 80, 443 포트가 인터넷에서 열려 있어야 합니다. docker logs aven-proxy")"
+		hint acme "$(m "Let's Encrypt did not issue a certificate." "Let's Encrypt가 인증서를 발급하지 않았습니다.")" "$(m "DNS must point at this server and ports 80 and 443 must be open from the internet; docker logs aven-proxy" "DNS가 이 서버를 가리키고 80, 443 포트가 인터넷에서 열려 있어야 합니다. docker logs aven-proxy")"
 	fi
 	[ -n "$DIAG" ] || DIAG="$(m "No known cause was found in the logs." "로그에서 알려진 원인을 찾지 못했습니다.")$NL  -> journalctl -u $DIAG_UNIT -n 100 --no-pager$NL"
 }
 
 # Build the portable report from fixed fields, never from command output or logs.
+# report_os: a known distribution ID with its numeric VERSION_ID, "other" or "unknown"
+report_os() {
+	[ -r /etc/os-release ] || { printf unknown; return; }
+	_oid=$(. /etc/os-release && printf '%s' "${ID:-}")
+	_over=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
+	case "$_oid" in
+		ubuntu|debian|raspbian|fedora|centos|rhel|rocky|almalinux|ol|amzn|opensuse-leap|opensuse-tumbleweed|sles|arch|alpine) ;;
+		*) printf other; return ;;
+	esac
+	if printf '%s\n' "$_over" | LC_ALL=C grep -xEq '[0-9]{1,4}(\.[0-9]{1,4}){0,2}'; then
+		printf '%s %s' "$_oid" "$_over"
+	else
+		printf '%s' "$_oid"
+	fi
+}
+
 # Use only a standard numeric version or an explicit placeholder.
 # report_aven_version is report_version for the Aven release: it also keeps a bounded SemVer pre-release
 # suffix (v0.5.0-rc.1), so failures of different release candidates can be told apart.
@@ -1034,7 +1060,59 @@ report_version() {
 	fi
 }
 
-write_report() {
+# redact: remove control characters, known values (secrets, host names and every setting in the env
+# files) and anything that looks like a key, token, e-mail address, IP address or host name from stdin.
+redact() {
+	_known=$(
+		{
+			printf '%s\n' "${ADMIN_PASSWORD:-}" "${JOIN_TOKEN:-}" "${GITHUB_TOKEN:-}" "${ACME_EMAIL:-}" "${PUBLIC_URL:-}" \
+				"${BASE_DOMAIN:-}" "${SERVER:-}" "${PRIVATE_ADDR:-}" "$(hostname 2>/dev/null || true)" "$(hostname -f 2>/dev/null || true)"
+			sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' "$ENV_FILE" "$AGENT_ENV" "$SAVED_AGENT_ENV" 2>/dev/null || true
+		} | sed "s/^[\"']//; s/[\"']$//" | sed -n 'p; s#^[A-Za-z][A-Za-z0-9+.-]*://\([^/:@]*\).*#\1#p'
+	)
+	LC_ALL=C tr -d '\000-\010\013-\037\177' | REDACT_KNOWN=$_known awk '
+		BEGIN { n = split(ENVIRON["REDACT_KNOWN"], known, "\n") }
+		{
+			for (i = 1; i <= n; i++) {
+				# short values (ports, on/off) would wipe out ordinary words; paths are kept
+				if (length(known[i]) < 6 || known[i] == "localhost" || substr(known[i], 1, 1) == "/") continue
+				while ((p = index($0, known[i])) > 0)
+					$0 = substr($0, 1, p - 1) "[redacted]" substr($0, p + length(known[i]))
+			}
+			print
+		}' | LC_ALL=C sed -E \
+		-e 's#(://)[^/@[:space:]]+@#\1[redacted]@#g' \
+		-e 's/(Bearer|Basic) [A-Za-z0-9._~+/=-]+/\1 [redacted]/Ig' \
+		-e 's/((password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|cookie|credential)[A-Za-z0-9_-]*["'"'"']?[[:space:]]*[=:][[:space:]]*)[^[:space:],;]+/\1[redacted]/Ig' \
+		-e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[email]/g' \
+		-e 's/[A-Za-z0-9+_=-]{32,}/[redacted]/g' \
+		-e 's/([0-9]{1,3}\.){3}[0-9]{1,3}/[ip]/g' \
+		-e 's/([0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}/[ip]/g' \
+		-e 's/([0-9A-Fa-f]{1,4}:)+:([0-9A-Fa-f]{1,4}:?)*/[ip]/g' \
+		-e 's/(docker|github|githubusercontent|letsencrypt|turin|ghcr)\.(io|com|org|my)/\1#AVENDOT#\2/g' \
+		-e 's/\.(tar\.gz|tar\.xz|tar\.zst)/#AVENDOT#\1/g' \
+		-e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\.[A-Za-z]{2,}([^A-Za-z0-9.#-]|$)/[host]\2/g' \
+		-e 's/#AVENDOT#/./g' \
+		-e 's#/home/[^/[:space:]]+#/home/[user]#g'
+}
+
+# report_log: the last lines of the failed step, docker info and the service journal (without host names)
+report_log() {
+	if [ -s "$TMP/step.log" ]; then
+		echo "## step output"
+		tail -n 40 "$TMP/step.log"
+	fi
+	if [ -s "$TMP/docker.err" ]; then
+		echo "## docker info"
+		tail -n 20 "$TMP/docker.err"
+	fi
+	if command -v journalctl >/dev/null 2>&1; then
+		echo "## journalctl -u $DIAG_UNIT"
+		journalctl -u "$DIAG_UNIT" -n 60 --no-pager -o cat 2>/dev/null || true
+	fi
+}
+
+write_report() { # write_report FILE MSG
 	case "${ROLE:-}" in main|region) _rr=$ROLE ;; *) _rr=unknown ;; esac
 	case "${STAGE:-}" in
 		'uninstalling') _rs=uninstall ;;
@@ -1052,8 +1130,16 @@ write_report() {
 	case "${ARCH:-}" in amd64|arm64) _ra=$ARCH ;; *) _ra=unknown ;; esac
 	_rv=$(report_aven_version "${VERSION:-}") || return 1
 	_rd=$(report_version "$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)") || return 1
-	(umask 077 && printf 'aven install report\nversion: %s\nrole: %s\nstep: %s\narch: %s\ndocker: %s\n' \
-		"$_rv" "$_rr" "$_rs" "$_ra" "$_rd" >"$1")
+	if [ "${UPGRADE:-0}" -eq 1 ] || [ "${ENROLLED:-0}" -eq 1 ]; then _ri=upgrade; else _ri=first; fi
+	_rc=${CHECKS# }
+	_rx=${CAUSES# }
+	_re=$(printf '%s\n' "$2" | redact | tr '\n' ' ' | cut -c1-500)
+	(umask 077 && {
+		printf 'aven install report\nversion: %s\nrole: %s\nstep: %s\narch: %s\ndocker: %s\ninstall: %s\nos: %s\nchecks: %s\ncause: %s\n' \
+			"$_rv" "$_rr" "$_rs" "$_ra" "$_rd" "$_ri" "$(report_os)" "${_rc:-not-run}" "${_rx:-none}"
+		printf 'error: %s\nlog:\n' "$_re"
+		report_log | redact | cut -c1-400 | head -c 32000
+	} >"$1")
 }
 
 send_report() {
@@ -1083,7 +1169,7 @@ on_failure() {
 	[ "$FANCY" -ne 1 ] || echo
 
 	_rf=$TMP/report.txt
-	if ! write_report "$_rf"; then
+	if ! write_report "$_rf" "$1"; then
 		warn "$(m "The diagnostic summary could not be prepared; nothing was saved or sent." "진단 요약을 만들지 못했습니다. 저장하거나 보내지 않았습니다.")"
 		return 1
 	fi
@@ -1096,7 +1182,7 @@ on_failure() {
 	_send=$REPORT
 	if [ "$_send" = ask ]; then
 		if tty_ok; then
-			_hint=$(m "It has standard version numbers, the role, the failed step and CPU architecture. No logs or server-specific details are included." "표준 버전 번호, 역할, 실패 단계와 CPU 아키텍처가 들어갑니다. 로그나 서버별 정보는 포함하지 않습니다.")
+			_hint=$(m "It has standard version numbers, the role, the failed step, CPU architecture, Linux distribution, the server check results, the causes found above, the error and the last lines of the logs. Passwords, tokens, keys, e-mail and IP addresses and host names are replaced with [redacted], [email], [ip] or [host]; choose 'Show the report first' to check." "표준 버전 번호, 역할, 실패 단계, CPU 아키텍처, 리눅스 배포판, 서버 점검 결과, 위에서 찾은 원인, 오류 메시지와 로그 마지막 부분이 들어갑니다. 비밀번호, 토큰, 키, 이메일과 IP 주소, 호스트 이름은 [redacted], [email], [ip], [host]로 바꿉니다. '보고서 먼저 보기'로 확인할 수 있습니다.")
 			[ -z "$_saved" ] || _hint="$_hint $(m "Saved copy:" "저장된 사본:") $_saved"
 			while :; do
 				ui_select "$(m "Send this error report to the Aven developers?" "이 오류 보고서를 Aven 개발자에게 보낼까요?")" "$_hint" 2 \
@@ -1834,34 +1920,34 @@ verify_public() {
 	_addrs=$(getent ahosts "$1" 2>/dev/null | awk '{ print $1 }' | sort -u | tr '\n' ' ')
 	_addrs=${_addrs% }
 	if [ -z "$_addrs" ]; then
-		pf warn "DNS" "$(m "$1 does not resolve yet" "$1 DNS 레코드 없음")" "$(m "Add an A (and/or AAAA) record for this server; the certificate comes after that" "이 서버를 가리키는 A(또는 AAAA) 레코드를 추가하세요. 인증서는 그다음에 발급됩니다")"
+		pf warn dns "DNS" "$(m "$1 does not resolve yet" "$1 DNS 레코드 없음")" "$(m "Add an A (and/or AAAA) record for this server; the certificate comes after that" "이 서버를 가리키는 A(또는 AAAA) 레코드를 추가하세요. 인증서는 그다음에 발급됩니다")"
 	else
-		pf ok "DNS" "$1 -> $_addrs"
+		pf ok dns "DNS" "$1 -> $_addrs"
 		_mine=$(ip -o addr show 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }')
 		_match=0
 		for _a in $_addrs; do
 			printf '%s\n' "$_mine" | grep -qxF "$_a" && _match=1
 		done
-		[ "$_match" -eq 1 ] || pf info "DNS" "$(m "not an address of this server's interfaces" "이 서버 네트워크 인터페이스의 주소가 아님")" "$(m "Normal behind NAT or a cloud's public IP; otherwise check the record" "NAT나 클라우드 공인 IP 뒤라면 정상입니다. 아니면 레코드를 확인하세요")"
+		[ "$_match" -eq 1 ] || pf info dns "DNS" "$(m "not an address of this server's interfaces" "이 서버 네트워크 인터페이스의 주소가 아님")" "$(m "Normal behind NAT or a cloud's public IP; otherwise check the record" "NAT나 클라우드 공인 IP 뒤라면 정상입니다. 아니면 레코드를 확인하세요")"
 	fi
 	if [ -n "$2" ]; then
 		_probe="aven-dns-check-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8).$2"
-		if getent ahosts "$_probe" >/dev/null 2>&1; then pf ok "$(m Wildcard 와일드카드)" "$(m "*.$2 resolves" "*.$2 해석됨")"
-		else pf warn "$(m Wildcard 와일드카드)" "$(m "*.$2 does not resolve" "*.$2 해석 안 됨")" "$(m "Services get names under it: add an A/AAAA record for *.$2" "서비스가 이 아래 이름을 받습니다. *.$2 A/AAAA 레코드를 추가하세요")"; fi
+		if getent ahosts "$_probe" >/dev/null 2>&1; then pf ok wildcard "$(m Wildcard 와일드카드)" "$(m "*.$2 resolves" "*.$2 해석됨")"
+		else pf warn wildcard "$(m Wildcard 와일드카드)" "$(m "*.$2 does not resolve" "*.$2 해석 안 됨")" "$(m "Services get names under it: add an A/AAAA record for *.$2" "서비스가 이 아래 이름을 받습니다. *.$2 A/AAAA 레코드를 추가하세요")"; fi
 	fi
 	[ -n "$_addrs" ] || { echo; return 0; }
 	echo
 	if spin "$(m "Waiting for the certificate for $1" "$1 인증서 기다리는 중")" "$(m "Certificate issued for $1" "$1 인증서를 발급받았습니다")" tls_wait "$1"; then
-		pf ok "HTTPS" "$(m "https://$1 answers with a valid certificate" "https://$1 정상 응답 (인증서 유효)")"
+		pf ok https "HTTPS" "$(m "https://$1 answers with a valid certificate" "https://$1 정상 응답 (인증서 유효)")"
 	else
 		case "$(cat "$TMP/tls.rc" 2>/dev/null)" in
-			7|28) pf warn "HTTPS" "$(m "could not connect to https://$1" "https://$1 에 연결하지 못함")" "$(m "Open ports 80 and 443 in the cloud firewall. Behind NAT without hairpin routing this check fails anyway: try a browser" "클라우드 방화벽에서 80, 443 포트를 여세요. 헤어핀 라우팅이 없는 NAT 뒤에서는 이 확인이 늘 실패하니 브라우저로 열어 보세요")" ;;
-			35|60) pf warn "HTTPS" "$(m "no valid certificate yet" "아직 유효한 인증서 없음")" "$(m "Let's Encrypt needs the DNS record and ports 80/443 open from the internet. See: docker logs aven-proxy" "Let's Encrypt에는 DNS 레코드와 인터넷에서 열린 80/443 포트가 필요합니다. 확인: docker logs aven-proxy")" ;;
-			22) pf warn "HTTPS" "$(m "https://$1 answered with an HTTP error" "https://$1 HTTP 오류 응답")" "$(m "The name may point at another server" "이름이 다른 서버를 가리키고 있을 수 있습니다")" ;;
-			*) pf warn "HTTPS" "$(m "no answer" "응답 없음") (curl exit $(cat "$TMP/tls.rc" 2>/dev/null))" "$(m "Try it in a browser" "브라우저로 열어 보세요")" ;;
+			7|28) pf warn https "HTTPS" "$(m "could not connect to https://$1" "https://$1 에 연결하지 못함")" "$(m "Open ports 80 and 443 in the cloud firewall. Behind NAT without hairpin routing this check fails anyway: try a browser" "클라우드 방화벽에서 80, 443 포트를 여세요. 헤어핀 라우팅이 없는 NAT 뒤에서는 이 확인이 늘 실패하니 브라우저로 열어 보세요")" ;;
+			35|60) pf warn https "HTTPS" "$(m "no valid certificate yet" "아직 유효한 인증서 없음")" "$(m "Let's Encrypt needs the DNS record and ports 80/443 open from the internet. See: docker logs aven-proxy" "Let's Encrypt에는 DNS 레코드와 인터넷에서 열린 80/443 포트가 필요합니다. 확인: docker logs aven-proxy")" ;;
+			22) pf warn https "HTTPS" "$(m "https://$1 answered with an HTTP error" "https://$1 HTTP 오류 응답")" "$(m "The name may point at another server" "이름이 다른 서버를 가리키고 있을 수 있습니다")" ;;
+			*) pf warn https "HTTPS" "$(m "no answer" "응답 없음") (curl exit $(cat "$TMP/tls.rc" 2>/dev/null))" "$(m "Try it in a browser" "브라우저로 열어 보세요")" ;;
 		esac
 		_acme=$(docker logs --tail 200 aven-proxy 2>&1 | grep -iE '(acme|obtain).*(error|fail)' | tail -n 1 | cut -c1-160)
-		[ -z "$_acme" ] || pf info "aven-proxy" "$_acme"
+		[ -z "$_acme" ] || pf info proxy "aven-proxy" "$_acme"
 	fi
 	echo
 }

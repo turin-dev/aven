@@ -19,6 +19,20 @@ class ReportTest extends TestCase
 
     private function report(): string
     {
+        return "aven install report\nversion: v0.2.0\nrole: main\nstep: server-start\narch: amd64\ndocker: 27.5.1\n".
+            "install: first\nos: ubuntu 24.04\nchecks: port-80-tcp=ok port-443-tcp=fail port-443-udp=ok memory=ok disk=warn docker=ok\n".
+            "cause: port-in-use disk-full\n";
+    }
+
+    private function reportWithLog(): string
+    {
+        return $this->report()."error: a command failed (exit status 1) while: starting aven-server\nlog:\n".
+            "## journalctl -u aven-server\naven-server: start the proxy: ports must be free\n";
+    }
+
+    /** The five-line report sent by installers before the install, os, checks and cause lines. */
+    private function oldReport(): string
+    {
         return "aven install report\nversion: v0.2.0\nrole: main\nstep: server-start\narch: amd64\ndocker: 27.5.1\n";
     }
 
@@ -35,13 +49,36 @@ class ReportTest extends TestCase
         $this->assertSame($this->report(), Storage::disk('local')->get("install-reports/{$id}.txt"));
     }
 
+    public function test_stores_the_log_but_keeps_it_out_of_meta_and_the_webhook(): void
+    {
+        Storage::fake('local');
+        Http::fake();
+        config(['site.report_webhook' => 'https://hooks.example.test/x']);
+
+        $res = $this->postReport($this->reportWithLog()."bad \x1b[31mcolor\xe2\x82\n");
+
+        $res->assertStatus(201);
+        $stored = Storage::disk('local')->get('install-reports/'.trim($res->getContent()).'.txt');
+        $this->assertStringContainsString('ports must be free', $stored);
+        $this->assertStringContainsString("bad [31mcolor", $stored);
+        $this->assertTrue(mb_check_encoding($stored, 'UTF-8'));
+        $this->assertSame('port-in-use disk-full', ReportController::meta($this->reportWithLog())['cause']);
+        $this->assertArrayNotHasKey('log', ReportController::meta($this->reportWithLog()));
+        Http::assertSent(fn ($req) => ! str_contains($req['content'], 'ports must be free'));
+    }
+
     public function test_rejects_bodies_that_are_not_reports(): void
     {
         Storage::fake('local');
 
         $this->postReport('hello')->assertStatus(422);
         $this->postReport($this->report()."extra: unsupported detail\n")->assertStatus(422);
+        $this->postReport($this->oldReport()."error: x\nlog:\nlines\n")->assertStatus(422);
+        $this->postReport(str_replace("log:\n", '', $this->reportWithLog()))->assertStatus(422);
         $this->postReport(str_replace('server-start', 'arbitrary log text', $this->report()))->assertStatus(422);
+        $this->postReport(str_replace('disk-full', 'arbitrary log text', $this->report()))->assertStatus(422);
+        $this->postReport(str_replace('ubuntu 24.04', 'myhost.example.com', $this->report()))->assertStatus(422);
+        $this->postReport(str_replace("cause: port-in-use disk-full\n", '', $this->report()))->assertStatus(422);
         $this->postReport("aven install report\n\xff\xfe")->assertStatus(422);
         $this->postReport("aven install report\n".str_repeat('x', ReportController::MAX_BYTES))->assertStatus(413);
 
@@ -58,6 +95,7 @@ class ReportTest extends TestCase
 
         Http::assertSent(fn ($req) => $req->url() === 'https://hooks.example.test/x'
             && str_contains($req['content'], 'server-start')
+            && str_contains($req['content'], 'port-in-use disk-full')
             && $req['allowed_mentions'] === ['parse' => []]);
     }
 
@@ -102,6 +140,33 @@ class ReportTest extends TestCase
         $this->assertSame('server-start', $meta['step']);
         $this->assertSame('amd64', $meta['arch']);
         $this->assertSame('27.5.1', $meta['docker']);
+        $this->assertSame('first', $meta['install']);
+        $this->assertSame('ubuntu 24.04', $meta['os']);
+        $this->assertSame('port-in-use disk-full', $meta['cause']);
+    }
+
+    public function test_accepts_reports_from_older_installers(): void
+    {
+        Storage::fake('local');
+
+        $this->postReport($this->oldReport())->assertStatus(201);
+
+        $meta = ReportController::meta($this->oldReport());
+        $this->assertSame('server-start', $meta['step']);
+        $this->assertArrayNotHasKey('cause', $meta);
+    }
+
+    public function test_meta_reads_reports_without_checks_or_causes(): void
+    {
+        $body = "aven install report\nversion: unknown\nrole: region\nstep: agent-install\narch: arm64\ndocker: unknown\n".
+            "install: upgrade\nos: other\nchecks: not-run\ncause: none\n";
+
+        $meta = ReportController::meta($body);
+
+        $this->assertSame('upgrade', $meta['install']);
+        $this->assertSame('other', $meta['os']);
+        $this->assertSame('not-run', $meta['checks']);
+        $this->assertSame('none', $meta['cause']);
     }
 
     public function test_get_explains_the_address(): void

@@ -7,6 +7,13 @@ return [
     'report_host' => env('AVEN_REPORT_HOST', 'report.aven.turin.my'),
     'report_webhook' => env('AVEN_REPORT_WEBHOOK'),
 
+    // admin.aven.turin.my lists the install reports behind HTTP Basic sign-in. It stays off (404)
+    // until AVEN_ADMIN_PASSWORD_HASH holds a password_hash() value.
+    'admin_host' => env('AVEN_ADMIN_HOST', 'admin.aven.turin.my'),
+    'admin_user' => env('AVEN_ADMIN_USER', 'admin'),
+    'admin_password_hash' => env('AVEN_ADMIN_PASSWORD_HASH'),
+    'admin_timezone' => env('AVEN_ADMIN_TIMEZONE', 'Asia/Seoul'),
+
     'fallback_release' => env('AVEN_FALLBACK_RELEASE', 'v0.1.2'),
 
     // Trimmed output of the `aven up` that deployed this site.

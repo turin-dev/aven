@@ -87,7 +87,7 @@ Open a project, press **Add** on the canvas, and deploy a service. The [self-hos
 - **Firewall or IPv6.** Docker-published ports are not filtered by ufw's INPUT chain. A cloud firewall in front of the host still is. An AAAA record for an address this host does not answer on makes clients that prefer IPv6 fail while IPv4 works.
 - **The agent does not join.** `journalctl -u aven-agent`. The join token is single-use. The default lifetime is 1 hour (the API accepts 60 seconds to 24 hours). `AVEN_PUBLIC_URL` on the main server has to be an `https://` URL.
 
-If an installation step fails after changes begin, the installer checks local logs and saves a private summary to `/var/log/aven-install-*.log` when possible. The summary contains the Aven and Docker versions, role, failed step and CPU architecture. Raw logs and machine identifiers stay on the host. On a terminal you can inspect the report and choose whether to send it to `report.aven.turin.my`. `--report` opts in without prompting. `--no-report` keeps it local, which is also the unattended default. See [Troubleshooting](self-hosting.md#troubleshooting).
+If an installation step fails after changes begin, the installer checks local logs and saves a private error report to `/var/log/aven-install-*.log` when possible. It has the versions, role, failed step, check results, the error and the last lines of the logs, with passwords, tokens, keys, e-mail and IP addresses and host names removed. On a terminal you can inspect the report and choose whether to send it to `report.aven.turin.my`. `--report` opts in without prompting. `--no-report` keeps it local, which is also the unattended default. See [Troubleshooting](self-hosting.md#troubleshooting).
 
 ### Install by hand, or remove it
 
