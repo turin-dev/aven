@@ -319,6 +319,87 @@ func TestFetchUsesNodeAndReturnsConfig(t *testing.T) {
 	}
 }
 
+// 저장소에 커밋된 심볼릭 링크로 root_dir, Dockerfile, config-as-code가 노드의 호스트 파일을 가리키면 빌드하지 않는다.
+func TestSourceLinksOutsideRepositoryAreRejected(t *testing.T) {
+	host := t.TempDir() // 노드의 /var/lib/aven-agent 역할
+	secret := filepath.Join(host, "credentials.json")
+	if err := os.WriteFile(secret, []byte(`{"key":"node-private-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docker := &railpackDocker{}
+	h := &Handler{Docker: docker, Proxy: &fakeProxy{}, WorkDir: t.TempDir(), Railpack: "/usr/bin/railpack"}
+	h.clone = func(_ context.Context, repo, branch, sha, dst, token string, out func(string)) (*node.Commit, error) {
+		if err := mkfile(filepath.Join(dst, "app", "railway.json"), "{}"); err != nil {
+			return nil, err
+		}
+		if err := mkfile(filepath.Join(dst, "web", "index.html"), "<p>hi</p>"); err != nil {
+			return nil, err
+		}
+		for link, target := range map[string]string{"ctx": host, "app/Dockerfile": secret, "linked/railway.json": secret, "web/leak": secret} {
+			p := filepath.Join(dst, link)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.Symlink(target, p); err != nil {
+				return nil, err
+			}
+		}
+		return &node.Commit{SHA: "abc"}, nil
+	}
+	fetch := func(rootDir string) (*agentprotocol.FetchResult, error) {
+		res, err := handle(t, h, agentprotocol.OpSourceFetch, agentprotocol.FetchRequest{Repo: "https://example.com/r.git", Branch: "main", RootDir: rootDir})
+		if err != nil {
+			return nil, err
+		}
+		return res.(*agentprotocol.FetchResult), nil
+	}
+	if _, err := fetch("ctx"); err == nil {
+		t.Fatal("root_dir through a link outside the repository was accepted")
+	}
+	if _, err := fetch("linked"); err == nil || strings.Contains(err.Error(), host) {
+		t.Fatalf("config-as-code link outside the repository: err = %v", err)
+	}
+	res, err := fetch("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(rootDir, builder string) error {
+		_, err := handle(t, h, agentprotocol.OpImageBuild, agentprotocol.BuildRequest{Workspace: res.Workspace, RootDir: rootDir, Builder: builder,
+			DockerfilePath: "Dockerfile", Image: "aven/x:y", Labels: map[string]string{node.LabelManaged: "true"}})
+		return err
+	}
+	if err := build("ctx", "railpack"); err == nil {
+		t.Fatal("build from a root_dir link outside the repository was accepted")
+	}
+	if err := build("app", "dockerfile"); err == nil {
+		t.Fatal("Dockerfile link outside the repository was accepted")
+	}
+	// railpack은 저장소 밖을 가리키는 링크만 빼고 빌드한다.
+	if err := build("web", "railpack"); err != nil {
+		t.Fatal(err)
+	}
+	if len(docker.built) != 1 {
+		t.Fatalf("railpack builds = %v", docker.built)
+	}
+	if _, err := os.Lstat(filepath.Join(docker.built[0], "leak")); !os.IsNotExist(err) {
+		t.Fatalf("link outside the repository was left for railpack: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(docker.built[0], "index.html")); err != nil {
+		t.Fatalf("repository file removed: %v", err)
+	}
+}
+
+// railpackDocker는 railpack 빌드에 쓰인 소스 디렉터리를 기록한다.
+type railpackDocker struct {
+	fakeDocker
+	built []string
+}
+
+func (d *railpackDocker) RailpackBuild(_ context.Context, _, _, srcDir, _, _ string, _ map[string]string, _ func(string)) (*node.RailpackInfo, error) {
+	d.built = append(d.built, srcDir)
+	return &node.RailpackInfo{}, nil
+}
+
 func mkfile(path, content string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

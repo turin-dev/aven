@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/img/logo-dark.svg">
+  <img src="website/public/img/logo.svg" alt="Aven" height="48">
+</picture>
+
 # Aven
 
 [English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [日本語](README.ja.md)
@@ -23,7 +28,7 @@ Linux 설치에는 systemd와 Docker를 사용할 수 있는 amd64 또는 arm64 
 ## 문서
 
 - [비교](#비교) · [기능 안정성](#기능-안정성) · [자주 묻는 질문](docs/faq.ko.md)
-- [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [권한](docs/permissions.md)
+- [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [avenQL](docs/avenql.ko.md) · [권한](docs/permissions.md)
 - [Aven on Aven](docs/aven-on-aven.ko.md) · [변경 기록과 업그레이드 안내](CHANGELOG.md)
 
 ### 비교

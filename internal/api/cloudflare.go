@@ -100,6 +100,10 @@ func (s *Server) putCloudflare(w http.ResponseWriter, r *http.Request) {
 		}
 		if t != "" {
 			if err := s.Deploy.CloudflareClient(t).VerifyToken(ctx); err != nil {
+				if cloudflare.Retryable(err) {
+					writeErr(w, 502, "Could not reach Cloudflare to verify the token. Try again: "+err.Error())
+					return
+				}
 				writeErr(w, 400, "Cloudflare rejected the token: "+err.Error())
 				return
 			}

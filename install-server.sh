@@ -83,8 +83,8 @@ FANCY=0 # glyphs, colors and spinners on stdout
 ACC="" BOLD="" DIM="" RED="" GRN="" YEL="" RST=""
 if [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then
 	case "${COLORTERM:-}" in
-		truecolor|24bit) ACC="$ESC[38;2;215;119;87m" ;;
-		*) ACC="$ESC[38;5;173m" ;;
+		truecolor|24bit) ACC="$ESC[38;2;96;132;38m" ;;
+		*) ACC="$ESC[38;5;64m" ;;
 	esac
 	BOLD="$ESC[1m" DIM="$ESC[2m" RED="$ESC[31m" GRN="$ESC[32m" YEL="$ESC[33m" RST="$ESC[0m"
 fi
@@ -533,8 +533,9 @@ migrate_first() {
 	die "$(m "Found $1. Back up the data and keys and migrate to $2 before rerunning this installer (docs/self-hosting.md#upgrading-from-keel)." "$1 발견. 데이터와 키를 백업하고 $2 환경으로 이전한 뒤 다시 실행하세요 (docs/self-hosting.ko.md#upgrading-from-keel).")"
 }
 has_keel_db() { [ -e "$1/keel.db" ] || [ -e "$1/keel.db-wal" ] || [ -e "$1/keel.db-shm" ]; }
+unit_in_use() { systemctl is-active --quiet "$1" 2>/dev/null || systemctl is-enabled "$1" 2>/dev/null | grep -Eq '^enabled(-runtime)?$'; }
 check_old_unit() {
-	if systemctl is-active --quiet "$1" 2>/dev/null || systemctl is-enabled "$1" 2>/dev/null | grep -Eq '^enabled(-runtime)?$'; then
+	if unit_in_use "$1"; then
 		die "$(m "$1.service is active or enabled. Stop and disable it, then migrate to $2.service before rerunning this installer." "$1.service가 실행 중이거나 활성화돼 있습니다. 중지하고 비활성화한 뒤 $2.service로 이전하고 다시 실행하세요.")"
 	fi
 }
@@ -589,10 +590,22 @@ esac
 [ -n "$ROLE" ] || [ "$REGION_FLAGS" -eq 0 ] || ROLE=region
 AGENT=0 # aven-agent from install-agent.sh is already on this machine
 { [ -f "$AGENT_UNIT" ] || [ -f "$AGENT_ENV" ] || [ -f "$AGENT_CRED" ]; } && AGENT=1
+SAVED_AGENT_ENV=$AGENT_ENV
+SAVED_AGENT_CRED=$AGENT_CRED
 HAVE_SERVER=0
 { [ "$UPGRADE" -eq 1 ] || [ -f "$UNIT" ] || [ -e "$BIN_DIR/aven-server" ]; } && HAVE_SERVER=1
 if [ "$UNINSTALL" -eq 0 ] || [ "$HAVE_SERVER" -eq 1 ]; then check_old_unit keel-server aven-server; fi
-if [ "$UNINSTALL" -eq 0 ] || [ "$AGENT" -eq 1 ]; then check_old_unit keel-agent aven-agent; fi
+# Earlier Aven installers ran aven-agent as keel-agent.service. On a region server the main server's
+# install-agent.sh moves it to aven-agent.service with its credentials while the containers keep running.
+KEEL_AGENT=0
+if [ "$UNINSTALL" -eq 0 ] && [ "$AGENT" -eq 0 ] && { unit_in_use keel-agent ||
+	{ [ -f /etc/systemd/system/keel-agent.service ] && [ -s /var/lib/keel-agent/credentials.json ]; }; }; then
+	KEEL_AGENT=1 AGENT=1
+	SAVED_AGENT_ENV=/etc/keel-agent/agent.env
+	SAVED_AGENT_CRED=/var/lib/keel-agent/credentials.json
+elif [ "$UNINSTALL" -eq 0 ] || [ "$AGENT" -eq 1 ]; then
+	check_old_unit keel-agent aven-agent
+fi
 if [ "$UPGRADE" -eq 1 ]; then
 	[ "$ROLE" != region ] || die "$(m "this machine already runs aven-server ($ENV_FILE); a region server is a separate machine" "이 머신에서 이미 aven-server가 실행 중입니다 ($ENV_FILE). 리전 서버는 다른 머신이어야 합니다")"
 	ROLE=main
@@ -804,9 +817,18 @@ token_problem() {
 address_problem() {
 	case "$1" in *[!0-9A-Fa-f.:]*) m "must be an IP address such as 100.64.0.2" "100.64.0.2 같은 IP 주소여야 합니다" ;; esac
 }
-agent_get() { sed -n "s/^$1=//p" "$AGENT_ENV" 2>/dev/null | tail -n1; }
+agent_get() { # agent_get AVEN_KEY: the saved agent setting. A keel-agent env file may still use KEEL_KEY
+	_v=$(sed -n "s/^$1=//p" "$SAVED_AGENT_ENV" 2>/dev/null | tail -n1)
+	[ -n "$_v" ] || [ "$KEEL_AGENT" -eq 0 ] || _v=$(sed -n "s/^KEEL_${1#AVEN_}=//p" "$SAVED_AGENT_ENV" 2>/dev/null | tail -n1)
+	printf '%s' "$_v"
+}
 fetch_agent_script() { # the main server's agent installer, so the agent matches the server version
-	curl --proto =https --tlsv1.2 -fsSL --retry 2 -o "$TMP/install-agent.sh" "$1/install-agent.sh" 2>/dev/null &&
+	_url=$1/install-agent.sh
+	set --
+	# A main server with a private CA is trusted through the CA an earlier agent install saved.
+	_ca=${SAVED_AGENT_ENV%/*}/ca.pem
+	if [ -n "$(agent_get AVEN_CA_FILE)" ] && [ -f "$_ca" ]; then set -- --cacert "$_ca"; fi
+	curl --proto =https --tlsv1.2 -fsSL --retry 2 "$@" -o "$TMP/install-agent.sh" "$_url" 2>/dev/null &&
 		grep -q 'agent installer' "$TMP/install-agent.sh"
 }
 have_railpack() { command -v railpack >/dev/null 2>&1 || [ -x "$BIN_DIR/railpack" ]; }
@@ -1242,6 +1264,7 @@ fi
 
 if tty_ok || [ "$FANCY" -eq 1 ]; then
 	if [ "$UPGRADE" -eq 1 ]; then mode="$(m upgrade 업그레이드) ($ENV_FILE)"
+	elif [ "$KEEL_AGENT" -eq 1 ]; then mode="$(m "keel-agent found, moves to aven-agent" "keel-agent 있음, aven-agent로 이전") ($SAVED_AGENT_ENV)"
 	elif [ "$AGENT" -eq 1 ]; then mode="$(m "aven-agent found" "aven-agent 있음") ($AGENT_ENV)"
 	else mode=$(m "first install" "첫 설치"); fi
 	echo
@@ -1270,10 +1293,12 @@ if [ -z "$ROLE" ]; then
 	ROLE=$(nth "$SEL" main region)
 	ui_done "$(m "Server role" "서버 역할")" "$(nth "$SEL" "$(m "main server (aven-server)" "메인 서버 (aven-server)")" "$(m "region server (aven-agent)" "리전 서버 (aven-agent)")")"
 fi
+# The main server role cannot take over a running keel-agent.
+if [ "$KEEL_AGENT" -eq 1 ] && [ "$ROLE" = main ]; then check_old_unit keel-agent aven-agent; fi
 
 ENROLLED=0
 if [ "$ROLE" = region ]; then
-	[ -s "$AGENT_CRED" ] && ENROLLED=1
+	[ -s "$SAVED_AGENT_CRED" ] && ENROLLED=1
 	saved=$(agent_get AVEN_SERVER_URL)
 	if [ -z "$SERVER" ] && tty_ok; then
 		while :; do
@@ -1408,6 +1433,9 @@ EOF
 	[ -s "$TMP/install-agent.sh" ] ||
 		spin "$(m "Contacting $SERVER" "${SERVER}에 연결 중")" "$(m "Reached $SERVER" "${SERVER}에 연결했습니다")" fetch_agent_script "$SERVER" ||
 		die "$(m "could not download $SERVER/install-agent.sh (is this the main server's dashboard URL?)" "$SERVER/install-agent.sh 파일을 받지 못했습니다 (메인 서버의 대시보드 URL이 맞나요?)")"
+	if [ "$KEEL_AGENT" -eq 1 ] && ! grep -q 'keel-agent.service to aven-agent.service' "$TMP/install-agent.sh"; then
+		die "$(m "The main server at $SERVER cannot move keel-agent.service to aven-agent.service yet. Upgrade the main server, then rerun this installer. Nothing was changed on this node." "$SERVER 메인 서버는 아직 keel-agent.service를 aven-agent.service로 옮기지 못합니다. 메인 서버를 먼저 업그레이드하고 이 설치 스크립트를 다시 실행하세요. 이 노드는 바뀌지 않았습니다.")"
+	fi
 	set -- --server "$SERVER"
 	[ -z "$PRIVATE_ADDR" ] || set -- "$@" --env "AVEN_PRIVATE_ADDRESS=$PRIVATE_ADDR"
 	# the token goes through the environment, never on a command line
@@ -1422,7 +1450,9 @@ EOF
 	STAGE=""
 	JOIN_TOKEN=""
 	unset AVEN_JOIN_TOKEN
-	if [ "$ENROLLED" -eq 1 ]; then h="*$(m "aven-agent is upgraded" "aven-agent를 업그레이드했습니다")"; else h="*$(m "This server joined $SERVER" "이 서버가 ${SERVER}에 붙었습니다")"; fi
+	if [ "$KEEL_AGENT" -eq 1 ]; then h="*$(m "keel-agent moved to aven-agent" "keel-agent를 aven-agent로 옮겼습니다")"
+	elif [ "$ENROLLED" -eq 1 ]; then h="*$(m "aven-agent is upgraded" "aven-agent를 업그레이드했습니다")"
+	else h="*$(m "This server joined $SERVER" "이 서버가 ${SERVER}에 붙었습니다")"; fi
 	finished
 	echo
 	box <<EOF

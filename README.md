@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/img/logo-dark.svg">
+  <img src="website/public/img/logo.svg" alt="Aven" height="48">
+</picture>
+
 # Aven
 
 [English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [日本語](README.ja.md)
@@ -23,7 +28,7 @@ On a first main-server install, the [installer](install-server.sh) checks the pr
 ## Documentation
 
 - [Comparison](#comparison) · [Feature stability](#feature-stability) · [FAQ](docs/faq.md)
-- [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [Permissions](docs/permissions.md)
+- [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [avenQL](docs/avenql.md) · [Permissions](docs/permissions.md)
 - [Aven on Aven](docs/aven-on-aven.md) · [Changelog and upgrade notes](CHANGELOG.md)
 
 ### Comparison

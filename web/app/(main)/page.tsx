@@ -93,7 +93,7 @@ function EmptyCanvas({ canEdit, onPick, onFunction }: { canEdit: boolean; onPick
               type="button"
               {...lock(canEdit)}
               onClick={() => canEdit && tile.run()}
-              className="group flex w-full cursor-pointer items-center gap-3 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3 text-left transition-[border-color,box-shadow] duration-150 hover:border-pink-300 hover:shadow-[0px_0px_0px_4px_rgba(166,_103,_228,_0.08)] focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-gray-200 aria-disabled:hover:shadow-none"
+              className="group flex w-full cursor-pointer items-center gap-3 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3 text-left transition-[border-color,box-shadow] duration-150 hover:border-pink-300 hover:shadow-[0px_0px_0px_4px_color-mix(in_srgb,var(--pink-400)_8%,transparent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-gray-200 aria-disabled:hover:shadow-none"
             >
               <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-background">{tile.icon}</span>
               <span className="min-w-0 flex-1">
@@ -287,7 +287,7 @@ function CanvasPageInner() {
           {...lock(canEdit)}
           onClick={() => canEdit && go({ isNew: "1" })}
           aria-label={t("서비스 추가")}
-          className="absolute bottom-5 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-pink-500 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_30px_rgba(156,107,255,0.45)] transition-transform active:scale-95 aria-disabled:opacity-50"
+          className="absolute bottom-5 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-pink-500 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_30px_color-mix(in_srgb,var(--pink-500)_45%,transparent)] transition-transform active:scale-95 aria-disabled:opacity-50"
         >
           <Plus className="size-5" aria-hidden /> {t("추가")}
         </button>

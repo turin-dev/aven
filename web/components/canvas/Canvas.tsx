@@ -191,9 +191,11 @@ const CanvasNode = memo(function CanvasNode({
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && h.focus(svc.id)}
       className={cx(
         "group pointer-events-auto absolute left-0 top-0 cursor-pointer rounded-xl transition-[opacity,box-shadow] duration-150 focus-visible:outline-offset-4",
-        dragging && "z-10 cursor-grabbing shadow-[0_18px_40px_-12px_rgba(0,0,0,0.35)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)]",
+        dragging
+          ? "z-10 cursor-grabbing shadow-[0_18px_40px_-12px_rgba(0,0,0,0.35)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)]"
+          : "shadow-[0_10px_28px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_14px_36px_-12px_rgba(0,0,0,0.75)]",
         picked && "ring-2 ring-pink-500 ring-offset-4 ring-offset-background",
-        related && !selected && !picked && "ring-1 ring-blue-400/60 ring-offset-2 ring-offset-background",
+        related && !selected && !picked && "ring-1 ring-[color-mix(in_srgb,var(--canvas-accent)_60%,transparent)] ring-offset-2 ring-offset-background",
         dimmed && !dragging && "opacity-70",
       )}
       style={{ transform: `translate(${x}px, ${y}px)` }}
@@ -213,13 +215,14 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
   const ordered = anyHot ? [...edges.filter((e) => !hot(e)), ...edges.filter(hot)] : edges;
   return (
     <svg className="absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden="true">
+      {/* Idle edges stay still. Dashes move along the reference direction only on the highlighted ones. */}
       <style>{`@media (prefers-reduced-motion: no-preference){.aven-edge-flow{animation:aven-edge-flow 0.8s linear infinite}}@keyframes aven-edge-flow{to{stroke-dashoffset:-10}}`}</style>
       <defs>
         {/* React Flow arrow marker: closed polyline, round joins, fill = stroke = edge colour. */}
         {(
           [
             ["aven-arrow", "var(--gray-400)"],
-            ["aven-arrow-hl", "var(--blue-500)"],
+            ["aven-arrow-hl", "var(--canvas-accent)"],
           ] as const
         ).map(([id, c]) => (
           <marker
@@ -242,13 +245,13 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
         const marker = `url(#${hl ? "aven-arrow-hl" : "aven-arrow"})`;
         return (
           <g key={e.key} opacity={anyHot && !hl ? 0.45 : 1}>
-            {hl && <path d={e.d} fill="none" stroke="var(--blue-500)" strokeOpacity={0.18} strokeWidth={6} strokeLinecap="round" />}
+            {hl && <path d={e.d} fill="none" stroke="var(--canvas-accent)" strokeOpacity={0.2} strokeWidth={6} strokeLinecap="round" />}
             <path
               d={e.d}
               fill="none"
               className={hl ? "aven-edge-flow" : undefined}
-              stroke={hl ? "var(--blue-500)" : "var(--gray-400)"}
-              strokeWidth={hl ? 1.75 : 1}
+              stroke={hl ? "var(--canvas-accent)" : "var(--gray-400)"}
+              strokeWidth={hl ? 1.75 : 1.25}
               strokeDasharray="5 5"
               markerEnd={marker}
               markerStart={e.both ? marker : undefined}
@@ -982,9 +985,10 @@ export function Canvas({
       style={{
         backgroundColor: "var(--canvas-bg)",
         // React Flow dot background: 24px grid, r=0.5 dots in gray-400, anchored to the viewport origin.
-        backgroundImage: `radial-gradient(circle, var(--color-gray-400) ${0.5 * v.z}px, transparent ${0.5 * v.z + 0.5}px)`,
-        backgroundSize: `${grid}px ${grid}px`,
-        backgroundPosition: `${v.x - grid / 2}px ${v.y - grid / 2}px`,
+        // Under it, a faint accent glow that stays put while the canvas pans.
+        backgroundImage: `radial-gradient(circle, var(--color-gray-400) ${0.5 * v.z}px, transparent ${0.5 * v.z + 0.5}px), radial-gradient(ellipse 70% 60% at 50% 45%, color-mix(in srgb, var(--canvas-accent) 7%, transparent), transparent)`,
+        backgroundSize: `${grid}px ${grid}px, 100% 100%`,
+        backgroundPosition: `${v.x - grid / 2}px ${v.y - grid / 2}px, 0 0`,
       }}
     >
       <div

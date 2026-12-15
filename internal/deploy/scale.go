@@ -16,6 +16,7 @@ import (
 	"github.com/turin-dev/aven/internal/config"
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/logbook"
+	"github.com/turin-dev/aven/internal/srcpath"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -362,7 +363,7 @@ func (m *Manager) buildRepoOn(ctx context.Context, t *Target, d *store.Deploymen
 			return err
 		}
 		src := filepath.Join(dir, "src")
-		root, err := sourceRoot(src, d.Spec.RootDir)
+		root, err := srcpath.Root(src, d.Spec.RootDir)
 		if err != nil {
 			return err
 		}
@@ -403,7 +404,7 @@ func (m *Manager) buildUploadOn(ctx context.Context, t *Target, d *store.Deploym
 			return fmt.Errorf("extract upload: %w", err)
 		}
 		src := filepath.Join(dir, "src")
-		root, err := sourceRoot(src, d.Spec.RootDir)
+		root, err := srcpath.Root(src, d.Spec.RootDir)
 		if err != nil {
 			return err
 		}

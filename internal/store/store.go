@@ -1201,6 +1201,11 @@ func (s *Store) ListDeployments(ctx context.Context, instanceID string, limit in
 	return s.queryDeps(ctx, `WHERE instance_id=? ORDER BY created_at DESC LIMIT ?`, instanceID, limit)
 }
 
+// ListDeploymentsBefore는 before 전에 만들어진 인스턴스 배포를 최신 것부터 최대 limit개 돌려준다.
+func (s *Store) ListDeploymentsBefore(ctx context.Context, instanceID string, before time.Time, limit int) ([]*Deployment, error) {
+	return s.queryDeps(ctx, `WHERE instance_id=? AND created_at < ? ORDER BY created_at DESC LIMIT ?`, instanceID, ts(before), limit)
+}
+
 // BuildCacheCandidates는 서비스의 같은 빌드 입력으로 만든 이미지를 최신 순으로 돌려준다.
 // 호출자는 실제 빌드 노드에 이미지가 남아 있는지 확인한다.
 func (s *Store) BuildCacheCandidates(ctx context.Context, serviceID, key string) ([]*Deployment, error) {

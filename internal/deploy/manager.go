@@ -29,6 +29,7 @@ import (
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
+	"github.com/turin-dev/aven/internal/srcpath"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -1274,14 +1275,14 @@ func short(sha string) string {
 
 // build는 소스 디렉터리에서 config-as-code를 읽고 Dockerfile 또는 railpack으로 이미지를 만든다.
 func (m *Manager) build(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, srcDir, workDir string) error {
-	root, err := sourceRoot(srcDir, d.Spec.RootDir)
+	root, err := srcpath.Root(srcDir, d.Spec.RootDir)
 	if err != nil {
 		return err
 	}
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return fmt.Errorf("root_dir %s가 저장소에 없습니다", d.Spec.RootDir)
 	}
-	if err := checkConfigLinks(srcDir, root); err != nil {
+	if err := srcpath.CheckConfigLinks(srcDir, root); err != nil {
 		return err
 	}
 	name, cfg, err := config.Find(root)
@@ -1323,7 +1324,7 @@ func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deplo
 		return "", err
 	}
 	buildVars, buildTarget := composeBuild(&d.Spec, res.Vars)
-	dockerfile, err := sourceFile(srcDir, root, d.Spec.DockerfilePath)
+	dockerfile, err := srcpath.File(srcDir, root, d.Spec.DockerfilePath)
 	if err != nil {
 		return "", err
 	}
@@ -1366,7 +1367,12 @@ func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deplo
 			return "", errRailpackMissing()
 		}
 		b.Printf("railpack prepare + buildx (frontend %s)", m.Cfg.RailpackFrontend)
-		if err := stripEscapingLinks(srcDir, root, b); err != nil {
+		var removed []string
+		removed, err = srcpath.StripEscapingLinks(srcDir, root)
+		if len(removed) > 0 {
+			b.Printf("WARN: 저장소 밖을 가리키는 심볼릭 링크를 빌드에서 뺐습니다: %s", strings.Join(removed, ", "))
+		}
+		if err != nil {
 			return "", err
 		}
 		rpVars := withBuildCommand(&d.Spec, buildVars, b)

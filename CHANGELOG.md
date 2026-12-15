@@ -8,12 +8,33 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Added
 
+- avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
+
+### Changed
+
+- New brand colour, olive `#608426`. The logo is redrawn as SVG and is the same in the dashboard, website, favicons and link previews. The Aven Classic theme uses the olive accent with matching neutral greys at the same contrast as before. The Railway theme is unchanged. The dashboard now has a favicon.
+- The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
+- Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.
+- `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
+
+## [0.5.1] - 2026-12-13
+
+### Added
+
 - Choose Aven Classic or Railway under **Account → Theme and language**. The theme and light, dark or system mode follow your account across devices. (#76)
 
 ### Changed
 
 - Project settings and server administration have searchable, grouped sections and a section picker on small screens. (#76)
 - Pull requests target `preview`. `main` changes only through promotions from `preview` and hotfixes, promotions and back-merges use a merge commit, and both branches are protected the same way. Only the owner and maintainers can push `v*` tags, which cannot be moved or deleted afterwards. See [CONTRIBUTING.md](CONTRIBUTING.md). (#77)
+
+### Security
+
+- Remote nodes no longer build from repository symbolic links that point outside the repository. A committed link used as the root directory, Dockerfile or config-as-code file let any signed-in user read files on a remote node host, including the node credentials in `/var/lib/aven-agent/credentials.json`. aven-agent now resolves links like the main server does, and railpack builds drop links that point outside the repository. Builds on the main server were not affected. ([GHSA-j86x-cjqc-5f62](https://github.com/turin-dev/aven/security/advisories/GHSA-j86x-cjqc-5f62), #82)
+
+### Upgrade notes
+
+- Update every remote node's aven-agent to 0.5.1. Agents running under `aven-agent.service` with auto-update on replace themselves when they reconnect to the upgraded server, but they keep the old binary if the update fails or times out. After the server upgrade, check the agent version of every remote node and re-run `install-agent.sh` on any node that is not on 0.5.1, including nodes with `AVEN_AGENT_AUTO_UPDATE=off` and agents installed before 0.5.0. See [Backups and upgrades](docs/self-hosting.md#8-backups-and-upgrades). (#82)
 
 ## [0.5.0] - 2026-12-12
 
@@ -153,7 +174,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 First public release of Aven, continuing the earlier Keel project.
 
-[Unreleased]: https://github.com/turin-dev/aven/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/turin-dev/aven/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/turin-dev/aven/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/turin-dev/aven/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/turin-dev/aven/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/turin-dev/aven/compare/v0.2.0...v0.3.0
