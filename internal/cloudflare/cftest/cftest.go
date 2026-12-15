@@ -18,6 +18,12 @@ type Server struct {
 	Token string
 	// NoLB면 계정의 Load Balancing 엔드포인트가 403이다(구독 없음).
 	NoLB bool
+	// AccountToken이면 토큰이 계정 소유 토큰처럼 /user/tokens/verify에서 401이고 /accounts/{id}/tokens/verify에서만 확인된다.
+	AccountToken bool
+	// AccountVerifyStatus가 0이 아니면 /accounts/{id}/tokens/verify가 이 HTTP 상태로 실패한다(예: 429).
+	AccountVerifyStatus int
+	// AccountVerifies는 /accounts/{id}/tokens/verify 요청 수다.
+	AccountVerifies int
 
 	Mu       sync.Mutex
 	Zones    []cloudflare.Zone
@@ -72,6 +78,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/user/tokens/verify":
+		if s.AccountToken {
+			reply(w, 401, nil, "Invalid API Token")
+			return
+		}
+		reply(w, 200, map[string]string{"status": "active"})
+	case len(p) == 4 && p[0] == "accounts" && p[2] == "tokens" && p[3] == "verify":
+		s.AccountVerifies++
+		if s.AccountVerifyStatus != 0 {
+			reply(w, s.AccountVerifyStatus, nil, "Account token verification failed")
+			return
+		}
+		if !s.AccountToken {
+			reply(w, 401, nil, "Invalid API Token")
+			return
+		}
 		reply(w, 200, map[string]string{"status": "active"})
 	case r.URL.Path == "/zones":
 		reply(w, 200, s.Zones)
