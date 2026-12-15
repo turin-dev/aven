@@ -134,7 +134,7 @@ function AdminSections({ me }: { me: Me }) {
   }, [target]);
 
   return (
-    <SettingsNav label={t("어드민 메뉴")} groups={groups} index={index} value={section} onChange={navigate}>
+    <SettingsNav label={t("어드민 메뉴")} searchLabel={t("어드민 검색")} groups={groups} index={index} value={section} onChange={navigate}>
       <div ref={content}>
         {section === "overview" ? <AdminOverview sectionHref={sectionHref} />
           : section === "users" ? <InstanceUsers />
@@ -192,9 +192,9 @@ function AdminInner() {
   }
 
   return (
-    <PageShell title={t("어드민")} close={{ href: projectsHref, label: t("어드민 닫기") }}>
+    <div className="flex min-h-full min-w-0 flex-col bg-background dark:bg-secondaryBg">
       <AdminSections me={me.data} />
-    </PageShell>
+    </div>
   );
 }
 

@@ -4,10 +4,11 @@ import { toast } from "@/lib/uiState";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Download, KeyRound, Monitor, Palette, Plug, ShieldCheck, User as UserIcon } from "lucide-react";
+import { AppWindow, Bell, Download, KeyRound, Monitor, Palette, Plug, ShieldCheck, User as UserIcon } from "lucide-react";
 import { api, type ProjectRole, type TokenScope } from "@/lib/api";
 import { qk, useMe, useProject, useProjects } from "@/lib/queries";
 import { useCtxHref } from "@/lib/nav";
+import { useWorkspace } from "@/lib/workspace";
 import { t } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
 import { QrCode } from "@/components/QrCode";
@@ -19,7 +20,7 @@ import { SettingsNav, type SearchEntry } from "@/components/SettingsNav";
 import { LanguageSelect } from "@/components/LanguageSelect";
 import { GitHubConnectionCard } from "@/components/GitHubConnection";
 import { PasswordInput, PasswordStrengthMeter } from "@/components/AuthKit";
-import { Button, Card, CenterSpinner, CopyField, EmptyState, RowList, ErrorBox, Field, Input, LABEL_CLS, Notice, PageShell, Select, Textarea, cx, useConfirm } from "@/components/ui";
+import { Button, Card, CenterSpinner, CopyField, EmptyState, RowList, ErrorBox, Field, Input, LABEL_CLS, Notice, Select, Textarea, cx, useConfirm } from "@/components/ui";
 
 type SectionId = "profile" | "appearance" | "security" | "notifications" | "sessions" | "tokens" | "integrations" | "authorized-apps";
 
@@ -31,7 +32,7 @@ const NAV: { id: SectionId; label: string; icon: ReactNode }[] = [
   { id: "sessions", label: t("세션"), icon: <Monitor className="size-4" /> },
   { id: "tokens", label: t("API 토큰"), icon: <KeyRound className="size-4" /> },
   { id: "integrations", label: t("GitHub 연결"), icon: <Plug className="size-4" /> },
-  { id: "authorized-apps", label: t("승인된 앱"), icon: <ShieldCheck className="size-4" /> },
+  { id: "authorized-apps", label: t("승인된 앱"), icon: <AppWindow className="size-4" /> },
 ];
 
 const ACCOUNT_SEARCH: SearchEntry<SectionId>[] = [
@@ -719,6 +720,7 @@ function NotificationPrefs() {
 
 function AccountInner() {
   const me = useMe();
+  const ws = useWorkspace();
   const params = useSearchParams();
   const router = useRouter();
   const href = useCtxHref();
@@ -735,10 +737,7 @@ function AccountInner() {
     };
   }, []);
   return (
-    <PageShell
-      title={t("계정")}
-      close={{ href: href("/"), label: t("계정 닫기") }}
-    >
+    <div className={cx("flex min-h-full min-w-0 flex-col bg-background dark:bg-secondaryBg", ws.env && !ws.isDefaultEnv && "[--settings-nav-top:1.375rem]")}>
       <SettingsNav label={t("계정 메뉴")} searchLabel={t("계정 설정 검색")} groups={[{ label: null, items: NAV }]} index={ACCOUNT_SEARCH} value={section} onChange={go}>
             {!me.data ? (
               <ErrorBox error={me.error} />
@@ -769,7 +768,7 @@ function AccountInner() {
               <Tokens />
             )}
       </SettingsNav>
-    </PageShell>
+    </div>
   );
 }
 

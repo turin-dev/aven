@@ -25,7 +25,6 @@ const en: Record<string, string> = {
   "어드민": "Admin",
   "서버 관리자만 접근할 수 있습니다": "Only server admins can access this",
   "프로젝트로 돌아가기": "Back to project",
-  "어드민 닫기": "Close admin",
   "어드민 메뉴": "Admin menu",
   "서버 전체 알림": "Server-wide notifications",
 
