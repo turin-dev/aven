@@ -271,8 +271,8 @@ const challengeHTML = `<!doctype html>
 <meta name="robots" content="noindex"><title>브라우저 확인 중…</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#fafafa;color:#222;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
 main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}p{color:#555;font-size:.9rem;line-height:1.5}
-.s{width:2rem;height:2rem;border:3px solid #ddd;border-top-color:#7c3aed;border-radius:50%%;margin:0 auto 1.25rem;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
-@media (prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}.s{border-color:#333;border-top-color:#a78bfa}}</style></head>
+.s{width:2rem;height:2rem;border:3px solid #ddd;border-top-color:#608426;border-radius:50%%;margin:0 auto 1.25rem;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}.s{border-color:#333;border-top-color:#8FB34E}}</style></head>
 <body><main><div class="s"></div><h1>%s 접속 전에 브라우저를 확인하고 있습니다</h1>
 <p>이 사이트는 지금 공격 방어 모드(Under Attack Mode)입니다. 잠시 후 자동으로 이동합니다.</p>
 <noscript><p><strong>계속하려면 JavaScript를 켜 주세요.</strong></p></noscript>

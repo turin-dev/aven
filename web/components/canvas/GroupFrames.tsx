@@ -25,8 +25,8 @@ const RAILWAY_COLORS = ["gray", "blue", "green", "pink", "yellow"] as const;
 const FRAME: Record<string, { hsl: string; scale?: string }> = {
   gray: { hsl: "246,6%,55%", scale: "gray" },
   blue: { hsl: "220,80%,55%", scale: "blue" },
-  pink: { hsl: "271,60%,52%", scale: "pink" },
-  purple: { hsl: "270,60%,52%", scale: "pink" },
+  pink: { hsl: "271,60%,52%", scale: "violet" },
+  purple: { hsl: "270,60%,52%", scale: "violet" },
   green: { hsl: "152,38%,42%", scale: "green" },
   yellow: { hsl: "44,74%,52%", scale: "yellow" },
   red: { hsl: "1,70%,55%", scale: "red" },

@@ -247,7 +247,7 @@ function Avatar({ d }: { d: Deployment }) {
   return (
     <div className="relative h-9 w-9 shrink-0" aria-hidden="true" title={who}>
       <span className="absolute left-0 top-0 inline-block size-6 overflow-hidden rounded-full">
-        <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-xs font-semibold uppercase text-white">
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold uppercase text-white">
           {who.slice(0, 1)}
         </span>
       </span>

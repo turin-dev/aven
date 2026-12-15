@@ -531,7 +531,7 @@ function ProjectMenu({ ws }: { ws: Workspace }) {
         trigger={(p) => (
           <button type="button" {...p} className={cx(crumbBtn, "select-project max-md:!h-[24px] max-md:!px-1.5 max-md:text-[15px] max-md:font-semibold")} aria-label={t("프로젝트: {name}. 프로젝트 바꾸기", { name })}>
             <span className="hidden size-4 shrink-0 overflow-hidden rounded-full sm:inline-block" aria-hidden>
-              <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-[9px] font-semibold leading-none text-white">
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-[9px] font-semibold leading-none text-white">
                 {(user ?? "?").slice(0, 1).toUpperCase()}
               </span>
             </span>
@@ -826,7 +826,7 @@ function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom"
           <span className="relative flex items-center">
             <span
               title={user}
-              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-xs font-semibold text-white"
+              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold text-white"
             >
               {initial}
             </span>
@@ -1036,7 +1036,7 @@ function EnvTab({ ws }: { ws: Workspace }) {
   return (
     <div
       className="pointer-events-none absolute left-1/2 top-0 z-[41] -translate-x-1/2 rounded-b-[6px] px-[10px] pb-[2px] text-xs font-semibold tracking-[0.02em]"
-      style={{ background: envColor(ws.env.name), color: "#13111c" }}
+      style={{ background: envColor(ws.env.name), color: "#11130f" }}
     >
       {t("{name} 환경", { name: ws.env.name })}
     </div>
@@ -1223,7 +1223,7 @@ function MoreSheetBody({
   return (
     <div className="px-1 pb-1">
       <Link href={href("/account/")} onClick={close} className="mb-3 mt-1 flex items-center gap-3 rounded-2xl border border-gray-200 bg-secondaryBg p-3 active:scale-[0.99] dark:border-white/[0.08] dark:bg-white/[0.03]">
-        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-base font-semibold text-white">
+        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-base font-semibold text-white">
           {(user ?? "?").slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">

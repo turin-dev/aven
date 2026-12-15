@@ -9,7 +9,7 @@ namespace App\Support;
  */
 class DiscordEmbed
 {
-    private const ACCENT = 0x107DFC; // logo blue
+    private const ACCENT = 0x608426; // logo olive
 
     public static function home(string $locale, string $repo, string $release, string $install): array
     {

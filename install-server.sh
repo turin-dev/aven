@@ -83,8 +83,8 @@ FANCY=0 # glyphs, colors and spinners on stdout
 ACC="" BOLD="" DIM="" RED="" GRN="" YEL="" RST=""
 if [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then
 	case "${COLORTERM:-}" in
-		truecolor|24bit) ACC="$ESC[38;2;215;119;87m" ;;
-		*) ACC="$ESC[38;5;173m" ;;
+		truecolor|24bit) ACC="$ESC[38;2;96;132;38m" ;;
+		*) ACC="$ESC[38;5;64m" ;;
 	esac
 	BOLD="$ESC[1m" DIM="$ESC[2m" RED="$ESC[31m" GRN="$ESC[32m" YEL="$ESC[33m" RST="$ESC[0m"
 fi

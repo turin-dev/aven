@@ -12,6 +12,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
+- New brand colour, olive `#608426`. The logo is redrawn as SVG and is the same in the dashboard, website, favicons and link previews. The Aven Classic theme uses the olive accent with matching neutral greys at the same contrast as before. The Railway theme is unchanged. The dashboard now has a favicon.
+- The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
 - Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.
 - `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
 
