@@ -87,7 +87,7 @@ docker ps --filter name=aven-proxy --format '{{.Names}} {{.Status}}'
 - **방화벽 또는 IPv6.** Docker가 publish한 포트는 ufw의 INPUT 체인을 타지 않습니다. 호스트 앞의 클라우드 방화벽은 그대로 적용됩니다. 이 호스트가 응답하지 않는 주소로 AAAA를 만들면 IPv6를 선호하는 클라이언트만 실패하고 IPv4는 됩니다.
 - **agent가 붙지 않음.** `journalctl -u aven-agent`. 참여 토큰은 한 번만 쓸 수 있습니다. 기본 수명은 1시간입니다(API는 60초에서 24시간까지 받습니다). 메인 서버의 `AVEN_PUBLIC_URL`은 `https://` 주소여야 합니다.
 
-설치를 시작해 시스템을 변경하던 중 단계가 실패하면 로컬 로그에서 원인을 찾아보고, 가능한 경우 `/var/log/aven-install-*.log`에 비공개 요약을 저장합니다. 요약에는 Aven과 Docker 버전, 서버 역할, 실패 단계, CPU 아키텍처만 기록합니다. 원본 로그와 서버 식별 정보는 호스트에 남습니다. 터미널에서는 보고서를 열어 보고 `report.aven.turin.my`로 보낼지 정할 수 있습니다. `--report`를 주면 묻지 않고 보내고, `--no-report`를 주면 로컬에만 보관합니다. 무인 실행의 기본값은 로컬 보관입니다. [문제 해결](self-hosting.ko.md#troubleshooting)을 참고하세요.
+설치를 시작해 시스템을 변경하던 중 단계가 실패하면 로컬 로그에서 원인을 찾아보고, 가능한 경우 `/var/log/aven-install-*.log`에 비공개 오류 보고서를 저장합니다. 보고서에는 버전, 서버 역할, 실패 단계, 점검 결과, 오류 메시지와 로그 마지막 부분이 들어가며, 비밀번호, 토큰, 키, 이메일과 IP 주소, 호스트 이름은 지웁니다. 터미널에서는 보고서를 열어 보고 `report.aven.turin.my`로 보낼지 정할 수 있습니다. `--report`를 주면 묻지 않고 보내고, `--no-report`를 주면 로컬에만 보관합니다. 무인 실행의 기본값은 로컬 보관입니다. [문제 해결](self-hosting.ko.md#troubleshooting)을 참고하세요.
 
 ### 직접 설치하거나 제거
 
