@@ -13,6 +13,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 ### Changed
 
 - Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.
+- `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
 
 ## [0.5.1] - 2026-12-13
 
