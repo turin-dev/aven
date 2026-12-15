@@ -47,6 +47,9 @@ class ReportTest extends TestCase
         $this->assertMatchesRegularExpression('/^[0-9a-z]{26}$/', $id);
         Storage::disk('local')->assertExists("install-reports/{$id}.txt");
         $this->assertSame($this->report(), Storage::disk('local')->get("install-reports/{$id}.txt"));
+        $entry = json_decode((string) Storage::disk('local')->get('install-reports/index.jsonl'), true);
+        $this->assertSame($id, $entry['id']);
+        $this->assertSame('server-start', $entry['meta']['step']);
     }
 
     public function test_stores_the_log_but_keeps_it_out_of_meta_and_the_webhook(): void
@@ -64,6 +67,7 @@ class ReportTest extends TestCase
         $this->assertTrue(mb_check_encoding($stored, 'UTF-8'));
         $this->assertSame('port-in-use disk-full', ReportController::meta($this->reportWithLog())['cause']);
         $this->assertArrayNotHasKey('log', ReportController::meta($this->reportWithLog()));
+        $this->assertStringNotContainsString('ports must be free', (string) Storage::disk('local')->get('install-reports/index.jsonl'));
         Http::assertSent(fn ($req) => ! str_contains($req['content'], 'ports must be free'));
     }
 

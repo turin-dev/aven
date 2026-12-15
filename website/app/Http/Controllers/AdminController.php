@@ -71,20 +71,38 @@ class AdminController extends Controller
             ->header('Content-Disposition', 'attachment; filename="aven-install-report-'.$id.'.txt"');
     }
 
-    /** All saved reports, newest first (IDs are ULIDs, so they sort by time). */
+    /**
+     * All saved reports, newest first (IDs are ULIDs, so they sort by time). The header fields come
+     * from the index, so listing reads one small file. A report missing from the index (saved before
+     * the index existed, or its index write failed) is read once and added to it.
+     */
     private static function reports(): array
     {
         $disk = Storage::disk('local');
+
+        $indexed = [];
+        $index = $disk->exists(ReportController::INDEX) ? (string) $disk->get(ReportController::INDEX) : '';
+        foreach (explode("\n", $index) as $line) {
+            $entry = json_decode($line, true);
+            if (is_array($entry) && is_string($entry['id'] ?? null) && is_array($entry['meta'] ?? null)) {
+                $indexed[$entry['id']] = $entry['meta'];
+            }
+        }
+
         $reports = [];
         foreach ($disk->files('install-reports') as $path) {
             $id = basename($path, '.txt');
-            if (! preg_match('/^[0-9a-z]{26}$/', $id)) {
+            if (! str_ends_with($path, '.txt') || ! preg_match('/^[0-9a-z]{26}$/', $id)) {
                 continue;
+            }
+            if (! isset($indexed[$id])) {
+                $indexed[$id] = ReportController::meta((string) $disk->get($path));
+                ReportController::addToIndex($id, $indexed[$id]);
             }
             $reports[] = [
                 'id' => $id,
                 'received' => self::received($id),
-                'meta' => ReportController::meta((string) $disk->get($path)),
+                'meta' => $indexed[$id],
             ];
         }
         usort($reports, fn (array $a, array $b) => strcmp($b['id'], $a['id']));

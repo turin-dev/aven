@@ -12,11 +12,14 @@ use Illuminate\Support\Str;
 /**
  * Failed-install reports from install-server.sh (only sent if the user says yes).
  * Saved to install-reports/<id>.txt; the response body is the ID. The redacted error and log lines
- * are kept only in that file, never in the application log or the webhook notice.
+ * are kept only in that file, never in the application log or the webhook notice. The header fields
+ * are also appended to install-reports/index.jsonl, which the admin site lists from.
  */
 class ReportController extends Controller
 {
     public const MAX_BYTES = 65536;
+
+    public const INDEX = 'install-reports/index.jsonl';
 
     public function store(Request $request): Response
     {
@@ -36,6 +39,7 @@ class ReportController extends Controller
         if (! Storage::disk('local')->put("install-reports/{$id}.txt", $body)) {
             return $this->text('could not save the install report', 503);
         }
+        self::addToIndex($id, $meta);
 
         Log::info('install report received', ['id' => $id] + $meta);
         $this->notify($id, $meta);
@@ -49,6 +53,20 @@ class ReportController extends Controller
             "This address receives error reports from Aven's install-server.sh.\n".
             "The installer asks before it sends one. See https://github.com/turin-dev/aven/blob/main/install-server.sh"
         );
+    }
+
+    /**
+     * Append one report's header fields to the index. A failed write is only logged: the report is
+     * saved, and the admin site adds reports missing from the index when it next lists them.
+     */
+    public static function addToIndex(string $id, array $meta): void
+    {
+        $line = json_encode(['id' => $id, 'meta' => $meta], JSON_UNESCAPED_SLASHES)."\n";
+        try {
+            file_put_contents(Storage::disk('local')->path(self::INDEX), $line, FILE_APPEND | LOCK_EX);
+        } catch (\Throwable $e) {
+            Log::warning('install report not indexed', ['id' => $id, 'error' => $e->getMessage()]);
+        }
     }
 
     /**

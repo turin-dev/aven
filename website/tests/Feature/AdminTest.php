@@ -68,6 +68,22 @@ class AdminTest extends TestCase
             ->assertOk()->assertSee('v0.4.0')->assertDontSee('v0.5.0');
     }
 
+    public function test_lists_from_the_index_and_adds_missing_reports_once(): void
+    {
+        $disk = Storage::disk('local');
+        $this->get(self::URL.'/', $this->signedIn())->assertOk();
+        $this->assertSame(2, substr_count((string) $disk->get('install-reports/index.jsonl'), "\n"));
+
+        // the list reads the index, not the report bodies
+        $disk->put('install-reports/'.self::OLD_ID.'.txt', 'changed');
+        $this->get(self::URL.'/', $this->signedIn())->assertOk()->assertSee('v0.4.0');
+        $this->assertSame(2, substr_count((string) $disk->get('install-reports/index.jsonl'), "\n"));
+
+        // an indexed report whose file is gone is not listed
+        $disk->delete('install-reports/'.self::OLD_ID.'.txt');
+        $this->get(self::URL.'/', $this->signedIn())->assertOk()->assertSee('설치 실패 보고서 1건')->assertDontSee('v0.4.0');
+    }
+
     public function test_shows_a_report_with_its_error_and_escaped_log(): void
     {
         $this->get(self::URL.'/reports/'.self::NEW_ID, $this->signedIn())
