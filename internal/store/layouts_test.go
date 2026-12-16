@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"math"
-	"path/filepath"
 	"testing"
 )
 
 func layoutStore(t *testing.T) (*Store, *Project, *Environment) {
 	t.Helper()
-	st, err := Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

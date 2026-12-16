@@ -18,10 +18,11 @@ import (
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func TestHyperVHostPairingAndPowerCommands(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "hyperv.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      # internal/api alone takes about ten minutes under -race, past go test's default timeout.
+      # Tests open stores through internal/store/storetest, which copies a database migrated once per test binary.
+      # Migrating a fresh database per test (about 2.5s under -race) once made internal/api take ten minutes here.
       - run: go test -race -timeout 30m ./...
 
   web:

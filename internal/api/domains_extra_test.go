@@ -8,12 +8,13 @@ import (
 
 	"github.com/turin-dev/aven/internal/secret"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 	"golang.org/x/crypto/bcrypt"
 )
 
 func TestValidateDomainExtras(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestValidateDomainExtras(t *testing.T) {
 
 func TestApplyDomainAuthHashesAndKeeps(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

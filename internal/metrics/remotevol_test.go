@@ -3,12 +3,12 @@ package metrics
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // remoteSrc는 원격 노드 드라이버처럼 Source와 VolumeSizer를 둘 다 구현한다.
@@ -51,7 +51,7 @@ func TestMergeVolumeSizes(t *testing.T) {
 
 func TestRefreshVolumesIncludesRemoteNodes(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

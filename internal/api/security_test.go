@@ -2,17 +2,17 @@ package api
 
 import (
 	"context"
-	"github.com/turin-dev/aven/internal/store"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func secServer(t *testing.T) *Server {
@@ -240,7 +240,7 @@ func TestBearerBruteForceLocksIP(t *testing.T) {
 
 func TestCSRFAndCookieAttributes(t *testing.T) {
 	s := secServer(t)
-	st, err := store.Open(filepath.Join(t.TempDir(), "c.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

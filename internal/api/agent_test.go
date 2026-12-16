@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +15,11 @@ import (
 	"github.com/coder/websocket"
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/deploy"
-	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func TestJoinTokenNamesCurrentPublicURLSetting(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "agent.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +53,7 @@ func TestGitHubWebhookNamesCurrentSecretSetting(t *testing.T) {
 }
 
 func TestAgentJoinAndAuthenticatedOutboundConnection(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "agent.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

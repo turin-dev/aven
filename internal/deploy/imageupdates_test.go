@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/turin-dev/aven/internal/imageupdate"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // redirectTransport는 모든 레지스트리 요청을 테스트 서버로 보낸다.
@@ -64,7 +64,7 @@ func newImageUpdateFixture(t *testing.T, image string, tags map[string]string) *
 	}
 	t.Cleanup(func() { newRegistryClient = prev })
 
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

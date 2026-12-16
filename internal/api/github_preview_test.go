@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +21,7 @@ import (
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // fakeEnvOps는 docker 없이 환경 리소스 작업을 기록한다(삭제는 DB 행만 지운다).
@@ -67,7 +67,7 @@ const ghSecret = "webhook-s3cret"
 func newGHFixture(t *testing.T) *ghFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

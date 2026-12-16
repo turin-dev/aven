@@ -3,7 +3,6 @@ package deploy
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func TestRetireOpts(t *testing.T) {
@@ -123,7 +123,7 @@ type regionFixture struct {
 func newRegionFixture(t *testing.T) *regionFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

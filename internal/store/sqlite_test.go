@@ -13,12 +13,46 @@ import (
 
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "k.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+// migratedDB and openMigratedCopy mirror the storetest package, which this package's tests cannot import (import cycle).
+// Migrating an empty database takes about 2.5s under -race, while copying a migrated file and opening it takes about 60ms.
+var migratedDB = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "aven-store-test-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "aven.db")
+	s, err := Open(path)
+	if err != nil {
+		return nil, err
+	}
+	// Closing the last connection checkpoints the WAL, so the main file holds the whole schema.
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// openMigratedCopy returns a store backed by a fresh copy of the migrated database in t.TempDir().
+// Every copy shares the default project's ID. The caller closes it.
+func openMigratedCopy(t testing.TB) (*Store, error) {
+	data, err := migratedDB()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(t.TempDir(), "aven.db")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return nil, err
+	}
+	return Open(path)
 }
 
 func TestOpenAppliesPragmas(t *testing.T) {

@@ -2,11 +2,11 @@ package metrics
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func TestLimitStateAndEvent(t *testing.T) {
@@ -35,7 +35,7 @@ func TestLimitStateAndEvent(t *testing.T) {
 
 func TestCheckVolumeLimitsEmitsOncePerCrossing(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,13 +3,12 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"testing"
 )
 
 func TestFeatureFlagsHaveEnvironmentSpecificValues(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "flags.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +61,7 @@ func TestFeatureFlagsHaveEnvironmentSpecificValues(t *testing.T) {
 
 func TestFeatureFlagTypeChangeResetsOtherEnvironmentRules(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "flags.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

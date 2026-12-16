@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -102,7 +101,7 @@ func TestHyperVCommandsExpireAndUnblockTheNode(t *testing.T) {
 
 func hyperVTestHost(t *testing.T) (*Store, string) {
 	t.Helper()
-	st, err := Open(filepath.Join(t.TempDir(), "hyperv.db"))
+	st, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

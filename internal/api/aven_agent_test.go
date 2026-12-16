@@ -18,6 +18,7 @@ import (
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/secret"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // fakeLLM은 OpenAI 호환 스트리밍 endpoint다. 요청마다 replies에서 순서대로 하나를 답한다.
@@ -113,7 +114,7 @@ type agentFixture struct {
 
 func newAgentFixture(t *testing.T, llm *fakeLLM) *agentFixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "agent.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
