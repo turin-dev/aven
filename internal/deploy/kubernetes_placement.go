@@ -5,38 +5,34 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// checkKubernetesPlacement rejects multi-node placements that include a Kubernetes cluster.
-// Replicas on different nodes share one private name through the WireGuard mesh, which
-// Kubernetes clusters do not join yet, so such a placement would silently split traffic.
-func checkKubernetesPlacement(primary *store.Node, placements []store.Placement) error {
-	if primary == nil {
+// CheckMixedPlacement allows a Kubernetes cluster to share a service's replicas with other nodes
+// only when every node with replicas joined the node mesh. The mesh keeps one private name for
+// replicas on several nodes; without it, the replicas on each side would answer for the name alone.
+func (m *Manager) CheckMixedPlacement(ctx context.Context, nodeIDs []string) error {
+	keys := map[string]bool{}
+	cluster := false
+	for _, id := range nodeIDs {
+		keys[nodeKey(id)] = true
+		cluster = cluster || m.isKubernetesNode(ctx, id)
+	}
+	if len(keys) < 2 || !cluster {
 		return nil
 	}
-	other := false
-	for _, p := range placements {
-		if nodeKey(p.NodeID) != nodeKey(primary.ID) && p.Replicas > 0 {
-			other = true
-			break
+	nodes, err := m.meshNodes(ctx)
+	if err != nil {
+		return err
+	}
+	inMesh := map[string]bool{}
+	for _, n := range nodes {
+		inMesh[n.ID] = true
+	}
+	for key := range keys {
+		if !inMesh[key] {
+			return fmt.Errorf("%w: node %s is not in the node mesh, and a service with replicas on a Kubernetes cluster can span nodes only when all of them joined the mesh (agent chart mesh.enabled)", ErrNodeUnavailable, key)
 		}
-	}
-	if !other {
-		return nil
-	}
-	if primary.Runtime == node.RuntimeKubernetes {
-		return fmt.Errorf("%w: Kubernetes cluster %s cannot share a service's replicas with other nodes; scale replicas inside the cluster instead", ErrNodeUnavailable, primary.Name)
-	}
-	return nil
-}
-
-// checkKubernetesPlacementNode is the per-node half of checkKubernetesPlacement for
-// placement entries that are not the primary node.
-func checkKubernetesPlacementNode(pn *store.Node) error {
-	if pn != nil && pn.Runtime == node.RuntimeKubernetes {
-		return fmt.Errorf("%w: Kubernetes cluster %s cannot share a service's replicas with other nodes; scale replicas inside the cluster instead", ErrNodeUnavailable, pn.Name)
 	}
 	return nil
 }

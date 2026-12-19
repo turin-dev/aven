@@ -46,8 +46,7 @@ func (m *Manager) hasKubernetesPlacement(ctx context.Context, d *store.Deploymen
 
 // buildsOnCluster reports whether a source build for d runs on its Kubernetes cluster with the
 // cluster's BuildKit. The cluster must advertise builds, and build_node=local keeps the build on
-// the Aven server. A cluster deployment cannot place replicas on other nodes, so the image only
-// has to reach this cluster.
+// the Aven server. Other placement nodes pull the image from the build registry.
 func (m *Manager) buildsOnCluster(ctx context.Context, d *store.Deployment) bool {
 	if d.Spec.BuildNode == store.BuildNodeLocal || isLocal(d.NodeID) || m.Store == nil {
 		return false

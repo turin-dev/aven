@@ -1,35 +1,54 @@
 package deploy
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 )
 
-func TestCheckKubernetesPlacement(t *testing.T) {
-	cluster := &store.Node{ID: "nod_cluster", Name: "k8s", Runtime: node.RuntimeKubernetes}
-	docker := &store.Node{ID: "nod_docker", Name: "kr1", Runtime: node.RuntimeDocker}
+func TestCheckMixedPlacementNeedsTheMesh(t *testing.T) {
+	f := newScaleFixture(t)
+	ctx := context.Background()
+	st := f.st
+	st.CreateJoinToken(ctx, "h-k", "cluster", time.Now().Add(time.Hour), store.NodeTraits{})
+	cluster, err := st.ConsumeJoinToken(ctx, "h-k", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clusterInfo := store.NodeInfo{Runtime: node.RuntimeKubernetes, RuntimeCapabilities: []string{node.RuntimeCapabilityAvenWorkloads}}
+	if err := st.SetNodeInfo(ctx, cluster.ID, store.NodeAddress{}, clusterInfo); err != nil {
+		t.Fatal(err)
+	}
 
-	if err := checkKubernetesPlacement(cluster, nil); err != nil {
-		t.Fatalf("single cluster placement: %v", err)
+	if err := f.m.CheckMixedPlacement(ctx, []string{cluster.ID}); err != nil {
+		t.Fatalf("replicas on one cluster: %v", err)
 	}
-	if err := checkKubernetesPlacement(cluster, []store.Placement{{NodeID: cluster.ID, Replicas: 3}}); err != nil {
-		t.Fatalf("replicas inside one cluster: %v", err)
+	if err := f.m.CheckMixedPlacement(ctx, []string{f.rid, store.LocalNodeID}); err != nil {
+		t.Fatalf("Docker-only placement: %v", err)
 	}
-	err := checkKubernetesPlacement(cluster, []store.Placement{{NodeID: cluster.ID, Replicas: 1}, {NodeID: docker.ID, Replicas: 1}})
-	if !errors.Is(err, ErrNodeUnavailable) {
-		t.Fatalf("cluster primary with another node: got %v", err)
+	if err := f.m.CheckMixedPlacement(ctx, []string{cluster.ID, f.rid}); !errors.Is(err, ErrNodeUnavailable) {
+		t.Fatalf("cluster and Docker node outside the mesh: err = %v", err)
 	}
-	if err := checkKubernetesPlacement(docker, []store.Placement{{NodeID: docker.ID, Replicas: 1}, {NodeID: "local", Replicas: 1}}); err != nil {
-		t.Fatalf("docker-only placement: %v", err)
+
+	private := func(ip string) store.NodeAddress { return store.NodeAddress{Private: &ip} }
+	clusterInfo.MeshPort = 7443
+	if err := st.SetNodeInfo(ctx, cluster.ID, private("10.0.0.40"), clusterInfo); err != nil {
+		t.Fatal(err)
 	}
-	if err := checkKubernetesPlacementNode(cluster); !errors.Is(err, ErrNodeUnavailable) {
-		t.Fatalf("cluster as secondary placement node: got %v", err)
+	if err := st.SetNodeInfo(ctx, f.rid, private("10.0.0.41"), store.NodeInfo{Runtime: node.RuntimeDocker, MeshPort: 7443}); err != nil {
+		t.Fatal(err)
 	}
-	if err := checkKubernetesPlacementNode(docker); err != nil {
-		t.Fatalf("docker secondary placement node: %v", err)
+	for _, id := range []string{cluster.ID, f.rid} {
+		if err := st.RecordNodeCert(ctx, "serial-"+id, id, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.m.CheckMixedPlacement(ctx, []string{cluster.ID, f.rid}); err != nil {
+		t.Fatalf("cluster and Docker node in the mesh: %v", err)
 	}
 }
 

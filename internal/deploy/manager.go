@@ -335,9 +335,7 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 	if o.Spec != nil {
 		sp = *o.Spec
 	}
-	if err := checkKubernetesPlacement(n, sp.Placement); err != nil {
-		return nil, err
-	}
+	replicaNodes := []string{in.NodeID}
 	for _, p := range sp.Placement {
 		if nodeKey(p.NodeID) == nodeKey(in.NodeID) {
 			continue
@@ -364,10 +362,11 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 			return nil, fmt.Errorf("%w: placement node %s is not schedulable", ErrNodeUnavailable, pn.Name)
 		}
 		if p.Replicas > 0 {
-			if err := checkKubernetesPlacementNode(pn); err != nil {
-				return nil, err
-			}
+			replicaNodes = append(replicaNodes, p.NodeID)
 		}
+	}
+	if err := m.CheckMixedPlacement(ctx, replicaNodes); err != nil {
+		return nil, err
 	}
 	vr := in.Variables
 	if o.VarsRaw != nil {

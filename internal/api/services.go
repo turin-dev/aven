@@ -19,7 +19,6 @@ import (
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/guardrails"
 	"github.com/turin-dev/aven/internal/imageupdate"
-	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/vars"
 )
@@ -1012,6 +1011,7 @@ func (s *Server) validatePlacement(ctx context.Context, in *store.Instance, sp *
 		return "", fmt.Errorf("placement may list at most %d nodes", deploy.MaxReplicas)
 	}
 	seen := map[string]bool{}
+	var ids []string
 	for i := range sp.Placement {
 		p := &sp.Placement[i]
 		id := strings.TrimSpace(p.NodeID)
@@ -1024,18 +1024,18 @@ func (s *Server) validatePlacement(ctx context.Context, in *store.Instance, sp *
 		}
 		seen[id] = true
 		if !store.IsLocalNode(id) {
-			n, err := s.Store.GetNode(ctx, id)
-			if err != nil {
+			if _, err := s.Store.GetNode(ctx, id); err != nil {
 				return "", fmt.Errorf("node %s does not exist", id)
 			}
-			if n.Runtime == node.RuntimeKubernetes && len(sp.Placement) > 1 {
-				return "", fmt.Errorf("Kubernetes cluster %s cannot share a service's replicas with other nodes; place the service only on the cluster and set replicas there", n.Name)
-			}
 		}
+		ids = append(ids, id)
 		if p.Replicas < 1 || p.Replicas > deploy.MaxReplicas {
 			return "", fmt.Errorf("placement[%d].replicas must be 1..%d", i, deploy.MaxReplicas)
 		}
 		p.NodeID = id
+	}
+	if err := s.Deploy.CheckMixedPlacement(ctx, ids); err != nil {
+		return "", err
 	}
 	total := store.PlacementTotal(sp.Placement)
 	if total > deploy.MaxReplicas {

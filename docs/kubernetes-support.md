@@ -19,7 +19,7 @@ This is not full feature parity yet. Features that do not work on a cluster are 
 
 | Feature | Behavior on a Kubernetes cluster |
 | --- | --- |
-| Multi-node placement | A service on a cluster cannot share replicas with other nodes or clusters. Set replicas on the cluster instead. The API and deploy queue both reject mixed placements. |
+| Multi-node placement | A service can place replicas on a cluster and on other nodes when every node with replicas joined the node mesh, which keeps one private name for all of them. Otherwise the API and deploy queue reject the placement. Other nodes pull the build image from the project's build registry. |
 | Private networking across nodes | A cluster joins the node mesh when its agent chart is installed with `mesh.enabled=true` and `mesh.address`, a private IP and port where the other nodes reach the chart's mesh Service. Without it, private DNS names work inside one cluster only, and deploy logs warn when an environment has services on both sides. |
 | Database HA | Clusters are excluded from HA member candidates, and HA conversion of a database on a cluster reports a blocking problem. |
 | Sandboxes | Sandboxes cannot be created on a cluster because snapshots need a Docker node. |
