@@ -407,5 +407,9 @@ const en: Record<string, string> = {
   // useLogStream
   "── 재연결됨 ──": "── reconnected ──",
   "이 환경은 여러 노드에서 실행됩니다. 다른 노드의 서비스가 이 서비스에 접속할 포트를 쉼표로 구분해 적으세요(최대 16개). 비워 두면 포트(PORT) 하나만 엽니다. 같은 노드 안에서는 모든 포트가 열려 있고, 변경 사항을 적용하면 재배포 없이 바로 반영됩니다.": "This environment runs on multiple nodes. List the ports other nodes' services may use to reach this service, separated by commas (up to 16). If left empty, only PORT is opened. Within the same node, all ports are open, and changes apply right away without a redeploy.",
+  "볼륨 확장 가능": "volume expansion",
+  "볼륨 확장 불가": "no volume expansion",
+  "스냅샷 지원": "snapshots",
+  "스냅샷 없음": "no snapshots",
 };
 export default en;

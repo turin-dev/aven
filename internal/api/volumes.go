@@ -208,6 +208,12 @@ func (s *Server) updateVolume(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, sizeLimitErr)
 			return
 		}
+		if s.Deploy != nil {
+			if err := s.Deploy.CheckVolumeGrowth(ctx, v, lim); err != nil {
+				writeErr(w, 409, err.Error())
+				return
+			}
+		}
 		limitChanged = !equalIntPtr(lim, v.SizeLimitMB)
 		v.SizeLimitMB = lim
 	}

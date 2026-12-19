@@ -57,6 +57,7 @@ rbac:
   create: true
   managedNamespaces: []
   clusterScoped: false
+  # Read-only cluster access for Node capacity, node metrics, StorageClasses and VolumeSnapshotClasses.
   nodeCapacity: true
 
 persistence:

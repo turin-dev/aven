@@ -24,3 +24,24 @@ const (
 func HasRuntimeCapability(capabilities []string, capability string) bool {
 	return slices.Contains(capabilities, capability)
 }
+
+// StorageClass is what a Kubernetes cluster reports about one StorageClass, so Aven can tell
+// whether PVCs created from it can grow and whether the cluster can snapshot them.
+type StorageClass struct {
+	Name                 string `json:"name"`
+	Provisioner          string `json:"provisioner"`
+	Default              bool   `json:"default,omitempty"`
+	AllowVolumeExpansion bool   `json:"allow_volume_expansion"`
+	// Snapshots is true when a VolumeSnapshotClass exists for the class's provisioner.
+	Snapshots bool `json:"snapshots"`
+}
+
+// FindStorageClass returns the named class, or the cluster default class when name is empty.
+func FindStorageClass(classes []StorageClass, name string) (StorageClass, bool) {
+	for _, class := range classes {
+		if class.Name == name || (name == "" && class.Default) {
+			return class, true
+		}
+	}
+	return StorageClass{}, false
+}

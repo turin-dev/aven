@@ -230,6 +230,8 @@ type PingResult struct {
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 이 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 AVEN_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string `json:"external_upstreams,omitempty"`
+	// StorageClasses is reported by Kubernetes agents that can read the cluster's StorageClasses.
+	StorageClasses []node.StorageClass `json:"storage_classes,omitempty"`
 }
 
 type KubernetesObjectRef struct {

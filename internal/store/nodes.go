@@ -24,26 +24,27 @@ func NormNode(id string) string {
 }
 
 type Node struct {
-	ID                      string            `json:"id"`
-	Name                    string            `json:"name"`
-	IsLocal                 bool              `json:"is_local"`
-	Status                  string            `json:"status"`
-	Schedulable             bool              `json:"schedulable"`
-	Address                 NodeAddress       `json:"address"`
-	Version                 string            `json:"version"`
-	Runtime                 node.RuntimeKind  `json:"runtime"`
-	RuntimeVersion          string            `json:"runtime_version"`
-	RuntimeNamespace        string            `json:"runtime_namespace,omitempty"`
-	RuntimeIngressHostname  string            `json:"-"`
-	RuntimeTCPProxyHostname string            `json:"-"`
-	RuntimeCapabilities     []string          `json:"runtime_capabilities,omitempty"`
-	DockerVersion           string            `json:"docker_version"`
-	CPUCores                int               `json:"cpu_cores"`
-	MemoryBytes             uint64            `json:"memory_bytes"`
-	DiskFreeBytes           uint64            `json:"disk_free_bytes"`
-	Labels                  map[string]string `json:"labels"`
-	Draining                bool              `json:"-"` // drain이 시작된 노드(status는 연결된 동안 "draining")
-	MeshPort                int               `json:"-"` // agent가 보고한 mesh gateway 포트(API는 mesh 상태로 보여준다)
+	ID                      string              `json:"id"`
+	Name                    string              `json:"name"`
+	IsLocal                 bool                `json:"is_local"`
+	Status                  string              `json:"status"`
+	Schedulable             bool                `json:"schedulable"`
+	Address                 NodeAddress         `json:"address"`
+	Version                 string              `json:"version"`
+	Runtime                 node.RuntimeKind    `json:"runtime"`
+	RuntimeVersion          string              `json:"runtime_version"`
+	RuntimeNamespace        string              `json:"runtime_namespace,omitempty"`
+	RuntimeIngressHostname  string              `json:"-"`
+	RuntimeTCPProxyHostname string              `json:"-"`
+	RuntimeCapabilities     []string            `json:"runtime_capabilities,omitempty"`
+	StorageClasses          []node.StorageClass `json:"storage_classes,omitempty"`
+	DockerVersion           string              `json:"docker_version"`
+	CPUCores                int                 `json:"cpu_cores"`
+	MemoryBytes             uint64              `json:"memory_bytes"`
+	DiskFreeBytes           uint64              `json:"disk_free_bytes"`
+	Labels                  map[string]string   `json:"labels"`
+	Draining                bool                `json:"-"` // drain이 시작된 노드(status는 연결된 동안 "draining")
+	MeshPort                int                 `json:"-"` // agent가 보고한 mesh gateway 포트(API는 mesh 상태로 보여준다)
 	// ExternalUpstreams는 그 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다. 노드 설정(AVEN_EXTERNAL_UPSTREAMS)이 정하고
 	// 서버는 넓힐 수 없다. 로컬 노드는 aven-server 설정에서 채운다.
 	ExternalUpstreams []string `json:"external_upstreams"`
@@ -148,6 +149,7 @@ func scanNode(r scanner) (*Node, error) {
 	if json.Unmarshal([]byte(info), &ni) == nil {
 		n.Version, n.Runtime, n.RuntimeVersion, n.RuntimeNamespace, n.RuntimeCapabilities, n.DockerVersion = ni.Version, ni.Runtime, ni.RuntimeVersion, ni.RuntimeNamespace, ni.RuntimeCapabilities, ni.DockerVersion
 		n.RuntimeIngressHostname = ni.IngressHostname
+		n.StorageClasses = ni.StorageClasses
 		n.RuntimeTCPProxyHostname = ni.TCPProxyHostname
 		if n.Runtime == "" { // Older agents only report DockerVersion.
 			n.Runtime = node.RuntimeDocker
@@ -214,17 +216,18 @@ func (s *Store) SetNodeStatus(ctx context.Context, id, status string) error {
 
 // NodeInfo는 agent가 연결 때 보고하는 노드 정보다.
 type NodeInfo struct {
-	Version             string           `json:"version"`
-	Runtime             node.RuntimeKind `json:"runtime,omitempty"`
-	RuntimeVersion      string           `json:"runtime_version,omitempty"`
-	RuntimeNamespace    string           `json:"runtime_namespace,omitempty"`
-	IngressHostname     string           `json:"ingress_hostname,omitempty"`
-	TCPProxyHostname    string           `json:"tcp_proxy_hostname,omitempty"`
-	RuntimeCapabilities []string         `json:"runtime_capabilities,omitempty"`
-	DockerVersion       string           `json:"docker_version"`
-	CPUCores            int              `json:"cpu_cores"`
-	MemoryBytes         uint64           `json:"memory_bytes"`
-	DiskFreeBytes       uint64           `json:"disk_free_bytes"`
+	Version             string              `json:"version"`
+	Runtime             node.RuntimeKind    `json:"runtime,omitempty"`
+	RuntimeVersion      string              `json:"runtime_version,omitempty"`
+	RuntimeNamespace    string              `json:"runtime_namespace,omitempty"`
+	IngressHostname     string              `json:"ingress_hostname,omitempty"`
+	TCPProxyHostname    string              `json:"tcp_proxy_hostname,omitempty"`
+	RuntimeCapabilities []string            `json:"runtime_capabilities,omitempty"`
+	StorageClasses      []node.StorageClass `json:"storage_classes,omitempty"`
+	DockerVersion       string              `json:"docker_version"`
+	CPUCores            int                 `json:"cpu_cores"`
+	MemoryBytes         uint64              `json:"memory_bytes"`
+	DiskFreeBytes       uint64              `json:"disk_free_bytes"`
 	// MeshPort는 agent의 mesh gateway 포트다(0이면 mesh를 쓸 수 없는 노드).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 agent가 허용하는 aven 밖의 upstream(host:port)이다.

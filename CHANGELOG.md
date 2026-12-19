@@ -9,6 +9,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 ### Added
 
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
+- Kubernetes clusters as Aven nodes. Install the `aven-kubernetes-agent` Helm chart with a join token from *Admin → Server nodes → Add node*. A cluster runs Aven services, databases, cron jobs and functions as Deployments, Jobs and PVCs, with health checks, logs, exec, metrics, database backups and PITR helpers, private DNS inside the cluster, HTTP(S) domains through a Caddy sidecar, and TCP proxies. Source builds for a cluster run on the Aven server and are pushed to a project registry. Instance admins can also apply YAML manifests and CRDs, keep persistent manifest stacks, and manage Helm releases on the cluster. Multi-node placement, database HA, sandboxes, per-domain IPv6 pools and network logs are rejected or reported as unavailable on clusters. See [docs/kubernetes-support.md](docs/kubernetes-support.md).
+- Kubernetes nodes report their StorageClasses with volume expansion and snapshot support, shown in the node list and returned as `storage_classes` by the node API. Raising the size limit of a deployed volume whose StorageClass cannot expand returns `409`.
 
 ### Changed
 

@@ -422,6 +422,8 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
   schedulable: boolean;                                         // false: no new deployments go to this node
   address: { ipv4: string | null; ipv6: string | null; private: string | null };  // private: Tailscale/WireGuard address
   version: string; runtime: "docker" | "kubernetes"; runtime_version: string; runtime_capabilities?: string[];
+  storage_classes?: { name: string; provisioner: string; default?: boolean;   // Kubernetes only, as last reported by the controller
+    allow_volume_expansion: boolean; snapshots: boolean }[];   // snapshots: a VolumeSnapshotClass exists for the provisioner
   docker_version: string;
   cpu_cores: number; memory_bytes: number; disk_free_bytes: number;
   labels: Record<string, string>;
@@ -782,6 +784,7 @@ type Volume = { ...existing, size_limit_mb: number | null };   // MiB (1 MiB = 1
 type NotifyEvent = ...existing | "volume.near_limit" | "volume.limit_exceeded";
 ```
 - Settable on `POST /environments/{eid}/volumes` and `PATCH /volumes/{vid}` (`null` removes it); invalid values return `400`. Changing the limit resets the notification state.
+- On a Kubernetes cluster the limit is also the PVC request (1024 MiB when unset). Raising it on a deployed volume returns `409` when the cluster reports that the volume's StorageClass (or the default class) does not allow volume expansion.
 - The Aven alert itself is soft and does not block writes. Docker `local` named volumes cannot be capped. The size refresh (every 5 minutes) compares `size_bytes` with the limit: Docker reads `docker system df`, while Kubernetes measures PVC contents in helper Jobs. Crossing 90% emits `volume.near_limit`, reaching 100% emits `volume.limit_exceeded`. Each is emitted once per crossing (the state is stored; dropping back below re-arms it).
 - On Kubernetes, the same limit is also used as the PVC requested capacity (1 GiB when no limit is set). Existing claims may grow when the StorageClass supports expansion, and never shrink when the alert limit is lowered.
 - Both events can be selected in `notify_events` for the project webhook.

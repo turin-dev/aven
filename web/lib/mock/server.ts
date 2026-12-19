@@ -3445,6 +3445,13 @@ route("POST", "/nodes/join-tokens", (_, r) => {
       runtime: pendingJoin.runtime,
       runtime_version: pendingJoin.runtime === "docker" ? "28.4.0" : "v1.34.0",
       runtime_capabilities: pendingJoin.runtime === "docker" ? ["aven.workloads"] : ["kubernetes.resources", "kubernetes.helm"],
+      storage_classes:
+        pendingJoin.runtime === "docker"
+          ? undefined
+          : [
+              { name: "standard", provisioner: "rancher.io/local-path", default: true, allow_volume_expansion: false, snapshots: false },
+              { name: "csi-fast", provisioner: "ebs.csi.aws.com", allow_volume_expansion: true, snapshots: true },
+            ],
       docker_version: "28.4.0",
       cpu_cores: 8,
       memory_bytes: 32e9,

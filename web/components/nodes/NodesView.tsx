@@ -1010,6 +1010,18 @@ function NodeRow({
             {addr(n)}
             {n.address.private && <span className="text-gray-500"> · {t("사설 {address}", { address: n.address.private })}</span>}
           </div>
+          {n.runtime === "kubernetes" && (n.storage_classes?.length ?? 0) > 0 && (
+            <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-500" aria-label="StorageClass">
+              {n.storage_classes!.map((c) => (
+                <li key={c.name} title={c.provisioner}>
+                  <span className="font-mono">{c.name}</span>
+                  {c.default && <span> ({t("기본")})</span>}
+                  <span> · {c.allow_volume_expansion ? t("볼륨 확장 가능") : t("볼륨 확장 불가")}</span>
+                  <span> · {c.snapshots ? t("스냅샷 지원") : t("스냅샷 없음")}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <label className="flex items-center gap-2.5 pr-2 text-sm text-gray-600" title={!admin ? NO_PERM : draining ? t("켜면 비우기를 멈추고 다시 새 배포를 받습니다") : t("끄면 새 배포가 이 노드로 가지 않습니다")}>

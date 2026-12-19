@@ -1300,6 +1300,14 @@ export type MeshStatus = {
   reason?: string;
 };
 
+export type KubernetesStorageClass = {
+  name: string;
+  provisioner: string;
+  default?: boolean;
+  allow_volume_expansion: boolean;
+  snapshots: boolean;
+};
+
 export type AvenNode = {
   id: ID;
   name: string;
@@ -1312,6 +1320,8 @@ export type AvenNode = {
   runtime_version: string;
   runtime_namespace?: string;
   runtime_capabilities?: string[];
+  /** Kubernetes 노드가 보고한 StorageClass와 볼륨 확장·스냅샷 지원 여부. */
+  storage_classes?: KubernetesStorageClass[];
   docker_version: string;
   cpu_cores: number;
   memory_bytes: number;

@@ -435,8 +435,13 @@ func (c *Client) EnsureVolumeWithOptions(ctx context.Context, namespace, name st
 			if err != nil {
 				return fmt.Errorf("parse PVC %q storage request %q: %w", name, currentRequest, err)
 			}
-			if currentSize.Cmp(size) > 0 {
+			switch currentSize.Cmp(size) {
+			case 1:
 				size = currentSize
+			case -1:
+				if err := c.checkVolumeExpansion(ctx, name, currentClass); err != nil {
+					return err
+				}
 			}
 		}
 	} else if !apierrors.IsNotFound(err) {

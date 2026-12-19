@@ -1381,6 +1381,9 @@ func (h *Handler) ping(ctx context.Context) agentprotocol.PingResult {
 			r.CPUCores = capacity.CPUCores
 			r.MemoryBytes = capacity.MemoryBytes
 		}
+		if classes, err := h.Kubernetes.StorageClasses(ctx); err == nil {
+			r.StorageClasses = classes
+		}
 		if h.KubernetesIngressService != "" && h.KubernetesNamespace != "" {
 			if ingress, err := h.Kubernetes.ServiceIngressAddress(ctx, h.KubernetesNamespace, h.KubernetesIngressService); err == nil {
 				r.IPv4, r.IPv6, r.IngressHostname = ingress.IPv4, ingress.IPv6, ingress.Hostname

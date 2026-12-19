@@ -425,7 +425,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			IPv4: nonEmptyString(ping.IPv4), IPv6: nonEmptyString(ping.IPv6), Private: nonEmptyString(ping.Private),
 		}, store.NodeInfo{
 			Version: ping.AgentVersion, Runtime: ping.Runtime, RuntimeVersion: ping.RuntimeVersion, RuntimeNamespace: ping.RuntimeNamespace,
-			RuntimeCapabilities: ping.Capabilities, IngressHostname: ping.IngressHostname, TCPProxyHostname: ping.TCPProxyHostname, DockerVersion: ping.DockerVersion,
+			RuntimeCapabilities: ping.Capabilities, StorageClasses: ping.StorageClasses, IngressHostname: ping.IngressHostname, TCPProxyHostname: ping.TCPProxyHostname, DockerVersion: ping.DockerVersion,
 			CPUCores: ping.CPUCores, MemoryBytes: ping.MemoryBytes, DiskFreeBytes: ping.DiskFreeBytes,
 			MeshPort: ping.MeshPort, ExternalUpstreams: ping.ExternalUpstreams,
 		}); err != nil {
