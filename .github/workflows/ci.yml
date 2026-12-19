@@ -115,4 +115,4 @@ jobs:
           helm lint --strict deploy/charts/aven-kubernetes-agent $required
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false --set-string podLabels.team=platform
-          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.enabled=false --set tcp.enabled=true --set rbac.clusterScoped=true
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.enabled=false --set tcp.enabled=true --set rbac.clusterScoped=true --set rbac.kubeletStats=true
