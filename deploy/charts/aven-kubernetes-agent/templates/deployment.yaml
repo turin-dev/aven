@@ -96,6 +96,10 @@ spec:
                 secretKeyRef:
                   name: {{ required "joinTokenSecretName is required" .Values.joinTokenSecretName | quote }}
                   key: {{ .Values.joinTokenSecretKey | quote }}
+            {{- if .Values.serverCASecretName }}
+            - name: AVEN_CA_FILE
+              value: /var/run/aven-server-ca/ca.crt
+            {{- end }}
             {{- if .Values.builds.enabled }}
             - name: AVEN_K8S_BUILDKIT_ADDR
               value: {{ printf "tcp://%s:1234" (include "aven-kubernetes-agent.buildkitName" .) | quote }}
@@ -111,6 +115,11 @@ spec:
               mountPath: /var/lib/aven-agent
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.serverCASecretName }}
+            - name: server-ca
+              mountPath: /var/run/aven-server-ca
+              readOnly: true
+            {{- end }}
             {{- if .Values.builds.enabled }}
             - name: buildkit-client
               mountPath: /var/run/aven-buildkit
@@ -176,6 +185,14 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- if .Values.serverCASecretName }}
+        - name: server-ca
+          secret:
+            secretName: {{ .Values.serverCASecretName | quote }}
+            items:
+              - key: {{ .Values.serverCASecretKey | quote }}
+                path: ca.crt
+        {{- end }}
         {{- if .Values.builds.enabled }}
         - name: buildkit-client
           secret:

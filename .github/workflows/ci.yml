@@ -116,4 +116,9 @@ jobs:
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false --set-string podLabels.team=platform
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.enabled=false --set tcp.enabled=true --set rbac.clusterScoped=true --set rbac.kubeletStats=true
-          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set builds.enabled=true --set ingress.enabled=false
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set builds.enabled=true --set ingress.enabled=false --set-string serverCASecretName=aven-ca
+      - name: Lint the aven-server chart with each TLS setup
+        run: |
+          required="--set-string publicURL=https://aven.example.com --set-string adminPasswordSecretName=aven-admin"
+          helm lint --strict deploy/charts/aven-server $required --set 'ingress.trustedProxies={10.0.0.0/8}'
+          helm lint --strict deploy/charts/aven-server $required --set ingress.enabled=false --set-string tls.secretName=aven-tls

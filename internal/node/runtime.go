@@ -8,6 +8,9 @@ type RuntimeKind string
 const (
 	RuntimeDocker     RuntimeKind = "docker"
 	RuntimeKubernetes RuntimeKind = "kubernetes"
+	// RuntimeNone is the local node of an Aven server without a container runtime
+	// (AVEN_LOCAL_RUNTIME=none). It cannot run workloads.
+	RuntimeNone RuntimeKind = "none"
 )
 
 const (

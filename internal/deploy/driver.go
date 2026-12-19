@@ -80,6 +80,9 @@ func (m *Manager) driverForNode(nodeID string) Driver {
 		if m.localDrv != nil {
 			return m.localDrv
 		}
+		if m.Cfg.NoLocalRuntime {
+			return noLocalRuntime{}
+		}
 		return m.Docker
 	}
 	if m.Store != nil {

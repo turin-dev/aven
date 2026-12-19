@@ -40,10 +40,14 @@ func (s *Server) localNode(w http.ResponseWriter, r *http.Request) (*store.Node,
 		return nil, false
 	}
 	n.Version = s.Version
-	n.DockerVersion = s.Deploy.Docker.Version(r.Context())
-	n.Runtime = node.RuntimeDocker
-	n.RuntimeVersion = n.DockerVersion
-	n.RuntimeCapabilities = []string{node.RuntimeCapabilityAvenWorkloads}
+	if s.Deploy.Cfg.NoLocalRuntime {
+		n.Runtime = node.RuntimeNone
+	} else {
+		n.DockerVersion = s.Deploy.Docker.Version(r.Context())
+		n.Runtime = node.RuntimeDocker
+		n.RuntimeVersion = n.DockerVersion
+		n.RuntimeCapabilities = []string{node.RuntimeCapabilityAvenWorkloads}
+	}
 	n.CPUCores = runtime.NumCPU()
 	applyLocalIngressEnv(&n.NodeIngress, s.localTCPProxyDomain()) // AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN
 	if s.Deploy.LocalIPv6PoolFromEnv() {

@@ -700,9 +700,14 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		return "ok"
 	}
 	free := int64(sysstat.DiskFreeBytes(s.Deploy.Cfg.DataDir))
+	// "off": the server runs without a local Docker engine and aven-proxy (AVEN_LOCAL_RUNTIME=none).
+	dockerStatus, proxyStatus := "off", "off"
+	if !s.Deploy.Cfg.NoLocalRuntime {
+		dockerStatus, proxyStatus = st(s.Deploy.Docker.Ping(ctx)), st(s.Deploy.Proxy.Ping(ctx))
+	}
 	writeJSON(w, 200, map[string]any{
 		"version": s.Version, "node": s.NodeName,
-		"docker": st(s.Deploy.Docker.Ping(ctx)), "proxy": st(s.Deploy.Proxy.Ping(ctx)),
+		"docker": dockerStatus, "proxy": proxyStatus,
 		"base_domain": nilIfEmpty(s.Deploy.Cfg.BaseDomain), "public_ipv4": nilIfEmpty(s.Deploy.Cfg.PublicIPv4),
 		"public_ipv6": nilIfEmpty(s.Deploy.Cfg.PublicIPv6), "disk_free_bytes": free,
 		"cpu_cores": runtime.NumCPU(), "tcp_proxy_domain": nilIfEmpty(s.Deploy.TCPProxyHost()),

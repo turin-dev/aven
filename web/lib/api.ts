@@ -1257,6 +1257,7 @@ export type ComposePreview = { plan: ComposePlan; exists: boolean; diff: Compose
 export type SystemStatus = {
   version: string;
   node: string;
+  /** "ok", an error, or "off" when the server runs without a local Docker engine and proxy. */
   docker: string;
   proxy: string;
   base_domain: string | null;

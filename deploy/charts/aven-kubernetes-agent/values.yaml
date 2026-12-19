@@ -6,6 +6,10 @@ image:
 serverURL: ""
 joinTokenSecretName: ""
 joinTokenSecretKey: token
+# Secret with an extra CA certificate (PEM) to trust for serverURL, for a server whose certificate
+# comes from a private CA.
+serverCASecretName: ""
+serverCASecretKey: ca.crt
 volumeHelperImage: busybox:1.36.1
 
 # Let Aven schedule services, databases, cron jobs and functions on this cluster.

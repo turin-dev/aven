@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/turin-dev/aven/internal/imageupdate"
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
@@ -160,6 +161,21 @@ func (m *Manager) prepareKubernetesImage(ctx context.Context, b *logbook.Book, t
 	drv := m.driverForNode(nodeID)
 	auth := m.registryAuth(ctx, t.Project.ID, image, b)
 	return drv.Pull(ctx, image, auth, func(line string) { b.Line("  [" + nodeID + "] " + line) })
+}
+
+// registryExposedPorts reads the EXPOSE ports of an image from its registry. A Kubernetes node
+// pulls images itself, so neither it nor the Aven server has the image config locally.
+func (m *Manager) registryExposedPorts(ctx context.Context, projectID, image string, b *logbook.Book) []int {
+	var creds *imageupdate.Auth
+	if a := m.registryAuth(ctx, projectID, image, nil); a != nil {
+		creds = &imageupdate.Auth{Username: a.Username, Password: a.Password}
+	}
+	ports, err := newRegistryClient(creds).ExposedPorts(ctx, image)
+	if err != nil {
+		b.Printf("WARN: 레지스트리에서 이미지 %s의 EXPOSE 포트를 읽지 못했습니다: %v", image, err)
+		return nil
+	}
+	return ports
 }
 
 func (m *Manager) prepareBuiltImage(ctx context.Context, b *logbook.Book, t *Target, image, nodeID string, hasKubernetesPlacement bool) error {

@@ -157,6 +157,9 @@ func checkEnv(listen string) error {
 	if _, err := tcpAllowDefault(); err != nil {
 		return fmt.Errorf("AVEN_TCP_PORT_ALLOW_CIDRS: %w", err)
 	}
+	if v := platform.Env("LOCAL_RUNTIME"); v != "" && v != "docker" && v != "none" {
+		return fmt.Errorf("AVEN_LOCAL_RUNTIME=%q: use docker (the default) or none", v)
+	}
 	return nil
 }
 
@@ -265,49 +268,61 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		return fmt.Errorf("tracing token: %w", err)
 	}
 
-	docker := &node.Docker{Bin: platform.Env("DOCKER_BIN"), DisableIPv6: runtime.GOOS == "windows"}
-	if err := docker.Ping(ctx); err != nil {
-		return fmt.Errorf("docker is not reachable: %w (is the Docker daemon running, and may this user use its socket?)", err)
-	}
-	if err := docker.EnsureNetwork(ctx); err != nil {
-		return fmt.Errorf("docker network %s: %w", node.NetworkName, err)
-	}
-	caddy := proxy.New(proxy.Config{
-		HTTPPort:  envInt("HTTP_PORT", 80),
-		HTTPSPort: envInt("HTTPS_PORT", 443),
-		BindIP:    platform.Env("PROXY_BIND"),
-		TLS:       proxy.TLSMode(env("TLS", "auto")),
-		ACMEEmail: platform.Env("ACME_EMAIL"),
-		// 사설 주소(Tailscale)를 Host로 한 :80/metrics에 Caddy 지표를 낸다(Prometheus가 Traefik 때와 같은 대상으로 수집).
-		MetricsHosts:    proxy.ParseList(platform.Env("PRIVATE_ADDRESS")),
-		DockerExecAdmin: runtime.GOOS == "windows",
-		WakeAddr:        wakeAddr,
-		WakeSecret:      wakeSecret,
-		DockerBin:       platform.Env("DOCKER_BIN"),
-
-		OTLPEndpoint: otlpEndpoint(), TraceToken: proxyTraceToken,
-	})
-	if err := caddy.EnsureRunning(ctx, node.NetworkName); err != nil {
-		return fmt.Errorf("start the proxy: %w (ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free)", err)
-	}
-	// aven 밖의 upstream(다른 compose의 컨테이너 등): 허용 목록과 aven-proxy가 붙을 네트워크.
-	externalUps := proxy.ParseList(platform.Env("EXTERNAL_UPSTREAMS"))
-	for _, u := range externalUps {
-		if !proxy.ValidExternalUpstream(u) {
-			return fmt.Errorf("AVEN_EXTERNAL_UPSTREAMS: %q is not a container-name or private-IP host:port", u)
-		}
-	}
-	for _, n := range proxy.ParseList(platform.Env("PROXY_NETWORKS")) {
-		if err := caddy.Connect(ctx, n); err != nil {
-			log.Warn("proxy could not join network", "proxy", proxy.ContainerName, "network", n, "err", err)
-		} else {
-			log.Info("proxy joined network", "proxy", proxy.ContainerName, "network", n)
-		}
-	}
-	if runtime.GOOS == "windows" {
-		log.Info("edge engine is unavailable on a native Windows host")
+	// AVEN_LOCAL_RUNTIME=none runs the server without Docker or aven-proxy, as in the Kubernetes
+	// control-plane install. Workloads then run only on remote nodes, and the cluster's ingress
+	// serves the server's own address.
+	noLocalRuntime := platform.Env("LOCAL_RUNTIME") == "none"
+	var docker *node.Docker
+	var caddy *proxy.Caddy
+	var externalUps []string
+	if noLocalRuntime {
+		log.Info("no local runtime: Docker, aven-proxy, the edge engine, the wake handler and network logs are off")
 	} else {
-		startEdge(ctx, caddy, docker, log)
+		docker = &node.Docker{Bin: platform.Env("DOCKER_BIN"), DisableIPv6: runtime.GOOS == "windows"}
+		if err := docker.Ping(ctx); err != nil {
+			return fmt.Errorf("docker is not reachable: %w (is the Docker daemon running, and may this user use its socket?)", err)
+		}
+		if err := docker.EnsureNetwork(ctx); err != nil {
+			return fmt.Errorf("docker network %s: %w", node.NetworkName, err)
+		}
+		caddy = proxy.New(proxy.Config{
+			HTTPPort:  envInt("HTTP_PORT", 80),
+			HTTPSPort: envInt("HTTPS_PORT", 443),
+			BindIP:    platform.Env("PROXY_BIND"),
+			TLS:       proxy.TLSMode(env("TLS", "auto")),
+			ACMEEmail: platform.Env("ACME_EMAIL"),
+			// 사설 주소(Tailscale)를 Host로 한 :80/metrics에 Caddy 지표를 낸다(Prometheus가 Traefik 때와 같은 대상으로 수집).
+			MetricsHosts:    proxy.ParseList(platform.Env("PRIVATE_ADDRESS")),
+			DockerExecAdmin: runtime.GOOS == "windows",
+			WakeAddr:        wakeAddr,
+			WakeSecret:      wakeSecret,
+			DockerBin:       platform.Env("DOCKER_BIN"),
+
+			OTLPEndpoint: otlpEndpoint(), TraceToken: proxyTraceToken,
+		})
+		if err := caddy.EnsureRunning(ctx, node.NetworkName); err != nil {
+			return fmt.Errorf("start the proxy: %w (ports AVEN_HTTP_PORT/AVEN_HTTPS_PORT, default 80/443, must be free)", err)
+		}
+		// aven 밖의 upstream(다른 compose의 컨테이너 등): 허용 목록과 aven-proxy가 붙을 네트워크.
+		externalUps = proxy.ParseList(platform.Env("EXTERNAL_UPSTREAMS"))
+		for _, u := range externalUps {
+			if !proxy.ValidExternalUpstream(u) {
+				return fmt.Errorf("AVEN_EXTERNAL_UPSTREAMS: %q is not a container-name or private-IP host:port", u)
+			}
+		}
+		for _, n := range proxy.ParseList(platform.Env("PROXY_NETWORKS")) {
+			if err := caddy.Connect(ctx, n); err != nil {
+				log.Warn("proxy could not join network", "proxy", proxy.ContainerName, "network", n, "err", err)
+			} else {
+				log.Info("proxy joined network", "proxy", proxy.ContainerName, "network", n)
+			}
+		}
+		if runtime.GOOS == "windows" {
+			log.Info("edge engine is unavailable on a native Windows host")
+		} else {
+			startEdge(ctx, caddy, docker, log)
+		}
+
 	}
 
 	bus := &events.Bus{Store: st, Log: log}
@@ -332,8 +347,12 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	if err != nil {
 		return err
 	}
+	if noLocalRuntime {
+		selfHost = "" // no aven-proxy to route the server's own host through
+	}
 	cfg := deploy.Config{
 		DataDir:            dataDir,
+		NoLocalRuntime:     noLocalRuntime,
 		BaseDomain:         strings.TrimPrefix(strings.ToLower(platform.Env("BASE_DOMAIN")), "."),
 		PublicIPv4:         env("PUBLIC_IPV4", ipv4),
 		PublicIPv6:         env("PUBLIC_IPV6", ipv6),
@@ -361,7 +380,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		SelfEnvFile:        env("SELF_ENV_FILE", platform.DefaultEnvFile()),
 		CloudflareAPI:      strings.TrimSpace(platform.Env("CLOUDFLARE_API_URL")),
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || noLocalRuntime {
 		cfg.Mesh = "off"
 	}
 	// 도메인별 공개 IPv6: AVEN_IPV6_POOL(CIDR, /64~/120)이 있으면 로컬 노드 풀로 쓴다(PATCH /api/nodes/node_local 값보다 우선).
@@ -480,14 +499,18 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	goLoop(&bg, ctx, log, "domain-ipv6", func() { mgr.DomainIPv6Loop(ctx, time.Minute) }) // 도메인별 공개 IPv6(노드 풀이 있을 때만): 시작할 때, 도메인 변경 때, 60초마다
 	goLoop(&bg, ctx, log, "cloudflare", func() { mgr.CloudflareLoop(ctx, time.Minute) })  // Cloudflare 연동(어드민 → Owner · Cloudflare): 노드 상태 변화도 따라간다
 	// DNS 조회/연결(flow) 로그: 환경 bridge의 패킷 헤더를 관찰한다(CAP_NET_RAW 필요, AVEN_NETWORK_LOGS=off로 끈다).
-	if runtime.GOOS != "windows" && !strings.EqualFold(strings.TrimSpace(env("NETWORK_LOGS", "on")), "off") {
+	if runtime.GOOS != "windows" && !noLocalRuntime && !strings.EqualFold(strings.TrimSpace(env("NETWORK_LOGS", "on")), "off") {
 		mgr.StartLocalNetworkLogs(ctx)
 	}
-	goLoop(&bg, ctx, log, "watch-crashes", func() { mgr.WatchCrashes(ctx) })
+	if !noLocalRuntime {
+		goLoop(&bg, ctx, log, "watch-crashes", func() { mgr.WatchCrashes(ctx) })
+	}
 	goLoop(&bg, ctx, log, "cron", func() { mgr.CronLoop(ctx) })
 	goLoop(&bg, ctx, log, "image-updates", func() { mgr.ImageUpdateLoop(ctx) })
 	// wake handler: aven-proxy와 같이 쓰는 볼륨의 unix socket에서만 listen한다(외부에 열지 않음).
-	if wl, err := listenWake(ctx, docker); err != nil {
+	if noLocalRuntime {
+		// Sleeping services on clusters wake through the controller's own wake handler.
+	} else if wl, err := listenWake(ctx, docker); err != nil {
 		log.Warn("wake handler disabled (sleeping services cannot wake)", "err", err)
 	} else {
 		mgr.Cfg.WakeAddr = proxy.WakeDial
@@ -505,7 +528,9 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		log.Info("wake handler listening", "addr", wl.Addr().String())
 	}
 	goLoop(&bg, ctx, log, "sleep", func() { mgr.SleepLoop(ctx) }) // 로컬(wake handler가 있을 때)과 원격 노드의 sleeping 판정
-	goLoop(&bg, ctx, log, "access-logs", func() { caddy.FollowAccessLogs(ctx, mgr.HTTPLogs.Add) })
+	if !noLocalRuntime {
+		goLoop(&bg, ctx, log, "access-logs", func() { caddy.FollowAccessLogs(ctx, mgr.HTTPLogs.Add) })
+	}
 	collector := &metrics.Collector{Store: st, Docker: docker, Log: log, DataDir: dataDir, Events: bus, RemoteNodes: func(ctx context.Context) []metrics.NodeSource {
 		var out []metrics.NodeSource
 		for _, id := range mgr.OnlineRemoteNodeIDs(ctx) {
@@ -558,7 +583,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		GitHubSecret: platform.Env("GITHUB_WEBHOOK_SECRET"), GitHubAPIBase: env("GITHUB_API_URL", "https://api.github.com"),
 		GitHubClientID: platform.Env("GITHUB_CLIENT_ID"), GitHubClientSecret: platform.Env("GITHUB_CLIENT_SECRET"), PublicURL: platform.Env("PUBLIC_URL"),
 		AgentBinDir:        platform.Env("AGENT_BIN_DIR"),
-		DisableSelfService: runtime.GOOS == "windows",
+		DisableSelfService: runtime.GOOS == "windows" || noLocalRuntime,
 		Notifier:           notifier, Pricing: pricing,
 		Traces: traceReceiver,
 	}
@@ -591,7 +616,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		}
 	}
 	// 새로 설치한 서버면 aven-server 자신을 캔버스에서 다룰 Aven 프로젝트를 만들어 둔다(docs/aven-on-aven.md).
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" && !noLocalRuntime {
 		if err := srv.EnsureSelfProjectOnFirstRun(ctx); err != nil {
 			log.Warn("self project", "err", err)
 		}

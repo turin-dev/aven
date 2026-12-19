@@ -253,9 +253,11 @@ func (s *Server) deleteVolume(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "volume is attached to a service; detach it first (PATCH service_instance_id: null)")
 		return
 	}
-	if err := s.Deploy.Docker.RemoveVolume(context.WithoutCancel(ctx), v.DockerName); err != nil {
-		writeErr(w, 409, "remove docker volume: "+err.Error())
-		return
+	if s.Deploy.Docker != nil {
+		if err := s.Deploy.Docker.RemoveVolume(context.WithoutCancel(ctx), v.DockerName); err != nil {
+			writeErr(w, 409, "remove docker volume: "+err.Error())
+			return
+		}
 	}
 	bs, _ := s.Store.ListBackups(ctx, v.ID)
 	for _, b := range bs {

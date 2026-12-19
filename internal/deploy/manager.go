@@ -93,6 +93,9 @@ type Config struct {
 	SelfEnvFile string
 	// CloudflareAPI는 Cloudflare API 주소다(AVEN_CLOUDFLARE_API_URL, 비우면 https://api.cloudflare.com/client/v4).
 	CloudflareAPI string
+	// NoLocalRuntime is AVEN_LOCAL_RUNTIME=none: the server has no Docker engine or aven-proxy and
+	// runs workloads only on remote nodes, as in the Kubernetes control-plane install.
+	NoLocalRuntime bool
 }
 
 type Manager struct {
@@ -306,6 +309,11 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 	}
 	var n *store.Node
 	var err error
+	if m.Cfg.NoLocalRuntime && isLocal(in.NodeID) {
+		if err := m.moveOffLocalNode(ctx, in); err != nil {
+			return nil, err
+		}
+	}
 	if isLocal(in.NodeID) {
 		n, err = m.Store.LocalNode(ctx)
 	} else {
@@ -333,6 +341,9 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 	for _, p := range sp.Placement {
 		if nodeKey(p.NodeID) == nodeKey(in.NodeID) {
 			continue
+		}
+		if m.Cfg.NoLocalRuntime && isLocal(p.NodeID) {
+			return nil, fmt.Errorf("%w: %w", ErrNodeUnavailable, ErrNoLocalRuntime)
 		}
 		var pn *store.Node
 		if isLocal(p.NodeID) {
@@ -952,6 +963,10 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	if clusterBuild {
 		b.Printf("Kubernetes 배치: 클러스터의 BuildKit에서 빌드하고 이미지를 프로젝트 레지스트리에 게시합니다")
 	}
+	buildsSource := t.Service.SourceType == "repo" || strings.HasPrefix(d.Source, "upload:")
+	if buildHere && buildsSource && m.Cfg.NoLocalRuntime && d.Image == nil {
+		return fmt.Errorf("%w; install the cluster's agent chart with builds.enabled=true so it builds source itself", ErrNoLocalRuntime)
+	}
 	shipped := ""
 	if d.Image == nil && remote && !buildHere && strings.HasPrefix(d.Source, "upload:") {
 		builder, ok := drv.(sourceBuildAgent)
@@ -1084,7 +1099,11 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	// port를 정하지 않았고 PORT 변수도 없으면 이미지가 EXPOSE한 포트를 쓴다.
 	if d.Spec.Port == nil {
 		if _, ok := d.VarsRaw["PORT"]; !ok {
-			if ports := drv.ExposedPorts(ctx, *d.Image); len(ports) > 0 {
+			ports := drv.ExposedPorts(ctx, *d.Image)
+			if len(ports) == 0 && m.isKubernetesNode(ctx, d.NodeID) {
+				ports = m.registryExposedPorts(ctx, t.Project.ID, *d.Image, b)
+			}
+			if len(ports) > 0 {
 				p := ports[0]
 				d.Spec.Port = &p
 				b.Printf("port가 없어 이미지의 EXPOSE 포트 %d를 씁니다", p)

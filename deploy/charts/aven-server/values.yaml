@@ -1,0 +1,68 @@
+image:
+  repository: ghcr.io/turin-dev/aven-server
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The HTTPS address users and agents reach Aven at, for example https://aven.example.com.
+publicURL: ""
+# Optional base domain for generated service domains (AVEN_BASE_DOMAIN).
+baseDomain: ""
+
+# Secret holding the built-in admin password (at least 8 characters) under adminPasswordKey.
+adminPasswordSecretName: ""
+adminPasswordKey: password
+
+# Extra environment variables for aven-server, for example AVEN_GITHUB_CLIENT_ID.
+extraEnv: []
+# Secrets or ConfigMaps whose keys become environment variables, for example GitHub OAuth secrets.
+envFrom: []
+
+persistence:
+  # The SQLite database, master key, agent CA, logs and backups live here. Back this volume up.
+  size: 10Gi
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+# Remote agents enroll and connect over TLS only. Either an Ingress terminates TLS and aven-server
+# trusts its forwarded headers (ingress.trustedProxies), or aven-server serves TLS itself from
+# tls.secretName.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  # Secret with the certificate for publicURL's host. Leave empty when the Ingress controller
+  # provides one, for example through cert-manager annotations.
+  tlsSecretName: ""
+  # Addresses or CIDRs of the Ingress controller Pods, whose X-Forwarded-For and
+  # X-Forwarded-Proto headers aven-server trusts (AVEN_TRUSTED_PROXIES). Required with ingress.
+  trustedProxies: []
+
+tls:
+  # kubernetes.io/tls Secret aven-server uses to serve HTTPS itself (AVEN_TLS_CERT/AVEN_TLS_KEY).
+  secretName: ""
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
