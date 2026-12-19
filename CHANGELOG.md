@@ -24,7 +24,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Kubernetes clusters can join the node mesh. With the agent chart's `mesh.enabled=true` and `mesh.address`, services on a cluster and on other nodes reach each other by their private names.
 - Edge settings (CDN cache, WAF and edge rules) apply to domains on Kubernetes nodes. The agent runs the edge engine next to the Caddy sidecar.
 - Network logs show the DNS queries of workloads on Kubernetes nodes, recorded by the agent's private DNS server. Connection logs stay Docker-only.
-- Workloads on Kubernetes nodes report network traffic and disk reads when the agent chart is installed with `rbac.kubeletStats=true`.
+- Workloads on Kubernetes nodes report network traffic when the agent chart is installed with `rbac.kubeletStats=true`.
 - Helm releases on Kubernetes nodes can install `oci://` charts from registries that need a username and password.
 
 ### Changed

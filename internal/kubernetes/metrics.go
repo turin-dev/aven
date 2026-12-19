@@ -111,7 +111,6 @@ func (c *Client) WorkloadStats(ctx context.Context, namespace string, names []st
 		}
 	}
 	network := c.podNetworkCounters(ctx, namespace, podNodes)
-	diskReads := c.podDiskReads(ctx, namespace, podNodes)
 	var out []node.Stats
 	for _, name := range names {
 		pods := podsByName[name]
@@ -122,7 +121,6 @@ func (c *Client) WorkloadStats(ctx context.Context, namespace string, names []st
 				stat.Rx += counters.RxBytes
 				stat.Tx += counters.TxBytes
 			}
-			stat.BlockRead += diskReads[pod.GetName()]
 			podMetric := metricsByPod[pod.GetName()]
 			if podMetric == nil {
 				continue
