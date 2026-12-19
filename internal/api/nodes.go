@@ -272,7 +272,7 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 			oldPool = p
 		}
 		raw := strings.TrimSpace(*patch.IPv6Pool)
-		if raw != "" && cur.Runtime == node.RuntimeKubernetes {
+		if raw != "" && cur.Runtime == node.RuntimeKubernetes && !node.HasRuntimeCapability(cur.RuntimeCapabilities, node.RuntimeCapabilityKubernetesDomainIPv6) {
 			writeErr(w, 400, errKubernetesIPv6Pool)
 			return
 		}
@@ -564,6 +564,6 @@ func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// errKubernetesIPv6Pool explains why per-domain IPv6 addresses cannot be assigned on a cluster:
-// public addresses belong to the cluster's LoadBalancer Service, not to an Aven-managed host interface.
-const errKubernetesIPv6Pool = "per-domain IPv6 pools are not available on Kubernetes clusters; public addresses come from the ingress LoadBalancer Service"
+// errKubernetesIPv6Pool explains what a cluster needs for per-domain IPv6 addresses: they are served
+// by one LoadBalancer Service per address, not by an Aven-managed host interface.
+const errKubernetesIPv6Pool = "per-domain IPv6 pools on a Kubernetes cluster need the agent chart's ingress.domainIPv6.enabled=true and a load balancer that assigns requested IPv6 addresses"

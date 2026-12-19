@@ -318,6 +318,11 @@ func main() {
 			h.Mesh, h.MeshPort, h.Private = gw, int(address.Port()), address.Addr().String()
 			h.KubernetesPodIP, h.KubernetesPodSelector = podIP, selector
 		}
+		if enabled, _ := strconv.ParseBool(env("K8S_DOMAIN_IPV6", "false")); enabled && caddy != nil {
+			h.KubernetesDomainIPv6 = true
+			h.KubernetesIPv6LoadBalancerClass = strings.TrimSpace(os.Getenv("AVEN_K8S_DOMAIN_IPV6_LB_CLASS"))
+			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesDomainIPv6)
+		}
 		if caddy != nil {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress)
 			startKubernetesWake(ctx, h, log)

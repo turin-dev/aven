@@ -98,8 +98,12 @@ type Handler struct {
 	// KubernetesPodIP and KubernetesPodSelector locate the controller Pod for mesh import Services.
 	KubernetesPodIP       netip.Addr
 	KubernetesPodSelector map[string]string
-	Version               string
-	IPv4, IPv6            string
+	// KubernetesDomainIPv6 gives each per-domain IPv6 address its own LoadBalancer Service, of
+	// KubernetesIPv6LoadBalancerClass when set.
+	KubernetesDomainIPv6            bool
+	KubernetesIPv6LoadBalancerClass string
+	Version                         string
+	IPv4, IPv6                      string
 	// IPv6Iface는 도메인별 IPv6 주소를 붙일 인터페이스다(AVEN_IPV6_IFACE, 비우면 공인 IPv6/기본 경로의 인터페이스).
 	IPv6Iface string
 	Private   string
@@ -1257,7 +1261,7 @@ func kubernetesOperationAllowed(op string) bool {
 		agentprotocol.OpExecRun,
 		agentprotocol.OpSourceFetch, agentprotocol.OpImageBuild, agentprotocol.OpSourceCleanup:
 		return true
-	case agentprotocol.OpNetLogFollow, agentprotocol.OpMeshEnsure,
+	case agentprotocol.OpNetLogFollow, agentprotocol.OpMeshEnsure, agentprotocol.OpIPv6Addrs, agentprotocol.OpIPv6Ensure,
 		agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.OpKubernetesVolumeSnapshotRestore,
 		agentprotocol.OpSandboxCommit:
 		return true

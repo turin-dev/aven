@@ -31,6 +31,9 @@ const (
 	// RuntimeCapabilityKubernetesDNSLogs means the cluster records workload DNS queries that go
 	// through Aven's private DNS for network logs.
 	RuntimeCapabilityKubernetesDNSLogs = "kubernetes.dns-logs"
+	// RuntimeCapabilityKubernetesDomainIPv6 means the cluster serves per-domain IPv6 addresses from
+	// a node IPv6 pool through one LoadBalancer Service per address.
+	RuntimeCapabilityKubernetesDomainIPv6 = "kubernetes.domain-ipv6"
 )
 
 func HasRuntimeCapability(capabilities []string, capability string) bool {

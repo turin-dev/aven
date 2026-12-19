@@ -55,6 +55,12 @@ ingress:
   enabled: true
   tlsMode: auto
   acmeEmail: ""
+  # Serve each domain on its own IPv6 address from the node's IPv6 pool, through one LoadBalancer
+  # Service per address that requests it with loadBalancerIP. Needs a load balancer that assigns
+  # requested IPv6 addresses, such as MetalLB or kube-vip.
+  domainIPv6:
+    enabled: false
+    loadBalancerClass: ""
   proxy:
     image: caddy:2-alpine
     imagePullPolicy: IfNotPresent

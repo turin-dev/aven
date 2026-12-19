@@ -95,6 +95,12 @@ spec:
               value: {{ .Values.ingress.acmeEmail | quote }}
             - name: AVEN_PROXY_ADMIN_PORT
               value: "2019"
+            {{- if .Values.ingress.domainIPv6.enabled }}
+            - name: AVEN_K8S_DOMAIN_IPV6
+              value: "true"
+            - name: AVEN_K8S_DOMAIN_IPV6_LB_CLASS
+              value: {{ .Values.ingress.domainIPv6.loadBalancerClass | quote }}
+            {{- end }}
             {{- end }}
             - name: AVEN_JOIN_TOKEN
               valueFrom:
