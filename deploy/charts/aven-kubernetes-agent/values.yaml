@@ -79,7 +79,8 @@ rbac:
   clusterScoped: false
   # Read-only cluster access for Node capacity, node metrics, StorageClasses and VolumeSnapshotClasses.
   nodeCapacity: true
-  # Read Pod network counters from the kubelet Summary API through the API server node proxy.
+  # Read Pod network counters and disk reads from the kubelet Summary API and cAdvisor metrics
+  # through the API server node proxy.
   # The nodes/proxy permission also reaches other kubelet endpoints, so it is off by default.
   kubeletStats: false
 

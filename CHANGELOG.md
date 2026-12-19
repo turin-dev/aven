@@ -15,7 +15,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - The Kubernetes agent chart can trust a private CA for the server with `serverCASecretName`.
 - Image services on Kubernetes nodes without a port setting use the image's `EXPOSE` port, read from the registry, as on Docker nodes.
 - Kubernetes clusters can build source images themselves. Install the agent chart with `builds.enabled=true` to run a rootless BuildKit with a layer cache in the cluster. Repository, upload and function builds for that cluster then run there and push to the project's build registry instead of building on the Aven server. BuildKit needs the `Unconfined` seccomp and AppArmor profiles, so it is off by default.
-- Workloads on Kubernetes nodes report network traffic when the agent chart is installed with `rbac.kubeletStats=true`.
+- Workloads on Kubernetes nodes report network traffic and disk reads when the agent chart is installed with `rbac.kubeletStats=true`.
 - Helm releases on Kubernetes nodes can install `oci://` charts from registries that need a username and password.
 
 ### Changed
