@@ -1,0 +1,39 @@
+{{- if .Values.tcp.enabled }}
+{{- if or (lt (int .Values.tcp.service.bootstrapPort) 1024) (gt (int .Values.tcp.service.bootstrapPort) 65535) }}
+{{- fail "tcp.service.bootstrapPort must be between 1024 and 65535" }}
+{{- end }}
+{{- if or (eq (int .Values.tcp.service.bootstrapPort) 80) (eq (int .Values.tcp.service.bootstrapPort) 443) (eq (int .Values.tcp.service.bootstrapPort) 5353) }}
+{{- fail "tcp.service.bootstrapPort conflicts with an Aven controller listener" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "aven-kubernetes-agent.tcpServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+    aven.dev/managed-by: aven
+    aven.dev/owner-id: {{ "tcp-proxy-service" | sha256sum | trunc 24 | quote }}
+    aven.dev/tcp-proxy: "true"
+  {{- with .Values.tcp.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  {{- with .Values.tcp.service.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.tcp.service.loadBalancerClass }}
+  loadBalancerClass: {{ . | quote }}
+  {{- end }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+  ports:
+    - name: tcp-bootstrap
+      port: {{ .Values.tcp.service.bootstrapPort }}
+      targetPort: {{ .Values.tcp.service.bootstrapPort }}
+      protocol: TCP
+{{- end }}

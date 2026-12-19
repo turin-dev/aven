@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
+	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/node"
 )
 
@@ -74,10 +75,58 @@ func ValidateExecCmd(cmd []string) error {
 }
 
 func (h *Handler) execer() (node.Execer, error) {
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+			return nil, errors.New("Kubernetes workload exec is unavailable")
+		}
+		return kubernetesExecBackend{client: h.Kubernetes, namespace: h.KubernetesNamespace}, nil
+	}
 	if x, ok := h.Docker.(node.Execer); ok {
 		return x, nil
 	}
 	return nil, errors.New("exec is not supported by this agent")
+}
+
+type kubernetesExecBackend struct {
+	client    *kubernetes.Client
+	namespace string
+}
+
+func (b kubernetesExecBackend) Exec(ctx context.Context, workload string, command []string, cols, rows int) (node.ExecSession, error) {
+	return b.client.ExecWorkload(ctx, b.namespace, workload, command, cols, rows)
+}
+
+func (b kubernetesExecBackend) ExecRun(ctx context.Context, workload string, request node.ExecRunRequest) (*node.ExecOutput, error) {
+	return b.client.ExecWorkloadRun(ctx, b.namespace, workload, request)
+}
+
+func (h *Handler) inspectExecTarget(ctx context.Context, name string) (*node.ContainerState, error) {
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+			return nil, errors.New("Kubernetes workload exec is unavailable")
+		}
+		states, err := h.Kubernetes.InspectWorkloads(ctx, h.KubernetesNamespace, []string{name})
+		if err != nil {
+			return nil, err
+		}
+		state := states[name]
+		if state == nil {
+			return nil, node.ErrNoContainer
+		}
+		return state, nil
+	}
+	if h.Docker == nil {
+		return nil, errors.New("Docker exec is unavailable")
+	}
+	states, err := h.Docker.InspectMany(ctx, []string{name})
+	if err != nil {
+		return nil, err
+	}
+	state := states[name]
+	if state == nil {
+		return nil, node.ErrNoContainer
+	}
+	return state, nil
 }
 
 // execStart는 세션을 열고, 출력이 끝날 때까지 DataChunk로 보낸 뒤 종료 코드를 돌려준다.
@@ -92,13 +141,9 @@ func (h *Handler) execStart(ctx context.Context, r agentprotocol.ExecStartReques
 	if !containerRe.MatchString(r.Name) {
 		return nil, fmt.Errorf("container name %q is not allowed", r.Name)
 	}
-	st, err := h.Docker.InspectMany(ctx, []string{r.Name})
+	c, err := h.inspectExecTarget(ctx, r.Name)
 	if err != nil {
 		return nil, err
-	}
-	c := st[r.Name]
-	if c == nil {
-		return nil, node.ErrNoContainer
 	}
 	if err := node.CheckExecTarget(r.Name, c.Labels); err != nil {
 		return nil, err
@@ -181,18 +226,18 @@ func (h *Handler) execRun(ctx context.Context, r agentprotocol.ExecRunRequest) (
 	if !containerRe.MatchString(r.Name) {
 		return nil, fmt.Errorf("container name %q is not allowed", r.Name)
 	}
-	st, err := h.Docker.InspectMany(ctx, []string{r.Name})
+	c, err := h.inspectExecTarget(ctx, r.Name)
 	if err != nil {
 		return nil, err
-	}
-	c := st[r.Name]
-	if c == nil {
-		return nil, node.ErrNoContainer
 	}
 	if err := node.CheckExecTarget(r.Name, c.Labels); err != nil {
 		return nil, err
 	}
-	x, ok := h.Docker.(node.ExecRunner)
+	execer, err := h.execer()
+	if err != nil {
+		return nil, err
+	}
+	x, ok := execer.(node.ExecRunner)
 	if !ok {
 		return nil, errors.New("exec is not supported by this agent")
 	}

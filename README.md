@@ -29,7 +29,7 @@ On a first main-server install, the [installer](install-server.sh) checks the pr
 
 - [Comparison](#comparison) · [Feature stability](#feature-stability) · [FAQ](docs/faq.md)
 - [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [avenQL](docs/avenql.md) · [Permissions](docs/permissions.md)
-- [Aven on Aven](docs/aven-on-aven.md) · [Changelog and upgrade notes](CHANGELOG.md)
+- [Aven on Aven](docs/aven-on-aven.md) · [Kubernetes support](docs/kubernetes-support.md) · [Changelog and upgrade notes](CHANGELOG.md)
 
 ### Comparison
 

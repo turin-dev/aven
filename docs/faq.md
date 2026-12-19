@@ -2,7 +2,7 @@
 
 [Documentation index](overview.md) · [한국어](faq.ko.md)
 
-**Does it need Kubernetes?** No. Aven runs containers with plain Docker on each server and keeps its own state in SQLite. There is no cluster to install or operate.
+**Does it need Kubernetes?** No. Docker remains the default, and Aven works without a cluster. Kubernetes is an optional target: clusters can run Aven services and databases and also manage cluster resources, Helm releases, and CRDs. A few features, such as cross-node private networking and sandboxes, are not available on clusters yet. See the [Kubernetes support guide](kubernetes-support.md).
 
 **Is it production-ready?** It runs real workloads for its authors, but it is young: expect rough edges and read the release notes before upgrading. Back up the data directory (`AVEN_DATA`, normally `/var/lib/aven`), which holds the database and the key that encrypts secrets. See [Feature stability](feature-stability.md) for what the tests in this tree cover.
 

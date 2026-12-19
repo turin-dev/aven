@@ -1,0 +1,26 @@
+{{- if .Values.mesh.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}-mesh
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+  {{- with .Values.mesh.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.mesh.service.type }}
+  {{- with .Values.mesh.service.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+  ports:
+    - name: mesh
+      port: {{ .Values.mesh.service.port }}
+      targetPort: mesh
+      protocol: TCP
+{{- end }}

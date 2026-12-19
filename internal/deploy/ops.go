@@ -31,7 +31,8 @@ func (m *Manager) UploadPath() string {
 // ensureEnvNetwork는 노드에 환경 네트워크를 만들고 그 노드의 aven-proxy를 붙인다(원격 노드는 agent가 붙인다).
 func (m *Manager) ensureEnvNetwork(ctx context.Context, env *store.Environment, nodeID string) error {
 	name := EnvNetwork(env.ID)
-	if !isLocal(nodeID) || m.localDrv != nil {
+	// Without a local runtime the local driver refuses, instead of reaching a nil Docker client.
+	if !isLocal(nodeID) || m.localDrv != nil || m.Cfg.NoLocalRuntime {
 		if err := m.driverForNode(nodeID).EnsureNamedNetwork(ctx, name, map[string]string{node.LabelProject: env.ProjectID, node.LabelEnv: env.ID}); err != nil {
 			return fmt.Errorf("network %s on node %s: %w", name, nodeID, err)
 		}
@@ -170,9 +171,12 @@ func (m *Manager) syncProxy(ctx context.Context) map[string]error {
 	m.decorateDomainRoutes(ctx, routes, kinds)
 	m.decorateACMERelay(ctx, routes) // 여러 노드가 서비스하는 호스트: 모르는 ACME HTTP-01 확인을 다음 노드로 넘긴다
 	m.HTTPLogs.SetHosts(hosts)
-	if m.localProxy != nil {
+	switch {
+	case m.Cfg.NoLocalRuntime:
+		// No aven-proxy runs next to the server. Its own address is served by the cluster's ingress.
+	case m.localProxy != nil:
 		errs[store.LocalNodeID] = m.localProxy(ctx, routes[store.LocalNodeID])
-	} else {
+	default:
 		errs[store.LocalNodeID] = m.Proxy.Apply(ctx, routes[store.LocalNodeID])
 	}
 	for _, n := range m.remoteNodes(ctx) {
@@ -388,7 +392,7 @@ func (m *Manager) deleteVolumeDataOn(ctx context.Context, v *store.Volume, nodes
 	}
 	bs, _ := m.Store.ListBackups(ctx, v.ID)
 	for _, b := range bs {
-		os.Remove(b.Path)
+		m.removeBackupData(ctx, v, b)
 	}
 }
 
@@ -476,7 +480,11 @@ func (m *Manager) DeleteProject(ctx context.Context, p *store.Project) error {
 }
 
 // EnsureEnvironment는 새 환경의 네트워크를 로컬 노드에 미리 만든다(원격 노드는 배포 때 만든다).
+// A server without a local runtime has no local network to create.
 func (m *Manager) EnsureEnvironment(ctx context.Context, env *store.Environment) error {
+	if m.Cfg.NoLocalRuntime {
+		return nil
+	}
 	return m.ensureEnvNetwork(ctx, env, store.LocalNodeID)
 }
 
@@ -491,10 +499,13 @@ func (m *Manager) EnsureEnvironment(ctx context.Context, env *store.Environment)
 //
 // 꺼진 원격 노드는 건너뛴다(그 노드의 컨테이너는 restart 정책대로 계속 돈다). 다시 연결되면 ReconcileNode가 이어서 맞춘다.
 func (m *Manager) Reconcile(ctx context.Context) error {
-	if err := m.Docker.EnsureNetwork(ctx); err != nil {
-		return fmt.Errorf("network: %w", err)
+	var err error
+	if !m.Cfg.NoLocalRuntime {
+		if err := m.Docker.EnsureNetwork(ctx); err != nil {
+			return fmt.Errorf("network: %w", err)
+		}
+		err = m.reconcileNode(ctx, store.LocalNodeID)
 	}
-	err := m.reconcileNode(ctx, store.LocalNodeID)
 	for _, n := range m.remoteNodes(ctx) {
 		if !m.nodeOnline(n.ID) {
 			continue
@@ -515,6 +526,11 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 // ReconcileNode는 원격 노드가 (다시) 연결됐을 때 그 노드만 맞추고 그 노드의 라우트를 다시 보낸다.
 // 노드가 연결되면 다른 노드의 mesh 설정(peer, import)도 바뀌므로 mesh는 전체를 다시 맞춘다.
 func (m *Manager) ReconcileNode(ctx context.Context, nodeID string) error {
+	if !isLocal(nodeID) && m.Store != nil {
+		if n, err := m.Store.GetNode(ctx, nodeID); err == nil && !n.SupportsAvenWorkloads() {
+			return fmt.Errorf("node %s does not support Aven workloads", nodeID)
+		}
+	}
 	if err := m.reconcileNode(ctx, nodeID); err != nil {
 		return err
 	}
@@ -666,7 +682,7 @@ func (m *Manager) reconcileInstance(ctx context.Context, t *Target, nodeID strin
 			if err := drv.Run(ctx, m.runSpecNamed(t, d, c, replicaIndex(c))); err != nil {
 				m.log().Error("reconcile: recreate failed", "service", t.Service.Name, "err", err)
 			}
-		case !st.Running && st.Status != "restarting" && in.Status != store.InstCrashed:
+		case !st.Running && !st.Pending() && in.Status != store.InstCrashed:
 			if d.Spec.RestartPolicy == "always" {
 				m.log().Warn("reconcile: container stopped, starting", "container", c, "status", st.Status)
 				drv.Start(ctx, c)
@@ -798,7 +814,7 @@ func (m *Manager) handleDie(ctx context.Context, nodeID string, ev node.Containe
 	if err != nil {
 		return // 지워졌으면 reconcile이 다시 만든다
 	}
-	if st.Running || st.Status == "restarting" {
+	if st.Running || st.Pending() {
 		m.emit(ctx, t, "service.restarted", fmt.Sprintf("%s (%s): 컨테이너 %s가 종료되어 (exit %s) 다시 시작했습니다", t.Service.Name, t.Env.Name, ev.Name, ev.Exit))
 		return
 	}

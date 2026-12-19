@@ -392,6 +392,14 @@ func (c *Collector) setStatus(st Status) {
 }
 
 // Subscribe는 현재 상태, 최근 기록, 새 기록 채널을 돌려준다.
+// RecordDNS records a DNS query seen outside packet capture, such as by the Kubernetes
+// controller's private DNS server.
+func (c *Collector) RecordDNS(q DNSQuery) { c.record(Event{Kind: "dns", DNS: &q}) }
+
+// SetStatus publishes the collector state for a node that records events without Run.
+func (c *Collector) SetStatus(st Status) { c.setStatus(st) }
+
+// Subscribe는 현재 상태, 최근 기록, 새 기록 채널을 돌려준다.
 func (c *Collector) Subscribe() (past []Event, ch chan Event, cancel func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

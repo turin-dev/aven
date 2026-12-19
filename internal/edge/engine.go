@@ -82,10 +82,15 @@ func (t roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // UnixTransport는 unix socket(Caddy origin 서버)으로만 연결하는 transport다.
-func UnixTransport(path string) *http.Transport {
+func UnixTransport(path string) *http.Transport { return dialTransport("unix", path) }
+
+// TCPTransport is UnixTransport for an origin on a TCP address, such as loopback in a Pod.
+func TCPTransport(address string) *http.Transport { return dialTransport("tcp", address) }
+
+func dialTransport(network, address string) *http.Transport {
 	d := &net.Dialer{Timeout: 5 * time.Second}
 	return &http.Transport{
-		DialContext:           func(ctx context.Context, _, _ string) (net.Conn, error) { return d.DialContext(ctx, "unix", path) },
+		DialContext:           func(ctx context.Context, _, _ string) (net.Conn, error) { return d.DialContext(ctx, network, address) },
 		MaxIdleConns:          256,
 		MaxIdleConnsPerHost:   256,
 		IdleConnTimeout:       90 * time.Second,

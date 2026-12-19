@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -61,7 +62,7 @@ func (h *hostCfg) edgeForward() map[string]any {
 	}
 	return map[string]any{
 		"handler":            "reverse_proxy",
-		"upstreams":          []map[string]any{{"dial": "unix/" + EdgeSocket}},
+		"upstreams":          []map[string]any{{"dial": h.edgeDial}},
 		"flush_interval":     -1,
 		"stream_close_delay": StreamCloseDelay,
 		"headers": map[string]any{"request": map[string]any{
@@ -70,11 +71,27 @@ func (h *hostCfg) edgeForward() map[string]any {
 	}
 }
 
-func originServer(routes []map[string]any) map[string]any {
+// edgeDial is the address Caddy forwards edge requests to.
+func (c *Caddy) edgeDial() string {
+	if c.cfg.EdgeAddr != "" {
+		return c.cfg.EdgeAddr
+	}
+	return "unix/" + EdgeSocket
+}
+
+// edgeOriginListen is where Caddy's edge origin server listens.
+func (c *Caddy) edgeOriginListen() string {
+	if c.cfg.EdgeOriginAddr != "" {
+		return c.cfg.EdgeOriginAddr
+	}
+	return "unix/" + EdgeOriginSocket
+}
+
+func originServer(listen string, routes []map[string]any) map[string]any {
 	routes = append(routes, map[string]any{"handle": []map[string]any{{"handler": "static_response", "status_code": 404, "body": "not found"}}, "terminal": true})
 	// access log는 남기지 않는다(같은 요청이 :443 서버에서 이미 기록된다).
 	return map[string]any{
-		"listen":          []string{"unix/" + EdgeOriginSocket},
+		"listen":          []string{listen},
 		"automatic_https": map[string]any{"disable": true},
 		"routes":          routes,
 	}
@@ -85,7 +102,6 @@ func originServer(routes []map[string]any) map[string]any {
 // 캐시 크기는 AVEN_EDGE_CACHE_MB(기본 256), 항목 하나의 최대 크기는 AVEN_EDGE_CACHE_MAX_ITEM_MB(기본 32)다.
 func (c *Caddy) StartEdge(ctx context.Context, hostDir string, log *slog.Logger) (*edge.Engine, error) {
 	sock := filepath.Join(hostDir, filepath.Base(EdgeSocket))
-	origin := filepath.Join(hostDir, filepath.Base(EdgeOriginSocket))
 	os.Remove(sock)
 	l, err := net.Listen("unix", sock)
 	if err != nil {
@@ -95,17 +111,34 @@ func (c *Caddy) StartEdge(ctx context.Context, hostDir string, log *slog.Logger)
 		l.Close()
 		return nil, err
 	}
+	return c.serveEdge(ctx, l, edge.UnixTransport(filepath.Join(hostDir, filepath.Base(EdgeOriginSocket))), log), nil
+}
+
+// StartLoopbackEdge serves the edge engine on Config.EdgeAddr and reaches Caddy's origin server on
+// Config.EdgeOriginAddr, both loopback TCP addresses in a Pod shared with the Caddy sidecar.
+func (c *Caddy) StartLoopbackEdge(ctx context.Context, log *slog.Logger) (*edge.Engine, error) {
+	if c.cfg.EdgeAddr == "" || c.cfg.EdgeOriginAddr == "" {
+		return nil, errors.New("loopback edge addresses are not configured")
+	}
+	l, err := net.Listen("tcp", c.cfg.EdgeAddr)
+	if err != nil {
+		return nil, err
+	}
+	return c.serveEdge(ctx, l, edge.TCPTransport(c.cfg.EdgeOriginAddr), log), nil
+}
+
+func (c *Caddy) serveEdge(ctx context.Context, l net.Listener, origin *http.Transport, log *slog.Logger) *edge.Engine {
 	mb := func(suffix string, def int) int64 {
 		if n, err := strconv.Atoi(platform.Env(suffix)); err == nil && n > 0 {
 			return int64(n) << 20
 		}
 		return int64(def) << 20
 	}
-	e := edge.NewEngine(edge.UnixTransport(origin), mb("EDGE_CACHE_MB", 256), mb("EDGE_CACHE_MAX_ITEM_MB", 32))
+	e := edge.NewEngine(origin, mb("EDGE_CACHE_MB", 256), mb("EDGE_CACHE_MAX_ITEM_MB", 32))
 	e.Log = log
 	srv := &http.Server{Handler: e, ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	go srv.Serve(l)
 	go func() { <-ctx.Done(); srv.Close() }()
 	c.SetEdge(e)
-	return e, nil
+	return e
 }

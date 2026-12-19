@@ -52,7 +52,7 @@ func (m *Manager) FillReplicas(ctx context.Context, deps ...*store.Deployment) {
 					r.Status = "starting"
 				case st.Running:
 					r.Status = "running"
-				case st.Status == "created":
+				case st.Status == "created" || st.Status == "starting":
 					r.Status = "starting"
 				}
 			}

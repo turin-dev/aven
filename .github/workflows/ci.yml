@@ -101,3 +101,24 @@ jobs:
             aven --version
             test -z "$(find /usr/local/bin -maxdepth 1 -name "keel*")"
           '
+      - run: docker build --build-arg VERSION=ci -f deploy/kubernetes/Dockerfile.agent -t aven-kubernetes-agent:ci .
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+      # helm lint renders every template and fails on output that is not valid YAML.
+      - name: Lint the Kubernetes agent chart in each install profile
+        run: |
+          required="--set-string serverURL=https://aven.example.com --set-string joinTokenSecretName=aven-join"
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false --set-string podLabels.team=platform
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.enabled=false --set tcp.enabled=true --set rbac.clusterScoped=true --set rbac.kubeletStats=true --set mesh.enabled=true --set-string mesh.address=10.0.0.40:7443
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set builds.enabled=true --set ingress.enabled=false --set-string serverCASecretName=aven-ca
+      - name: Lint the aven-server chart with each TLS setup
+        run: |
+          required="--set-string publicURL=https://aven.example.com --set-string adminPasswordSecretName=aven-admin"
+          helm lint --strict deploy/charts/aven-server $required --set 'ingress.trustedProxies={10.0.0.0/8}'
+          helm lint --strict deploy/charts/aven-server $required --set ingress.enabled=false --set-string tls.secretName=aven-tls

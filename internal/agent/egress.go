@@ -30,6 +30,31 @@ func (h *Handler) egressDocker() (interface {
 // handleEgress는 egress.status와 egress.ensure를 처리한다(agent.go의 dispatcher에서 부른다).
 // 서버는 환경 ID와 instance ID만 보낸다: 대상 컨테이너, 주소, 규칙 모양은 agent가 정한다.
 func (h *Handler) handleEgress(ctx context.Context, op string, payload []byte) (any, error) {
+	if h.Runtime == node.RuntimeKubernetes {
+		if h.Kubernetes == nil || h.KubernetesNamespace == "" {
+			return nil, errors.New("Kubernetes workload namespace is not configured")
+		}
+		switch op {
+		case agentprotocol.OpEgressStatus:
+			var r agentprotocol.EgressStatusRequest
+			if err := decodeStrict(payload, &r); err != nil {
+				return nil, err
+			}
+			if r.Namespace != "" && r.Namespace != h.KubernetesNamespace {
+				return nil, errors.New("Kubernetes egress namespace is not managed by this controller")
+			}
+			return h.Kubernetes.EgressStatus(h.KubernetesNamespace, r.EnvID), nil
+		case agentprotocol.OpEgressEnsure:
+			var r agentprotocol.EgressEnsureRequest
+			if err := decodeStrict(payload, &r); err != nil {
+				return nil, err
+			}
+			if r.Namespace != "" && r.Namespace != h.KubernetesNamespace {
+				return nil, errors.New("Kubernetes egress namespace is not managed by this controller")
+			}
+			return h.Kubernetes.EgressEnsure(ctx, h.KubernetesNamespace, r.Blocked)
+		}
+	}
 	d, err := h.egressDocker()
 	if err != nil {
 		return nil, err
