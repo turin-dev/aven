@@ -12,7 +12,9 @@ import (
 
 const domainIPv6Role = "domain-ipv6"
 
-func domainIPv6OwnerID(address netip.Addr) string { return WorkloadOwnerID("domain-ipv6:" + address.String()) }
+func domainIPv6OwnerID(address netip.Addr) string {
+	return WorkloadOwnerID("domain-ipv6:" + address.String())
+}
 
 // ReconcileDomainIPv6 gives each per-domain IPv6 address its own LoadBalancer Service that requests
 // the address and forwards to the Caddy sidecar with the ingress Service's selector and ports. It
