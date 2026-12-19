@@ -221,6 +221,8 @@ func main() {
 			}
 			caddy = proxy.New(proxy.Config{
 				AdminPort: envInt("PROXY_ADMIN_PORT", 2019), WakeAddr: "127.0.0.1:5381",
+				// The controller and the Caddy sidecar share the Pod's loopback interface.
+				EdgeAddr: "127.0.0.1:5382", EdgeOriginAddr: "127.0.0.1:5383",
 				TLS: proxy.TLSMode(env("TLS", "auto")), ACMEEmail: platform.Env("ACME_EMAIL"),
 				AccessLogFollower: func(ctx context.Context, out func(proxy.AccessLog)) {
 					kube.FollowPodLogs(ctx, namespace, podName, "proxy", func(line string) {
@@ -230,6 +232,11 @@ func main() {
 					})
 				},
 			})
+			if _, err := caddy.StartLoopbackEdge(ctx, log); err != nil {
+				log.Warn("edge engine disabled (CDN caching, WAF and edge rules are not applied on this cluster)", "err", err)
+			} else {
+				log.Info("edge engine listening", "address", "127.0.0.1:5382")
+			}
 		}
 	}
 	workDir := filepath.Join(*dataDir, "work")

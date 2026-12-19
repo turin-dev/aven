@@ -132,11 +132,16 @@ type Config struct {
 	AdminPort       int    // 0이면 unix socket, 아니면 관리 API를 127.0.0.1:AdminPort(TCP)로 연다
 	DockerExecAdmin bool   // Windows host: keep the admin API private and reload through docker exec
 	WakeAddr        string // Windows host: Caddy reaches the wake handler through this host TCP address
-	WakeSecret      string // authenticate Caddy requests when WakeAddr is TCP
-	BindIP          string // 비우면 모든 주소(IPv4+IPv6). 테스트 때는 127.0.0.1
-	TLS             TLSMode
-	ACMEEmail       string
-	DockerBin       string
+	// EdgeAddr and EdgeOriginAddr put the edge engine and Caddy's edge origin server on loopback TCP
+	// instead of the shared-volume unix sockets, for a Kubernetes Pod where the controller and the
+	// Caddy sidecar share the network namespace.
+	EdgeAddr       string
+	EdgeOriginAddr string
+	WakeSecret     string // authenticate Caddy requests when WakeAddr is TCP
+	BindIP         string // 비우면 모든 주소(IPv4+IPv6). 테스트 때는 127.0.0.1
+	TLS            TLSMode
+	ACMEEmail      string
+	DockerBin      string
 
 	// OTLPEndpoint/TraceToken이 있으면 Caddy의 trace exporter를 aven-server 수신기로 보낸다(edge span).
 	OTLPEndpoint string
@@ -538,6 +543,7 @@ type pathRule struct {
 }
 
 type hostCfg struct {
+	edgeDial   string // Caddy dial address of the edge engine
 	host       string
 	tls        TLSMode
 	trustProto bool
@@ -755,7 +761,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		for _, host := range r.Hosts {
 			h := byHost[host]
 			if h == nil {
-				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret}
+				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret, edgeDial: c.edgeDial()}
 				byHost[host] = h
 			}
 			if h.edge == nil && r.Edge != nil && r.Edge.Enabled() {
@@ -919,7 +925,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		}
 	}
 	if len(originRoutes) > 0 {
-		servers[EdgeOriginServer] = originServer(originRoutes)
+		servers[EdgeOriginServer] = originServer(c.edgeOriginListen(), originRoutes)
 	}
 	apps := map[string]any{}
 	var policies []map[string]any

@@ -132,7 +132,7 @@ Every resource carries stable Aven IDs and ownership labels. Reconcile, delete, 
 - Aven private service names resolve within an environment without exposing services publicly.
 - Public domains preserve Aven path rules, target ports, redirects, basic auth, TLS modes, wildcard behavior, and access logs.
 - The cluster edge supports both an Aven-managed gateway and supported existing Ingress/Gateway implementations. The selected mode and required controller/CRDs are checked when the cluster is registered.
-- Aven TCP proxying uses a dedicated Kubernetes LoadBalancer Service and a controller-side forwarder to an owned per-instance ClusterIP Service. Cloudflare DNS/load balancers, edge rules, ACME relay, sleeping-service wake, mesh routing, IPv6, and outbound policies still need explicit Kubernetes implementations and capability checks.
+- Aven TCP proxying uses a dedicated Kubernetes LoadBalancer Service and a controller-side forwarder to an owned per-instance ClusterIP Service. Cloudflare DNS records point at the ingress LoadBalancer's hostname (CNAME) or addresses, and Cloudflare Load Balancing uses the hostname as the pool origin. The edge engine (CDN cache, WAF and edge rules) runs in the controller and talks to the Caddy sidecar over the Pod's loopback interface, as the wake handler does.
 - The sidecar LoadBalancer's public addresses and hostname are visible in node and domain status. NodePort and firewall requirements are not yet surfaced.
 
 ### Storage and databases
