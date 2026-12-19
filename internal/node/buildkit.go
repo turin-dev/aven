@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // BuildKit builds images on a remote buildkitd with buildctl and pushes them straight to a
@@ -69,9 +68,6 @@ func (b *BuildKit) build(ctx context.Context, contextDir, dockerfileDir, image s
 	}
 	defer os.RemoveAll(configDir)
 	output := "type=image,name=" + image + ",push=true"
-	if strings.HasPrefix(push.Host, "http://") {
-		output += ",registry.insecure=true"
-	}
 	args := []string{
 		"--addr", b.Addr,
 		"--tlscacert", filepath.Join(b.TLSDir, "ca.crt"),

@@ -117,8 +117,11 @@ func (m *Manager) isPublishedBuildImage(ctx context.Context, t *Target, d *store
 	}
 	image = strings.ToLower(image)
 	slug := strings.ToLower(strings.NewReplacer("_", "-", "/", "-").Replace(t.Project.ID + "-" + t.Service.ID))
-	tag := strings.ToLower(strings.ReplaceAll(d.ID, "_", "-"))
-	avenSuffix := "-" + slug + ":" + tag
+	// The tag is the deployment that built the image, which differs from d on a redeploy or rollback.
+	if i := strings.LastIndexByte(image, ':'); i > strings.LastIndexByte(image, '/') {
+		image = image[:i]
+	}
+	avenSuffix := "-" + slug
 	for _, registry := range registries {
 		host := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(registry.Host, "https://"), "http://"), "/"))
 		if !strings.HasPrefix(image, host+"/") {

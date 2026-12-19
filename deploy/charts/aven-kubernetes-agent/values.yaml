@@ -26,6 +26,9 @@ builds:
   image: moby/buildkit:v0.35.2-rootless
   imagePullPolicy: IfNotPresent
   resources: {}
+  # Registries (host:port) BuildKit reaches over plain HTTP or with an untrusted certificate,
+  # for example an in-cluster registry.
+  insecureRegistries: []
   # Layer cache kept between builds.
   cache:
     size: 20Gi

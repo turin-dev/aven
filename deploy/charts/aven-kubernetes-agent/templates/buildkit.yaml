@@ -27,6 +27,21 @@ data:
 {{- end }}
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+data:
+  buildkitd.toml: |
+    {{- range .Values.builds.insecureRegistries }}
+    [registry.{{ . | quote }}]
+      http = true
+      insecure = true
+    {{- end }}
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ $name }}-cache
@@ -78,6 +93,9 @@ spec:
     metadata:
       labels:
         {{- include "aven-kubernetes-agent.buildkitSelector" . | nindent 8 }}
+      annotations:
+        # Restart buildkitd when its registry settings change.
+        checksum/config: {{ toJson .Values.builds.insecureRegistries | sha256sum | trunc 16 }}
     spec:
       automountServiceAccountToken: false
       # Rootless BuildKit creates user namespaces and mounts, which the default seccomp and
@@ -107,14 +125,17 @@ spec:
             - --tlskey
             - /certs/tls.key
             - --oci-worker-no-process-sandbox
+            - --config
+            - /etc/buildkit/buildkitd.toml
           ports:
             - name: buildkit
               containerPort: 1234
               protocol: TCP
+          # The controller connects over TCP, which buildkitd opens after its unix socket.
           readinessProbe:
-            exec:
-              command: ["buildctl", "debug", "workers"]
-            periodSeconds: 10
+            tcpSocket:
+              port: buildkit
+            periodSeconds: 5
           resources:
             {{- toYaml .Values.builds.resources | nindent 12 }}
           volumeMounts:
@@ -123,6 +144,9 @@ spec:
               readOnly: true
             - name: cache
               mountPath: /home/user/.local/share/buildkit
+            - name: config
+              mountPath: /etc/buildkit
+              readOnly: true
       volumes:
         - name: certs
           secret:
@@ -138,6 +162,9 @@ spec:
         - name: cache
           persistentVolumeClaim:
             claimName: {{ $name }}-cache
+        - name: config
+          configMap:
+            name: {{ $name }}-config
       {{- with .Values.builds.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
