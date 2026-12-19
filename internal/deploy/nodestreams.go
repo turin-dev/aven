@@ -28,7 +28,7 @@ func (m *Manager) StartNodeStreams(nodeID string) {
 	if m.Store != nil {
 		if n, err := m.Store.GetNode(m.streamCtx, nodeID); err == nil {
 			workloadStreams = n.SupportsAvenWorkloads()
-			networkLogs = n.Runtime != node.RuntimeKubernetes
+			networkLogs = n.Runtime != node.RuntimeKubernetes || node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesDNSLogs)
 			accessLogStream = workloadStreams || (n.Runtime == node.RuntimeKubernetes &&
 				node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress))
 			if !accessLogStream {
@@ -67,8 +67,8 @@ func (m *Manager) StartNodeStreams(nodeID string) {
 		})
 	})
 	if !networkLogs {
-		// Kubernetes clusters have no host-level DNS/flow collector; report that instead of retrying.
-		m.NetworkLogs.Add(nodeID, netlog.Event{Kind: "status", Status: &netlog.Status{Node: nodeID, Error: "network logs are not available on Kubernetes clusters"}})
+		// Controllers older than DNS logs have no collector; report that instead of retrying.
+		m.NetworkLogs.Add(nodeID, netlog.Event{Kind: "status", Status: &netlog.Status{Node: nodeID, Error: "network logs need a newer Kubernetes agent chart with the Aven private DNS"}})
 		return
 	}
 	go m.followLoop(ctx, nodeID, "network logs", func(ctx context.Context) error {

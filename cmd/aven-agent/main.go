@@ -126,6 +126,7 @@ func main() {
 	var external []string
 	var v4, v6 string
 	var kubernetesDNSService string
+	var kubernetesDNSLog *netlog.Collector
 	var kubernetesTCPProxyService string
 	var kubernetesEgressPolicyEnforced, kubernetesWorkloads bool
 	if runtimeKind == node.RuntimeDocker {
@@ -206,7 +207,10 @@ func main() {
 				log.Error("Kubernetes private DNS requires AVEN_AGENT_NAMESPACE")
 				os.Exit(1)
 			}
-			go runKubernetesPrivateDNS(ctx, kube, namespace, log)
+			// Workload DNS goes through this server, so it is where the cluster's network logs come from.
+			kubernetesDNSLog = &netlog.Collector{NodeID: cred.NodeID, Log: log}
+			kubernetesDNSLog.SetStatus(netlog.Status{Node: cred.NodeID, Active: true})
+			go runKubernetesPrivateDNS(ctx, kube, namespace, kubernetesDNSLog, log)
 		}
 		if enabled, _ := strconv.ParseBool(env("K8S_INGRESS_ENABLED", "false")); enabled {
 			namespace := strings.TrimSpace(os.Getenv("AVEN_AGENT_NAMESPACE"))
@@ -260,7 +264,8 @@ func main() {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesTCPProxy)
 		}
 		if kubernetesDNSService != "" {
-			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesPrivateDNS)
+			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesPrivateDNS, node.RuntimeCapabilityKubernetesDNSLogs)
+			h.NetLog = kubernetesDNSLog
 		}
 		// Aven workloads need a managed namespace for owned objects and the private DNS
 		// Service so environment-scoped service names resolve inside the cluster.

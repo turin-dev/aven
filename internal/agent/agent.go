@@ -1247,6 +1247,8 @@ func kubernetesOperationAllowed(op string) bool {
 		agentprotocol.OpExecRun,
 		agentprotocol.OpSourceFetch, agentprotocol.OpImageBuild, agentprotocol.OpSourceCleanup:
 		return true
+	case agentprotocol.OpNetLogFollow:
+		return true
 	case agentprotocol.OpProxyApply, agentprotocol.OpAccessLogs:
 		return true
 	default:

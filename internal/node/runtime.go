@@ -28,6 +28,9 @@ const (
 	// RuntimeCapabilityKubernetesBuilds means the cluster builds source images with its own
 	// BuildKit and pushes them to the project's build registry.
 	RuntimeCapabilityKubernetesBuilds = "kubernetes.builds"
+	// RuntimeCapabilityKubernetesDNSLogs means the cluster records workload DNS queries that go
+	// through Aven's private DNS for network logs.
+	RuntimeCapabilityKubernetesDNSLogs = "kubernetes.dns-logs"
 )
 
 func HasRuntimeCapability(capabilities []string, capability string) bool {
