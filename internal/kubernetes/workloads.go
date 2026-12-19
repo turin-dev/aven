@@ -361,6 +361,9 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 	if envID == "" || len(validation.IsValidLabelValue(envID)) > 0 {
 		return errors.New("environment network requires a valid Aven environment ID")
 	}
+	if sandboxID := labels[node.LabelSandbox]; sandboxID != "" {
+		return c.ensureSandboxNetwork(ctx, namespace, name, sandboxID, labels)
+	}
 	ownerID := WorkloadOwnerID(name)
 	policyName := hashedName("aven-env-", name)
 	policy := &networkingv1.NetworkPolicy{
@@ -382,6 +385,61 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 	}
 	_, err = c.Apply(ctx, object, ApplyOptions{Namespace: namespace, OwnerID: ownerID, FieldManager: "aven-workloads"})
 	return err
+}
+
+// ensureSandboxNetwork gives an isolated sandbox's Pods a NetworkPolicy that allows egress only to
+// public addresses and to the Aven private DNS on the controller, so code in a sandbox cannot reach
+// the cluster's other Pods or private networks. Like environment isolation, it needs a CNI that
+// enforces NetworkPolicy.
+func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sandboxID string, labels map[string]string) error {
+	if len(validation.IsValidLabelValue(sandboxID)) > 0 {
+		return errors.New("sandbox network requires a valid Aven sandbox ID")
+	}
+	dnsPort := intstr.FromInt(5353)
+	udp, tcp := corev1.ProtocolUDP, corev1.ProtocolTCP
+	policy := &networkingv1.NetworkPolicy{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy"},
+		ObjectMeta: metav1.ObjectMeta{Name: hashedName("aven-env-", name), Namespace: namespace, Labels: copyLabels(labels)},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{node.LabelSandbox: sandboxID}},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+			Egress: []networkingv1.NetworkPolicyEgressRule{
+				{To: []networkingv1.NetworkPolicyPeer{
+					{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}}},
+					{IPBlock: &networkingv1.IPBlock{CIDR: "::/0", Except: []string{"fc00::/7", "fe80::/10"}}},
+				}},
+				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
+					Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dnsPort}, {Protocol: &tcp, Port: &dnsPort}}},
+			},
+		},
+	}
+	object, err := toUnstructured(policy)
+	if err != nil {
+		return err
+	}
+	_, err = c.Apply(ctx, object, ApplyOptions{Namespace: namespace, OwnerID: WorkloadOwnerID(name), FieldManager: "aven-workloads"})
+	return err
+}
+
+// SandboxImage returns the image of a running Aven sandbox workload.
+func (c *Client) SandboxImage(ctx context.Context, namespace, name string) (string, error) {
+	podName, err := c.runningWorkloadPod(ctx, namespace, name)
+	if err != nil {
+		return "", err
+	}
+	pod, err := c.core.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("read sandbox Pod: %w", err)
+	}
+	if pod.Labels[node.LabelRole] != node.RoleSandbox {
+		return "", errors.New("workload is not an Aven sandbox")
+	}
+	for _, container := range pod.Spec.Containers {
+		if container.Name == "app" {
+			return container.Image, nil
+		}
+	}
+	return "", errors.New("sandbox Pod has no app container")
 }
 
 // DeleteEnvironmentNetwork removes only the policy created for this Aven environment network.

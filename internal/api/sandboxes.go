@@ -74,7 +74,7 @@ type sandboxBackend interface {
 	StartSandbox(ctx context.Context, env *store.Environment, b *store.Sandbox, spec node.RunSpec) error
 	InspectSandbox(ctx context.Context, b *store.Sandbox) (*node.ContainerState, error)
 	RemoveSandbox(ctx context.Context, b *store.Sandbox) error
-	CommitSandbox(ctx context.Context, nodeID, container, image string) error
+	CommitSandbox(ctx context.Context, projectID, nodeID, container, image string) error
 	RemoveSandboxImage(ctx context.Context, nodeID, image string) error
 	SandboxContainers(ctx context.Context, nodeID string) (map[string]string, error)
 	ExecRun(ctx context.Context, nodeID, container string, req node.ExecRunRequest, timeout time.Duration) (*node.ExecOutput, error)
@@ -177,9 +177,6 @@ func (s *Server) sandboxNode(ctx context.Context, id string) (string, error) {
 	n, err := s.Store.GetNode(ctx, id)
 	if err != nil {
 		return "", err
-	}
-	if n.Runtime == node.RuntimeKubernetes {
-		return "", fmt.Errorf("%w: sandboxes are not available on Kubernetes cluster %s (snapshots need a Docker node)", deploy.ErrNodeUnavailable, n.Name)
 	}
 	if !n.Deployable() || n.Draining || s.Agents == nil || !s.Agents.Online(n.ID) {
 		return "", deploy.ErrNodeUnavailable
@@ -458,7 +455,7 @@ func (s *Server) forkSandbox(w http.ResponseWriter, r *http.Request) {
 		CPUCores: in.CPUCores, IdleTimeoutMinutes: idle, ParentID: &parent}
 	// fork의 이미지는 새 샌드박스 전용이라 삭제할 때 같이 지운다(removeSandbox).
 	b.Image = sandboxSnapshotImage(b.ID)
-	if err := ops.CommitSandbox(r.Context(), src.NodeID, src.ContainerName, b.Image); err != nil {
+	if err := ops.CommitSandbox(r.Context(), src.ProjectID, src.NodeID, src.ContainerName, b.Image); err != nil {
 		s.sandboxErr(w, err)
 		return
 	}
@@ -507,7 +504,7 @@ func (s *Server) createSandboxCheckpoint(w http.ResponseWriter, r *http.Request)
 	cp := &store.SandboxCheckpoint{ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, NodeID: b.NodeID, Name: in.Name}
 	// 같은 이름을 다시 캡처해도 이미지 이름은 매번 새로 만든다(이전 것을 쓰는 샌드박스가 있어도 덮어쓰지 않게).
 	cp.Image = sandboxSnapshotImage(store.NewID("scp"))
-	if err := ops.CommitSandbox(r.Context(), b.NodeID, b.ContainerName, cp.Image); err != nil {
+	if err := ops.CommitSandbox(r.Context(), b.ProjectID, b.NodeID, b.ContainerName, cp.Image); err != nil {
 		s.sandboxErr(w, err)
 		return
 	}

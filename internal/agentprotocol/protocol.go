@@ -437,6 +437,9 @@ type ContainerRequest struct {
 type SandboxCommitRequest struct {
 	Name  string `json:"name"`
 	Image string `json:"image"`
+	// Push is set for a Kubernetes controller, which builds the snapshot with BuildKit and pushes
+	// Image, a registry reference, instead of committing a local image.
+	Push *node.RegistryAuth `json:"push,omitempty"`
 }
 
 type NamesRequest struct {

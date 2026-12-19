@@ -830,6 +830,9 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := decodeStrict(payload, &r); err != nil {
 			return nil, err
 		}
+		if h.Runtime == node.RuntimeKubernetes {
+			return nil, h.kubernetesSandboxCommit(ctx, r)
+		}
 		if !containerRe.MatchString(r.Name) || !sandboxImageRe.MatchString(r.Image) {
 			return nil, errors.New("invalid sandbox snapshot target")
 		}
@@ -1255,7 +1258,8 @@ func kubernetesOperationAllowed(op string) bool {
 		agentprotocol.OpSourceFetch, agentprotocol.OpImageBuild, agentprotocol.OpSourceCleanup:
 		return true
 	case agentprotocol.OpNetLogFollow, agentprotocol.OpMeshEnsure,
-		agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.OpKubernetesVolumeSnapshotRestore:
+		agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.OpKubernetesVolumeSnapshotRestore,
+		agentprotocol.OpSandboxCommit:
 		return true
 	case agentprotocol.OpProxyApply, agentprotocol.OpAccessLogs:
 		return true
