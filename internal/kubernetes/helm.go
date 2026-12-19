@@ -98,7 +98,15 @@ func (c *Client) UpgradeHelmRelease(ctx context.Context, options HelmUpgradeOpti
 	}
 	chartRef := options.Chart
 	var repositoryFlags []string
-	if options.RepositoryUsername != "" {
+	ociRegistry, isOCI := helmOCIRegistry(options.Chart)
+	if isOCI && options.RepositoryUsername != "" {
+		// The login is written to the registry config under HELM_CONFIG_HOME, which lives in the
+		// temporary directory removed after this operation.
+		loginArgs := []string{"registry", "login", ociRegistry, "--username", options.RepositoryUsername, "--password-stdin"}
+		if err := c.runHelmWithStdin(ctx, tmp, kubeconfig, []byte(options.RepositoryPassword+"\n"), loginArgs...); err != nil {
+			return HelmReleaseStatus{}, fmt.Errorf("log in to Helm OCI registry %s: %w", ociRegistry, err)
+		}
+	} else if options.RepositoryUsername != "" {
 		configDir := filepath.Join(tmp, "config")
 		repositoryConfig := filepath.Join(configDir, "repositories.yaml")
 		repositoryCache := filepath.Join(tmp, "cache", "repository")
@@ -366,20 +374,10 @@ func (c *Client) validateHelmOptions(options HelmUpgradeOptions) error {
 		}
 	}
 	if options.RepositoryUsername != "" || options.RepositoryPassword != "" {
-		if options.Repository == "" || options.RepositoryUsername == "" || options.RepositoryPassword == "" {
-			return errors.New("Helm repository URL, username, and password are all required for authenticated repositories")
-		}
-		repository, _ := url.Parse(options.Repository)
-		if repository.Scheme != "https" {
-			return errors.New("authenticated Helm repositories require HTTPS")
-		}
 		if strings.ContainsAny(options.RepositoryUsername, "\r\n\x00") || strings.ContainsAny(options.RepositoryPassword, "\r\n\x00") {
 			return errors.New("Helm repository credentials cannot contain line breaks or NUL")
 		}
-		if strings.Contains(options.Chart, "://") {
-			return errors.New("authenticated Helm repositories require a chart name from that repository")
-		}
-		if _, err := privateRepositoryChartName(options.Chart); err != nil {
+		if err := validateHelmCredentialTarget(options); err != nil {
 			return err
 		}
 	}
@@ -390,6 +388,45 @@ func (c *Client) validateHelmOptions(options HelmUpgradeOptions) error {
 		return errors.New("Helm CLI is not installed in this Kubernetes controller")
 	}
 	return nil
+}
+
+// validateHelmCredentialTarget checks where repository credentials will be sent. An oci:// chart
+// logs in to the registry named in the chart reference. Any other chart needs an HTTPS chart
+// repository and a chart name from it.
+func validateHelmCredentialTarget(options HelmUpgradeOptions) error {
+	if options.RepositoryUsername == "" || options.RepositoryPassword == "" {
+		return errors.New("Helm repository username and password are both required for authenticated charts")
+	}
+	if _, isOCI := helmOCIRegistry(options.Chart); isOCI {
+		if options.Repository != "" {
+			return errors.New("an oci:// chart names its registry in the chart reference; leave the repository URL empty")
+		}
+		return nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(options.Chart), "oci://") {
+		return errors.New("the oci:// chart reference has no registry host")
+	}
+	if options.Repository == "" {
+		return errors.New("authenticated Helm charts need a repository URL, or an oci:// chart reference")
+	}
+	repository, _ := url.Parse(options.Repository)
+	if repository.Scheme != "https" {
+		return errors.New("authenticated Helm repositories require HTTPS")
+	}
+	if strings.Contains(options.Chart, "://") {
+		return errors.New("authenticated Helm repositories require a chart name from that repository")
+	}
+	_, err := privateRepositoryChartName(options.Chart)
+	return err
+}
+
+// helmOCIRegistry returns the registry host, with its port if any, of an oci:// chart reference.
+func helmOCIRegistry(chart string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(chart))
+	if err != nil || parsed.Scheme != "oci" || parsed.Host == "" {
+		return "", false
+	}
+	return parsed.Host, true
 }
 
 func privateRepositoryChartName(chart string) (string, error) {

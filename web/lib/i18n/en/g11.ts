@@ -315,7 +315,7 @@ const en: Record<string, string> = {
   "건너뜀 숨기기": "Hide skipped",
   "표시할 기록이 없습니다. 건너뛴 배포 {count}개를 숨겼습니다.": "No history to show. {count} skipped {count|deployment is|deployments are} hidden.",
   "더 보기": "Load more",
-  "Helm chart repository와 chart 경로를 지정해 설치하거나 업그레이드합니다. Private repository는 HTTPS 사용자 인증을 지원하며 비밀번호는 요청 중에만 사용합니다.": "Install or upgrade a Helm chart by entering its repository and chart path. Private repositories support HTTPS username authentication; the password is used only for this request.",
+  "Helm chart repository와 chart 경로를 지정해 설치하거나 업그레이드합니다. Private repository는 HTTPS 사용자 인증을, oci:// chart는 레지스트리 로그인을 지원하며 비밀번호는 요청 중에만 사용합니다.": "Install or upgrade a Helm chart by entering its repository and chart path. Private repositories support HTTPS username authentication and oci:// charts support registry login; the password is used only for this request.",
   "Repository 사용자 이름": "Repository username",
   "Repository 비밀번호": "Repository password",
   "인증이 필요한 경우": "When authentication is required",

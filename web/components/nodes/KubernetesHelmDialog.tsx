@@ -197,7 +197,7 @@ export function KubernetesHelmDialog({ node, onClose }: { node: AvenNode | null;
           ) : null}
         </aside>
         <div className="min-w-0 space-y-3">
-          <p className="text-sm text-gray-600">{t("Helm chart repository와 chart 경로를 지정해 설치하거나 업그레이드합니다. Private repository는 HTTPS 사용자 인증을 지원하며 비밀번호는 요청 중에만 사용합니다.")}</p>
+          <p className="text-sm text-gray-600">{t("Helm chart repository와 chart 경로를 지정해 설치하거나 업그레이드합니다. Private repository는 HTTPS 사용자 인증을, oci:// chart는 레지스트리 로그인을 지원하며 비밀번호는 요청 중에만 사용합니다.")}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t("릴리스 이름")}>
               <Input mono value={releaseName} onChange={(e) => setReleaseName(e.target.value.toLowerCase())} placeholder="my-release" />
