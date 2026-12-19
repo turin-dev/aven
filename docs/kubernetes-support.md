@@ -21,7 +21,7 @@ This is not full feature parity yet. Features that do not work on a cluster are 
 | --- | --- |
 | Multi-node placement | A service can place replicas on a cluster and on other nodes when every node with replicas joined the node mesh, which keeps one private name for all of them. Otherwise the API and deploy queue reject the placement. Other nodes pull the build image from the project's build registry. |
 | Private networking across nodes | A cluster joins the node mesh when its agent chart is installed with `mesh.enabled=true` and `mesh.address`, a private IP and port where the other nodes reach the chart's mesh Service. Without it, private DNS names work inside one cluster only, and deploy logs warn when an environment has services on both sides. |
-| Database HA | Clusters are excluded from HA member candidates, and HA conversion of a database on a cluster reports a blocking problem. |
+| Database HA | A cluster can hold HA members when it joined the node mesh, because members replicate by their private names. A cluster outside the mesh is left out of the member candidates, and converting a database on it reports a blocking problem. |
 | Sandboxes | Sandboxes cannot be created on a cluster because snapshots need a Docker node. |
 | Per-domain IPv6 pools | Setting `ipv6_pool` on a cluster node is rejected. Public addresses come from the ingress LoadBalancer Service. |
 | Network logs | DNS queries that workloads send through Aven's private DNS are recorded with their service, answers and resolver. Clusters have no host-level packet capture, so connection (flow) logs are not available. |

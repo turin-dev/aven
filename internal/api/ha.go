@@ -251,8 +251,8 @@ func (s *Server) haEligibility(ctx context.Context, r *http.Request, c *instCtx)
 		probs = append(probs, "유휴 시 잠자기(sleep_when_idle)를 끄세요")
 	}
 	if !store.IsLocalNode(c.in.NodeID) {
-		if n, err := s.Store.GetNode(ctx, c.in.NodeID); err == nil && n.Runtime == node.RuntimeKubernetes {
-			probs = append(probs, "Kubernetes 클러스터의 데이터베이스는 아직 HA로 전환할 수 없습니다(구성원 간 복제에 노드 mesh가 필요합니다)")
+		if n, err := s.Store.GetNode(ctx, c.in.NodeID); err == nil && n.Runtime == node.RuntimeKubernetes && !s.Deploy.MeshNodeIDs(ctx)[n.ID] {
+			probs = append(probs, "Kubernetes 클러스터를 노드 mesh에 참여시키세요(agent 차트의 mesh.enabled). 구성원은 사설 이름으로 서로 복제합니다")
 		}
 	}
 	if vols, _ := s.Store.ListVolumesByInstance(ctx, c.in.ID); len(vols) == 0 {
@@ -271,9 +271,10 @@ func (s *Server) haCandidateNodes(ctx context.Context) []string {
 		return []string{store.LocalNodeID}
 	}
 	var out []string
+	inMesh := s.Deploy.MeshNodeIDs(ctx)
 	for _, n := range nodes {
-		// HA members replicate over the node mesh, which Kubernetes clusters do not join.
-		if !n.Deployable() || n.Draining || n.Runtime == node.RuntimeKubernetes {
+		// HA members replicate by their private names, which reach a cluster only through the mesh.
+		if !n.Deployable() || n.Draining || (n.Runtime == node.RuntimeKubernetes && !inMesh[n.ID]) {
 			continue
 		}
 		if n.IsLocal {

@@ -21,20 +21,26 @@ func (m *Manager) CheckMixedPlacement(ctx context.Context, nodeIDs []string) err
 	if len(keys) < 2 || !cluster {
 		return nil
 	}
-	nodes, err := m.meshNodes(ctx)
-	if err != nil {
-		return err
-	}
-	inMesh := map[string]bool{}
-	for _, n := range nodes {
-		inMesh[n.ID] = true
-	}
+	inMesh := m.MeshNodeIDs(ctx)
 	for key := range keys {
 		if !inMesh[key] {
 			return fmt.Errorf("%w: node %s is not in the node mesh, and a service with replicas on a Kubernetes cluster can span nodes only when all of them joined the mesh (agent chart mesh.enabled)", ErrNodeUnavailable, key)
 		}
 	}
 	return nil
+}
+
+// MeshNodeIDs returns the nodes that joined the node mesh.
+func (m *Manager) MeshNodeIDs(ctx context.Context) map[string]bool {
+	out := map[string]bool{}
+	nodes, err := m.meshNodes(ctx)
+	if err != nil {
+		return out
+	}
+	for _, n := range nodes {
+		out[n.ID] = true
+	}
+	return out
 }
 
 // crossRuntimeNeighbors lists services in the deployment's environment that run on a
@@ -50,12 +56,7 @@ func (m *Manager) crossRuntimeNeighbors(ctx context.Context, d *store.Deployment
 		return nil
 	}
 	// Nodes that both joined the mesh reach each other's services by their private names.
-	inMesh := map[string]bool{}
-	if nodes, err := m.meshNodes(ctx); err == nil {
-		for _, n := range nodes {
-			inMesh[n.ID] = true
-		}
-	}
+	inMesh := m.MeshNodeIDs(ctx)
 	var out []string
 	for _, in := range insts {
 		if in.ID == d.InstanceID || in.CurrentDeploymentID == nil {
