@@ -1307,6 +1307,7 @@ export type KubernetesStorageClass = {
   default?: boolean;
   allow_volume_expansion: boolean;
   snapshots: boolean;
+  read_write_many?: "supported" | "unsupported" | "unknown";
 };
 
 export type AvenNode = {

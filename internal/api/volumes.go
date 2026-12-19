@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/turin-dev/aven/internal/cronx"
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -95,6 +96,14 @@ func (s *Server) createVolume(w http.ResponseWriter, r *http.Request) {
 	if inst.MultiNode() {
 		writeErr(w, 409, multiNodeVolumeErr)
 		return
+	}
+	if in.AccessMode == "ReadWriteMany" {
+		if n, err := s.Store.GetNode(ctx, inst.NodeID); err == nil && n.Runtime == node.RuntimeKubernetes {
+			if class, found := node.FindStorageClass(n.StorageClasses, in.StorageClass); found && class.ReadWriteMany == node.ReadWriteManyUnsupported {
+				writeErr(w, 409, fmt.Sprintf("StorageClass %q (%s) on %s cannot provision ReadWriteMany volumes; choose a class that can, or use ReadWriteOnce", class.Name, class.Provisioner, n.Name))
+				return
+			}
+		}
 	}
 	if taken, err := s.mountPathTaken(ctx, inst.ID, in.MountPath, ""); err != nil {
 		s.storeErr(w, err)

@@ -56,6 +56,7 @@ func storageClassesFrom(classes, snapshotClasses []unstructured.Unstructured) []
 			Default:              item.GetAnnotations()[defaultStorageClassAnnotation] == "true",
 			AllowVolumeExpansion: expansion,
 			Snapshots:            snapshotDrivers[provisioner],
+			ReadWriteMany:        node.ReadWriteManySupport(provisioner),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

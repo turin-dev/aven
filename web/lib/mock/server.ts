@@ -3449,8 +3449,8 @@ route("POST", "/nodes/join-tokens", (_, r) => {
         pendingJoin.runtime === "docker"
           ? undefined
           : [
-              { name: "standard", provisioner: "rancher.io/local-path", default: true, allow_volume_expansion: false, snapshots: false },
-              { name: "csi-fast", provisioner: "ebs.csi.aws.com", allow_volume_expansion: true, snapshots: true },
+              { name: "standard", provisioner: "rancher.io/local-path", default: true, allow_volume_expansion: false, snapshots: false, read_write_many: "unsupported" },
+              { name: "csi-fast", provisioner: "ebs.csi.aws.com", allow_volume_expansion: true, snapshots: true, read_write_many: "unsupported" },
             ],
       docker_version: "28.4.0",
       cpu_cores: 8,

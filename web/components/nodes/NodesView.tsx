@@ -1018,6 +1018,8 @@ function NodeRow({
                   {c.default && <span> ({t("기본")})</span>}
                   <span> · {c.allow_volume_expansion ? t("볼륨 확장 가능") : t("볼륨 확장 불가")}</span>
                   <span> · {c.snapshots ? t("스냅샷 지원") : t("스냅샷 없음")}</span>
+                  {c.read_write_many === "supported" && <span> · {t("ReadWriteMany 가능")}</span>}
+                  {c.read_write_many === "unsupported" && <span> · {t("ReadWriteMany 불가")}</span>}
                 </li>
               ))}
             </ul>

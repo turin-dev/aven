@@ -26,8 +26,8 @@ func TestStorageClassesFrom(t *testing.T) {
 	snapshotClasses := []unstructured.Unstructured{object(map[string]any{"metadata": map[string]any{"name": "ebs"}, "driver": "ebs.csi.aws.com"})}
 	got := storageClassesFrom(classes, snapshotClasses)
 	want := []node.StorageClass{
-		{Name: "csi-fast", Provisioner: "ebs.csi.aws.com", AllowVolumeExpansion: true, Snapshots: true},
-		{Name: "standard", Provisioner: "rancher.io/local-path", Default: true},
+		{Name: "csi-fast", Provisioner: "ebs.csi.aws.com", AllowVolumeExpansion: true, Snapshots: true, ReadWriteMany: node.ReadWriteManyUnsupported},
+		{Name: "standard", Provisioner: "rancher.io/local-path", Default: true, ReadWriteMany: node.ReadWriteManyUnsupported},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("storageClassesFrom() = %+v, want %+v", got, want)

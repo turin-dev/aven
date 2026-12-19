@@ -411,5 +411,7 @@ const en: Record<string, string> = {
   "볼륨 확장 불가": "no volume expansion",
   "스냅샷 지원": "snapshots",
   "스냅샷 없음": "no snapshots",
+  "ReadWriteMany 가능": "ReadWriteMany available",
+  "ReadWriteMany 불가": "no ReadWriteMany",
 };
 export default en;
