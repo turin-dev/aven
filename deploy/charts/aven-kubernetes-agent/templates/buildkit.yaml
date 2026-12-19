@@ -1,0 +1,149 @@
+{{- if .Values.builds.enabled }}
+{{- $name := include "aven-kubernetes-agent.buildkitName" . }}
+{{- $tlsName := printf "%s-tls" $name }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $tlsName }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $tlsName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+type: Opaque
+data:
+{{- if $existing }}
+  {{- toYaml $existing.data | nindent 2 }}
+{{- else }}
+  {{- /* Mutual TLS between the controller and buildkitd. Kept across upgrades by the lookup above. */}}
+  {{- $ca := genCA "aven-buildkit-ca" 3650 }}
+  {{- $hosts := list $name (printf "%s.%s" $name .Release.Namespace) (printf "%s.%s.svc" $name .Release.Namespace) (printf "%s.%s.svc.cluster.local" $name .Release.Namespace) }}
+  {{- $server := genSignedCert $name nil $hosts 3650 $ca }}
+  {{- $client := genSignedCert "aven-kubernetes-agent" nil nil 3650 $ca }}
+  ca.crt: {{ $ca.Cert | b64enc }}
+  server.crt: {{ $server.Cert | b64enc }}
+  server.key: {{ $server.Key | b64enc }}
+  client.crt: {{ $client.Cert | b64enc }}
+  client.key: {{ $client.Key | b64enc }}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-cache
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.builds.cache.size }}
+  {{- with .Values.builds.cache.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "aven-kubernetes-agent.buildkitSelector" . | nindent 4 }}
+  ports:
+    - name: buildkit
+      port: 1234
+      targetPort: buildkit
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # The cache volume is ReadWriteOnce, so the old Pod releases it before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "aven-kubernetes-agent.buildkitSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "aven-kubernetes-agent.buildkitSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      # Rootless BuildKit creates user namespaces and mounts, which the default seccomp and
+      # AppArmor profiles block.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: Unconfined
+        appArmorProfile:
+          type: Unconfined
+      containers:
+        - name: buildkitd
+          image: {{ .Values.builds.image | quote }}
+          imagePullPolicy: {{ .Values.builds.imagePullPolicy }}
+          args:
+            - --addr
+            - unix:///run/user/1000/buildkit/buildkitd.sock
+            - --addr
+            - tcp://0.0.0.0:1234
+            - --tlscacert
+            - /certs/ca.crt
+            - --tlscert
+            - /certs/tls.crt
+            - --tlskey
+            - /certs/tls.key
+            - --oci-worker-no-process-sandbox
+          ports:
+            - name: buildkit
+              containerPort: 1234
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command: ["buildctl", "debug", "workers"]
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.builds.resources | nindent 12 }}
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+            - name: cache
+              mountPath: /home/user/.local/share/buildkit
+      volumes:
+        - name: certs
+          secret:
+            secretName: {{ $tlsName }}
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: server.crt
+                path: tls.crt
+              - key: server.key
+                path: tls.key
+        - name: cache
+          persistentVolumeClaim:
+            claimName: {{ $name }}-cache
+      {{- with .Values.builds.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.builds.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

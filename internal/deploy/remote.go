@@ -360,12 +360,25 @@ func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.
 	}
 	m.setStatus(ctx, d, b, store.DepBuilding)
 	key := m.sourceBuildKey(ctx, t, d, "")
-	if m.reuseBuild(ctx, t, d, b, key) {
+	// A cluster pushes its build straight to the registry. Its BuildKit cache makes an unchanged
+	// rebuild fast, so it skips the reuse of images kept on a node.
+	clusterBuild := m.isKubernetesNode(ctx, d.NodeID)
+	if !clusterBuild && m.reuseBuild(ctx, t, d, b, key) {
 		m.Store.UpdateDeployment(context.WithoutCancel(ctx), d)
 		return nil
 	}
 	image := m.imageRepo(t.Service.ID) + ":" + strings.ReplaceAll(d.ID, "_", "-")
-	builder, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, d.Spec.Builder, image)
+	var push *node.RegistryAuth
+	if clusterBuild {
+		var err error
+		if image, err = m.buildImageReference(ctx, t, d); err != nil {
+			return err
+		}
+		if push, err = m.buildPushAuth(ctx, t.Project.ID); err != nil {
+			return err
+		}
+	}
+	builder, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, d.Spec.Builder, image, push)
 	if err != nil {
 		return err
 	}
@@ -373,11 +386,15 @@ func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.
 	d.Image = &image
 	d.BuildCacheKey = key
 	m.Store.UpdateDeployment(context.WithoutCancel(ctx), d)
+	if clusterBuild {
+		return m.prepareKubernetesImage(ctx, b, t, d.NodeID, image)
+	}
 	return nil
 }
 
 // remoteBuildImage는 노드에 풀린 workspace를 builder로 빌드해 image를 만든다. d는 읽기만 한다. agent가 실제로 쓴 builder를 돌려준다.
-func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, workspace, builder, image string) (string, error) {
+// push is set for a cluster build, which pushes image to the build registry.
+func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, workspace, builder, image string, push *node.RegistryAuth) (string, error) {
 	vars, err := m.Resolve(ctx, t.Instance, &Override{InstanceID: t.Instance.ID, Vars: d.VarsRaw, Spec: &d.Spec, Deployment: d})
 	if err != nil {
 		return "", err
@@ -389,7 +406,7 @@ func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Depl
 	line, flush := limitedLog(b.Line)
 	err = stage(ctx, m.Timeouts.Build, "build", func(ctx context.Context) (err error) {
 		used, err = rd.buildImage(ctx, agentprotocol.BuildRequest{Workspace: workspace, RootDir: d.Spec.RootDir, Builder: builder,
-			DockerfilePath: d.Spec.DockerfilePath, Image: image, Labels: labels, Vars: buildVars, Secrets: d.Spec.BuildSecrets}, line)
+			DockerfilePath: d.Spec.DockerfilePath, Image: image, Labels: labels, Vars: buildVars, Secrets: d.Spec.BuildSecrets, Push: push}, line)
 		return err
 	})
 	flush()

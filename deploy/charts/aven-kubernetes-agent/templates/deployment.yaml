@@ -96,6 +96,12 @@ spec:
                 secretKeyRef:
                   name: {{ required "joinTokenSecretName is required" .Values.joinTokenSecretName | quote }}
                   key: {{ .Values.joinTokenSecretKey | quote }}
+            {{- if .Values.builds.enabled }}
+            - name: AVEN_K8S_BUILDKIT_ADDR
+              value: {{ printf "tcp://%s:1234" (include "aven-kubernetes-agent.buildkitName" .) | quote }}
+            - name: AVEN_K8S_BUILDKIT_TLS_DIR
+              value: /var/run/aven-buildkit
+            {{- end }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
@@ -105,6 +111,11 @@ spec:
               mountPath: /var/lib/aven-agent
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.builds.enabled }}
+            - name: buildkit-client
+              mountPath: /var/run/aven-buildkit
+              readOnly: true
+            {{- end }}
         {{- if .Values.ingress.enabled }}
         - name: proxy
           image: {{ .Values.ingress.proxy.image | quote }}
@@ -165,6 +176,19 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- if .Values.builds.enabled }}
+        - name: buildkit-client
+          secret:
+            secretName: {{ include "aven-kubernetes-agent.buildkitName" . }}-tls
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: client.crt
+                path: tls.crt
+              - key: client.key
+                path: tls.key
+        {{- end }}
         {{- if .Values.ingress.enabled }}
         - name: proxy-data
           {{- if .Values.ingress.persistence.enabled }}

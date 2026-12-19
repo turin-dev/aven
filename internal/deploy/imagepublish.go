@@ -43,6 +43,28 @@ func (m *Manager) hasKubernetesPlacement(ctx context.Context, d *store.Deploymen
 	return false
 }
 
+// buildsOnCluster reports whether a source build for d runs on its Kubernetes cluster with the
+// cluster's BuildKit. The cluster must advertise builds, and build_node=local keeps the build on
+// the Aven server. A cluster deployment cannot place replicas on other nodes, so the image only
+// has to reach this cluster.
+func (m *Manager) buildsOnCluster(ctx context.Context, d *store.Deployment) bool {
+	if d.Spec.BuildNode == store.BuildNodeLocal || isLocal(d.NodeID) || m.Store == nil {
+		return false
+	}
+	n, err := m.Store.GetNode(ctx, d.NodeID)
+	return err == nil && n.Runtime == node.RuntimeKubernetes && node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityKubernetesBuilds)
+}
+
+// buildPushAuth returns the credentials of the project's build registry, which a cluster
+// controller uses to push the image it built.
+func (m *Manager) buildPushAuth(ctx context.Context, projectID string) (*node.RegistryAuth, error) {
+	registry, err := m.buildRegistry(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return &node.RegistryAuth{Host: registry.Host, Username: registry.Username, Password: registry.Password}, nil
+}
+
 func (m *Manager) buildRegistry(ctx context.Context, projectID string) (*store.Registry, error) {
 	registries, err := m.Store.GetRegistries(ctx, projectID)
 	if err != nil {

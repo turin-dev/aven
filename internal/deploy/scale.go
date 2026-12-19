@@ -393,7 +393,7 @@ func (m *Manager) buildRepoOn(ctx context.Context, t *Target, d *store.Deploymen
 	if res.Commit.SHA != "" && res.Commit.SHA != sha {
 		return fmt.Errorf("노드 %s가 받은 커밋 %s가 주 노드의 커밋 %s와 다릅니다", nodeID, short(res.Commit.SHA), short(sha))
 	}
-	_, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img)
+	_, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img, nil)
 	return err
 }
 
@@ -432,7 +432,7 @@ func (m *Manager) buildUploadOn(ctx context.Context, t *Target, d *store.Deploym
 		rd.cleanupSource(cctx, res.Workspace)
 		cancel()
 	}()
-	_, err = m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img)
+	_, err = m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img, nil)
 	return err
 }
 

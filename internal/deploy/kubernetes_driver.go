@@ -24,6 +24,27 @@ type kubernetesDriver struct {
 }
 
 var _ Driver = (*kubernetesDriver)(nil)
+var _ sourceBuildAgent = (*kubernetesDriver)(nil)
+
+// The source and build operations are runtime-neutral agent operations. A cluster controller
+// serves them when it was installed with builds enabled, building with its BuildKit.
+func (d *kubernetesDriver) agentOps() *remoteDriver { return &remoteDriver{hub: d.hub, node: d.nodeID} }
+
+func (d *kubernetesDriver) fetchSource(ctx context.Context, req agentprotocol.FetchRequest, out func(string)) (*agentprotocol.FetchResult, error) {
+	return d.agentOps().fetchSource(ctx, req, out)
+}
+
+func (d *kubernetesDriver) uploadSource(ctx context.Context, src io.Reader, rootDir string) (*agentprotocol.FetchResult, error) {
+	return d.agentOps().uploadSource(ctx, src, rootDir)
+}
+
+func (d *kubernetesDriver) buildImage(ctx context.Context, req agentprotocol.BuildRequest, out func(string)) (string, error) {
+	return d.agentOps().buildImage(ctx, req, out)
+}
+
+func (d *kubernetesDriver) cleanupSource(ctx context.Context, workspace string) {
+	d.agentOps().cleanupSource(ctx, workspace)
+}
 
 func (d *kubernetesDriver) EgressStatus(ctx context.Context, envID string) (*node.EgressStatus, error) {
 	var status node.EgressStatus

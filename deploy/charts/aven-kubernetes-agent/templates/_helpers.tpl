@@ -61,3 +61,13 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- define "aven-kubernetes-agent.kubeletStatsName" -}}
 {{- printf "%s-kubelet-stats" (include "aven-kubernetes-agent.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
+
+{{- define "aven-kubernetes-agent.buildkitName" -}}
+{{- printf "%s-buildkit" (include "aven-kubernetes-agent.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- /* BuildKit Pods get their own name label so the controller's selectors never match them. */ -}}
+{{- define "aven-kubernetes-agent.buildkitSelector" -}}
+app.kubernetes.io/name: aven-buildkit
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}

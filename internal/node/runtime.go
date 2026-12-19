@@ -19,6 +19,9 @@ const (
 	RuntimeCapabilityKubernetesEgress     = "kubernetes.network-policy-egress"
 	RuntimeCapabilityKubernetesTCPProxy   = "kubernetes.tcp-proxy"
 	RuntimeCapabilityKubernetesDBTools    = "kubernetes.database-tools"
+	// RuntimeCapabilityKubernetesBuilds means the cluster builds source images with its own
+	// BuildKit and pushes them to the project's build registry.
+	RuntimeCapabilityKubernetesBuilds = "kubernetes.builds"
 )
 
 func HasRuntimeCapability(capabilities []string, capability string) bool {

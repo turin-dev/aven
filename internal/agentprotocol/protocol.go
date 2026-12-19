@@ -494,6 +494,9 @@ type BuildRequest struct {
 	Vars             map[string]string `json:"vars,omitempty"`
 	Secrets          []string          `json:"secrets,omitempty"` // Vars 중 BuildKit secret으로만 넘길 이름
 	RailpackFrontend string            `json:"railpack_frontend,omitempty"`
+	// Push holds the registry credentials a Kubernetes controller uses to push Image, a registry
+	// reference, from its BuildKit builder. Docker nodes keep the image locally and ignore it.
+	Push *node.RegistryAuth `json:"push,omitempty"`
 }
 
 type BuildResult struct {

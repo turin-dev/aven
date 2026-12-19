@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -275,6 +276,14 @@ func main() {
 		}
 		if kube.HelmAvailable() {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityHelmReleases)
+		}
+		if addr := strings.TrimSpace(os.Getenv("AVEN_K8S_BUILDKIT_ADDR")); addr != "" {
+			if _, err := exec.LookPath("buildctl"); err != nil {
+				log.Error("Kubernetes builds need buildctl in the controller image", "err", err)
+				os.Exit(1)
+			}
+			h.BuildKit = &node.BuildKit{Addr: addr, TLSDir: strings.TrimSpace(os.Getenv("AVEN_K8S_BUILDKIT_TLS_DIR"))}
+			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesBuilds)
 		}
 		if caddy != nil {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress)

@@ -92,8 +92,10 @@ type Handler struct {
 	WorkDir                   string // 소스 clone/빌드 작업 디렉터리
 	Railpack                  string // railpack 바이너리(없으면 railpack 빌드 거부)
 	RailpackFrontend          string
-	Version                   string
-	IPv4, IPv6                string
+	// BuildKit builds and pushes images on a Kubernetes controller installed with builds enabled.
+	BuildKit   *node.BuildKit
+	Version    string
+	IPv4, IPv6 string
 	// IPv6Iface는 도메인별 IPv6 주소를 붙일 인터페이스다(AVEN_IPV6_IFACE, 비우면 공인 IPv6/기본 경로의 인터페이스).
 	IPv6Iface string
 	Private   string
@@ -1242,7 +1244,8 @@ func kubernetesOperationAllowed(op string) bool {
 		agentprotocol.OpUploadAbort, agentprotocol.OpKubernetesHelmUpgrade, agentprotocol.OpKubernetesHelmUninstall,
 		agentprotocol.OpKubernetesHelmList, agentprotocol.OpKubernetesHelmHistory, agentprotocol.OpKubernetesHelmRollback,
 		agentprotocol.OpExecStart, agentprotocol.OpExecInput, agentprotocol.OpExecResize, agentprotocol.OpExecClose,
-		agentprotocol.OpExecRun:
+		agentprotocol.OpExecRun,
+		agentprotocol.OpSourceFetch, agentprotocol.OpImageBuild, agentprotocol.OpSourceCleanup:
 		return true
 	case agentprotocol.OpProxyApply, agentprotocol.OpAccessLogs:
 		return true
@@ -1463,8 +1466,14 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 	if err != nil {
 		return nil, err
 	}
-	if !avenImageRe.MatchString(r.Image) {
+	if h.Runtime == node.RuntimeKubernetes && h.BuildKit == nil {
+		return nil, errors.New("builds are disabled on this cluster; install the agent chart with builds.enabled=true")
+	}
+	if h.BuildKit == nil && !avenImageRe.MatchString(r.Image) {
 		return nil, errors.New("build image tag must be aven/<service>:<deployment>")
+	}
+	if h.BuildKit != nil && (!imageRe.MatchString(r.Image) || r.Push == nil) {
+		return nil, errors.New("cluster builds need a registry image reference and push credentials")
 	}
 	if r.Labels[node.LabelManaged] != "true" {
 		return nil, errors.New("build must be labeled aven.managed=true")
@@ -1500,7 +1509,9 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 			return nil, fmt.Errorf("Dockerfile not found: %s", r.DockerfilePath)
 		}
 		plain, secrets := node.SplitSecrets(r.Vars, r.Secrets)
-		if bs, ok := h.Docker.(interface {
+		if h.BuildKit != nil {
+			err = h.BuildKit.Build(ctx, root, dockerfile, r.Image, r.Labels, node.BuildArgs(dockerfile, plain), secrets, r.Push, out)
+		} else if bs, ok := h.Docker.(interface {
 			BuildSecrets(ctx context.Context, contextDir, dockerfile, tag, target string, labels, buildArgs, secrets map[string]string, out func(string)) error
 		}); ok {
 			err = bs.BuildSecrets(ctx, root, dockerfile, r.Image, "", r.Labels, node.BuildArgs(dockerfile, plain), secrets, out)
@@ -1522,7 +1533,11 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 		if err != nil {
 			return nil, err
 		}
-		_, err = h.Docker.RailpackBuild(ctx, rp, h.RailpackFrontend, root, dir, r.Image, r.Vars, out)
+		if h.BuildKit != nil {
+			_, err = h.BuildKit.RailpackBuild(ctx, rp, h.RailpackFrontend, root, dir, r.Image, r.Vars, r.Push, out)
+		} else {
+			_, err = h.Docker.RailpackBuild(ctx, rp, h.RailpackFrontend, root, dir, r.Image, r.Vars, out)
+		}
 	default:
 		return nil, fmt.Errorf("unknown builder %q", builder)
 	}

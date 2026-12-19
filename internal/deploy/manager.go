@@ -931,10 +931,12 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		defer os.Remove(upload)
 	}
 
-	// Kubernetes placements build on the Aven server, then publish to the selected project registry.
+	// Kubernetes placements build on the cluster's BuildKit when it has one. Otherwise they build on
+	// the Aven server, then publish to the selected project registry.
 	hasKubernetesPlacement := m.hasKubernetesPlacement(ctx, d)
 	buildHere := buildsLocally(t, d)
-	if d.Image == nil && hasKubernetesPlacement {
+	clusterBuild := d.Image == nil && hasKubernetesPlacement && m.buildsOnCluster(ctx, d)
+	if d.Image == nil && hasKubernetesPlacement && !clusterBuild {
 		buildHere = true
 	}
 	if others := m.crossRuntimeNeighbors(ctx, d); len(others) > 0 {
@@ -946,6 +948,9 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		} else {
 			b.Printf("build_node=local: 이 노드(aven-server)에서 빌드하고 이미지를 노드 %s로 보냅니다", d.NodeID)
 		}
+	}
+	if clusterBuild {
+		b.Printf("Kubernetes 배치: 클러스터의 BuildKit에서 빌드하고 이미지를 프로젝트 레지스트리에 게시합니다")
 	}
 	shipped := ""
 	if d.Image == nil && remote && !buildHere && strings.HasPrefix(d.Source, "upload:") {
