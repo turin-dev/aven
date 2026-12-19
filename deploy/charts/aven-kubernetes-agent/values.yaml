@@ -33,6 +33,19 @@ builds:
   nodeSelector: {}
   tolerations: []
 
+# Join the node mesh so services here reach services on other Aven nodes by their private names,
+# and the other nodes reach services here. Other nodes dial the mesh Service over mutual TLS, so it
+# needs an address on the nodes' private network, usually an internal LoadBalancer.
+mesh:
+  enabled: false
+  # Private IP and port of the mesh Service as the other nodes reach it, for example 10.0.0.40:7443.
+  address: ""
+  service:
+    type: LoadBalancer
+    annotations: {}
+    loadBalancerIP: ""
+    port: 7443
+
 # Set true only after confirming that the cluster's CNI enforces NetworkPolicy
 # and no other policy grants broader egress to Aven-managed Pods.
 networkPolicy:

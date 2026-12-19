@@ -951,7 +951,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		buildHere = true
 	}
 	if others := m.crossRuntimeNeighbors(ctx, d); len(others) > 0 {
-		b.Printf("경고: 이 환경의 %s 서비스는 다른 노드/클러스터에 있어 사설 DNS 이름으로 연결할 수 없습니다(Kubernetes 클러스터는 노드 mesh에 참여하지 않습니다). 공개 도메인이나 TCP 프록시로 연결하세요", strings.Join(others, ", "))
+		b.Printf("경고: 이 환경의 %s 서비스는 다른 노드/클러스터에 있어 사설 DNS 이름으로 연결할 수 없습니다(두 노드가 모두 mesh에 참여해야 합니다. Kubernetes 클러스터는 agent 차트의 mesh.enabled로 참여합니다). 공개 도메인이나 TCP 프록시로 연결하세요", strings.Join(others, ", "))
 	}
 	if buildHere {
 		if hasKubernetesPlacement {

@@ -17,6 +17,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -93,9 +94,12 @@ type Handler struct {
 	Railpack                  string // railpack 바이너리(없으면 railpack 빌드 거부)
 	RailpackFrontend          string
 	// BuildKit builds and pushes images on a Kubernetes controller installed with builds enabled.
-	BuildKit   *node.BuildKit
-	Version    string
-	IPv4, IPv6 string
+	BuildKit *node.BuildKit
+	// KubernetesPodIP and KubernetesPodSelector locate the controller Pod for mesh import Services.
+	KubernetesPodIP       netip.Addr
+	KubernetesPodSelector map[string]string
+	Version               string
+	IPv4, IPv6            string
 	// IPv6Iface는 도메인별 IPv6 주소를 붙일 인터페이스다(AVEN_IPV6_IFACE, 비우면 공인 IPv6/기본 경로의 인터페이스).
 	IPv6Iface string
 	Private   string
@@ -1250,7 +1254,7 @@ func kubernetesOperationAllowed(op string) bool {
 		agentprotocol.OpExecRun,
 		agentprotocol.OpSourceFetch, agentprotocol.OpImageBuild, agentprotocol.OpSourceCleanup:
 		return true
-	case agentprotocol.OpNetLogFollow,
+	case agentprotocol.OpNetLogFollow, agentprotocol.OpMeshEnsure,
 		agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.OpKubernetesVolumeSnapshotRestore:
 		return true
 	case agentprotocol.OpProxyApply, agentprotocol.OpAccessLogs:

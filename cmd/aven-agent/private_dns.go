@@ -73,6 +73,12 @@ func (r *kubernetesPrivateDNS) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Services on other nodes that the mesh gateway imports resolve to their import Service.
+	meshRecords, err := r.client.ListMeshImportRecords(ctx, r.namespace)
+	if err != nil {
+		return err
+	}
+	list = append(list, meshRecords...)
 	endpoints, err := r.client.WorkloadEndpoints(ctx, r.namespace)
 	if err != nil {
 		return err

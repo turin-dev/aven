@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -296,6 +297,26 @@ func main() {
 			}
 			h.BuildKit = &node.BuildKit{Addr: addr, TLSDir: strings.TrimSpace(os.Getenv("AVEN_K8S_BUILDKIT_TLS_DIR"))}
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesBuilds)
+		}
+		if advertised := strings.TrimSpace(os.Getenv("AVEN_K8S_MESH_ADDRESS")); advertised != "" {
+			podIP, err := netip.ParseAddr(strings.TrimSpace(os.Getenv("AVEN_AGENT_POD_IP")))
+			if err != nil {
+				log.Error("the Kubernetes mesh needs AVEN_AGENT_POD_IP", "err", err)
+				os.Exit(1)
+			}
+			selector, err := kube.PodSelector(ctx, h.KubernetesNamespace, strings.TrimSpace(os.Getenv("AVEN_AGENT_POD_NAME")))
+			if err != nil {
+				log.Error("Kubernetes mesh", "err", err)
+				os.Exit(1)
+			}
+			gw, address, err := startKubernetesMesh(ctx, kube, h.KubernetesNamespace, advertised, cred, log)
+			if err != nil {
+				log.Error("Kubernetes mesh", "err", err)
+				os.Exit(1)
+			}
+			// The server reaches the gateway at the advertised address, reported as the private address.
+			h.Mesh, h.MeshPort, h.Private = gw, int(address.Port()), address.Addr().String()
+			h.KubernetesPodIP, h.KubernetesPodSelector = podIP, selector
 		}
 		if caddy != nil {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress)

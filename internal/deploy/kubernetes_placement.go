@@ -53,6 +53,13 @@ func (m *Manager) crossRuntimeNeighbors(ctx context.Context, d *store.Deployment
 	if err != nil {
 		return nil
 	}
+	// Nodes that both joined the mesh reach each other's services by their private names.
+	inMesh := map[string]bool{}
+	if nodes, err := m.meshNodes(ctx); err == nil {
+		for _, n := range nodes {
+			inMesh[n.ID] = true
+		}
+	}
 	var out []string
 	for _, in := range insts {
 		if in.ID == d.InstanceID || in.CurrentDeploymentID == nil {
@@ -60,6 +67,9 @@ func (m *Manager) crossRuntimeNeighbors(ctx context.Context, d *store.Deployment
 		}
 		home := m.homeNode(ctx, in)
 		if m.isKubernetesNode(ctx, home) == here && (!here || nodeKey(home) == nodeKey(d.NodeID)) {
+			continue
+		}
+		if inMesh[nodeKey(home)] && inMesh[nodeKey(d.NodeID)] {
 			continue
 		}
 		name := in.ServiceID

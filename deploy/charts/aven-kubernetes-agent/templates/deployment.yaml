@@ -50,6 +50,11 @@ spec:
               containerPort: {{ .Values.tcp.service.bootstrapPort }}
               protocol: TCP
             {{- end }}
+            {{- if .Values.mesh.enabled }}
+            - name: mesh
+              containerPort: 7443
+              protocol: TCP
+            {{- end }}
           env:
             - name: AVEN_SERVER_URL
               value: {{ required "serverURL is required" .Values.serverURL | quote }}
@@ -99,6 +104,14 @@ spec:
             {{- if .Values.serverCASecretName }}
             - name: AVEN_CA_FILE
               value: /var/run/aven-server-ca/ca.crt
+            {{- end }}
+            {{- if .Values.mesh.enabled }}
+            - name: AVEN_K8S_MESH_ADDRESS
+              value: {{ required "mesh.address is required with mesh.enabled: the private IP and port other nodes reach the mesh Service at" .Values.mesh.address | quote }}
+            - name: AVEN_AGENT_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
             {{- end }}
             {{- if .Values.builds.enabled }}
             - name: AVEN_K8S_BUILDKIT_ADDR
