@@ -57,3 +57,7 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{- define "aven-kubernetes-agent.capacityName" -}}
 {{- printf "%s-capacity" (include "aven-kubernetes-agent.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
+
+{{- define "aven-kubernetes-agent.kubeletStatsName" -}}
+{{- printf "%s-kubelet-stats" (include "aven-kubernetes-agent.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}

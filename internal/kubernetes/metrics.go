@@ -2,7 +2,9 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/turin-dev/aven/internal/node"
 	corev1 "k8s.io/api/core/v1"
@@ -94,15 +96,31 @@ func (c *Client) WorkloadStats(ctx context.Context, namespace string, names []st
 		item := &metrics.Items[i]
 		metricsByPod[item.GetName()] = item
 	}
-	var out []node.Stats
+	podsByName := make(map[string][]*unstructured.Unstructured, len(names))
+	var podNodes []string
 	for _, name := range names {
 		pods, err := c.workloadPods(ctx, namespace, name)
 		if err != nil {
 			return nil, err
 		}
+		podsByName[name] = pods
+		for _, pod := range pods {
+			if nodeName, _, _ := unstructured.NestedString(pod.Object, "spec", "nodeName"); nodeName != "" && !slices.Contains(podNodes, nodeName) {
+				podNodes = append(podNodes, nodeName)
+			}
+		}
+	}
+	network := c.podNetworkCounters(ctx, namespace, podNodes)
+	var out []node.Stats
+	for _, name := range names {
+		pods := podsByName[name]
 		stat := node.Stats{Name: name}
 		found := false
 		for _, pod := range pods {
+			if counters, ok := network[pod.GetName()]; ok {
+				stat.Rx += counters.RxBytes
+				stat.Tx += counters.TxBytes
+			}
 			podMetric := metricsByPod[pod.GetName()]
 			if podMetric == nil {
 				continue
@@ -153,6 +171,50 @@ func (c *Client) WorkloadStats(ctx context.Context, namespace string, names []st
 		}
 	}
 	return out, nil
+}
+
+// podNetworkCounters are cumulative bytes of a Pod's network interfaces since it started.
+type podNetworkCounters struct {
+	RxBytes int64 `json:"rxBytes"`
+	TxBytes int64 `json:"txBytes"`
+}
+
+// kubeletSummary is the part of the kubelet Summary API (/stats/summary) Aven reads.
+type kubeletSummary struct {
+	Pods []struct {
+		PodRef struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"podRef"`
+		Network *podNetworkCounters `json:"network"`
+	} `json:"pods"`
+}
+
+// podNetworkCounters reads Pod network counters in a namespace from the kubelets of the given
+// nodes through the API server node proxy. The Metrics API has no network data, and the node proxy
+// needs the chart's opt-in rbac.kubeletStats permission. Without it, or for a node whose kubelet
+// does not answer, the Pods on that node have no network counters.
+func (c *Client) podNetworkCounters(ctx context.Context, namespace string, nodeNames []string) map[string]podNetworkCounters {
+	out := map[string]podNetworkCounters{}
+	if c.core == nil {
+		return out
+	}
+	for _, nodeName := range nodeNames {
+		raw, err := c.core.CoreV1().RESTClient().Get().AbsPath("/api/v1/nodes", nodeName, "proxy", "stats", "summary").DoRaw(ctx)
+		if err != nil {
+			continue
+		}
+		var summary kubeletSummary
+		if err := json.Unmarshal(raw, &summary); err != nil {
+			continue
+		}
+		for _, pod := range summary.Pods {
+			if pod.PodRef.Namespace == namespace && pod.Network != nil {
+				out[pod.PodRef.Name] = *pod.Network
+			}
+		}
+	}
+	return out
 }
 
 func readySchedulableNode(item *unstructured.Unstructured) bool {
