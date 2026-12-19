@@ -443,6 +443,12 @@ func (s *Server) updateKubernetesStack(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Pruning is scoped to the stack namespace, so moving a stack would strand the objects it
+	// already created in the old namespace.
+	if body.Namespace != stack.Namespace {
+		writeErr(w, http.StatusConflict, "a stack's namespace cannot change; delete the stack and create it in the new namespace")
+		return
+	}
 	previous, err := kubernetes.ObjectRefsFromManifest([]byte(stack.Manifest))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "could not read the stack's previous manifest")

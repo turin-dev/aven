@@ -22,8 +22,7 @@ func TestVolumeGrowthBlocked(t *testing.T) {
 		limit   *int
 		blocked bool
 	}{
-		{"default class grows past the 1 GiB default", cluster, &store.Volume{}, limit(2048), true},
-		{"default class stays within the default", cluster, &store.Volume{}, limit(512), false},
+		{"no explicit class defers to the controller's bound-class check", cluster, &store.Volume{}, limit(2048), false},
 		{"named class grows", cluster, &store.Volume{StorageClass: "standard", SizeLimitMB: limit(2048)}, limit(4096), true},
 		{"lowering the limit", cluster, &store.Volume{StorageClass: "standard", SizeLimitMB: limit(4096)}, limit(2048), false},
 		{"removing the limit", cluster, &store.Volume{StorageClass: "standard", SizeLimitMB: limit(4096)}, nil, false},

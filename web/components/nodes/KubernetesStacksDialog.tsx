@@ -199,8 +199,8 @@ export function KubernetesStacksDialog({ node, onClose }: { node: AvenNode | nul
             <Field label={t("스택 이름")}>
               <Input mono value={name} disabled={!!selectedId} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-resources" />
             </Field>
-            <Field label={t("기본 namespace")} hint={t("매니페스트에 namespace가 없을 때 사용합니다.")}>
-              <Input mono value={namespace} disabled={deleting} onChange={(e) => { setNamespace(e.target.value); setPreview(null); }} placeholder="default" />
+            <Field label={t("기본 namespace")} hint={selectedId ? t("만든 뒤에는 바꿀 수 없습니다.") : t("매니페스트에 namespace가 없을 때 사용합니다.")}>
+              <Input mono value={namespace} disabled={deleting || !!selectedId} onChange={(e) => { setNamespace(e.target.value); setPreview(null); }} placeholder="default" />
             </Field>
           </div>
           <Field label={t("매니페스트")}>

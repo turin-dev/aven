@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -106,12 +107,29 @@ func (c *Client) ApplyWorkload(ctx context.Context, namespace, ownerID string, s
 	if err != nil {
 		return rollback(fmt.Errorf("configure Aven private DNS: %w", err))
 	}
+	singlePodClaim, err := c.mountsSinglePodClaim(ctx, namespace, spec.Mounts)
+	if err != nil {
+		return rollback(err)
+	}
 	workload, staleKind, err := workloadObject(namespace, labels, selector, secretName, spec, dnsConfig)
 	if err != nil {
 		return rollback(err)
 	}
+	// Set the strategy before apply so the rollout this apply starts already uses it, and again
+	// after apply for a Deployment that apply just created.
+	_, isDeployment := workload.(*appsv1.Deployment)
+	if isDeployment {
+		if err := c.setDeploymentStrategy(ctx, namespace, ownerID, resourceName, singlePodClaim); err != nil {
+			return rollback(err)
+		}
+	}
 	if err := apply(workload); err != nil {
 		return rollback(fmt.Errorf("apply workload: %w", err))
+	}
+	if isDeployment {
+		if err := c.setDeploymentStrategy(ctx, namespace, ownerID, resourceName, singlePodClaim); err != nil {
+			return rollback(err)
+		}
 	}
 
 	if len(spec.Ports) > 0 {
@@ -615,6 +633,63 @@ func validateWorkload(namespace, ownerID string, spec node.RunSpec) error {
 		if err != nil || name == "" || net.ParseIP(ip) == nil {
 			return fmt.Errorf("extra host %q must contain a hostname and IP address", host)
 		}
+	}
+	return nil
+}
+
+// mountsSinglePodClaim reports whether any mounted PVC uses ReadWriteOncePod. A replacement Pod
+// cannot mount such a claim while the old Pod holds it, and a rolling update keeps the old Pod
+// until the replacement is ready, so the rollout would never finish.
+func (c *Client) mountsSinglePodClaim(ctx context.Context, namespace string, mounts []node.Mount) (bool, error) {
+	claims := c.api.Resource(schema.GroupVersionResource{Version: "v1", Resource: "persistentvolumeclaims"}).Namespace(namespace)
+	for _, mount := range mounts {
+		claim, err := claims.Get(ctx, mount.Volume, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("read PVC %q access modes: %w", mount.Volume, err)
+		}
+		modes, _, err := unstructured.NestedStringSlice(claim.Object, "spec", "accessModes")
+		if err != nil {
+			return false, fmt.Errorf("read PVC %q access modes: %w", mount.Volume, err)
+		}
+		if slices.Contains(modes, string(corev1.ReadWriteOncePod)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// setDeploymentStrategy switches an existing workload Deployment to Recreate when it mounts a
+// ReadWriteOncePod claim, so the old Pod releases the claim before its replacement starts during
+// deploys and restarts, and back to RollingUpdate otherwise. It uses a merge patch because the
+// API server fills in rollingUpdate defaults that server-side apply cannot remove, and Recreate
+// rejects them. The strategy is therefore left out of the applied Deployment.
+func (c *Client) setDeploymentStrategy(ctx context.Context, namespace, ownerID, name string, recreate bool) error {
+	deployments := c.api.Resource(schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}).Namespace(namespace)
+	deployment, err := deployments.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read workload Deployment strategy: %w", err)
+	}
+	if !ownedBy(deployment, ownerID) {
+		return fmt.Errorf("%w: Deployment %q", ErrOwnershipConflict, name)
+	}
+	current, _, _ := unstructured.NestedString(deployment.Object, "spec", "strategy", "type")
+	patch := []byte(`{"spec":{"strategy":{"type":"RollingUpdate"}}}`)
+	desired := string(appsv1.RollingUpdateDeploymentStrategyType)
+	if recreate {
+		patch = []byte(`{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}`)
+		desired = string(appsv1.RecreateDeploymentStrategyType)
+	}
+	if current == desired {
+		return nil
+	}
+	if _, err := deployments.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{FieldManager: "aven-workloads"}); err != nil {
+		return fmt.Errorf("set workload Deployment strategy to %s: %w", desired, err)
 	}
 	return nil
 }

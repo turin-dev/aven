@@ -20,7 +20,9 @@ spec:
   template:
     metadata:
       labels:
-        {{- toYaml $podLabels | nindent 8 }}
+        {{- with $podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         {{- include "aven-kubernetes-agent.labels" . | nindent 8 }}
       {{- with .Values.podAnnotations }}
       annotations:

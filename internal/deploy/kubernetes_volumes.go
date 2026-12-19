@@ -14,6 +14,8 @@ const kubernetesDefaultVolumeMB = 1024
 // CheckVolumeGrowth rejects raising the size limit of a deployed Kubernetes volume when its
 // StorageClass, as last reported by the cluster, does not allow volume expansion. The PVC exists
 // only after the first deployment, so volumes that have not been deployed can take any limit.
+// A volume without an explicit class got the cluster default at provisioning time, which may
+// differ from today's default, so the controller checks its bound class instead.
 func (m *Manager) CheckVolumeGrowth(ctx context.Context, v *store.Volume, limitMB *int) error {
 	if v.InstanceID == nil {
 		return nil
@@ -30,7 +32,7 @@ func (m *Manager) CheckVolumeGrowth(ctx context.Context, v *store.Volume, limitM
 }
 
 func volumeGrowthBlocked(n *store.Node, v *store.Volume, limitMB *int) error {
-	if n.Runtime != node.RuntimeKubernetes || limitMB == nil {
+	if n.Runtime != node.RuntimeKubernetes || limitMB == nil || v.StorageClass == "" {
 		return nil
 	}
 	currentMB := kubernetesDefaultVolumeMB

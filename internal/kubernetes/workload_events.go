@@ -71,7 +71,11 @@ func (c *Client) FollowWorkloadEvents(ctx context.Context, namespace string, out
 				return errors.New("Kubernetes workload Pod watch returned an error")
 			}
 			pod, ok := event.Object.(*unstructured.Unstructured)
-			if !ok || event.Type == k8swatch.Deleted {
+			if !ok {
+				continue
+			}
+			if event.Type == k8swatch.Deleted {
+				delete(snapshots, podEventKey(pod))
 				continue
 			}
 			key := podEventKey(pod)

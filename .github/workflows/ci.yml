@@ -102,3 +102,17 @@ jobs:
             test -z "$(find /usr/local/bin -maxdepth 1 -name "keel*")"
           '
       - run: docker build --build-arg VERSION=ci -f deploy/kubernetes/Dockerfile.agent -t aven-kubernetes-agent:ci .
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+      # helm lint renders every template and fails on output that is not valid YAML.
+      - name: Lint the Kubernetes agent chart in each install profile
+        run: |
+          required="--set-string serverURL=https://aven.example.com --set-string joinTokenSecretName=aven-join"
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.enabled=false --set-string podLabels.team=platform
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.enabled=false --set tcp.enabled=true --set rbac.clusterScoped=true
