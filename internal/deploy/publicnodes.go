@@ -5,8 +5,8 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -35,7 +35,7 @@ func (m *Manager) publicNodes(ctx context.Context) []publicNode {
 			ing, local.Name, local.Labels = n.NodeIngress, n.Name, n.Labels
 		}
 	}
-	if v := strings.TrimSpace(compat.Env("INGRESS_MODE")); v != "" {
+	if v := strings.TrimSpace(platform.Env("INGRESS_MODE")); v != "" {
 		ing.IngressMode = v
 	}
 	local.Tunnel = ing.Tunnel()

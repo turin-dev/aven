@@ -6,3 +6,6 @@ contact_links:
   - name: Self-hosting guide
     url: https://github.com/turin-dev/aven/blob/main/docs/self-hosting.md
     about: Installation, configuration, upgrades and troubleshooting.
+  - name: Questions and ideas
+    url: https://github.com/turin-dev/aven/discussions
+    about: Ask how to do something or propose an idea before opening an issue.

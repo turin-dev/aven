@@ -41,6 +41,28 @@ func TestCloudflareSettingsAPI(t *testing.T) {
 	if w := req(h, "PUT", "/api/owner/cloudflare", `{"token":"wrong-token-xxxxxxxx"}`, ownerC); w.Code != 400 || !strings.Contains(w.Body.String(), "rejected") {
 		t.Fatalf("bad token: %d %s", w.Code, w.Body)
 	}
+	// 계정 소유 토큰은 /accounts/{id}/tokens/verify로 계정마다 한 번 확인한다
+	cf.AccountToken = true
+	z2 := cf.Zones[0]
+	z2.ID, z2.Name = "z2", "example.net"
+	cf.Zones = append(cf.Zones, z2)
+	if w := req(h, "PUT", "/api/owner/cloudflare", `{"token":"good-token-1234567890"}`, ownerC); w.Code != 200 {
+		t.Fatalf("account token: %d %s", w.Code, w.Body)
+	}
+	if cf.AccountVerifies != 1 {
+		t.Fatalf("account verify requests = %d, want 1", cf.AccountVerifies)
+	}
+	if res := decodeBody[map[string]any](t, req(h, "POST", "/api/owner/cloudflare/test", "", ownerC)); res["ok"] != true {
+		t.Fatalf("account token test %v", res)
+	}
+	// 요청 한도 같은 일시적 실패는 거부로 보고하지 않는다
+	cf.AccountVerifyStatus = 429
+	if w := req(h, "PUT", "/api/owner/cloudflare", `{"token":"good-token-1234567890"}`, ownerC); w.Code != 502 || !strings.Contains(w.Body.String(), "Try again") {
+		t.Fatalf("rate-limited verify: %d %s", w.Code, w.Body)
+	}
+	cf.AccountVerifyStatus = 0
+	cf.Zones = cf.Zones[:1]
+	cf.AccountToken = false
 	if w := req(h, "PUT", "/api/owner/cloudflare", `{"mode":"geo"}`, ownerC); w.Code != 400 {
 		t.Fatalf("bad mode: %d", w.Code)
 	}

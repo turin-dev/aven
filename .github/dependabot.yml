@@ -1,26 +1,41 @@
 version: 2
+# Pull request titles follow Conventional Commits (see CONTRIBUTING.md): build(deps): ...
+# Version updates target preview. Security updates always go to the default branch (main) and ignore these options,
+# so retitle one as build(deps): ... when the title check fails, then merge it like a hotfix (see CONTRIBUTING.md).
 updates:
   - package-ecosystem: gomod
     directory: /
+    target-branch: preview
+    commit-message: { prefix: build, include: scope }
     schedule: { interval: weekly }
     groups:
       go: { patterns: ["*"] }
   - package-ecosystem: npm
     directory: /web
+    target-branch: preview
+    commit-message: { prefix: build, include: scope }
     schedule: { interval: weekly }
     groups:
       web: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: composer
     directory: /website
+    target-branch: preview
+    commit-message: { prefix: build, include: scope }
     schedule: { interval: weekly }
     groups:
       website: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: github-actions
     directory: /
+    target-branch: preview
+    commit-message: { prefix: build, include: scope }
     schedule: { interval: monthly }
   - package-ecosystem: docker
     directory: /
+    target-branch: preview
+    commit-message: { prefix: build, include: scope }
     schedule: { interval: monthly }
   - package-ecosystem: docker
     directory: /website
+    target-branch: preview
+    commit-message: { prefix: build, include: scope }
     schedule: { interval: monthly }

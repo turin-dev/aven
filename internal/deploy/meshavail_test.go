@@ -140,9 +140,9 @@ func TestSyncMeshOfflineNodesFailoverAndEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := &store.Deployment{ServiceID: svc.ID, EnvironmentID: env.ID, InstanceID: in.ID, Trigger: "manual", Spec: in.Spec, ReqSpec: in.Spec,
-			NodeID: primary.ID, Status: store.DepLive, Containers: []string{"keel-" + name + "-1"}}
+			NodeID: primary.ID, Status: store.DepLive, Containers: []string{"aven-" + name + "-1"}}
 		if extra != nil {
-			d.Extra = []store.NodeContainers{{NodeID: extra.ID, Containers: []string{"keel-" + name + "-2"}}}
+			d.Extra = []store.NodeContainers{{NodeID: extra.ID, Containers: []string{"aven-" + name + "-2"}}}
 		}
 		if err := st.CreateDeployment(ctx, d); err != nil {
 			t.Fatal(err)

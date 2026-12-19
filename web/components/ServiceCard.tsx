@@ -113,8 +113,8 @@ function DeployProgress({ status, label }: { status: DeploymentStatus; label: st
       className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-b-xl bg-blue-500/10"
     >
       <div className="h-full rounded-r-full bg-blue-500 transition-[width] duration-700 ease-out" style={{ width: `${at * 100}%` }} />
-      <div className="absolute inset-y-0 left-0 w-1/3 animate-[keel-card-shimmer_1.6s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden" />
-      <style>{`@keyframes keel-card-shimmer{from{transform:translateX(-100%)}to{transform:translateX(300%)}}`}</style>
+      <div className="absolute inset-y-0 left-0 w-1/3 animate-[aven-card-shimmer_1.6s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden" />
+      <style>{`@keyframes aven-card-shimmer{from{transform:translateX(-100%)}to{transform:translateX(300%)}}`}</style>
     </div>
   );
 }
@@ -133,7 +133,7 @@ function Attachment({ z, children, title, ...rest }: { z: string; children: Reac
       {...rest}
       title={title}
       className={cx(
-        "node-modifier relative -mt-[24px] flex h-[72px] w-full translate-x-px items-center overflow-hidden rounded-xl border bg-secondaryBg px-0 pb-0 pt-[24px] hover:border-pink-200 hover:shadow-[0px_0px_0px_4px_rgba(166,_103,_228,_0.06)] hover:dark:border-gray-200 hover:dark:bg-gray-100 hover:dark:shadow-none",
+        "node-modifier relative -mt-[24px] flex h-[72px] w-full translate-x-px items-center overflow-hidden rounded-xl border bg-secondaryBg px-0 pb-0 pt-[24px] hover:border-pink-200 hover:shadow-[0px_0px_0px_4px_color-mix(in_srgb,var(--pink-400)_6%,transparent)] hover:dark:border-gray-200 hover:dark:bg-gray-100 hover:dark:shadow-none",
         z,
       )}
     >
@@ -172,7 +172,7 @@ export const ServiceCard = memo(function ServiceCard({ svc, envId, selected, flu
   const nextRun = cron ? nextRuns(cron)[0] : null;
   const d = svc.latest_deployment;
   const inProgress = !!d && !isTerminal(d.status);
-  // keel deletes services immediately, so "removed" has no source yet; "new" = never deployed.
+  // Aven deletes services immediately, so "removed" has no source yet; "new" = never deployed.
   const state: NodeState | null = staged > 0 ? "edited" : !inst.current_deployment_id && !d ? "new" : null;
   const failed = !inProgress && (inst.status === "failed" || inst.status === "crashed");
 
@@ -189,15 +189,17 @@ export const ServiceCard = memo(function ServiceCard({ svc, envId, selected, flu
         className={cx(
           fluid ? "w-full" : "w-[287px]",
           "node group pointer-events-auto relative z-10 flex h-[144px] translate-x-px translate-y-px cursor-pointer flex-col justify-between rounded-xl border p-6 shadow-sm transition-[border-color,box-shadow] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700",
-          selected && "shadow-[0px_0px_0px_4px_rgba(166,_103,_228,_0.14)] dark:shadow-[0px_0px_0px_4px_rgba(166,_103,_228,_0.22)]",
+          selected && "shadow-[0px_0px_0px_4px_color-mix(in_srgb,var(--canvas-accent)_16%,transparent)] dark:shadow-[0px_0px_0px_4px_color-mix(in_srgb,var(--canvas-accent)_22%,transparent)]",
           state ? NODE_STATE[state].card : "bg-white dark:bg-secondaryBg",
+          // A faint light from above lifts the card off the dark canvas.
+          "dark:bg-linear-to-b dark:from-white/[0.045] dark:to-transparent",
           selected
-            ? "border-pink-400 dark:border-pink-400"
+            ? "border-[var(--canvas-accent)]"
             : failed
               ? "border-red-400 dark:border-red-400"
               : !state && "border-gray-200 dark:border-gray-200",
           !selected &&
-            "hover:shadow-[0px_0px_0px_4px_rgba(166,_103,_228,_0.06)] hover:dark:shadow-[0px_0px_0px_4px_rgba(255,_255,_255,_0.06)]",
+            "hover:shadow-[0px_0px_0px_4px_color-mix(in_srgb,var(--pink-400)_6%,transparent)] hover:dark:shadow-[0px_0px_0px_4px_rgba(255,_255,_255,_0.06)]",
           !selected && !failed && !state && "hover:border-pink-200 hover:dark:border-gray-200",
         )}
       >
@@ -250,7 +252,8 @@ export const ServiceCard = memo(function ServiceCard({ svc, envId, selected, flu
               {line.status === "online" && !inProgress ? (
                 <svg className="mx-auto" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <circle cx="8" cy="8" r="3" className="fill-green-500" />
-                  <circle opacity="0.5" cx="8" cy="8" r="6.25" strokeWidth="1.5" className="stroke-green-200" />
+                  <circle opacity="0.5" cx="8" cy="8" r="6.25" strokeWidth="1.5" className="stroke-green-200 motion-safe:animate-[aven-online-breathe_2.4s_ease-in-out_infinite]" />
+                  <style>{`@keyframes aven-online-breathe{50%{opacity:0.15}}`}</style>
                 </svg>
               ) : (
                 <span className="relative flex items-center justify-center">

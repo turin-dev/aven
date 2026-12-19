@@ -1,0 +1,7 @@
+{
+  "name": "aven-canvas-demo-tools",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

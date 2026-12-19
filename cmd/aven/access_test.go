@@ -30,7 +30,7 @@ func TestEnvironmentRestrict(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	t.Setenv("KEEL_TOKEN", "tok")
+	t.Setenv("AVEN_TOKEN", "tok")
 	c := &config{URL: srv.URL, Links: map[string]*link{}}
 	l := &link{ProjectID: "prj_1", EnvironmentID: "env_1", Environment: "production"}
 	stdout := os.Stdout

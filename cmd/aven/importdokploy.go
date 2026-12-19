@@ -38,7 +38,7 @@ func parseImportArgs(name string, args []string) (*importOpts, []string, error) 
 	fl.StringVar(&o.dokployURL, "dokploy-url", "", "Dokploy URL (default: $DOKPLOY_URL or http://127.0.0.1:3000)")
 	fl.StringVar(&o.keyFile, "dokploy-key-file", "", "file with the Dokploy API key (default: $DOKPLOY_API_KEY)")
 	var nodes, skips, moves, only, local stringList
-	fl.Var(&nodes, "node", "dokploy-server=keel-node (repeatable; default: same name)")
+	fl.Var(&nodes, "node", "dokploy-server=aven-node (repeatable; default: same name)")
 	fl.Var(&skips, "skip", "project/name to leave out (Dokploy names, repeatable)")
 	fl.Var(&moves, "move", "project/name=other-project: import that service into another project (repeatable)")
 	fl.Var(&only, "project", "only this aven project (repeatable)")
@@ -59,7 +59,7 @@ func parseImportArgs(name string, args []string) (*importOpts, []string, error) 
 	for _, n := range nodes {
 		k, v, ok := strings.Cut(n, "=")
 		if !ok || k == "" || v == "" {
-			return nil, nil, fmt.Errorf("--node wants dokploy-server=keel-node, got %q", n)
+			return nil, nil, fmt.Errorf("--node wants dokploy-server=aven-node, got %q", n)
 		}
 		o.opts.NodeMap[k] = v
 	}
@@ -192,7 +192,7 @@ func cmdImport(c *config, args []string) {
 
 // ---- aven 쪽 조회 ----
 
-type keelProject struct {
+type avenProject struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Environments []envRef `json:"environments"`
@@ -205,14 +205,14 @@ type keelProject struct {
 	} `json:"services"`
 }
 
-func (c *config) keelProjectByName(name string) (*keelProject, error) {
-	var list []keelProject
+func (c *config) avenProjectByName(name string) (*avenProject, error) {
+	var list []avenProject
 	if err := c.call("GET", "/projects", nil, &list); err != nil {
 		return nil, err
 	}
 	for _, p := range list {
 		if p.Name == name {
-			var full keelProject
+			var full avenProject
 			if err := c.call("GET", "/projects/"+url.PathEscape(p.ID), nil, &full); err != nil {
 				return nil, err
 			}
@@ -222,7 +222,7 @@ func (c *config) keelProjectByName(name string) (*keelProject, error) {
 	return nil, nil
 }
 
-func (p *keelProject) env(name string) string {
+func (p *avenProject) env(name string) string {
 	for _, e := range p.Environments {
 		if e.Name == name {
 			return e.ID
@@ -231,7 +231,7 @@ func (p *keelProject) env(name string) string {
 	return ""
 }
 
-func (p *keelProject) service(name string) string {
+func (p *avenProject) service(name string) string {
 	for _, s := range p.Services {
 		if s.Name == name {
 			return s.ID
@@ -240,19 +240,19 @@ func (p *keelProject) service(name string) string {
 	return ""
 }
 
-type keelNode struct {
+type avenNode struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	IsLocal bool   `json:"is_local"`
 	Status  string `json:"status"`
 }
 
-func (c *config) nodesByName() (map[string]keelNode, error) {
-	var ns []keelNode
+func (c *config) nodesByName() (map[string]avenNode, error) {
+	var ns []avenNode
 	if err := c.call("GET", "/nodes", nil, &ns); err != nil {
 		return nil, err
 	}
-	m := map[string]keelNode{}
+	m := map[string]avenNode{}
 	for _, n := range ns {
 		m[n.Name] = n
 	}
@@ -397,7 +397,7 @@ func importPlan(c *config, o *importOpts) {
 	if err != nil {
 		die("%v", err)
 	}
-	var nodes map[string]keelNode
+	var nodes map[string]avenNode
 	if !o.offline {
 		if nodes, err = c.nodesByName(); err != nil {
 			fmt.Fprintf(os.Stderr, "aven validation skipped: %v (use --offline to silence)\n", err)
@@ -407,7 +407,7 @@ func importPlan(c *config, o *importOpts) {
 	checks := map[string][]string{} // project → aven 검증 결과
 	if !o.offline {
 		for _, pp := range p.Projects {
-			checks[pp.Name] = validateWithKeel(c, pp, nodes)
+			checks[pp.Name] = validateWithAven(c, pp, nodes)
 		}
 	}
 	if o.out != "" {
@@ -425,9 +425,9 @@ func importPlan(c *config, o *importOpts) {
 	fmt.Print(formatImportPlan(p, checks))
 }
 
-// validateWithKeel은 노드 존재를 확인하고, 프로젝트가 이미 있으면 IaC plan과 compose preview를 돌린다.
+// validateWithAven은 노드 존재를 확인하고, 프로젝트가 이미 있으면 IaC plan과 compose preview를 돌린다.
 // 상태(Ready)를 Blocked로 바꿀 수 있다.
-func validateWithKeel(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelNode) []string {
+func validateWithAven(c *config, pp *dokploy.ProjectPlan, nodes map[string]avenNode) []string {
 	var out []string
 	for _, sp := range pp.Services {
 		if sp.Status == dokploy.Ready && sp.Node != "" {
@@ -452,7 +452,7 @@ func validateWithKeel(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelN
 			out = append(out, "GitHub is not connected: private github.com repositories will fail to clone. Connect it first (Settings › Integrations or aven github connect)")
 		}
 	}
-	kp, err := c.keelProjectByName(pp.Name)
+	kp, err := c.avenProjectByName(pp.Name)
 	if err != nil {
 		return []string{"aven: " + err.Error()}
 	}
@@ -660,7 +660,7 @@ func importApply(c *config, o *importOpts) {
 	}
 	if !o.yes {
 		for _, pp := range p.Projects {
-			validateWithKeel(c, pp, nodes)
+			validateWithAven(c, pp, nodes)
 		}
 		fmt.Print(formatImportPlan(p, nil))
 		fmt.Println("\nnothing applied: rerun with --yes. Only [ready] services and stacks are created, nothing is deployed, Dokploy is not changed.")
@@ -679,7 +679,7 @@ func importApply(c *config, o *importOpts) {
 	fmt.Println("\ndone. Nothing was deployed. Next: copy data, then deploy service by service (see `aven import dokploy plan` manual steps).")
 }
 
-func applyProject(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelNode) error {
+func applyProject(c *config, pp *dokploy.ProjectPlan, nodes map[string]avenNode) error {
 	ready := 0
 	for _, sp := range pp.Services {
 		if sp.Status == dokploy.Ready {
@@ -694,9 +694,9 @@ func applyProject(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelNode)
 	if ready == 0 {
 		return nil
 	}
-	validateWithKeel(c, pp, nodes) // 노드 확인(Ready → Blocked)
+	validateWithAven(c, pp, nodes) // 노드 확인(Ready → Blocked)
 	fmt.Printf("project %s / %s\n", pp.Name, pp.Environment)
-	kp, err := c.keelProjectByName(pp.Name)
+	kp, err := c.avenProjectByName(pp.Name)
 	if err != nil {
 		return err
 	}
@@ -708,7 +708,7 @@ func applyProject(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelNode)
 			return err
 		}
 		fmt.Printf("  created project %s\n", pp.Name)
-		if kp, err = c.keelProjectByName(pp.Name); err != nil || kp == nil {
+		if kp, err = c.avenProjectByName(pp.Name); err != nil || kp == nil {
 			return fmt.Errorf("project %s not found after create: %v", pp.Name, err)
 		}
 	}
@@ -775,7 +775,7 @@ func applyProject(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelNode)
 		if err := applyDefinition(c, base, def); err != nil {
 			return err
 		}
-		if kp, err = c.keelProjectByName(pp.Name); err != nil {
+		if kp, err = c.avenProjectByName(pp.Name); err != nil {
 			return err
 		}
 	}
@@ -878,7 +878,7 @@ func applyProject(c *config, pp *dokploy.ProjectPlan, nodes map[string]keelNode)
 
 // stackTLSOff는 Dokploy에서 https=false였던 compose 도메인을 tls off로 바꾼다.
 func stackTLSOff(c *config, pp *dokploy.ProjectPlan, st *dokploy.StackPlan, eid string) error {
-	kp, err := c.keelProjectByName(pp.Name)
+	kp, err := c.avenProjectByName(pp.Name)
 	if err != nil {
 		return err
 	}
@@ -914,8 +914,8 @@ func importVerify(c *config, o *importOpts) {
 	}
 	bad := 0
 	for _, pp := range p.Projects {
-		validateWithKeel(c, pp, nodes)
-		kp, err := c.keelProjectByName(pp.Name)
+		validateWithAven(c, pp, nodes)
+		kp, err := c.avenProjectByName(pp.Name)
 		if err != nil {
 			die("%v", err)
 		}

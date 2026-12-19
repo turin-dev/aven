@@ -289,8 +289,8 @@
 .dark {
   color-scheme: dark;
   --foreground: hsl(0, 0%, 100%);
-  --background: hsl(250, 24%, 9%);
-  --secondaryBg: hsl(250, 21%, 11%);
+  --background: hsl(83, 12%, 7%);
+  --secondaryBg: hsl(83, 10%, 9%);
   --blue-50: hsl(220, 55%, 10%);
   --blue-100: hsl(220, 55%, 13%);
   --blue-200: hsl(220, 62%, 25%);
@@ -313,17 +313,17 @@
   --cyan-800: hsl(180, 50%, 80%);
   --cyan-900: hsl(180, 58%, 91%);
   --cyan-950: hsl(180, 40%, 97%);
-  --gray-50: hsl(248, 21%, 13%);
-  --gray-100: hsl(246, 18%, 15%);
-  --gray-200: hsl(246, 11%, 22%);
-  --gray-300: hsl(246, 8%, 35%);
-  --gray-400: hsl(246, 7%, 53%); /* 4.5:1 on the page background: faint text still meets AA; gray-500 (57%) stays brighter */
-  --gray-500: hsl(246, 6%, 57%); /* 4.8:1 on gray-100, AA for secondary text */
-  --gray-600: hsl(246, 6%, 65%);
-  --gray-700: hsl(246, 6%, 78%);
-  --gray-800: hsl(246, 6%, 87%);
-  --gray-900: hsl(246, 6%, 95%);
-  --gray-950: hsl(246, 4%, 97%);
+  --gray-50: hsl(83, 10%, 10%);
+  --gray-100: hsl(83, 9%, 12%);
+  --gray-200: hsl(83, 6%, 19%);
+  --gray-300: hsl(83, 4%, 32%);
+  --gray-400: hsl(83, 4%, 49%); /* 4.5:1 on the page background: faint text still meets AA; gray-500 (54%) stays brighter */
+  --gray-500: hsl(83, 3%, 54%); /* 4.8:1 on gray-100, AA for secondary text */
+  --gray-600: hsl(83, 3%, 63%);
+  --gray-700: hsl(83, 3%, 76%);
+  --gray-800: hsl(83, 3%, 86%);
+  --gray-900: hsl(83, 3%, 95%);
+  --gray-950: hsl(83, 2%, 97%);
   --red-50: hsl(1, 35%, 10%);
   --red-100: hsl(1, 45%, 12%);
   --red-200: hsl(1, 55%, 20%);
@@ -335,17 +335,22 @@
   --red-800: hsl(1, 64%, 85%);
   --red-900: hsl(1, 68%, 95%);
   --red-950: hsl(1, 55%, 98%);
-  --pink-50: hsl(271, 38%, 12%);
-  --pink-100: hsl(271, 40%, 16%);
-  --pink-200: hsl(271, 45%, 24%);
-  --pink-300: hsl(271, 50%, 32%);
-  --pink-400: hsl(271, 55%, 43%);
-  --pink-500: hsl(271, 60%, 52%);
-  --pink-600: hsl(271, 70%, 65%);
-  --pink-700: hsl(271, 70%, 75%);
-  --pink-800: hsl(271, 70%, 85%);
-  --pink-900: hsl(271, 70%, 95%);
-  --pink-950: hsl(271, 70%, 98%);
+  --pink-50: hsl(83, 23%, 8%);
+  --pink-100: hsl(83, 24%, 11%);
+  --pink-200: hsl(83, 27%, 15%);
+  --pink-300: hsl(83, 50%, 18%);
+  --pink-400: hsl(83, 50%, 23%);
+  --pink-500: hsl(83, 50%, 28%);
+  --pink-600: hsl(83, 50%, 38%);
+  --pink-700: hsl(83, 50%, 47%);
+  --pink-800: hsl(83, 50%, 66%);
+  --pink-900: hsl(83, 50%, 89%);
+  --pink-950: hsl(83, 50%, 96%);
+  /* Purple for canvas groups coloured pink or purple, kept apart from the accent. */
+  --violet-100: hsl(271, 40%, 16%);
+  --violet-200: hsl(271, 45%, 24%);
+  --violet-300: hsl(271, 50%, 32%);
+  --violet-500: hsl(271, 60%, 52%);
   --green-50: hsl(152, 15%, 10%);
   --green-100: hsl(152, 26%, 11%);
   --green-200: hsl(152, 32%, 16%);
@@ -368,7 +373,7 @@
   --yellow-800: hsl(44, 78%, 80%);
   --yellow-900: hsl(44, 78%, 90%);
   --yellow-950: hsl(44, 75%, 97%);
-  --dots: #2b2937;
+  --dots: #292b26;
   --canvas-bg: var(--background);
   --spreadShadow: 0 0 30px hsla(0, 0%, 30%, 0.25);
   --elev-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -380,22 +385,22 @@
   --scrollbar-thumb: var(--gray-300);
   --scrollbar-thumb-hover: var(--gray-400);
   /* Hover fills for solid buttons that keep white text at 4.5:1 or more. */
-  --primary-hover: hsl(271, 64%, 57%);
+  --primary-hover: hsl(83, 50%, 32%);
   --danger-hover: hsl(1, 64%, 52%);
   /* Chart series, tuned to stay distinct and readable on the dark surfaces. */
-  --chart-1: hsl(271, 72%, 66%);
+  --chart-1: hsl(83, 50%, 39%);
   --chart-2: hsl(215, 85%, 62%);
   --chart-3: hsl(152, 45%, 52%);
   --chart-4: hsl(1, 70%, 64%);
   --chart-5: hsl(44, 80%, 56%);
   --chart-6: hsl(180, 55%, 50%);
-  --chart-other: hsl(246, 6%, 50%);
-  --chart-grid: hsl(246, 11%, 18%);
+  --chart-other: hsl(83, 3%, 47%);
+  --chart-grid: hsl(83, 6%, 16%);
 }
 
 .light {
   color-scheme: light;
-  --foreground: #13111c;
+  --foreground: #11130f;
   --background: #ffffff;
   --secondaryBg: #fafafa;
   --blue-50: #f3f6fc;
@@ -420,17 +425,17 @@
   --cyan-800: #163b3b;
   --cyan-900: #122626;
   --cyan-950: #132020;
-  --gray-50: #f7f7f8;
-  --gray-100: #f2f1f3;
-  --gray-200: #dcdce0;
-  --gray-300: #c4c4ca;
-  --gray-400: #a1a0ab;
-  --gray-500: #6e6c79; /* 5.1:1 on white, 4.6:1 on gray-100 (kbd, chips): AA for secondary text on both */
-  --gray-600: #6c6b7b;
-  --gray-700: #545260;
-  --gray-800: #33323e;
-  --gray-900: #211f2d;
-  --gray-950: #1c1a28;
+  --gray-50: #f7f7f7;
+  --gray-100: #f1f2f0;
+  --gray-200: #dcddda;
+  --gray-300: #c4c5c2;
+  --gray-400: #a0a29c;
+  --gray-500: #6c6e68; /* 5.1:1 on white, 4.6:1 on gray-100 (kbd, chips): AA for secondary text on both */
+  --gray-600: #6b6e66;
+  --gray-700: #52544e;
+  --gray-800: #32342f;
+  --gray-900: #1f211c;
+  --gray-950: #1a1c17;
   --red-50: #fdf7f7;
   --red-100: #fbeaea;
   --red-200: #f1c1c0;
@@ -442,17 +447,22 @@
   --red-800: #4f1817;
   --red-900: #2c1111;
   --red-950: #221111;
-  --pink-50: #faf6fd;
-  --pink-100: #f2e9fb;
-  --pink-200: #dabef4;
-  --pink-300: #c093ec;
-  --pink-400: #a867e4;
-  --pink-500: #873bce;
-  --pink-600: #7031aa;
-  --pink-700: #53297a;
-  --pink-800: #3e2259;
-  --pink-900: #2a1839;
-  --pink-950: #1f132a;
+  --pink-50: #f6f9f1;
+  --pink-100: #e7f0da;
+  --pink-200: #b8d28f;
+  --pink-300: #86b43c;
+  --pink-400: #6c9130;
+  --pink-500: #516d24;
+  --pink-600: #435a1e;
+  --pink-700: #324417;
+  --pink-800: #263411;
+  --pink-900: #1a230c;
+  --pink-950: #141a09;
+  /* Purple for canvas groups coloured pink or purple, kept apart from the accent. */
+  --violet-100: #f2e9fb;
+  --violet-200: #dabef4;
+  --violet-300: #c093ec;
+  --violet-500: #873bce;
   --green-50: #f4faf8;
   --green-100: #dff1e9;
   --green-200: #b9dfcd;
@@ -475,13 +485,13 @@
   --yellow-800: #3d3214;
   --yellow-900: #241e0f;
   --yellow-950: #1d180c;
-  --dots: #e7e6ea;
+  --dots: #e6e7e5;
   --canvas-bg: var(--secondaryBg);
   --spreadShadow: 0 8px 18px rgba(0, 0, 0, 0.1);
-  --elev-raised: 0 1px 2px rgba(19, 17, 28, 0.06);
-  --elev-popover: 0 0 0 1px rgba(19, 17, 28, 0.02), 0 4px 12px -2px rgba(19, 17, 28, 0.08), 0 12px 32px -8px rgba(19, 17, 28, 0.12);
-  --elev-dialog: 0 0 0 1px rgba(19, 17, 28, 0.04), 0 24px 64px -16px rgba(19, 17, 28, 0.25);
-  --elev-toast: 0 0 0 1px rgba(19, 17, 28, 0.02), 0 8px 24px -6px rgba(19, 17, 28, 0.16);
+  --elev-raised: 0 1px 2px rgba(17, 19, 15, 0.06);
+  --elev-popover: 0 0 0 1px rgba(17, 19, 15, 0.02), 0 4px 12px -2px rgba(17, 19, 15, 0.08), 0 12px 32px -8px rgba(17, 19, 15, 0.12);
+  --elev-dialog: 0 0 0 1px rgba(17, 19, 15, 0.04), 0 24px 64px -16px rgba(17, 19, 15, 0.25);
+  --elev-toast: 0 0 0 1px rgba(17, 19, 15, 0.02), 0 8px 24px -6px rgba(17, 19, 15, 0.16);
   --skeleton-base: var(--gray-100);
   --skeleton-shine: var(--gray-50);
   --scrollbar-thumb: var(--gray-300);
@@ -489,15 +499,150 @@
   --primary-hover: var(--pink-600);
   --danger-hover: var(--red-600);
   /* Chart series: darker tones so thin lines keep 3:1 against white. */
-  --chart-1: #873bce;
+  --chart-1: #516d24;
   --chart-2: #2b63d1;
   --chart-3: #2f8a60;
   --chart-4: #c8403d;
   --chart-5: #b58a12;
   --chart-6: #23898a;
+  --chart-other: #a0a29c;
+  --chart-grid: #ececeb;
+}
+
+/* Railway Express uses an ink canvas, inset surfaces and lavender navigation accents. */
+:root[data-theme="railway"].dark {
+  --background: #13111c;
+  --secondaryBg: #181622;
+  --foreground: #f8f7fc;
+  --gray-50: #1c1a28;
+  --gray-100: #252232;
+  --gray-200: #353140;
+  --gray-300: #514d60;
+  --gray-400: #898495;
+  --gray-500: #9c96a9;
+  --gray-600: #b1abbd;
+  --gray-700: #cbc6d6;
+  --pink-50: #1e182b;
+  --pink-100: #2b203a;
+  --pink-200: #41304f;
+  --pink-300: #5c4175;
+  --pink-400: #986bc0;
+  --pink-500: #8050ba;
+  --pink-600: #c5a0ef;
+  --pink-700: #dcc2f6;
+  --primary-hover: #9056c8;
+  --dots: #494450;
+  --gray-800: hsl(246, 6%, 87%);
+  --gray-900: hsl(246, 6%, 95%);
+  --gray-950: hsl(246, 4%, 97%);
+  --pink-800: hsl(271, 70%, 85%);
+  --pink-900: hsl(271, 70%, 95%);
+  --pink-950: hsl(271, 70%, 98%);
+  --violet-100: var(--pink-100);
+  --violet-200: var(--pink-200);
+  --violet-300: var(--pink-300);
+  --violet-500: var(--pink-500);
+  --chart-1: #c5a0ef;
+  --chart-other: hsl(246, 6%, 50%);
+  --chart-grid: #302b3a;
+}
+:root[data-theme="railway"].light {
+  --background: #faf9fc;
+  --secondaryBg: #ffffff;
+  --foreground: #211c2d;
+  --gray-50: #f5f3f8;
+  --gray-100: #eeebf3;
+  --gray-200: #dbd6e4;
+  --gray-300: #bcb6c8;
+  --gray-400: #81798d;
+  --gray-500: #6c6479;
+  --gray-600: #60586c;
+  --gray-700: #4d455b;
+  --pink-50: #f7f3fc;
+  --pink-100: #eee6f9;
+  --pink-200: #dbc8ee;
+  --pink-300: #bda1d7;
+  --pink-400: #9371b4;
+  --pink-500: #7742a6;
+  --pink-600: #643391;
+  --pink-700: #54257d;
+  --dots: #d7d1dd;
+  --canvas-bg: var(--background);
+  --gray-800: #33323e;
+  --gray-900: #211f2d;
+  --gray-950: #1c1a28;
+  --pink-800: #3e2259;
+  --pink-900: #2a1839;
+  --pink-950: #1f132a;
+  --violet-100: var(--pink-100);
+  --violet-200: var(--pink-200);
+  --violet-300: var(--pink-300);
+  --violet-500: var(--pink-500);
+  --chart-1: #7742a6;
   --chart-other: #a1a0ab;
   --chart-grid: #ececef;
+  --elev-raised: 0 1px 2px rgba(19, 17, 28, 0.06);
+  --elev-popover: 0 0 0 1px rgba(19, 17, 28, 0.02), 0 4px 12px -2px rgba(19, 17, 28, 0.08), 0 12px 32px -8px rgba(19, 17, 28, 0.12);
+  --elev-dialog: 0 0 0 1px rgba(19, 17, 28, 0.04), 0 24px 64px -16px rgba(19, 17, 28, 0.25);
+  --elev-toast: 0 0 0 1px rgba(19, 17, 28, 0.02), 0 8px 24px -6px rgba(19, 17, 28, 0.16);
 }
+:root[data-theme="railway"] .dot-grid {
+  background-image: radial-gradient(circle, var(--dots) 0.7px, transparent 0.9px);
+}
+:root[data-theme="railway"] .project-tabbar {
+  border-radius: 12px;
+  background: var(--secondaryBg);
+  box-shadow: var(--elev-raised);
+}
+
+/* The miniature rail and connected services show what changes before choosing a theme. */
+.theme-preview {
+  display: flex;
+  gap: 5px;
+  height: 76px;
+  padding: 10px 8px 6px;
+  background: var(--gray-50);
+}
+.theme-preview-nav {
+  display: flex;
+  width: 7px;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 5px;
+}
+.theme-preview-nav i {
+  height: 5px;
+  border-radius: 2px;
+  background: var(--gray-300);
+}
+.theme-preview-nav i:first-child { background: var(--pink-600); }
+.theme-preview[data-preview="railway"] .theme-preview-nav { width: 23%; }
+.theme-preview-canvas {
+  position: relative;
+  flex: 1;
+  border: 1px solid var(--gray-200);
+  border-radius: 5px;
+  background: radial-gradient(var(--gray-300) 0.65px, transparent 0.85px) 0 0 / 7px 7px var(--background);
+}
+.theme-preview-canvas::before {
+  content: "";
+  position: absolute;
+  inset: 33% 33% 33% 31%;
+  border-left: 1px solid var(--gray-400);
+  border-bottom: 1px solid var(--gray-400);
+  border-bottom-left-radius: 3px;
+}
+.theme-preview-canvas i {
+  position: absolute;
+  left: 16%;
+  top: 20%;
+  width: 32%;
+  height: 24%;
+  border: 1px solid var(--gray-300);
+  border-radius: 3px;
+  background: var(--secondaryBg);
+}
+.theme-preview-canvas i + i { left: 55%; top: 55%; }
 
 html,
 body {
@@ -545,7 +690,7 @@ body {
   }
 }
 
-/* applyTheme() sets this for one frame so switching themes does not animate every colour transition. */
+/* applyAppearance() suspends transitions for the palette swap. */
 .theme-switching,
 .theme-switching *,
 .theme-switching *::before,
@@ -772,6 +917,13 @@ body {
 .dark {
   --nested-canvas-shadow: 0 0 0 1px #ffffff1f, 0 2px 8px -2px #00000040, 0 4px 16px -4px #00000040;
 }
+/* Canvas accent for selected cards and highlighted references. The accent scale gets lighter towards 950 in dark mode, so dark mode takes a lighter step. */
+:root {
+  --canvas-accent: var(--pink-500);
+}
+.dark {
+  --canvas-accent: var(--pink-700);
+}
 
 .dot-grid {
   background-color: var(--canvas-bg);
@@ -782,23 +934,23 @@ body {
 
 .staged-changes-banner-shadow {
   box-shadow:
-    0 calc(5.254px - 3px) calc(5.254px + 3px) rgba(111, 34, 218, 0.07),
-    0 calc(17.646px - 3px) calc(17.646px + 3px) rgba(111, 34, 218, 0.04),
-    0 calc(79px - 3px) calc(79px + 3px) rgba(111, 34, 218, 0.03);
+    0 calc(5.254px - 3px) calc(5.254px + 3px) color-mix(in srgb, var(--pink-500) 7%, transparent),
+    0 calc(17.646px - 3px) calc(17.646px + 3px) color-mix(in srgb, var(--pink-500) 4%, transparent),
+    0 calc(79px - 3px) calc(79px + 3px) color-mix(in srgb, var(--pink-500) 3%, transparent);
   animation: staged-shadow-pulse 2s linear infinite alternate;
 }
 @keyframes staged-shadow-pulse {
   from {
     box-shadow:
-      0 calc(5.254px - 3px) calc(5.254px + 3px) rgba(111, 34, 218, 0.07),
-      0 calc(17.646px - 3px) calc(17.646px + 3px) rgba(111, 34, 218, 0.04),
-      0 calc(79px - 3px) calc(79px + 3px) rgba(111, 34, 218, 0.03);
+      0 calc(5.254px - 3px) calc(5.254px + 3px) color-mix(in srgb, var(--pink-500) 7%, transparent),
+      0 calc(17.646px - 3px) calc(17.646px + 3px) color-mix(in srgb, var(--pink-500) 4%, transparent),
+      0 calc(79px - 3px) calc(79px + 3px) color-mix(in srgb, var(--pink-500) 3%, transparent);
   }
   to {
     box-shadow:
-      0 calc(5.254px - 3px) calc(5.254px + 3px) rgba(111, 34, 218, 0.14),
-      0 calc(17.646px - 3px) calc(17.646px + 3px) rgba(111, 34, 218, 0.08),
-      0 calc(79px - 3px) calc(79px + 3px) rgba(111, 34, 218, 0.06);
+      0 calc(5.254px - 3px) calc(5.254px + 3px) color-mix(in srgb, var(--pink-500) 14%, transparent),
+      0 calc(17.646px - 3px) calc(17.646px + 3px) color-mix(in srgb, var(--pink-500) 8%, transparent),
+      0 calc(79px - 3px) calc(79px + 3px) color-mix(in srgb, var(--pink-500) 6%, transparent);
   }
 }
 

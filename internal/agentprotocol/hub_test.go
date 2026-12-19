@@ -99,7 +99,7 @@ func TestCallRoundTripAndStream(t *testing.T) {
 	}()
 	var lines []string
 	var res ProbeResult
-	err := h.CallStream(context.Background(), "nod_a", OpContainerProbe, ProbeRequest{Name: "keel-x"}, &res, func(b json.RawMessage) {
+	err := h.CallStream(context.Background(), "nod_a", OpContainerProbe, ProbeRequest{Name: "aven-x"}, &res, func(b json.RawMessage) {
 		var c LineChunk
 		json.Unmarshal(b, &c)
 		lines = append(lines, c.Line)
@@ -135,7 +135,7 @@ func TestCallIsBoundedAndSendsCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	errc := make(chan error, 1)
-	go func() { errc <- h.Call(ctx, "nod_a", OpContainerLogs, LogsRequest{Name: "keel-x", Follow: true}, nil) }()
+	go func() { errc <- h.Call(ctx, "nod_a", OpContainerLogs, LogsRequest{Name: "aven-x", Follow: true}, nil) }()
 	req := readMsg(t, p.agent)
 	select {
 	case err := <-errc:

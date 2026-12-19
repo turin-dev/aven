@@ -89,7 +89,7 @@ const goodDef = `{
        "PIN": "${{ randomInt(1000, 9999) }}",
        "INSTANCE_ID": "${{ uuid() }}",
        "HEX": "${{ secret(16, \"abcdef0123456789\") }}",
-       "SELF": "${{KEEL_PUBLIC_DOMAIN}}",
+       "SELF": "${{AVEN_PUBLIC_DOMAIN}}",
        "TOKEN": "${{ inputs.TOKEN }}",
        "SHARED": "${{ shared.SENTRY_DSN }}",
        "URL": "https://${{SELF}}/"
@@ -170,7 +170,7 @@ func TestParseDefinitionBad(t *testing.T) {
 		"randomInt reversed": base(`{"name":"a","source":{"image":"nginx"},"variables":{"A":"${{ randomInt(9, 1) }}"}}`),
 		"uuid args":          base(`{"name":"a","source":{"image":"nginx"},"variables":{"A":"${{ uuid(1) }}"}}`),
 		"garbage expression": base(`{"name":"a","source":{"image":"nginx"},"variables":{"A":"${{ a b }}"}}`),
-		"ref in command":     base(`{"name":"a","source":{"image":"nginx"},"start_command":"run ${{KEEL_PORT}}"}`),
+		"ref in command":     base(`{"name":"a","source":{"image":"nginx"},"start_command":"run ${{AVEN_PORT}}"}`),
 		"custom domain":      base(`{"name":"a","source":{"image":"nginx"},"domains":[{"generate":false}]}`),
 		"bad port":           base(`{"name":"a","source":{"image":"nginx"},"port":70000}`),
 		"bad replicas":       base(`{"name":"a","source":{"image":"nginx"},"replicas":0}`),

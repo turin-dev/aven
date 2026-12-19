@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -128,17 +128,13 @@ func privateDNSSearchDomains(aliases []string) []string {
 		if !strings.HasPrefix(alias, service+".") {
 			continue
 		}
-		suffix := strings.TrimPrefix(alias, service+".")
-		for _, dnsSuffix := range []string{compat.LegacyDNSSuffix, compat.DNSSuffix} {
-			marker := "." + dnsSuffix
-			if !strings.HasSuffix(suffix, marker) {
-				continue
-			}
-			search := strings.TrimSuffix(suffix, marker) + marker
-			if len(validation.IsDNS1123Subdomain(search)) == 0 && !seen[search] {
-				seen[search] = true
-				searches = append(searches, search)
-			}
+		search := strings.TrimPrefix(alias, service+".")
+		if !strings.HasSuffix(search, "."+platform.DNSSuffix) {
+			continue
+		}
+		if len(validation.IsDNS1123Subdomain(search)) == 0 && !seen[search] {
+			seen[search] = true
+			searches = append(searches, search)
 		}
 	}
 	return searches
@@ -202,15 +198,9 @@ func mergeAliases(groups ...[]string) []string {
 func privateDNSAliases(aliases []string) []string {
 	var out []string
 	for _, alias := range aliases {
-		for _, suffix := range []string{compat.LegacyDNSSuffix, compat.DNSSuffix} {
-			marker := "." + suffix
-			if !strings.HasSuffix(alias, marker) {
-				continue
-			}
-			host := strings.TrimSuffix(alias, marker)
-			if strings.Contains(host, ".") {
-				out = append(out, alias)
-			}
+		marker := "." + platform.DNSSuffix
+		if strings.HasSuffix(alias, marker) && strings.Contains(strings.TrimSuffix(alias, marker), ".") {
+			out = append(out, alias)
 		}
 	}
 	return mergeAliases(out)
@@ -223,14 +213,6 @@ func privateServicePorts(ports []int) []corev1.ServicePort {
 		out = append(out, corev1.ServicePort{Name: fmt.Sprintf("p-%d", port), Port: int32(port), TargetPort: intstr.FromInt(port), Protocol: corev1.ProtocolTCP})
 	}
 	return out
-}
-
-func servicePortNumbers(ports []corev1.ServicePort) []int {
-	out := make([]int, 0, len(ports))
-	for _, port := range ports {
-		out = append(out, int(port.Port))
-	}
-	return uniqueSortedPorts(out)
 }
 
 func (c *Client) applyPrivateService(ctx context.Context, namespace, instanceID, envID string, aliases []string, ports []int) error {

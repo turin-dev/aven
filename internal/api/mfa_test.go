@@ -470,12 +470,12 @@ func TestWorkspace2FAEnforcement(t *testing.T) {
 		t.Errorf("fresh session without 2fa: %d", w.Code)
 	}
 	// API 토큰(자동화)은 2FA 강제와 무관하다.
-	tok := &store.APIToken{UserID: member.ID, Name: "ci", Prefix: "keel_m", Scope: store.ScopeWorkspace, Role: store.RoleMember}
-	f.st.CreateAPIToken(f.ctx, tok, hashSecret("keel_membertoken"))
+	tok := &store.APIToken{UserID: member.ID, Name: "ci", Prefix: "aven_m", Scope: store.ScopeWorkspace, Role: store.RoleMember}
+	f.st.CreateAPIToken(f.ctx, tok, hashSecret("aven_membertoken"))
 	if w := waReq(h, "GET", "/api/projects", "", ""); w.Code != 401 {
 		t.Errorf("no auth: %d", w.Code)
 	}
-	if w := req(h, "GET", "/api/projects", "", withBearer("keel_membertoken")); w.Code != 200 {
+	if w := req(h, "GET", "/api/projects", "", withBearer("aven_membertoken")); w.Code != 200 {
 		t.Errorf("api token under enforcement: %d %s", w.Code, w.Body)
 	}
 

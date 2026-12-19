@@ -32,6 +32,7 @@ import {
   fitView,
   lerpView,
   overlaps,
+  revealView,
   snapTo,
   toCanvas,
   zoomAround,
@@ -48,10 +49,9 @@ import { CanvasContextMenu, ServiceContextMenu, VolumeContextMenu } from "./Canv
 import { setPendingPlace, takePendingPlace } from "@/lib/uiState";
 import type { NewView } from "@/lib/nav";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
-import { readStorage, writeStorage } from "@/lib/legacyStorage";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 const VIEW_KEY = "aven.canvas.view.v3";
-const LEGACY_VIEW_KEY = "keel.canvas.view.v3";
 /** The first view of an environment never zooms out below this, even if that crops far-away cards. */
 const READABLE_Z = 0.65;
 const GRID = 24;
@@ -63,7 +63,7 @@ const ALIGN_PX = 8;
 function loadView(eid: string): View | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = readStorage(`${VIEW_KEY}:${eid}`, `${LEGACY_VIEW_KEY}:${eid}`);
+    const raw = readStorage(`${VIEW_KEY}:${eid}`);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<View>;
     // A corrupted entry (NaN, strings, out-of-range zoom) would hide the whole canvas; ignore it instead.
@@ -191,9 +191,11 @@ const CanvasNode = memo(function CanvasNode({
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && h.focus(svc.id)}
       className={cx(
         "group pointer-events-auto absolute left-0 top-0 cursor-pointer rounded-xl transition-[opacity,box-shadow] duration-150 focus-visible:outline-offset-4",
-        dragging && "z-10 cursor-grabbing shadow-[0_18px_40px_-12px_rgba(0,0,0,0.35)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)]",
+        dragging
+          ? "z-10 cursor-grabbing shadow-[0_18px_40px_-12px_rgba(0,0,0,0.35)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)]"
+          : "shadow-[0_10px_28px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_14px_36px_-12px_rgba(0,0,0,0.75)]",
         picked && "ring-2 ring-pink-500 ring-offset-4 ring-offset-background",
-        related && !selected && !picked && "ring-1 ring-blue-400/60 ring-offset-2 ring-offset-background",
+        related && !selected && !picked && "ring-1 ring-[color-mix(in_srgb,var(--canvas-accent)_60%,transparent)] ring-offset-2 ring-offset-background",
         dimmed && !dragging && "opacity-70",
       )}
       style={{ transform: `translate(${x}px, ${y}px)` }}
@@ -213,13 +215,14 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
   const ordered = anyHot ? [...edges.filter((e) => !hot(e)), ...edges.filter(hot)] : edges;
   return (
     <svg className="absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden="true">
-      <style>{`@media (prefers-reduced-motion: no-preference){.keel-edge-flow{animation:keel-edge-flow 0.8s linear infinite}}@keyframes keel-edge-flow{to{stroke-dashoffset:-10}}`}</style>
+      {/* Idle edges stay still. Dashes move along the reference direction only on the highlighted ones. */}
+      <style>{`@media (prefers-reduced-motion: no-preference){.aven-edge-flow{animation:aven-edge-flow 0.8s linear infinite}}@keyframes aven-edge-flow{to{stroke-dashoffset:-10}}`}</style>
       <defs>
         {/* React Flow arrow marker: closed polyline, round joins, fill = stroke = edge colour. */}
         {(
           [
-            ["keel-arrow", "var(--gray-400)"],
-            ["keel-arrow-hl", "var(--blue-500)"],
+            ["aven-arrow", "var(--gray-400)"],
+            ["aven-arrow-hl", "var(--canvas-accent)"],
           ] as const
         ).map(([id, c]) => (
           <marker
@@ -239,16 +242,16 @@ const EdgeLayer = memo(function EdgeLayer({ edges, focus, guides }: { edges: Edg
       </defs>
       {ordered.map((e) => {
         const hl = hot(e);
-        const marker = `url(#${hl ? "keel-arrow-hl" : "keel-arrow"})`;
+        const marker = `url(#${hl ? "aven-arrow-hl" : "aven-arrow"})`;
         return (
           <g key={e.key} opacity={anyHot && !hl ? 0.45 : 1}>
-            {hl && <path d={e.d} fill="none" stroke="var(--blue-500)" strokeOpacity={0.18} strokeWidth={6} strokeLinecap="round" />}
+            {hl && <path d={e.d} fill="none" stroke="var(--canvas-accent)" strokeOpacity={0.2} strokeWidth={6} strokeLinecap="round" />}
             <path
               d={e.d}
               fill="none"
-              className={hl ? "keel-edge-flow" : undefined}
-              stroke={hl ? "var(--blue-500)" : "var(--gray-400)"}
-              strokeWidth={hl ? 1.75 : 1}
+              className={hl ? "aven-edge-flow" : undefined}
+              stroke={hl ? "var(--canvas-accent)" : "var(--gray-400)"}
+              strokeWidth={hl ? 1.75 : 1.25}
               strokeDasharray="5 5"
               markerEnd={marker}
               markerStart={e.both ? marker : undefined}
@@ -294,6 +297,7 @@ export function Canvas({
 }) {
   const qc = useQueryClient();
   const vp = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Record<string, Pos>>({});
   /** Positions written optimistically whose PUT has not finished; they win over older canvas refetches. */
   const [saving, setSaving] = useState<Record<string, Pos>>({});
@@ -828,27 +832,19 @@ export function Canvas({
     commit(origins, next);
   };
 
-  /** Pans so that the card is fully visible (keyboard focus on an off-screen card). */
+  /** Pans so that the card is fully visible beside an open service pane (keyboard focus on an off-screen card, an opened service). */
   const reveal = (id: string) => {
     const el = vp.current;
     const v = viewRef.current;
     const p = posById(id);
     const s = services.find((x) => x.id === id);
     if (!el || !v || !p || !s) return;
-    const w = el.clientWidth - rightInset;
-    const h = el.clientHeight;
-    const m = 48;
-    const x0 = p.x * v.z + v.x;
-    const y0 = p.y * v.z + v.y;
-    const x1 = x0 + CARD_W * v.z;
-    const y1 = y0 + cardSpan(s) * v.z;
-    let dx = 0;
-    let dy = 0;
-    if (x0 < m) dx = m - x0;
-    else if (x1 > w - m) dx = w - m - x1;
-    if (y0 < m) dy = m - y0;
-    else if (y1 > h - m) dy = h - m - y1;
-    if (dx || dy) animateTo({ ...v, x: v.x + dx, y: v.y + dy }, 200);
+    // Keep the card out from under the zoom toolbar too when the visible strip leaves room for that.
+    const box = el.getBoundingClientRect();
+    const tb = toolbar.current?.getBoundingClientRect();
+    const avoid = tb ? [{ x: tb.left - box.left, y: tb.top - box.top, w: tb.width, h: tb.height }] : [];
+    const next = revealView(v, { ...p, w: CARD_W, h: cardSpan(s) }, el.clientWidth - rightInset, el.clientHeight, { avoid });
+    if (next.x !== v.x || next.y !== v.y) animateTo(next, 200);
   };
   const onCardKey = (e: RKeyboardEvent<HTMLDivElement>, id: string) => {
     // Keys inside the card (the domain link) keep their own behaviour.
@@ -952,6 +948,11 @@ export function Canvas({
     }),
     [],
   );
+  // The service pane covers most of the canvas on the right. Opening a service (a click, the palette, a link) would
+  // leave its card under the pane, so pan the card into the part that stays visible.
+  useEffect(() => {
+    if (selected) live.current.focus(selected);
+  }, [selected, rightInset]);
 
   // Cards connected to the hovered (else selected) card; nothing is dimmed while dragging.
   const dragging = Object.keys(drag).length > 0;
@@ -984,9 +985,10 @@ export function Canvas({
       style={{
         backgroundColor: "var(--canvas-bg)",
         // React Flow dot background: 24px grid, r=0.5 dots in gray-400, anchored to the viewport origin.
-        backgroundImage: `radial-gradient(circle, var(--color-gray-400) ${0.5 * v.z}px, transparent ${0.5 * v.z + 0.5}px)`,
-        backgroundSize: `${grid}px ${grid}px`,
-        backgroundPosition: `${v.x - grid / 2}px ${v.y - grid / 2}px`,
+        // Under it, a faint accent glow that stays put while the canvas pans.
+        backgroundImage: `radial-gradient(circle, var(--color-gray-400) ${0.5 * v.z}px, transparent ${0.5 * v.z + 0.5}px), radial-gradient(ellipse 70% 60% at 50% 45%, color-mix(in srgb, var(--canvas-accent) 7%, transparent), transparent)`,
+        backgroundSize: `${grid}px ${grid}px, 100% 100%`,
+        backgroundPosition: `${v.x - grid / 2}px ${v.y - grid / 2}px, 0 0`,
       }}
     >
       <div
@@ -1030,7 +1032,14 @@ export function Canvas({
       </div>
 
       {/* Bottom-left controls: layout, zoom, history, layers. */}
-      <div data-noctx role="toolbar" aria-label={t("캔버스 옵션")} className="absolute bottom-4 left-4 z-20 grid gap-2" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        ref={toolbar}
+        data-noctx
+        role="toolbar"
+        aria-label={t("캔버스 옵션")}
+        className="absolute bottom-4 left-4 z-20 grid gap-2"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <div className="contents">
           <CtrlButton single label={t("자동 정렬")} onClick={resetLayout} allowed={canEdit}>
             <Grip />

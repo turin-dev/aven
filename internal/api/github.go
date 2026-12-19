@@ -10,10 +10,10 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/guardrails"
 	"github.com/turin-dev/aven/internal/store"
@@ -123,7 +123,7 @@ const maxWebhookBody = 25 << 20
 func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	// 비밀이 없으면 본문(최대 25MB)을 읽기 전에 거절한다. GitHub payload 상한은 25MB다.
 	if s.GitHubSecret == "" {
-		writeErr(w, 403, compat.Describe("GITHUB_WEBHOOK_SECRET")+" is not configured")
+		writeErr(w, 403, "AVEN_GITHUB_WEBHOOK_SECRET is not configured")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBody+1))
@@ -201,7 +201,7 @@ func (s *Server) githubPush(ctx context.Context, w http.ResponseWriter, body []b
 		return
 	}
 	out := []deployResult{}
-	for _, in := range insts {
+	for _, in := range s.githubDeployTargets(insts) {
 		if !in.AutoDeploy || in.RepoURL == nil || in.Branch != branch || !repos[NormalizeRepo(*in.RepoURL)] {
 			continue
 		}
@@ -227,6 +227,19 @@ func (s *Server) githubPush(ctx context.Context, w http.ResponseWriter, body []b
 		out = append(out, deployResult{ID: d.ID, Status: d.Status})
 	}
 	writeJSON(w, 202, map[string]any{"deployments": out})
+}
+
+// githubDeployTargets removes every instance of the self service from this list in place.
+func (s *Server) githubDeployTargets(insts []*store.Instance) []*store.Instance {
+	// Owner setup creates a repo instance with auto_deploy before recording its self service ID.
+	// Read the designation after listing instances and after any in-flight setup finishes.
+	s.selfUpdateMu.Lock()
+	selfID := s.selfServiceID()
+	s.selfUpdateMu.Unlock()
+	if selfID == "" {
+		return insts
+	}
+	return slices.DeleteFunc(insts, func(in *store.Instance) bool { return in.ServiceID == selfID })
 }
 
 // pushSHA는 push가 가리키는 커밋이다. SHA는 git fetch/checkout 인자가 되므로 40자리 16진수만 쓴다
@@ -417,9 +430,10 @@ func (s *Server) prOpened(ctx context.Context, ev *prEvent) ([]previewResult, er
 			return nil, err
 		}
 		matched := false
-		for _, in := range insts {
+		for _, in := range s.githubDeployTargets(insts) {
 			if in.RepoURL != nil && repos[NormalizeRepo(*in.RepoURL)] && in.Branch == ev.PullRequest.Base.Ref {
 				matched = true
+				break
 			}
 		}
 		if !matched {
@@ -579,6 +593,7 @@ func (s *Server) deployPreview(ctx context.Context, p *store.Project, env *store
 		s.Log.Warn("preview deploy", "env", env.ID, "err", err)
 		return out
 	}
+	insts = s.githubDeployTargets(insts)
 	svcs, err := s.Store.ListServices(ctx, p.ID)
 	if err != nil {
 		s.Log.Warn("preview deploy services", "env", env.ID, "err", err)
@@ -808,7 +823,10 @@ func (s *Server) githubCI(ctx context.Context, w http.ResponseWriter, kind strin
 		if d.Spec.RepoURL == nil || !repos[NormalizeRepo(*d.Spec.RepoURL)] {
 			continue // 같은 SHA라도 다른 저장소의 배포는 건드리지 않는다
 		}
-		if outcome == "pass" {
+		reason := "CI 실패"
+		if s.Deploy.IsSelfService(d.ServiceID) {
+			reason = "aven-server는 릴리스 태그로 업데이트합니다"
+		} else if outcome == "pass" {
 			if ok, err := s.Deploy.ReleaseWaiting(ctx, d.ID); err != nil {
 				s.Log.Warn("release waiting deployment", "deployment", d.ID, "err", err)
 			} else if ok {
@@ -816,7 +834,7 @@ func (s *Server) githubCI(ctx context.Context, w http.ResponseWriter, kind strin
 			}
 			continue
 		}
-		if ok, err := s.Deploy.SkipWaiting(ctx, d.ID, "CI 실패"); err != nil {
+		if ok, err := s.Deploy.SkipWaiting(ctx, d.ID, reason); err != nil {
 			s.Log.Warn("skip waiting deployment", "deployment", d.ID, "err", err)
 		} else if ok {
 			skipped = append(skipped, d.ID)

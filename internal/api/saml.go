@@ -24,10 +24,11 @@ import (
 )
 
 const (
-	samlRequestTTL = 10 * time.Minute
-	samlMaxXMLSize = 1 << 20
-	samlACSEntity  = "/api/auth/saml/acs"
-	samlMetaEntity = "/api/auth/saml/metadata"
+	samlRequestTTL  = 10 * time.Minute
+	samlMaxXMLSize  = 1 << 20
+	samlACSEntity   = "/api/auth/saml/acs"
+	samlMetaEntity  = "/api/auth/saml/metadata"
+	samlProofPrefix = "aven-sso="
 )
 
 type samlSettingsInput struct {
@@ -266,7 +267,7 @@ func (s *Server) ownerInSAMLDomains(ctx context.Context, domains []store.Verifie
 			return true, nil
 		}
 	}
-	// 아직 가입하지 않은 KEEL_SUPERADMINS 이메일도 IdP가 자동 등록하면 owner가 된다.
+	// 아직 가입하지 않은 AVEN_SUPERADMINS 이메일도 IdP가 자동 등록하면 owner가 된다.
 	for email := range s.SuperAdmins {
 		if in[emailDomain(email)] {
 			return true, nil
@@ -297,7 +298,11 @@ func (s *Server) verifySAMLDomain(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "도메인을 찾을 수 없습니다")
 		return
 	}
-	record := "_keel-sso-verification." + domain
+	if !strings.HasPrefix(cfg.Domains[index].Token, samlProofPrefix) {
+		writeErr(w, 409, "도메인 설정을 다시 저장하고 새 DNS TXT 값으로 검증하세요")
+		return
+	}
+	record := "_aven-sso-verification." + domain
 	values, err := net.DefaultResolver.LookupTXT(r.Context(), record)
 	if err != nil {
 		writeErr(w, 400, "DNS TXT 레코드를 찾을 수 없습니다")
@@ -342,11 +347,12 @@ func updateSAMLVerifiedDomains(previous []store.VerifiedDomain, requested []stri
 			return nil, fmt.Errorf("도메인이 중복되었습니다: %s", domain)
 		}
 		seen[domain] = true
-		if d, exists := old[domain]; exists {
-			out = append(out, d)
-		} else {
-			out = append(out, store.VerifiedDomain{Domain: domain, Token: "keel-sso=" + randomToken(24)})
+		d := old[domain]
+		d.Domain = domain
+		if !strings.HasPrefix(d.Token, samlProofPrefix) {
+			d.Token = samlProofPrefix + randomToken(24)
 		}
+		out = append(out, d)
 	}
 	return out, nil
 }

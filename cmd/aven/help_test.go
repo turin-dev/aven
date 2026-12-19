@@ -67,7 +67,7 @@ func TestCommandHelp(t *testing.T) {
 	// a command's entries only: "logout" must not show up in "login"'s help
 	b.Reset()
 	printCommandHelp(&b, "login")
-	if strings.Contains(b.String(), "logout") || !strings.Contains(b.String(), "KEEL_TOKEN uses Bearer") {
+	if strings.Contains(b.String(), "logout") || !strings.Contains(b.String(), "AVEN_TOKEN uses Bearer") {
 		t.Errorf("login help:\n%s", b.String())
 	}
 	b.Reset()

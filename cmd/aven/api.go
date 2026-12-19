@@ -141,7 +141,7 @@ func runAPI(c *config, args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return errors.New("unauthorized: the session expired or the token is invalid\nhint: run aven login <url>, or check KEEL_TOKEN")
+		return errors.New("unauthorized: the session expired or the token is invalid\nhint: run aven login <url>, or check AVEN_TOKEN")
 	}
 	out := body
 	if !*raw {

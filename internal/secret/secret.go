@@ -1,4 +1,4 @@
-// Package secret은 저장 시 암호화(AES-256-GCM)를 한다. 마스터 키는 KEEL_DATA의 master.key(0600)에 있고 첫 실행 때 만든다.
+// Package secret은 저장 시 암호화(AES-256-GCM)를 한다. 마스터 키는 AVEN_DATA의 master.key(0600)에 있고 첫 실행 때 만든다.
 package secret
 
 import (

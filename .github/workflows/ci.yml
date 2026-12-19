@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, preview]
   pull_request:
 
 permissions:
@@ -91,5 +91,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build --build-arg VERSION=ci -t aven-server:ci .
-      - run: docker run --rm aven-server:ci sh -c 'aven-server selfhost run-args --image aven-server:ci && railpack --version && docker buildx version && aven --version'
+      - run: scripts/test-install-server.sh aven-server:ci
+      - name: Check server image contents
+        run: |
+          docker run --rm aven-server:ci sh -ec '
+            aven-server selfhost run-args --image aven-server:ci
+            railpack --version
+            docker buildx version
+            aven --version
+            test -z "$(find /usr/local/bin -maxdepth 1 -name "keel*")"
+          '
       - run: docker build --build-arg VERSION=ci -f deploy/kubernetes/Dockerfile.agent -t aven-kubernetes-agent:ci .

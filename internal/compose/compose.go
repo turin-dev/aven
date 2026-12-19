@@ -149,8 +149,8 @@ var (
 	stackRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 )
 
-// KeelName은 compose 서비스 이름을 aven 서비스 이름 형식으로 바꾼다.
-func KeelName(s string) string {
+// serviceName은 compose 서비스 이름을 aven 서비스 이름 형식으로 바꾼다.
+func serviceName(s string) string {
 	s = nameInvalid.ReplaceAllString(strings.ToLower(s), "-")
 	s = strings.Trim(s, "-")
 	if len(s) > 40 {
@@ -163,7 +163,7 @@ func KeelName(s string) string {
 }
 
 // SanitizeStack은 스택 이름으로 쓸 수 있는 형식으로 바꾼다.
-func SanitizeStack(s string) string { return KeelName(s) }
+func SanitizeStack(s string) string { return serviceName(s) }
 
 // ValidStack은 스택 이름이 올바른지 알려준다.
 func ValidStack(s string) bool { return stackRe.MatchString(s) }
@@ -379,7 +379,7 @@ func (p *Plan) AssignNames(existing map[string]string, taken map[string]bool) {
 		if s.Name != "" {
 			continue
 		}
-		base := KeelName(s.ComposeName)
+		base := serviceName(s.ComposeName)
 		name := base
 		if used[name] || name == "shared" {
 			pref := p.Stack + "-" + base
@@ -964,9 +964,9 @@ func convertService(plan *Plan, proj *types.Project, in Input, name string, svc 
 					errf("volume_driver_opts", "volume %q has driver_opts (e.g. NFS/bind-backed volumes), which are not supported", v.Source)
 					continue
 				}
-				vname = KeelName(v.Source)
+				vname = serviceName(v.Source)
 			} else {
-				vname = KeelName(strings.Trim(strings.ReplaceAll(v.Target, "/", "-"), "-"))
+				vname = serviceName(strings.Trim(strings.ReplaceAll(v.Target, "/", "-"), "-"))
 			}
 			if v.ReadOnly {
 				warnf("volume_read_only", "read-only flag on volume mount %s is ignored (mounted read-write)", v.Target)
@@ -978,7 +978,7 @@ func convertService(plan *Plan, proj *types.Project, in Input, name string, svc 
 			sp.Volumes = append(sp.Volumes, VolumePlan{Name: vname, MountPath: v.Target, ReadOnly: v.ReadOnly, Compose: conv})
 		case "bind":
 			src := v.Source
-			if underDir(src, "/keel-compose-nowhere") || in.RepoDir != "" && underDir(src, in.RepoDir) || in.ComposeDir != "" && underDir(src, in.ComposeDir) {
+			if underDir(src, "/aven-compose-nowhere") || in.RepoDir != "" && underDir(src, in.RepoDir) || in.ComposeDir != "" && underDir(src, in.ComposeDir) {
 				errf("relative_bind_mount", "bind mount %s:%s uses a path relative to the compose file; aven cannot ship repository files into containers. Bake the files into an image or use a named volume", v.Source, v.Target)
 				continue
 			}
@@ -1021,7 +1021,7 @@ func convertService(plan *Plan, proj *types.Project, in Input, name string, svc 
 var imageRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@+-]{0,254}$`)
 
 // nowhere는 붙여 넣은 YAML의 가상 작업 디렉터리다. 상대 경로 bind mount를 알아보는 데 쓴다.
-const nowhere = "/keel-compose-nowhere/stack"
+const nowhere = "/aven-compose-nowhere/stack"
 
 func underDir(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, strings.TrimRight(dir, "/")+"/")

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/turin-dev/aven/internal/compat"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,17 +12,29 @@ import (
 	"strings"
 	"time"
 
+	"github.com/turin-dev/aven/internal/deploy"
+	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// 업데이트 확인: aven-server(self 서비스) 저장소 브랜치의 최신 커밋을 지금 배포된 커밋과 주기적으로 비교한다.
-// 새 커밋이 있으면 캔버스·패널에 알리고 활동 기록에 한 번 남긴다. 적용은 owner가 배포를 눌러서 한다.
+// Self updates track published releases in the owner's selected channel.
 
-const settingSelfUpdate = "self_update"
+const (
+	settingSelfUpdate  = "self_update"
+	settingSelfChannel = "self_update_channel"
+	channelStable      = "stable"
+	channelPrerelease  = "prerelease"
+	updateUnchecked    = "unchecked"
+	updateAvailable    = "available"
+	updateCurrent      = "current"
+	updateEmpty        = "empty"
+	updateError        = "error"
+)
 
-// selfUpdateInterval은 확인 주기다(KEEL_SELF_UPDATE_INTERVAL, 기본 30분, off면 끈다).
+// selfUpdateInterval은 확인 주기다(AVEN_SELF_UPDATE_INTERVAL, 기본 30분, off면 끈다).
 func selfUpdateInterval() time.Duration {
-	v := strings.TrimSpace(compat.Env("SELF_UPDATE_INTERVAL"))
+	v := strings.TrimSpace(platform.Env("SELF_UPDATE_INTERVAL"))
 	if strings.EqualFold(v, "off") {
 		return 0
 	}
@@ -42,112 +53,186 @@ type selfUpdateCommit struct {
 
 // selfUpdate는 마지막 확인 결과다(settings.self_update). Available은 읽을 때 지금 배포와 다시 비교한다.
 type selfUpdate struct {
-	CheckedAt  time.Time          `json:"checked_at"`
-	Repo       string             `json:"repo"`
-	Branch     string             `json:"branch"`
-	Latest     *selfUpdateCommit  `json:"latest,omitempty"`
-	CurrentSHA string             `json:"current_sha,omitempty"` // 확인할 때 배포돼 있던 커밋
-	Behind     int                `json:"behind"`                // 그 커밋보다 앞선 커밋 수
-	Commits    []selfUpdateCommit `json:"commits,omitempty"`     // 새 커밋(최신이 먼저, 최대 20개)
-	Error      string             `json:"error,omitempty"`
-	Notified   string             `json:"notified,omitempty"` // 활동 기록에 알린 최신 커밋
-	Available  bool               `json:"available"`
-	Interval   string             `json:"interval"`
+	Channel    string            `json:"channel"`
+	Release    *selfRelease      `json:"release,omitempty"`
+	CurrentTag string            `json:"current_tag,omitempty"`
+	Status     string            `json:"status"`
+	InstanceID string            `json:"instance_id"`
+	CheckedAt  time.Time         `json:"checked_at"`
+	Repo       string            `json:"repo"`
+	Branch     string            `json:"branch"`
+	Latest     *selfUpdateCommit `json:"latest,omitempty"`
+	CurrentSHA string            `json:"current_sha,omitempty"` // 확인할 때 배포돼 있던 커밋
+	Behind     int               `json:"behind"`                // Kept at zero for older dashboards.
+	Error      string            `json:"error,omitempty"`
+	Notified   string            `json:"notified,omitempty"` // 활동 기록에 알린 릴리스 태그
+	Available  bool              `json:"available"`
+	Interval   string            `json:"interval"`
 }
 
 var githubRepoRe = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
+type selfRelease struct {
+	Tag         string    `json:"tag"`
+	Name        string    `json:"name"`
+	Notes       string    `json:"notes"`
+	URL         string    `json:"url"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
+type selfRevision struct{ sha, tag string }
+
+var errNoSelfService = errors.New("self service is not set")
+
 // selfTarget은 self 서비스와 그 기본 환경 인스턴스, 지금 배포된 커밋이다.
-func (s *Server) selfTarget(ctx context.Context) (*store.Service, *store.Instance, string, error) {
+func (s *Server) selfTarget(ctx context.Context) (*store.Service, *store.Instance, selfRevision, error) {
 	id := s.selfServiceID()
 	if id == "" {
-		return nil, nil, "", errors.New("self service is not set")
+		return nil, nil, selfRevision{}, errNoSelfService
 	}
 	svc, err := s.Store.GetService(ctx, id)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, selfRevision{}, err
 	}
 	p, err := s.Store.GetProject(ctx, svc.ProjectID)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, selfRevision{}, err
 	}
 	in, err := s.Store.GetInstanceFor(ctx, svc.ID, p.DefaultEnvironmentID)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, selfRevision{}, err
 	}
-	cur := ""
+	cur := selfRevision{tag: s.Version}
 	if in.CurrentDeploymentID != nil {
-		if d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID); err == nil && d.CommitSHA != nil {
-			cur = *d.CommitSHA
+		d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID)
+		if err != nil {
+			return nil, nil, selfRevision{}, err
+		}
+		if d.CommitSHA != nil {
+			cur.sha = *d.CommitSHA
+			release, err := s.isReleaseDeployment(ctx, in, d)
+			if err != nil {
+				return nil, nil, selfRevision{}, err
+			}
+			if release {
+				cur.tag = *d.Branch
+			} else if cur.tag == "dev" || (len(cur.tag) >= 7 && strings.HasPrefix(cur.sha, cur.tag)) {
+				cur.tag = "" // Older source builds embedded the short SHA.
+			}
 		}
 	}
 	return svc, in, cur, nil
 }
 
 func (s *Server) loadSelfUpdate(ctx context.Context) *selfUpdate {
-	u := &selfUpdate{}
-	if v, err := s.Store.GetSetting(ctx, settingSelfUpdate); err == nil {
-		json.Unmarshal([]byte(v), u)
+	var u selfUpdate
+	v, err := s.Store.GetSetting(ctx, settingSelfUpdate)
+	if err != nil || json.Unmarshal([]byte(v), &u) != nil {
+		return &selfUpdate{}
 	}
-	u.Interval = "off"
+	return &u
+}
+
+func (s *Server) selfChannel(ctx context.Context) (string, error) {
+	v, err := s.Store.GetSetting(ctx, settingSelfChannel)
+	if errors.Is(err, store.ErrNotFound) {
+		return channelStable, nil
+	}
+	return v, err
+}
+
+func uncheckedSelfUpdate(in *store.Instance, cur selfRevision, channel string) *selfUpdate {
+	u := &selfUpdate{Status: updateUnchecked, Channel: channel, InstanceID: in.ID, Branch: in.Branch, CurrentSHA: cur.sha, CurrentTag: cur.tag, Interval: "off"}
+	if in.RepoURL != nil {
+		u.Repo = *in.RepoURL
+	}
 	if d := selfUpdateInterval(); d > 0 {
 		u.Interval = d.String()
 	}
 	return u
 }
 
-// selfUpdateView는 저장된 결과를 지금 배포와 비교해 돌려준다(업데이트한 직후 바로 "최신"이 되게).
+func (u *selfUpdate) installed(cur selfRevision) bool {
+	if u.Release == nil || u.Latest == nil {
+		return false
+	}
+	if cur.sha == "" {
+		return cur.tag == u.Release.Tag || (len(cur.tag) >= 7 && strings.HasPrefix(u.Latest.SHA, cur.tag))
+	}
+	return cur.sha == u.Latest.SHA && (cur.tag == "" || cur.tag == u.Release.Tag)
+}
+
 func (s *Server) selfUpdateView(ctx context.Context) *selfUpdate {
+	_, in, cur, err := s.selfTarget(ctx)
+	if err != nil {
+		return &selfUpdate{Status: updateError, Error: err.Error()}
+	}
+	channel, err := s.selfChannel(ctx)
+	if err != nil {
+		return &selfUpdate{Status: updateError, Error: err.Error()}
+	}
+	return s.reviewedSelfUpdate(ctx, in, cur, channel)
+}
+
+func (s *Server) reviewedSelfUpdate(ctx context.Context, in *store.Instance, cur selfRevision, channel string) *selfUpdate {
+	fresh := uncheckedSelfUpdate(in, cur, channel)
 	u := s.loadSelfUpdate(ctx)
-	_, _, cur, err := s.selfTarget(ctx)
-	if err != nil || u.Latest == nil {
-		u.Available = false
-		return u
+	// An older server cached branch commits here. Only a release check can authorize an update.
+	if u.InstanceID != in.ID || u.Repo != fresh.Repo || u.Channel != channel || u.Status == "" {
+		return fresh
 	}
-	switch {
-	case cur == u.Latest.SHA:
-		u.Available, u.Behind, u.Commits = false, 0, nil
-	case cur != u.CurrentSHA:
-		// 확인한 뒤 다른 커밋을 배포했다: 다음 확인 전까지는 최신 커밋과 다르다는 것만 안다.
-		u.Available, u.Behind, u.Commits = true, 0, nil
-	default:
-		u.Available = u.Behind > 0 || cur == ""
+	if u.Error == "" && u.installed(cur) {
+		u.Status, u.CurrentSHA, u.CurrentTag = updateCurrent, cur.sha, cur.tag
+	} else if u.CurrentSHA != cur.sha || u.CurrentTag != cur.tag {
+		return fresh
 	}
+	u.Branch, u.Interval = fresh.Branch, fresh.Interval
+	u.Available = u.Status == updateAvailable && u.Release != nil && u.Latest != nil && u.Error == ""
 	return u
 }
 
-// checkSelfUpdate는 GitHub에서 최신 커밋을 가져와 저장한다. 새 버전을 처음 보면 활동 기록에 남긴다.
 func (s *Server) checkSelfUpdate(ctx context.Context) (*selfUpdate, error) {
+	s.selfCheckMu.Lock()
+	defer s.selfCheckMu.Unlock()
 	svc, in, cur, err := s.selfTarget(ctx)
 	if err != nil {
 		return nil, err
 	}
-	prev := s.loadSelfUpdate(ctx)
-	u := &selfUpdate{CheckedAt: time.Now().UTC(), Branch: in.Branch, CurrentSHA: cur, Notified: prev.Notified}
-	if in.RepoURL != nil {
-		u.Repo = *in.RepoURL
+	channel, err := s.selfChannel(ctx)
+	if err != nil {
+		return nil, err
 	}
+	u := uncheckedSelfUpdate(in, cur, channel)
+	u.CheckedAt = time.Now().UTC()
 	if err := s.fetchSelfUpdate(ctx, svc.ProjectID, u); err != nil {
-		u.Error = err.Error()
+		u.Status, u.Error = updateError, err.Error()
+	} else if u.installed(cur) {
+		u.Status = updateCurrent
 	}
-	b, _ := json.Marshal(u)
+	// A slow GitHub request must not overwrite a selection changed in another tab.
+	s.selfUpdateMu.Lock()
+	defer s.selfUpdateMu.Unlock()
+	view := s.selfUpdateView(ctx)
+	if view.Channel != channel || view.InstanceID != in.ID || view.Repo != u.Repo || view.CurrentSHA != cur.sha || view.CurrentTag != cur.tag {
+		return view, nil
+	}
+	u.Notified = view.Notified
+	u.Available = u.Status == updateAvailable
+	notify := u.Available && s.Events != nil && u.Release.Tag != u.Notified
+	if notify {
+		u.Notified = u.Release.Tag
+	}
+	b, err := json.Marshal(u)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.Store.SetSetting(ctx, settingSelfUpdate, string(b)); err != nil {
 		return nil, err
 	}
-	v := s.selfUpdateView(ctx)
-	if v.Available && v.Latest != nil && v.Latest.SHA != prev.Notified && s.Events != nil {
-		msg := fmt.Sprintf("aven-server 새 버전: %s (%s)", v.Latest.Message, short7(v.Latest.SHA))
-		if v.Behind > 0 {
-			msg = fmt.Sprintf("aven-server 새 버전: 커밋 %d개 · %s (%s)", v.Behind, v.Latest.Message, short7(v.Latest.SHA))
-		}
-		envID := in.EnvironmentID
-		s.Events.Emit(ctx, svc.ProjectID, &envID, &svc.ID, "aven.update_available", msg)
-		u.Notified = v.Latest.SHA
-		b, _ := json.Marshal(u)
-		s.Store.SetSetting(ctx, settingSelfUpdate, string(b))
-		v.Notified = u.Notified
+	if notify {
+		s.Events.Emit(ctx, svc.ProjectID, &in.EnvironmentID, &svc.ID, "aven.update_available", "aven-server 릴리스: "+u.Release.Tag)
 	}
-	return v, nil
+	return u, nil
 }
 
 func (s *Server) fetchSelfUpdate(ctx context.Context, projectID string, u *selfUpdate) error {
@@ -155,43 +240,58 @@ func (s *Server) fetchSelfUpdate(ctx context.Context, projectID string, u *selfU
 	if m == nil {
 		return errors.New("GitHub 저장소만 업데이트를 확인할 수 있습니다")
 	}
-	owner, repo := m[1], m[2]
-	branch := u.Branch
-	if branch == "" {
-		branch = "main"
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	repo := url.PathEscape(m[1]) + "/" + url.PathEscape(m[2])
+	base := "/repos/" + repo
+	token := s.Deploy.ProjectGitHubToken(ctx, projectID)
+	// GitHub permits backdated tags and publishing a draft later. Choose by publication time across pages.
+	var selectedID int64
+	for page := 1; ; page++ {
+		var releases []struct {
+			ID          int64     `json:"id"`
+			Tag         string    `json:"tag_name"`
+			Name        string    `json:"name"`
+			Notes       string    `json:"body"`
+			PublishedAt time.Time `json:"published_at"`
+			Draft       bool      `json:"draft"`
+			Prerelease  bool      `json:"prerelease"`
+		}
+		path := fmt.Sprintf("%s/releases?per_page=100&page=%d", base, page)
+		if err := s.githubJSON(ctx, token, path, &releases); err != nil {
+			return err
+		}
+		for _, r := range releases {
+			if r.Draft || r.Tag == "" || r.PublishedAt.IsZero() || r.Prerelease != (u.Channel == channelPrerelease) {
+				continue
+			}
+			if u.Release == nil || r.PublishedAt.After(u.Release.PublishedAt) || (r.PublishedAt.Equal(u.Release.PublishedAt) && r.ID > selectedID) {
+				u.Release = &selfRelease{Tag: r.Tag, Name: r.Name, Notes: r.Notes, PublishedAt: r.PublishedAt,
+					URL: "https://github.com/" + repo + "/releases/tag/" + url.PathEscape(r.Tag)}
+				selectedID = r.ID
+			}
+		}
+		if len(releases) < 100 {
+			break
+		}
 	}
-	token := ""
-	if s.Deploy != nil {
-		token = s.Deploy.ProjectGitHubToken(ctx, projectID)
+	if u.Release == nil {
+		u.Status = updateEmpty
+		return nil
 	}
 	var head struct {
 		SHA    string     `json:"sha"`
 		Commit ghCommitV2 `json:"commit"`
 	}
-	if err := s.githubJSON(ctx, token, fmt.Sprintf("/repos/%s/%s/commits/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(branch)), &head); err != nil {
+	// target_commitish can be a moving branch. Resolve the published tag itself, including annotated tags.
+	if err := s.githubJSON(ctx, token, base+"/commits/"+url.PathEscape("refs/tags/"+u.Release.Tag), &head); err != nil {
 		return err
 	}
-	u.Latest = &selfUpdateCommit{SHA: head.SHA, Message: strings.TrimSpace(firstLine(strings.TrimSpace(head.Commit.Message))), Author: head.Commit.Author.Name, At: head.Commit.Author.Date}
-	if u.CurrentSHA == "" || u.CurrentSHA == head.SHA {
-		return nil
+	if !fullSHARe.MatchString(head.SHA) {
+		return errors.New("GitHub 응답에 올바른 커밋 SHA가 없습니다")
 	}
-	var cmp struct {
-		Status  string `json:"status"`
-		AheadBy int    `json:"ahead_by"`
-		Commits []struct {
-			SHA    string     `json:"sha"`
-			Commit ghCommitV2 `json:"commit"`
-		} `json:"commits"`
-	}
-	if err := s.githubJSON(ctx, token, fmt.Sprintf("/repos/%s/%s/compare/%s...%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(u.CurrentSHA), url.PathEscape(head.SHA)), &cmp); err != nil {
-		return err
-	}
-	u.Behind = cmp.AheadBy
-	// compare는 오래된 커밋부터 준다. 최신이 먼저 오게 뒤집고 20개만 남긴다.
-	for i := len(cmp.Commits) - 1; i >= 0 && len(u.Commits) < 20; i-- {
-		c := cmp.Commits[i]
-		u.Commits = append(u.Commits, selfUpdateCommit{SHA: c.SHA, Message: strings.TrimSpace(firstLine(strings.TrimSpace(c.Commit.Message))), Author: c.Commit.Author.Name, At: c.Commit.Author.Date})
-	}
+	u.Latest = &selfUpdateCommit{SHA: head.SHA, Message: firstLine(strings.TrimSpace(head.Commit.Message)), Author: head.Commit.Author.Name, At: head.Commit.Author.Date}
+	u.Status = updateAvailable
 	return nil
 }
 
@@ -223,18 +323,11 @@ func (s *Server) githubJSON(ctx context.Context, token, path string, out any) er
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if resp.StatusCode == http.StatusNotFound {
-			return fmt.Errorf("GitHub: 저장소나 브랜치를 찾을 수 없습니다(비공개 저장소면 프로젝트에 GitHub 연결이 필요합니다)")
+			return fmt.Errorf("GitHub: 저장소나 릴리스 태그를 찾을 수 없습니다(비공개 저장소면 프로젝트에 GitHub 연결이 필요합니다)")
 		}
 		return fmt.Errorf("GitHub: HTTP %d", resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
-}
-
-func short7(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
 }
 
 // SelfUpdateLoop은 self 서비스가 있으면 주기적으로 업데이트를 확인한다(시작 1분 뒤 처음).
@@ -267,4 +360,254 @@ func (s *Server) checkSelfUpdateNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, s.selfServiceView(r.Context()))
+}
+
+func (s *Server) putSelfUpdateChannel(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Channel string `json:"channel"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Channel != channelStable && body.Channel != channelPrerelease {
+		writeErr(w, http.StatusBadRequest, "channel must be stable or prerelease")
+		return
+	}
+	s.selfUpdateMu.Lock()
+	defer s.selfUpdateMu.Unlock()
+	ctx := r.Context()
+	if s.selfServiceID() == "" {
+		writeErr(w, http.StatusConflict, errNoSelfService.Error())
+		return
+	}
+	channel, err := s.selfChannel(ctx)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	if channel != body.Channel {
+		err := s.Store.Tx(ctx, func(tx *store.Store) error {
+			if err := tx.SetSetting(ctx, settingSelfChannel, body.Channel); err != nil {
+				return err
+			}
+			return tx.DeleteSetting(ctx, settingSelfUpdate)
+		})
+		if err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		s.audit(r, "owner.self_service", s.selfServiceID(), "Aven 릴리스 채널: "+body.Channel)
+	}
+	writeJSON(w, http.StatusOK, s.selfServiceView(ctx))
+}
+
+type selfReleaseSelection struct {
+	InstanceID string `json:"instance_id"`
+	Channel    string `json:"channel"`
+	Tag        string `json:"tag"`
+	SHA        string `json:"sha"`
+}
+
+func (s *Server) applySelfUpdate(w http.ResponseWriter, r *http.Request) {
+	var selection selfReleaseSelection
+	if !decode(w, r, &selection) {
+		return
+	}
+	if selection.InstanceID == "" || selection.Tag == "" || !fullSHARe.MatchString(selection.SHA) || (selection.Channel != channelStable && selection.Channel != channelPrerelease) {
+		writeErr(w, http.StatusBadRequest, "instance_id, release channel, tag and full commit SHA are required")
+		return
+	}
+	if d := s.queueSelfRelease(w, r, selection, selfApplyReviewed, false); d != nil {
+		writeJSON(w, http.StatusAccepted, d)
+	}
+}
+
+// selfQueueMode says what a self-service deployment request may install.
+type selfQueueMode int
+
+const (
+	selfApplyReviewed  selfQueueMode = iota // the release the owner reviewed (tag and SHA from the review)
+	selfBootstrap                           // no release deployed yet: only the release the running binary already is
+	selfRedeployPinned                      // the release that is deployed now, without asking GitHub
+)
+
+// isReleaseDeployment reports whether d runs a release image. A self-update deployment built it; a redeploy or
+// rollback (including Save and deploy in server settings) copies the image, commit and tag of an earlier deployment
+// under its own trigger, so those are traced back to the self-update deployment that built the same image.
+func (s *Server) isReleaseDeployment(ctx context.Context, in *store.Instance, d *store.Deployment) (bool, error) {
+	if d.Branch == nil || *d.Branch == "" || d.CommitSHA == nil || !fullSHARe.MatchString(*d.CommitSHA) {
+		return false, nil
+	}
+	if d.Trigger == deploy.TriggerSelfUpdate {
+		return true, nil
+	}
+	if d.Image == nil || *d.Image == "" {
+		return false, nil
+	}
+	recent, err := s.Store.ListDeployments(ctx, in.ID, releaseLookback)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range recent {
+		if o.Trigger == deploy.TriggerSelfUpdate && o.Image != nil && *o.Image == *d.Image &&
+			o.CommitSHA != nil && *o.CommitSHA == *d.CommitSHA && o.Branch != nil && *o.Branch == *d.Branch {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// releaseLookback bounds how many deployments of the self service are searched for the build of a redeployed image.
+const releaseLookback = 500
+
+// installedSelfRelease is the current deployment if it runs a release, else nil.
+func (s *Server) installedSelfRelease(ctx context.Context, in *store.Instance) (*store.Deployment, error) {
+	if in.CurrentDeploymentID == nil {
+		return nil, nil
+	}
+	d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID)
+	if err != nil {
+		return nil, err
+	}
+	if ok, err := s.isReleaseDeployment(ctx, in, d); err != nil || !ok {
+		return nil, err
+	}
+	return d, nil
+}
+
+// manualSelfDeploy handles Deploy and a settings save with deploy=true. It redeploys the installed release, pinned
+// to its tag and commit. A different release is installed only through applySelfUpdate with the tag and SHA the owner
+// reviewed, so a release published after the page loaded cannot arrive through what looked like a redeploy. Before
+// any release is deployed, it installs the channel's release only when that is the version already running.
+func (s *Server) manualSelfDeploy(w http.ResponseWriter, r *http.Request, instanceID string, forceBuild bool) *store.Deployment {
+	if s.DisableSelfService {
+		selfServiceUnavailable(w, r)
+		return nil
+	}
+	ctx := r.Context()
+	_, in, _, err := s.selfTarget(ctx)
+	if errors.Is(err, errNoSelfService) || errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusConflict, "Aven on Aven is no longer configured for this instance")
+		return nil
+	}
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	installed, err := s.installedSelfRelease(ctx, in)
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	if installed != nil {
+		return s.queueSelfRelease(w, r, selfReleaseSelection{InstanceID: instanceID, Tag: *installed.Branch, SHA: *installed.CommitSHA}, selfRedeployPinned, forceBuild)
+	}
+	u, err := s.checkSelfUpdate(ctx)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return nil
+	}
+	if u.Error != "" {
+		writeErr(w, http.StatusBadGateway, u.Error)
+		return nil
+	}
+	if u.Release == nil || u.Latest == nil {
+		writeErr(w, http.StatusConflict, "there is no published release to deploy in the selected channel")
+		return nil
+	}
+	if u.Status != updateCurrent {
+		writeErr(w, http.StatusConflict, fmt.Sprintf("release %s is not the running version. Review it under Aven on Aven and apply it there", u.Release.Tag))
+		return nil
+	}
+	return s.queueSelfRelease(w, r, selfReleaseSelection{instanceID, u.Channel, u.Release.Tag, u.Latest.SHA}, selfBootstrap, forceBuild)
+}
+
+func (s *Server) queueSelfRelease(w http.ResponseWriter, r *http.Request, selection selfReleaseSelection, mode selfQueueMode, forceBuild bool) *store.Deployment {
+	s.selfUpdateMu.Lock()
+	defer s.selfUpdateMu.Unlock()
+	ctx := r.Context()
+	svc, in, cur, err := s.selfTarget(ctx)
+	if errors.Is(err, errNoSelfService) || errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusConflict, "Aven on Aven is no longer configured for this instance")
+		return nil
+	}
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	if svc.SourceType != "repo" || in.ID != selection.InstanceID {
+		writeErr(w, http.StatusConflict, "the reviewed update has changed or is unavailable. Check for updates again")
+		return nil
+	}
+	var commit node.Commit
+	if mode == selfRedeployPinned {
+		// The deployment may have changed since the request started; redeploy only what is still installed.
+		installed, err := s.installedSelfRelease(ctx, in)
+		if err != nil {
+			s.storeErr(w, err)
+			return nil
+		}
+		if installed == nil || *installed.Branch != selection.Tag || *installed.CommitSHA != selection.SHA {
+			writeErr(w, http.StatusConflict, "the installed release has changed. Reload and try again")
+			return nil
+		}
+		commit = node.Commit{SHA: selection.SHA}
+		if installed.CommitMessage != nil {
+			commit.Message = *installed.CommitMessage
+		}
+		if installed.CommitAuthor != nil {
+			commit.Author = *installed.CommitAuthor
+		}
+	} else {
+		channel, err := s.selfChannel(ctx)
+		if err != nil {
+			s.storeErr(w, err)
+			return nil
+		}
+		u := s.reviewedSelfUpdate(ctx, in, cur, channel)
+		ready := u.Available
+		if mode == selfBootstrap {
+			ready = u.Status == updateCurrent
+		}
+		if !ready || channel != selection.Channel || u.Release == nil || u.Release.Tag != selection.Tag || u.Latest == nil || u.Latest.SHA != selection.SHA {
+			writeErr(w, http.StatusConflict, "the reviewed update has changed or is unavailable. Check for updates again")
+			return nil
+		}
+		commit = node.Commit{SHA: u.Latest.SHA, Message: u.Latest.Message, Author: u.Latest.Author}
+	}
+	repo := ""
+	if in.RepoURL != nil {
+		repo = *in.RepoURL
+	}
+	pending, err := s.Store.PendingServiceDeployment(ctx, svc.ID)
+	switch {
+	case err == nil:
+		sameRelease := pending.Spec.RepoURL != nil && *pending.Spec.RepoURL == repo && pending.Spec.Branch == selection.Tag
+		if sameRelease && pending.InstanceID == in.ID && pending.Trigger == deploy.TriggerSelfUpdate && pending.CommitSHA != nil && *pending.CommitSHA == selection.SHA {
+			return pending
+		}
+		writeErr(w, http.StatusConflict, "another aven-server deployment is in progress")
+		return nil
+	case !errors.Is(err, store.ErrNotFound):
+		s.storeErr(w, err)
+		return nil
+	}
+	env, err := s.Store.GetEnvironment(ctx, in.EnvironmentID)
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	spec := in.Spec
+	spec.Branch = selection.Tag
+	d, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{
+		Trigger: deploy.TriggerSelfUpdate,
+		Commit:  &commit,
+		Spec:    &spec, ReqSpec: &in.Spec, ForceBuild: forceBuild,
+	})
+	if err != nil {
+		s.storeErr(w, err)
+		return nil
+	}
+	s.emitDeployRequested(r, svc.ProjectID, env, svc, d)
+	return d
 }

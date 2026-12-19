@@ -86,7 +86,7 @@ func (c *Client) VolumeSizes(ctx context.Context, namespace string) (map[string]
 	for i := range pvcs.Items {
 		pvc := &pvcs.Items[i]
 		name := pvc.Name
-		if (!strings.HasPrefix(name, "aven-vol-") && !strings.HasPrefix(name, "keel-vol-")) ||
+		if !strings.HasPrefix(name, "aven-vol-") ||
 			pvc.Labels[ManagedByLabel] != managedByAven || pvc.Labels[OwnerIDLabel] != WorkloadOwnerID(name) {
 			continue
 		}

@@ -17,7 +17,7 @@ func TestMCPProxyForwardsModernProtocolHeaders(t *testing.T) {
 		if r.URL.Path != "/mcp" {
 			t.Errorf("path %q, want /mcp", r.URL.Path)
 		}
-		if got := r.Header.Get("Authorization"); got != "Bearer keel_test_token" {
+		if got := r.Header.Get("Authorization"); got != "Bearer aven_test_token" {
 			t.Errorf("authorization %q", got)
 		}
 		if got := r.Header.Get("MCP-Protocol-Version"); got != "2026-07-28" {
@@ -39,7 +39,7 @@ func TestMCPProxyForwardsModernProtocolHeaders(t *testing.T) {
 	defer srv.Close()
 
 	var stdout, stderr strings.Builder
-	err := runMCPProxy(&config{URL: srv.URL}, mcpAuth{token: "keel_test_token", cookie: "ignored"}, strings.NewReader(body+"\n"), &stdout, &stderr, srv.Client())
+	err := runMCPProxy(&config{URL: srv.URL}, mcpAuth{token: "aven_test_token", cookie: "ignored"}, strings.NewReader(body+"\n"), &stdout, &stderr, srv.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestMCPProxyUsesLoginSessionAndSkipsNotifications(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if r.Header.Get("Authorization") != "" {
-			t.Errorf("unexpected Authorization header without KEEL_TOKEN")
+			t.Errorf("unexpected Authorization header without AVEN_TOKEN")
 		}
 		if c, err := r.Cookie("aven_session"); err != nil || c.Value != "sess" {
 			t.Errorf("session cookie not forwarded: %v", err)

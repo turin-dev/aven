@@ -1,6 +1,8 @@
 # Search engines and AI assistants are welcome to read and cite this site.
 User-agent: *
 Allow: /
+# The live dashboard demo in the hero: example data, nothing to index.
+Disallow: /demo/
 
 User-agent: GPTBot
 User-agent: OAI-SearchBot
@@ -13,6 +15,7 @@ User-agent: Perplexity-User
 User-agent: Google-Extended
 User-agent: Applebot-Extended
 Allow: /
+Disallow: /demo/
 
 Sitemap: https://aven.turin.my/sitemap.xml
 # Markdown for language models: https://aven.turin.my/llms.txt

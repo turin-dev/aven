@@ -1,5 +1,5 @@
 // Package edge는 서비스별(환경별) 엣지 정책(CDN 캐시, WAF, 엣지 규칙)과 그것을 실행하는 엔진이다.
-// keel-proxy(Caddy)는 엣지 정책이 있는 호스트의 요청을 unix socket으로 이 엔진에 넘기고, 엔진은 WAF와 규칙을
+// aven-proxy(Caddy)는 엣지 정책이 있는 호스트의 요청을 unix socket으로 이 엔진에 넘기고, 엔진은 WAF와 규칙을
 // 적용하고 캐시를 확인한 다음 Caddy의 origin 서버(역시 unix socket)로 보내 실제 컨테이너에 닿는다.
 
 package edge

@@ -118,11 +118,7 @@ func DesiredMesh(all []MeshNode, ps []MeshPlacement) map[string]mesh.Config {
 						continue
 					}
 					imported[p.ServiceID] = len(c.Imports)
-					var aliases []string
-					// 0=service, 1=keel DNS, 2=aven DNS. 그 뒤가 사용자가 붙인 이름이다.
-					if extra := PrivateAliases(p.Service, p.EnvName, p.DNSName)[3:]; len(extra) > 0 {
-						aliases = extra
-					}
+					aliases := customPrivateAliases(p.Service, p.EnvName, p.DNSName)
 					c.Imports = append(c.Imports, mesh.Import{EnvID: p.EnvID, EnvName: p.EnvName, Service: p.Service, Ports: append([]int(nil), p.Ports...), Node: p.Node, Aliases: aliases})
 				}
 			}
@@ -152,19 +148,19 @@ type meshState struct {
 	localSer  string
 }
 
-// StartLocalMesh는 로컬 노드(aven-server)의 mesh gateway를 띄운다. KEEL_MESH=off거나 사설 IP가 없으면(auto) 끈 채로 둔다.
+// StartLocalMesh는 로컬 노드(aven-server)의 mesh gateway를 띄운다. AVEN_MESH=off거나 사설 IP가 없으면(auto) 끈 채로 둔다.
 func (m *Manager) StartLocalMesh(ctx context.Context) error {
 	mode := strings.ToLower(strings.TrimSpace(m.Cfg.Mesh))
 	if mode == "off" {
 		return nil
 	}
 	if mode != "" && mode != "auto" && mode != "on" {
-		return fmt.Errorf("KEEL_MESH must be on, off or auto (got %q)", m.Cfg.Mesh)
+		return fmt.Errorf("AVEN_MESH must be on, off or auto (got %q)", m.Cfg.Mesh)
 	}
 	ip, ok := mesh.ParsePrivateIP(m.Cfg.PrivateAddress)
 	if !ok {
 		if mode == "on" {
-			return errors.New("KEEL_MESH=on needs KEEL_PRIVATE_ADDRESS to be a private IP (RFC1918, ULA or 100.64.0.0/10)")
+			return errors.New("AVEN_MESH=on needs AVEN_PRIVATE_ADDRESS to be a private IP (RFC1918, ULA or 100.64.0.0/10)")
 		}
 		return nil
 	}
@@ -176,7 +172,7 @@ func (m *Manager) StartLocalMesh(ctx context.Context) error {
 		port = mesh.DefaultPort
 	}
 	if port < 1024 || port > 65535 {
-		return errors.New("KEEL_MESH_PORT must be 1024..65535")
+		return errors.New("AVEN_MESH_PORT must be 1024..65535")
 	}
 	if err := m.issueLocalMeshCert(); err != nil {
 		return err
@@ -221,9 +217,9 @@ func (m *Manager) meshNodeReason(n *store.Node, serials []string) (string, strin
 	if isLocal(n.ID) {
 		if m.LocalMesh == nil {
 			if strings.EqualFold(m.Cfg.Mesh, "off") {
-				return "", "KEEL_MESH=off"
+				return "", "AVEN_MESH=off"
 			}
-			return "", "KEEL_PRIVATE_ADDRESS가 사설 IP가 아니어서 mesh를 쓸 수 없습니다"
+			return "", "AVEN_PRIVATE_ADDRESS가 사설 IP가 아니어서 mesh를 쓸 수 없습니다"
 		}
 		return m.LocalMesh.Listen, ""
 	}

@@ -21,8 +21,8 @@ func TestAgentTLSAskFollowsAppliedRoutes(t *testing.T) {
 		t.Fatal("allowed before any routes were applied")
 	}
 	routes := []proxy.Route{
-		{Hosts: []string{"*.example.com"}, Upstreams: []string{"keel-web-abcdefgh-1:80"}},
-		{Hosts: []string{"exact.other.org"}, Upstreams: []string{"keel-web-abcdefgh-1:80"}},
+		{Hosts: []string{"*.example.com"}, Upstreams: []string{"aven-web-abcdefgh-1:80"}},
+		{Hosts: []string{"exact.other.org"}, Upstreams: []string{"aven-web-abcdefgh-1:80"}},
 	}
 	if _, err := handle(t, h, agentprotocol.OpProxyApply, agentprotocol.ProxyRequest{Routes: routes}); err != nil {
 		t.Fatal(err)

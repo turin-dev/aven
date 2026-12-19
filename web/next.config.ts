@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
-const devApiUrl = (process.env.AVEN_DEV_API_URL || process.env.KEEL_DEV_API_URL || "http://127.0.0.1:7070").replace(/\/+$/, "");
+const devApiUrl = (process.env.AVEN_DEV_API_URL || "http://127.0.0.1:7070").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   trailingSlash: true,
@@ -21,7 +21,11 @@ const nextConfig: NextConfig = {
           ];
         },
       }
-    : { output: "export" as const }),
+    : {
+        output: "export" as const,
+        // The website's live demo (website/tools/canvas-demo) serves a build of this app under a sub-path.
+        ...(process.env.AVEN_WEB_BASE_PATH ? { basePath: process.env.AVEN_WEB_BASE_PATH } : {}),
+      }),
 };
 
 export default nextConfig;

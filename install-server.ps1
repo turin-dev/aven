@@ -39,6 +39,21 @@ function Assert-Checksum([string]$Path, [string]$Name, [string]$Checksums) {
     if ($actual -ne $expected) { throw "SHA-256 check failed for $Name." }
 }
 
+function Assert-DatabaseIsMigrated([string]$EnvFile, [string]$DefaultDataDir) {
+    # The Windows service inherits machine settings, then loads unset keys from aven.env.
+    $dir = [Environment]::GetEnvironmentVariable('AVEN_DATA', 'Machine')
+    if (-not $dir -and [IO.File]::Exists($EnvFile)) {
+        foreach ($line in [IO.File]::ReadLines($EnvFile)) {
+            if ($line -match '^\s*(?:export\s+)?AVEN_DATA\s*=(.*)$') { $dir = $Matches[1].Trim() }
+        }
+    }
+    if (-not $dir) { $dir = $DefaultDataDir }
+    $oldDb = [IO.Path]::Combine($dir, 'keel.db')
+    if ([IO.File]::Exists($oldDb) -and -not [IO.File]::Exists([IO.Path]::Combine($dir, 'aven.db'))) {
+        throw "Found $oldDb. Stop AvenServer, back up the database, its sidecar files and master.key, and migrate to aven.db before installing."
+    }
+}
+
 function Ensure-DockerDesktop {
     $dockerRoot = Join-Path $env:ProgramFiles 'Docker\Docker'
     $dockerPath = Join-Path $dockerRoot 'resources\bin\docker.exe'
@@ -136,6 +151,10 @@ if ($PublicUrl) {
 }
 if ($BaseDomain -and $BaseDomain -notmatch '^[A-Za-z0-9.-]+$') { throw 'BaseDomain must contain only letters, digits, dots, and hyphens.' }
 
+$dataRoot = Join-Path $env:ProgramData 'Aven'
+$dataDir = Join-Path $dataRoot 'data'
+$envFile = Join-Path $dataRoot 'aven.env'
+Assert-DatabaseIsMigrated $envFile $dataDir
 $dockerPath = Ensure-DockerDesktop
 
 if ($Version -eq 'latest') {
@@ -159,9 +178,6 @@ foreach ($name in $assetNames) {
 }
 
 $programRoot = Join-Path $env:ProgramFiles 'Aven'
-$dataRoot = Join-Path $env:ProgramData 'Aven'
-$dataDir = Join-Path $dataRoot 'data'
-$envFile = Join-Path $dataRoot 'aven.env'
 $downloadRoot = Join-Path ([IO.Path]::GetTempPath()) ("aven-install-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $downloadRoot, $programRoot, $dataDir | Out-Null
 $generatedAdminPassword = $false

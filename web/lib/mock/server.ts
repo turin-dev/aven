@@ -66,12 +66,14 @@ import type {
   UserNotification,
 } from "../api";
 import { SEALED_VALUE } from "../api";
+import { createMockAppearances, parseMockAppearance } from "./appearance";
 import { parseRaw, renderRaw } from "../dotenv";
 import type { AdminCapID, AnnouncementLevel, CanvasGroup, CloudflareHost, CloudflareMode, CloudflareSettings as CloudflareSettingsT, CloudflareStatus, CloudflareTest, AvenBackup, UsageLimit, UsageSuspension } from "../api";
 import type { Dashboard, Widget } from "../layouts";
 import type { BackupDestination, BackupDestinationInput } from "../api";
 import type { PostgresCheck, PostgresPooling, PostgresPoolingInput, PostgresUpgrade } from "../postgres";
 import type { EdgeCDN, EdgePatch, EdgeRuleset, EdgeSettings, EdgeWAF } from "../edge";
+import { reservedRuleHeader } from "@/components/panel/networking/validate";
 
 /* ── helpers ─────────────────────────────────────────────────────────── */
 
@@ -534,7 +536,7 @@ const RUNTIME: Record<string, string[]> = {
     "LOG:  checkpoint complete: wrote 42 buffers (0.3%); 0 WAL file(s) added",
     "LOG:  connection received: host=10.0.3.4 port=51234",
     "LOG:  connection authorized: user=postgres database=aven",
-    "LOG:  automatic vacuum of table \"keel.public.sessions\": index scans: 1",
+    "LOG:  automatic vacuum of table \"aven.public.sessions\": index scans: 1",
     "ERROR:  duplicate key value violates unique constraint \"users_email_key\"",
   ],
   redis: [
@@ -1501,6 +1503,7 @@ function githubAccountFor(userID: string | null): ProjectGithubAccount | null {
 }
 
 const INVITES: Invite[] = [];
+const appearances = createMockAppearances();
 const TOKENS: ApiToken[] = [];
 const AUDIT: AuditEntry[] = [];
 const SESSIONS: SessionInfo[] = [
@@ -1528,6 +1531,7 @@ route("GET", "/auth/me", () => {
     role: u.role,
     totp_enabled: u.totp_enabled,
     builtin: u.builtin,
+    appearance: appearances.get(u.id),
     auth: "session",
     token: null,
     instance_admin: true,
@@ -1553,6 +1557,15 @@ route("PATCH", "/auth/me", (_, r) => {
   if (b.new_password && me().builtin) throw new HttpError(400, "기본 admin 계정의 비밀번호는 AVEN_ADMIN_PASSWORD 환경변수로 바꿉니다");
   if (b.name !== undefined) me().name = b.name.trim();
   return me();
+});
+route("PUT", "/auth/me/appearance", (_, r) => {
+  const input = parseMockAppearance(r.body);
+  if (!input) {
+    throw new HttpError(400, "theme must be classic or railway and mode must be system, light or dark");
+  }
+  const { only_if_unset } = r.body as { only_if_unset?: boolean };
+  if (only_if_unset != null && typeof only_if_unset !== "boolean") throw new HttpError(400, "only_if_unset must be a boolean");
+  return appearances.set(me().id, input, only_if_unset);
 });
 route("GET", "/auth/sessions", () => SESSIONS);
 route("DELETE", "/auth/sessions/{id}", ([id]) => {
@@ -2873,7 +2886,7 @@ route("GET", "/services/{sid}/instances/{eid}/networking", ([sid, eid]) => {
   const env = getEnv(eid);
   const n = NODES.find((x) => x.id === inst.node_id);
   const dns = inst.private_dns_name || svc.name;
-  const aliases = [...new Set([svc.name, `${svc.name}.${env.name}.aven.internal`, `${svc.name}.${env.name}.keel.internal`, dns, `${dns}.${env.name}.aven.internal`, `${dns}.${env.name}.keel.internal`])];
+  const aliases = [...new Set([svc.name, `${svc.name}.${env.name}.aven.internal`, dns, `${dns}.${env.name}.aven.internal`])];
   const idx = S.instances.filter((i) => i.environment_id === eid).findIndex((i) => i.id === inst.id) + 2;
   return {
     detected_ports: detectedPorts(inst),
@@ -2889,7 +2902,7 @@ route("GET", "/services/{sid}/instances/{eid}/networking", ([sid, eid]) => {
       fqdn: `${dns}.${env.name}.aven.internal`,
       aliases,
       ipv4: Array.from({ length: Math.max(1, inst.replicas) }, (_, k) => `172.20.${(eid.length * 7) % 200}.${idx + k * 16}`),
-      ipv6: Array.from({ length: Math.max(1, inst.replicas) }, (_, k) => `fd4b:6565:6c00:${(eid.length * 13).toString(16)}::${(idx + k * 16).toString(16)}`),
+      ipv6: Array.from({ length: Math.max(1, inst.replicas) }, (_, k) => `fd8b:ca60:ccbd:${(eid.length * 13).toString(16)}::${(idx + k * 16).toString(16)}`),
       mesh_ports: inst.private_ports?.length ? inst.private_ports : [effectivePort(inst)],
     },
     outbound: {
@@ -4875,6 +4888,8 @@ route("PUT", "/services/{sid}/instances/{eid}/edge/rules", ([sid, eid], r) => {
   const b = (r.body ?? {}) as EdgeRuleset;
   if (b.version !== 1 || !Array.isArray(b.rules)) throw new HttpError(400, "ruleset must be {version: 1, rules: [...]}");
   if (b.rules.length > 100) throw new HttpError(400, "at most 100 rules");
+  const header = reservedRuleHeader(b.rules);
+  if (header) throw new HttpError(400, `${header} cannot be set by a rule`);
   e.rules = { version: 1, rules: b.rules.map((x) => ({ ...x, id: x.id ?? rid("r") })) };
   edgeEmit(sid, eid, `엣지 규칙 ${e.rules.rules.length}개 저장`);
   return edgeView(sid, eid);

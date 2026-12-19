@@ -1,6 +1,8 @@
 name: Release
 
 # Push a tag like v0.1.0 to publish Linux bundles and the native Windows server assets.
+# A tag with a suffix, like v0.5.0-rc.1, is published as a pre-release that is never marked latest
+# (the installers and the website follow releases/latest), with the Unreleased section as its notes.
 on:
   push:
     tags: ["v*"]
@@ -16,6 +18,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Check the tag's branch
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          # Releases are tagged on main and release candidates (v1.2.3-rc.1) on preview, see CONTRIBUTING.md.
+          branch=main
+          case "$VERSION" in
+            *-*) branch=preview ;;
+          esac
+          if ! git merge-base --is-ancestor HEAD "origin/$branch"; then
+            echo "::error::$VERSION is not on $branch. Tag releases on main and release candidates on preview."
+            exit 1
+          fi
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -51,7 +66,6 @@ jobs:
             cp bin/aven-linux-$arch dist/$name/aven
             cp bin/aven-agent-linux-amd64 bin/aven-agent-linux-arm64 dist/$name/lib/
             cp bin/aven-linux-* bin/aven-darwin-* bin/aven-windows-*.exe dist/$name/lib/
-            find dist/$name/lib -type l -delete
             cp deploy/aven-server.service deploy/aven.env.example LICENSE THIRD_PARTY_NOTICES.md README.md dist/$name/
             tar -C dist -czf dist/$name.tar.gz $name
           done
@@ -64,7 +78,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ github.ref_name }}
         run: |
-          gh release create "$VERSION" --title "$VERSION" --generate-notes \
+          # The release notes are this version's section of CHANGELOG.md, followed by GitHub's list of pull requests.
+          # A pre-release (v1.2.3-rc.1) uses the Unreleased section, which is renamed only for the final release.
+          section="${VERSION#v}"
+          flags=""
+          case "$VERSION" in
+            *-*) section=Unreleased flags="--prerelease --latest=false" ;;
+          esac
+          awk -v v="$section" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[[^]]+\]: / { exit }
+            on { print }
+          ' CHANGELOG.md |
+            # A release body has no file context: point repository-relative links at this tag.
+            sed -E "s#\]\((\./)?([^)#:][^):]*)\)#](https://github.com/$GITHUB_REPOSITORY/blob/$VERSION/\2)#g" > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section for $section. Rename Unreleased to [${VERSION#v}] - <date> before tagging (pre-releases use Unreleased)."
+            exit 1
+          fi
+          # shellcheck disable=SC2086 # flags is a list of options
+          gh release create "$VERSION" --title "$VERSION" --notes-file notes.md --generate-notes $flags \
             dist/*.tar.gz dist/install-server.sh dist/install-server.ps1 dist/install-region-vm.ps1 dist/aven-hyperv-host.ps1 dist/aven-server-windows-amd64.exe dist/aven-windows-amd64.exe \
             dist/aven-agent-linux-amd64 dist/aven-agent-linux-arm64 dist/aven-kubernetes-agent-*.tgz dist/checksums.txt
 

@@ -21,7 +21,7 @@ import (
 //
 //	ip -6 addr replace <addr>/128 dev <iface> preferred_lft 0 valid_lft forever nodad
 //
-// preferred_lft 0(deprecated)이라 호스트가 밖으로 나가는 연결의 출발 주소로 쓰지 않는다(Mailu ::25와 같은 방식). keel-proxy는
+// preferred_lft 0(deprecated)이라 호스트가 밖으로 나가는 연결의 출발 주소로 쓰지 않는다(Mailu ::25와 같은 방식). aven-proxy는
 // [::]:80/443에 publish되어 있으므로 새 주소로 들어온 요청도 SNI로 그대로 라우팅된다(Caddy나 컨테이너는 바꾸지 않는다).
 //
 // 안전 규칙:
@@ -232,7 +232,7 @@ func DefaultIPv6Iface(ctx context.Context, r IPRunner, publicIPv6 string) (strin
 			return rt.Dev, nil
 		}
 	}
-	return "", errors.New("IPv6 기본 경로가 없어 주소를 붙일 인터페이스를 정하지 못했습니다(KEEL_IPV6_IFACE로 정하세요)")
+	return "", errors.New("IPv6 기본 경로가 없어 주소를 붙일 인터페이스를 정하지 못했습니다(AVEN_IPV6_IFACE로 정하세요)")
 }
 
 // IPv6EnsureResult는 IPv6Ensure의 결과다.

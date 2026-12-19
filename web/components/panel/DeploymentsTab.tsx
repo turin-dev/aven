@@ -50,7 +50,7 @@ import { BrandIcon } from "../ServiceIcon";
 import { Button, ErrorBox, Menu, MenuItem, Spinner, cx, useConfirm } from "../ui";
 import { openAvenAgent } from "../AgentPanel";
 import { t, tr } from "@/lib/i18n";
-import { readStorage, writeStorage } from "@/lib/legacyStorage";
+import { readStorage, writeStorage } from "@/lib/storage";
 
 
 /* ── Stepper ─────────────────────────────────────────────────────────── */
@@ -247,7 +247,7 @@ function Avatar({ d }: { d: Deployment }) {
   return (
     <div className="relative h-9 w-9 shrink-0" aria-hidden="true" title={who}>
       <span className="absolute left-0 top-0 inline-block size-6 overflow-hidden rounded-full">
-        <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-xs font-semibold uppercase text-white">
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold uppercase text-white">
           {who.slice(0, 1)}
         </span>
       </span>
@@ -374,7 +374,7 @@ export function DeploymentMenu({
           >
             {t("재배포")}
           </MenuItem>
-          {current && !canForceBuild && (
+          {current && !canForceBuild && !inst.self && (
             <MenuItem
               icon={<Rocket />}
               disabled={!canEdit || running}
@@ -395,7 +395,7 @@ export function DeploymentMenu({
               {d.builder_used === "image" ? t("이미지 다시 받아 배포") : t("최신 커밋으로 배포")}
             </MenuItem>
           )}
-          {canForceBuild && (
+          {canForceBuild && !inst.self && (
             <MenuItem
               icon={<Hammer />}
               disabled={!canEdit}
@@ -724,7 +724,7 @@ function ActiveCard(p: RowProps) {
               </dd>
               {d.branch && (
                 <>
-                  <dt className="text-gray-500">{t("브랜치")}</dt>
+                  <dt className="text-gray-500">{d.trigger === "self-update" ? t("릴리스 태그") : t("브랜치")}</dt>
                   <dd className="truncate font-mono text-xs leading-5 text-gray-600">{d.branch}</dd>
                 </>
               )}
@@ -921,21 +921,16 @@ const INFO_LINK =
   "cursor-pointer text-nowrap text-sm hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pink-500 focus-visible:ring-0";
 
 const HIDE_SKIPPED_KEY = "aven.deployments.hideSkipped";
-const LEGACY_HIDE_SKIPPED_KEY = "keel.deployments.hideSkipped";
 const HISTORY_PAGE = 20;
 
 function useHideSkipped() {
   const [hide, setHide] = useState(false);
   useEffect(() => {
-    try {
-      setHide(readStorage(HIDE_SKIPPED_KEY, LEGACY_HIDE_SKIPPED_KEY) === "1");
-    } catch {}
+    setHide(readStorage(HIDE_SKIPPED_KEY) === "1");
   }, []);
   const toggle = () =>
     setHide((v) => {
-      try {
-        writeStorage(HIDE_SKIPPED_KEY, v ? "0" : "1");
-      } catch {}
+      writeStorage(HIDE_SKIPPED_KEY, v ? "0" : "1");
       return !v;
     });
   return [hide, toggle] as const;
@@ -1084,13 +1079,13 @@ export function DeploymentsTab({
           </span>
           <div className="text-sm font-semibold text-foreground">{t("아직 배포가 없습니다")}</div>
           <p className="max-w-[420px] text-sm text-gray-500">
-            {noSource
+            {inst.self ? t("설치한 릴리스의 배포 기록이 여기에 표시됩니다.") : noSource
               ? t("배포할 이미지나 저장소가 아직 연결되지 않았습니다. 설정에서 소스를 연결하면 배포할 수 있습니다.")
               : svc.source_type === "repo"
                 ? t("{branch} 브랜치에 푸시하거나 지금 배포를 시작하면 여기에 기록이 쌓입니다.", { branch: String(inst.branch) })
                 : t("지금 배포를 시작하면 여기에 기록이 쌓입니다.")}
           </p>
-          <div className="mt-3">{deployAction}</div>
+          {!inst.self?.update_available && <div className="mt-3">{deployAction}</div>}
         </div>
       ) : (
         <>
@@ -1109,7 +1104,7 @@ export function DeploymentsTab({
                       {inst.status === "offline" ? t("서비스가 중지되어 있습니다. 다시 배포하거나 기록에서 롤백하세요.") : t("아래 기록에서 롤백하거나 새로 배포하세요.")}
                     </p>
                   </div>
-                  <div className="mt-2 shrink-0 sm:mt-0">{deployAction}</div>
+                  {!inst.self?.update_available && <div className="mt-2 shrink-0 sm:mt-0">{deployAction}</div>}
                 </div>
               )
             )}

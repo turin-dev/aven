@@ -304,6 +304,9 @@ func NewHTTPLogHub(n int) *HTTPLogHub {
 		counts: map[string]*reqCounter{}}
 }
 
+// Capacity는 인스턴스마다 보관하는 최근 access log 수다.
+func (h *HTTPLogHub) Capacity() int { return h.n }
+
 func (h *HTTPLogHub) clock() time.Time {
 	if h.now != nil {
 		return h.now()

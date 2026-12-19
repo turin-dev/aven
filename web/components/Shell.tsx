@@ -14,6 +14,8 @@ import {
   LayoutTemplate,
   LogOut,
   MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   RefreshCcw,
@@ -42,9 +44,10 @@ import { useProjectEvents } from "@/lib/useProjectEvents";
 import { NO_PERM } from "./Perm";
 import { AgentButton } from "./AgentPanel";
 import { BootSplash } from "./Providers";
+import { useTheme } from "./ThemeProvider";
 import { InboxMenu } from "./InboxMenu";
 import { CommandPalette, openCommandPalette } from "./CommandPalette";
-import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, cx, errorMessage } from "./ui";
+import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, Tooltip, cx, errorMessage } from "./ui";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { t, tr } from "@/lib/i18n";
 
@@ -528,7 +531,7 @@ function ProjectMenu({ ws }: { ws: Workspace }) {
         trigger={(p) => (
           <button type="button" {...p} className={cx(crumbBtn, "select-project max-md:!h-[24px] max-md:!px-1.5 max-md:text-[15px] max-md:font-semibold")} aria-label={t("프로젝트: {name}. 프로젝트 바꾸기", { name })}>
             <span className="hidden size-4 shrink-0 overflow-hidden rounded-full sm:inline-block" aria-hidden>
-              <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-[9px] font-semibold leading-none text-white">
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-[9px] font-semibold leading-none text-white">
                 {(user ?? "?").slice(0, 1).toUpperCase()}
               </span>
             </span>
@@ -823,7 +826,7 @@ function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom"
           <span className="relative flex items-center">
             <span
               title={user}
-              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-xs font-semibold text-white"
+              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold text-white"
             >
               {initial}
             </span>
@@ -929,7 +932,7 @@ function PageCrumb() {
     </div>
   );
 }
-function TopBar({ user, ws, admin }: { user?: string; ws: Workspace; admin: boolean }) {
+function TopBar({ user, ws, admin, railway }: { user?: string; ws: Workspace; admin: boolean; railway: boolean }) {
   return (
     <div className="pt-safe relative z-10 bg-transparent px-3 md:px-4">
       <header className="flex h-[56px] items-center justify-between py-2 md:py-3">
@@ -965,6 +968,7 @@ function TopBar({ user, ws, admin }: { user?: string; ws: Workspace; admin: bool
               <InboxMenu />
               <div className="mx-1 hidden h-5 w-0.5 rounded-full bg-black/[0.05] lg:block dark:bg-white/10" />
               {!admin && <AgentButton ws={ws} />}
+              {railway && <div className="hidden md:block"><AccountMenu user={user} /></div>}
             </div>
           </div>
         </nav>
@@ -972,54 +976,57 @@ function TopBar({ user, ws, admin }: { user?: string; ws: Workspace; admin: bool
     </div>
   );
 }
-function RailLink({ n, active }: { n: ShellNavItem; active: boolean }) {
-  const href = useCtxHref();
-  const Icon = n.icon;
-  return (
-    <div className="group/rail relative cursor-default">
-      <Link
-        href={n.href === "/admin/" ? n.href : href(n.href)}
-        aria-label={n.label}
-        title={n.label}
-        aria-current={active ? "page" : undefined}
-        className={cx(
-          "relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg transition-colors",
-          active ? "text-foreground" : "text-gray-500 hover:text-foreground",
-        )}
-      >
-        <span className="icon-container icon-sm text-lg text-current">
-          <Icon />
-        </span>
-      </Link>
-    </div>
-  );
-}
-function Rail({ user }: { user?: string }) {
+function Rail({ user, railway }: { user?: string; railway: boolean }) {
   const pathname = usePathname() || "/";
+  const href = useCtxHref();
   const me = useMe().data;
+  const [collapsed, setCollapsed] = useState(false);
+  const expanded = railway && !collapsed;
   const nav = SHELL_NAV.filter((n) => n.href !== "/admin/" || me?.instance_admin);
-  const idx = nav.findIndex((n) => n.match(pathname));
-  // Rows are h-10 (2.5rem) + gap-1 (0.25rem).
-  const step = idx < 0 ? 0 : idx * 2.75;
+  const collapseLabel = expanded ? t("사이드바 접기") : t("사이드바 펼치기");
+  // Settings and admin sit at the bottom of the rail, above the account menu.
+  const renderLink = (n: ShellNavItem) => {
+    const active = n.match(pathname);
+    const Icon = n.icon;
+    return (
+      <Tooltip key={n.href} side="right" delay={150} content={expanded ? null : n.label} className="flex">
+        <Link
+          href={n.href === "/admin/" ? n.href : href(n.href)}
+          aria-label={n.label}
+          aria-current={active ? "page" : undefined}
+          className={cx(
+            "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
+            expanded ? "w-full gap-3 px-3 text-sm" : "w-10 justify-center",
+            active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
+          )}
+        >
+          <Icon aria-hidden="true" className={cx("size-4 shrink-0", active && "text-pink-600")} />
+          {expanded && <span className="truncate">{n.label}</span>}
+        </Link>
+      </Tooltip>
+    );
+  };
   return (
     <nav
       aria-label={t("주 메뉴")}
-      className="relative hidden flex-shrink-0 flex-col items-center justify-start gap-1 px-2 pb-3 pt-4 md:flex"
+      className={cx("hidden min-h-0 flex-shrink-0 flex-col px-2 pb-3 pt-4 md:flex", expanded ? "w-40 lg:w-52" : "w-14")}
     >
-      <div className="relative flex shrink-0 flex-col gap-1">
-        <div
-          className={cx(
-            "absolute h-10 w-10 rounded-lg bg-gray-100 transition-transform duration-[250ms] ease-out translate-y-[var(--pill-y)] dark:bg-white/10",
-            idx < 0 && "opacity-0",
-          )}
-          style={{ "--pill-y": `${step}rem` } as React.CSSProperties}
-        />
-        {nav.map((n) => (
-          <RailLink key={n.href} n={n} active={n.match(pathname)} />
-        ))}
+      <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        {nav.filter((n) => !n.bottom).map(renderLink)}
       </div>
-      <div className="flex-1" />
-      <AccountMenu user={user} side="right" />
+      <div className="mt-2 flex shrink-0 flex-col gap-1 border-t border-gray-200 pt-2">
+        {nav.filter((n) => n.bottom).map(renderLink)}
+      </div>
+      {railway ? (
+        <button
+          type="button" aria-label={collapseLabel} title={collapseLabel} aria-expanded={expanded}
+          className={cx("mt-2 flex h-10 shrink-0 cursor-pointer items-center rounded-lg text-sm text-gray-600 hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:outline-pink-600", expanded ? "gap-3 px-3" : "w-10 justify-center")}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          {expanded ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+          {expanded && collapseLabel}
+        </button>
+      ) : <AccountMenu user={user} side="right" />}
     </nav>
   );
 }
@@ -1029,7 +1036,7 @@ function EnvTab({ ws }: { ws: Workspace }) {
   return (
     <div
       className="pointer-events-none absolute left-1/2 top-0 z-[41] -translate-x-1/2 rounded-b-[6px] px-[10px] pb-[2px] text-xs font-semibold tracking-[0.02em]"
-      style={{ background: envColor(ws.env.name), color: "#13111c" }}
+      style={{ background: envColor(ws.env.name), color: "#11130f" }}
     >
       {t("{name} 환경", { name: ws.env.name })}
     </div>
@@ -1155,7 +1162,7 @@ function MobileTabBar({ user, ws, admin }: { user?: string; ws: Workspace; admin
       <div className="relative z-20 shrink-0 px-3 pb-[max(env(safe-area-inset-bottom),10px)] pt-2 md:hidden">
         <nav
           aria-label={t("주 메뉴")}
-          className="glass flex h-[62px] items-stretch rounded-[22px] border border-black/[0.06] px-1 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
+          className="project-tabbar glass flex h-[62px] items-stretch rounded-[22px] border border-black/[0.06] px-1 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
         >
           {primary.map((n) => {
             const Icon = n.icon;
@@ -1216,7 +1223,7 @@ function MoreSheetBody({
   return (
     <div className="px-1 pb-1">
       <Link href={href("/account/")} onClick={close} className="mb-3 mt-1 flex items-center gap-3 rounded-2xl border border-gray-200 bg-secondaryBg p-3 active:scale-[0.99] dark:border-white/[0.08] dark:bg-white/[0.03]">
-        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#6f31aa] to-[#306ee8] text-base font-semibold text-white">
+        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-base font-semibold text-white">
           {(user ?? "?").slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">
@@ -1306,6 +1313,7 @@ function MobileActivitySheet({ ws, open, onClose }: { ws: Workspace; open: boole
 }
 
 function ShellInner({ children }: { children: ReactNode }) {
+  const railway = useTheme().appearance.theme === "railway";
   const me = useQuery({ queryKey: qk.me, queryFn: api.me, staleTime: 60_000 });
   const ws = useWorkspace();
   const pathname = usePathname() || "/";
@@ -1324,9 +1332,9 @@ function ShellInner({ children }: { children: ReactNode }) {
       <div className="absolute inset-0 flex flex-col">
         <Toaster shifted={activityShown} />
         {me.data && <CommandPalette ws={ws} />}
-        <TopBar user={me.data?.user} ws={ws} admin={admin} />
+        <TopBar user={me.data?.user} ws={ws} admin={admin} railway={railway} />
         <div className="flex min-h-0 flex-1 flex-row">
-          <Rail user={me.data?.user} />
+          <Rail user={me.data?.user} railway={railway} />
           <div className="flex min-h-0 min-w-0 flex-1 flex-row">
             <div className="relative min-h-0 min-w-0 flex-1">
               <div className="absolute inset-0 overflow-hidden bg-transparent">
@@ -1349,7 +1357,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                           style={frameColor ? { borderColor: frameColor } : undefined}
                         >
                           {!admin && <EnvTab ws={ws} />}
-                          <div id="keel-scroll" className="h-full min-h-0 overflow-y-auto">
+                          <div id="aven-scroll" data-page-scroll className="h-full min-h-0 overflow-y-auto">
                             {me.isPending ? (
                               <div className="dot-grid flex h-full items-center justify-center">
                                 <Spinner />

@@ -127,13 +127,13 @@ func TestInstanceListeningPortsUnion(t *testing.T) {
 	writeProc(t, root, "200", hdr+"   0: 00000000:0BB8 00000000:0000 0A\n   1: 0100007F:18EB 00000000:0000 0A\n", "")
 	f := &fakeLister{
 		managed: map[string]map[string]string{
-			"keel-web-a":   {LabelInstance: "ins_x", LabelRole: RoleApp},
-			"keel-web-b":   {LabelInstance: "ins_x", LabelRole: RoleApp},
-			"keel-web-old": {LabelInstance: "ins_x", LabelRole: RoleApp}, // 멈춤(PID 0)
-			"keel-tcp-x":   {LabelInstance: "ins_x", LabelRole: RoleTCPProxy},
-			"keel-other":   {LabelInstance: "ins_y", LabelRole: RoleApp},
+			"aven-web-a":   {LabelInstance: "ins_x", LabelRole: RoleApp},
+			"aven-web-b":   {LabelInstance: "ins_x", LabelRole: RoleApp},
+			"aven-web-old": {LabelInstance: "ins_x", LabelRole: RoleApp}, // 멈춤(PID 0)
+			"aven-tcp-x":   {LabelInstance: "ins_x", LabelRole: RoleTCPProxy},
+			"aven-other":   {LabelInstance: "ins_y", LabelRole: RoleApp},
 		},
-		pids: map[string]int{"keel-web-a": 100, "keel-web-b": 200, "keel-tcp-x": 300, "keel-other": 400},
+		pids: map[string]int{"aven-web-a": 100, "aven-web-b": 200, "aven-tcp-x": 300, "aven-other": 400},
 	}
 	got, err := InstanceListeningPorts(context.Background(), f, root, "ins_x")
 	if err != nil {

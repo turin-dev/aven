@@ -79,7 +79,7 @@ func TestSecureTransportTrustsOnlyConfiguredProxies(t *testing.T) {
 	}
 	// 기본값: X-Forwarded-Proto를 믿지 않는다.
 	if s.secureTransport(req("[::1]:1234", "https")) {
-		t.Fatal("trusted X-Forwarded-Proto without KEEL_TRUSTED_PROXIES")
+		t.Fatal("trusted X-Forwarded-Proto without AVEN_TRUSTED_PROXIES")
 	}
 	s.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("fd00::/8"), netip.MustParsePrefix("127.0.0.1/32")}
 	if !s.secureTransport(req("[fd00::5]:1234", "https")) || !s.secureTransport(req("127.0.0.1:9", "https")) {

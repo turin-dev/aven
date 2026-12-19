@@ -51,7 +51,7 @@ func TestRedirectLocation(t *testing.T) {
 			t.Errorf("redirectLocation(%q) = %q, %v; want %q", in, got, ok, want)
 		}
 	}
-	for _, bad := range []string{"", "x.com{http.request.header.Authorization}", "https://x.com/{env.KEEL_SECRET}", "javascript:alert(1)",
+	for _, bad := range []string{"", "x.com{http.request.header.Authorization}", "https://x.com/{env.AVEN_SECRET}", "javascript:alert(1)",
 		"ftp://x.com", "https://user:pw@x.com", "https://", "x.com\r\nSet-Cookie: a=b", "x.com/ a", "https://*.x.com", "https://x.com\\@evil.com"} {
 		if got, ok := redirectLocation(bad); ok {
 			t.Errorf("redirectLocation(%q) accepted as %q", bad, got)
@@ -75,19 +75,19 @@ func TestValidBcrypt(t *testing.T) {
 func TestBuildRejectsPlaceholderInjection(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	_, s := buildCfg(t, c, []Route{
-		{Hosts: []string{"{http.request.host}"}, Upstreams: []string{"keel-a-1:80"}},
-		{Hosts: []string{"ok.example.com"}, Upstreams: []string{"keel-ok-1:80"}},
-		{Hosts: []string{"ok.example.com"}, Path: "/a{http.request.uri}/*", Upstreams: []string{"keel-evil-1:80"}},
+		{Hosts: []string{"{http.request.host}"}, Upstreams: []string{"aven-a-1:80"}},
+		{Hosts: []string{"ok.example.com"}, Upstreams: []string{"aven-ok-1:80"}},
+		{Hosts: []string{"ok.example.com"}, Path: "/a{http.request.uri}/*", Upstreams: []string{"aven-evil-1:80"}},
 		{Hosts: []string{"ok.example.com"}, Path: "/b/*", Upstreams: []string{"{http.request.header.X-Target}:80"}},
 		{Hosts: []string{"r.example.com"}, Redirect: &Redirect{To: "evil.com/{http.request.header.Authorization}"}},
 		{Hosts: []string{"r2.example.com"}, Redirect: &Redirect{To: "evil.com\r\nSet-Cookie: x=1"}},
 	})
-	for _, bad := range []string{"{http.request.host}", "{http.request.header.X-Target}", "{http.request.header.Authorization}", "keel-evil-1", "Set-Cookie", "r.example.com", "r2.example.com"} {
+	for _, bad := range []string{"{http.request.host}", "{http.request.header.X-Target}", "{http.request.header.Authorization}", "aven-evil-1", "Set-Cookie", "r.example.com", "r2.example.com"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("config contains %q: %s", bad, s)
 		}
 	}
-	if !strings.Contains(s, `"dial":"keel-ok-1:80"`) {
+	if !strings.Contains(s, `"dial":"aven-ok-1:80"`) {
 		t.Errorf("valid route lost: %s", s)
 	}
 }
@@ -95,8 +95,8 @@ func TestBuildRejectsPlaceholderInjection(t *testing.T) {
 func TestBuildNormalizesHostCase(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	m, s := buildCfg(t, c, []Route{
-		{Hosts: []string{"App.Example.com"}, Upstreams: []string{"keel-a-1:80"}},
-		{Hosts: []string{"app.example.com."}, Path: "/api/*", Upstreams: []string{"keel-b-1:80"}},
+		{Hosts: []string{"App.Example.com"}, Upstreams: []string{"aven-a-1:80"}},
+		{Hosts: []string{"app.example.com."}, Path: "/api/*", Upstreams: []string{"aven-b-1:80"}},
 	})
 	if strings.Contains(s, "App.Example.com") || strings.Count(s, `"host":["app.example.com"]`) != 1 {
 		t.Fatalf("hosts differing in case or trailing dot must merge into one route: %s", s)
@@ -108,10 +108,10 @@ func TestBuildNormalizesHostCase(t *testing.T) {
 func TestInvalidPathKeepsHostAuth(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	_, s := buildCfg(t, c, []Route{
-		{Hosts: []string{"p.example.com"}, Path: "/x{y}", Upstreams: []string{"keel-a-1:80"}, Auth: &BasicAuth{User: "u", Hash: validTestHash}},
-		{Hosts: []string{"p.example.com"}, Upstreams: []string{"keel-b-1:80"}},
+		{Hosts: []string{"p.example.com"}, Path: "/x{y}", Upstreams: []string{"aven-a-1:80"}, Auth: &BasicAuth{User: "u", Hash: validTestHash}},
+		{Hosts: []string{"p.example.com"}, Upstreams: []string{"aven-b-1:80"}},
 	})
-	if !strings.Contains(s, `"http_basic"`) || strings.Contains(s, "keel-a-1") || !strings.Contains(s, "keel-b-1") {
+	if !strings.Contains(s, `"http_basic"`) || strings.Contains(s, "aven-a-1") || !strings.Contains(s, "aven-b-1") {
 		t.Fatalf("auth must survive an invalid path rule: %s", s)
 	}
 }
@@ -120,8 +120,8 @@ func TestInvalidPathKeepsHostAuth(t *testing.T) {
 func TestBasicAuthFailsClosed(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	for _, a := range []*BasicAuth{{User: "u", Hash: ""}, {User: "u", Hash: "plaintext-password"}, {User: "", Hash: validTestHash}, {User: "a:b", Hash: validTestHash}} {
-		_, s := buildCfg(t, c, []Route{{Hosts: []string{"p.example.com"}, Upstreams: []string{"keel-a-1:80"}, Auth: a}})
-		if strings.Contains(s, "keel-a-1") || !strings.Contains(s, `"status_code":503`) {
+		_, s := buildCfg(t, c, []Route{{Hosts: []string{"p.example.com"}, Upstreams: []string{"aven-a-1:80"}, Auth: a}})
+		if strings.Contains(s, "aven-a-1") || !strings.Contains(s, `"status_code":503`) {
 			t.Errorf("auth %+v: host must not be served without auth: %s", a, s)
 		}
 		if strings.Contains(s, "plaintext-password") {
@@ -153,8 +153,8 @@ func TestBuildDeterministic(t *testing.T) {
 func TestClientIPTrustedProxies(t *testing.T) {
 	c := New(Config{TLS: TLSAuto, TrustedProxies: []string{"172.18.0.0/16", "10.1.2.3", "::ffff:10.9.9.9", "not-an-ip"}})
 	m, _ := buildCfg(t, c, []Route{
-		{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}},
-		{Hosts: []string{"b.example.com"}, Upstreams: []string{"keel-b-1:80"}, TLS: TLSOff},
+		{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}},
+		{Hosts: []string{"b.example.com"}, Upstreams: []string{"aven-b-1:80"}, TLS: TLSOff},
 	})
 	servers := m["apps"].(map[string]any)["http"].(map[string]any)["servers"].(map[string]any)
 	for _, name := range []string{"aven", "aven-http"} {
@@ -209,8 +209,8 @@ func TestApplySkipsUnchangedConfig(t *testing.T) {
 	u, _ := url.Parse(admin.URL)
 	port, _ := strconv.Atoi(u.Port())
 	c := New(Config{TLS: TLSOff, AdminPort: port})
-	a := []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"keel-a-1:80"}}}
-	b := []Route{{Hosts: []string{"b.example.com"}, Upstreams: []string{"keel-b-1:80"}}}
+	a := []Route{{Hosts: []string{"a.example.com"}, Upstreams: []string{"aven-a-1:80"}}}
+	b := []Route{{Hosts: []string{"b.example.com"}, Upstreams: []string{"aven-b-1:80"}}}
 	count := func() int { mu.Lock(); defer mu.Unlock(); return loads }
 	for i := 0; i < 3; i++ {
 		if err := c.Apply(context.Background(), a); err != nil {
@@ -262,10 +262,10 @@ func TestApplySkipsUnchangedConfig(t *testing.T) {
 func TestExactHostNotShadowedByWildcardOnOtherScheme(t *testing.T) {
 	c := New(Config{TLS: TLSAuto})
 	m, _ := buildCfg(t, c, []Route{
-		{Hosts: []string{"*.example.com"}, Upstreams: []string{"keel-wild-1:80"}},
-		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"keel-plain-1:80"}, TLS: TLSOff},
-		{Hosts: []string{"*.off.example.com"}, Upstreams: []string{"keel-wildoff-1:80"}, TLS: TLSOff},
-		{Hosts: []string{"secure.off.example.com"}, Upstreams: []string{"keel-secure-1:80"}},
+		{Hosts: []string{"*.example.com"}, Upstreams: []string{"aven-wild-1:80"}},
+		{Hosts: []string{"plain.example.com"}, Upstreams: []string{"aven-plain-1:80"}, TLS: TLSOff},
+		{Hosts: []string{"*.off.example.com"}, Upstreams: []string{"aven-wildoff-1:80"}, TLS: TLSOff},
+		{Hosts: []string{"secure.off.example.com"}, Upstreams: []string{"aven-secure-1:80"}},
 	})
 	servers := m["apps"].(map[string]any)["http"].(map[string]any)["servers"].(map[string]any)
 	first := func(server, host string) map[string]any {

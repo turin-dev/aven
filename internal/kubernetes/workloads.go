@@ -558,7 +558,7 @@ func validateWorkload(namespace, ownerID string, spec node.RunSpec) error {
 	if strings.TrimSpace(spec.Image) == "" {
 		return errors.New("workload image is required")
 	}
-	if spec.Network != "" && !strings.HasPrefix(spec.Network, "aven-") && !strings.HasPrefix(spec.Network, "keel-") {
+	if spec.Network != "" && !strings.HasPrefix(spec.Network, "aven-") {
 		return errors.New("workload network is not Aven managed")
 	}
 	if len(spec.Publish) > 0 {
@@ -568,7 +568,7 @@ func validateWorkload(namespace, ownerID string, spec node.RunSpec) error {
 		if mount.Bind != "" {
 			return errors.New("host bind mounts are not supported for Kubernetes workloads")
 		}
-		if mount.Volume == "" || !strings.HasPrefix(mount.Volume, "aven-vol-") && !strings.HasPrefix(mount.Volume, "keel-vol-") {
+		if mount.Volume == "" || !strings.HasPrefix(mount.Volume, "aven-vol-") {
 			return fmt.Errorf("mount at %s does not reference an Aven volume", mount.Path)
 		}
 		if !strings.HasPrefix(mount.Path, "/") {
@@ -1017,7 +1017,7 @@ func workloadState(name string, pod *unstructured.Unstructured) *node.ContainerS
 func avenLabels(labels map[string]string) map[string]string {
 	out := map[string]string{}
 	for key, value := range labels {
-		if strings.HasPrefix(key, "aven.") || strings.HasPrefix(key, "keel.") {
+		if strings.HasPrefix(key, "aven.") {
 			out[key] = value
 		}
 	}

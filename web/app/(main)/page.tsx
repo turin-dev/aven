@@ -7,7 +7,7 @@ import { ChevronRight, Database, Layers, LayoutTemplate, OctagonPause, Plus, Ref
 import { api } from "@/lib/api";
 import { qk, useCanvas, useCaps } from "@/lib/queries";
 import { lock } from "@/components/Perm";
-import { useCanvasState, withCtx, type NewView } from "@/lib/nav";
+import { useCanvasState, withCtx, type NewView, type PanelTab } from "@/lib/nav";
 import { useWorkspace } from "@/lib/workspace";
 import { Canvas } from "@/components/canvas/Canvas";
 import { ServiceContextMenu } from "@/components/canvas/CanvasMenus";
@@ -36,6 +36,18 @@ function useIsDesktop() {
   return desk;
 }
 
+/** Window width, kept current on resize: the service pane's width follows it, and so does the canvas space beside it. */
+function useWindowWidth() {
+  const [w, setW] = useState<number | null>(null);
+  useEffect(() => {
+    const h = () => setW(window.innerWidth);
+    h();
+    window.addEventListener("resize", h);
+    return () => window.removeEventListener("resize", h);
+  }, []);
+  return w;
+}
+
 /** Width of the service panel column (matches the shell's nested-canvas grid). */
 function panelWidth(w: number) {
   if (w >= 1900) return 1200;
@@ -44,6 +56,9 @@ function panelWidth(w: number) {
   if (w >= 1024) return Math.round((w - 56) * 0.7);
   return w;
 }
+
+/** Tabs every service has. Moving to another service with one of these open stays on it, so services compare side by side. */
+const SHARED_TABS: readonly PanelTab[] = ["variables", "metrics", "settings"];
 
 function Center({ children }: { children: React.ReactNode }) {
   return <div className="dot-grid flex h-full items-center justify-center px-4">{children}</div>;
@@ -78,7 +93,7 @@ function EmptyCanvas({ canEdit, onPick, onFunction }: { canEdit: boolean; onPick
               type="button"
               {...lock(canEdit)}
               onClick={() => canEdit && tile.run()}
-              className="group flex w-full cursor-pointer items-center gap-3 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3 text-left transition-[border-color,box-shadow] duration-150 hover:border-pink-300 hover:shadow-[0px_0px_0px_4px_rgba(166,_103,_228,_0.08)] focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-gray-200 aria-disabled:hover:shadow-none"
+              className="group flex w-full cursor-pointer items-center gap-3 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3 text-left transition-[border-color,box-shadow] duration-150 hover:border-pink-300 hover:shadow-[0px_0px_0px_4px_color-mix(in_srgb,var(--pink-400)_8%,transparent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:border-gray-200 aria-disabled:hover:shadow-none"
             >
               <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-background">{tile.icon}</span>
               <span className="min-w-0 flex-1">
@@ -105,6 +120,7 @@ function CanvasPageInner() {
   const canvas = useCanvas(ws.env?.id, !restricted);
   const { svc, tab, dep, dtab, isNew, go } = useCanvasState();
   const desktop = useIsDesktop();
+  const windowWidth = useWindowWidth();
   const [syncing, setSyncing] = useState(false);
   const listSuppress = useRef(false);
   const [listCtx, setListCtx] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -120,9 +136,13 @@ function CanvasPageInner() {
   // `leavingSvc` stays set until the URL actually changes, so the pane never flashes back in before unmounting.
   const [leavingSvc, setLeavingSvc] = useState<string | null>(null);
   const [prevSvc, setPrevSvc] = useState(svc);
+  // True when the pane went from one service straight to another: it stays in place and only its contents change,
+  // instead of vanishing and sliding in again.
+  const [switched, setSwitched] = useState(false);
   if (prevSvc !== svc) {
     setPrevSvc(svc);
     setLeavingSvc(null);
+    setSwitched(!!prevSvc && !!svc);
   }
   const leaving = !!svc && leavingSvc === svc;
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,7 +164,7 @@ function CanvasPageInner() {
   const open = (id: string) => {
     if (id === svc) return closePanel();
     cancelLeave();
-    go({ svc: id, dep: null, tab: "deployments" });
+    go({ svc: id, dep: null, tab: svc && SHARED_TABS.includes(tab) ? tab : "deployments" });
   };
   const selected = list.find((s) => s.id === svc);
   const envId = ws.env?.id ?? "";
@@ -152,7 +172,7 @@ function CanvasPageInner() {
   const error = ws.error ?? canvas.error;
   const canEdit = caps.canEdit && !restricted;
   // Part of the canvas covered on the right: the open service pane. The activity panel is a shell column
-  const canvasInset = typeof window === "undefined" ? 0 : svc && desktop ? panelWidth(window.innerWidth) : 0;
+  const canvasInset = typeof window === "undefined" ? 0 : svc && desktop ? panelWidth(windowWidth ?? window.innerWidth) : 0;
   const creatingFunction = useRef(false);
   const createFunction = async () => {
     if (!canEdit || !ws.pid || !envId || creatingFunction.current) return;
@@ -267,7 +287,7 @@ function CanvasPageInner() {
           {...lock(canEdit)}
           onClick={() => canEdit && go({ isNew: "1" })}
           aria-label={t("서비스 추가")}
-          className="absolute bottom-5 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-pink-500 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_30px_rgba(156,107,255,0.45)] transition-transform active:scale-95 aria-disabled:opacity-50"
+          className="absolute bottom-5 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-pink-500 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_30px_color-mix(in_srgb,var(--pink-500)_45%,transparent)] transition-transform active:scale-95 aria-disabled:opacity-50"
         >
           <Plus className="size-5" aria-hidden /> {t("추가")}
         </button>
@@ -328,7 +348,7 @@ function CanvasPageInner() {
       {!pending && !restricted && envId && list.length > 0 && (
         <div
           className={cx(
-            "pointer-events-none absolute left-0 z-40 flex justify-center px-4",
+            "@container pointer-events-none absolute left-0 z-40 flex justify-center px-4",
             svc && !desktop ? "bottom-4" : ws.isDefaultEnv ? "top-2" : "top-7",
           )}
           style={{ right: canvasInset }}
@@ -359,6 +379,7 @@ function CanvasPageInner() {
           dep={dep}
           dtab={dtab}
           leaving={leaving}
+          enter={!switched}
           onClose={() => closePanel({ svc: null, dep: null, tab: "deployments" })}
           onTab={(v) => go({ tab: v, dep: null }, "replace")}
           onDep={(id) => go({ dep: id, dtab: "build" }, id ? "push" : "replace")}

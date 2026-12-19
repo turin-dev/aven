@@ -3,7 +3,7 @@
 import { toast } from "@/lib/uiState";
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -11,6 +11,7 @@ import {
   Bell,
   Bot,
   Braces,
+  Building2,
   ChartColumn,
   Check,
   ChevronRight,
@@ -18,7 +19,7 @@ import {
   Eye,
   EyeOff,
   Flag,
-  GitPullRequest,
+  Folder,
   KeyRound,
   Layers,
   Pencil,
@@ -33,20 +34,20 @@ import {
   X,
 } from "lucide-react";
 import { api, NOTIFY_EVENTS, type Environment, type NotifyEvent, type PREnvironmentSettings } from "@/lib/api";
-import { qk, useCanvas, useCaps, useGithub, useMe, useSharedVariables } from "@/lib/queries";
+import { qk, useCanvas, useCaps, useGithub, useMe, useSharedVariables, useSystem } from "@/lib/queries";
 import { ProjectMembers, WorkspaceMembersSettings } from "@/components/MembersSettings";
 import { AccessGroupsSettings, EnvRestrictionToggle, ProjectAccessGroups, RestrictedBadge } from "@/components/AccessControlsSettings";
 import { lock, PermFieldset } from "@/components/Perm";
 import { NotificationChannels, UsageAlertSettings } from "@/components/NotificationSettings";
 import { UsageLimitSettings } from "@/components/UsageLimit";
-import { GitHubConnectionCard } from "@/components/GitHubConnection";
+import { RepoWebhookForm } from "@/components/GitHubConnection";
 import { IACSettings } from "@/components/IACSettings";
 import { RegistriesView } from "@/components/nodes/RegistriesView";
 import { MCPSettings } from "@/components/MCPSettings";
 import { FeatureFlags } from "@/components/FeatureFlags";
 import { fmtRelative, fmtTime } from "@/lib/format";
 import { parseEnvPairs } from "@/lib/dotenv";
-import { useCtxHref, withCtx } from "@/lib/nav";
+import { withCtx } from "@/lib/nav";
 import { envColor, useWorkspace, type Workspace } from "@/lib/workspace";
 import { BrandIcon } from "@/components/ServiceIcon";
 import { DeleteEnvironmentDialog, NewEnvironmentDialog, PRBadge, RenameEnvironmentDialog, isPreview, sortEnvs } from "@/components/Shell";
@@ -56,25 +57,26 @@ import {
   Card,
   CopyField,
   Dialog,
+  Disclosure,
   ErrorBox,
   Field,
+  Hint,
   IconButton,
   Input,
   LABEL_CLS,
-  PageShell,
   RowList,
   Segmented,
   Select,
   useConfirm,
   useEscape,
   Spinner,
-  Toggle,
+  ToggleRow,
   cx,
 } from "@/components/ui";
 import { t, tr } from "@/lib/i18n";
 import { UnsavedChangesProvider, useUnsavedGuard } from "@/components/SettingsGuard";
-import { SettingsNav, focusHeading, type SearchEntry } from "./SettingsNav";
-import { removeStorage, writeStorage } from "@/lib/legacyStorage";
+import { SettingsNav, type SearchEntry } from "@/components/SettingsNav";
+import { rememberSelection } from "@/lib/workspaceSelection";
 
 type SectionId =
   | "general"
@@ -112,26 +114,26 @@ const ICON: Record<SectionId, ReactNode> = {
 const LABEL: Record<SectionId, string> = {
   general: t("일반"),
   iac: t("코드형 인프라"),
-  environments: t("환경"),
+  environments: t("환경|설정 메뉴"),
   flags: t("기능 플래그"),
   shared: t("공유 변수"),
-  members: t("멤버"),
-  "workspace-members": t("작업 공간"),
+  members: t("프로젝트 멤버"),
+  "workspace-members": t("작업 공간 멤버"),
   "access-groups": t("접근 그룹"),
-  registries: t("레지스트리"),
-  integrations: t("통합"),
+  registries: t("레지스트리|설정 메뉴"),
+  integrations: t("GitHub 및 웹훅"),
   mcp: t("AI 도구 · MCP"),
   notifications: t("알림 채널"),
   usage: t("사용량 알림·한도"),
-  danger: t("위험 구역"),
+  danger: t("프로젝트 위험 구역"),
 };
 
 /** Left nav groups. A null label draws a divider instead of a heading (danger zone). */
 const GROUPS: { label: string | null; ids: SectionId[] }[] = [
-  { label: t("프로젝트"), ids: ["general", "environments", "shared", "flags", "iac"] },
-  { label: t("접근"), ids: ["members", "workspace-members", "access-groups"] },
+  { label: t("프로젝트"), ids: ["general", "members", "environments", "shared", "flags", "iac"] },
   { label: t("통합"), ids: ["integrations", "registries", "mcp"] },
   { label: t("알림·사용량"), ids: ["notifications", "usage"] },
+  { label: t("작업 공간"), ids: ["workspace-members", "access-groups"] },
   { label: null, ids: ["danger"] },
 ];
 
@@ -142,7 +144,7 @@ const SEARCH: SearchEntry<SectionId>[] = [
   { section: "general", title: t("작업 공간"), keywords: "workspace move transfer" },
   { section: "general", title: t("GitHub 계정"), keywords: "github account clone private repository token" },
   { section: "environments", title: t("PR 환경"), keywords: "pull request preview fork bot" },
-  { section: "environments", title: t("환경"), keywords: "environment staging production restrict rename" },
+  { section: "environments", title: LABEL.environments, keywords: "environment staging production restrict rename" },
   { section: "shared", title: t("공유 변수"), keywords: "shared variables env secret raw dotenv" },
   { section: "flags", title: t("기능 플래그"), keywords: "feature flag toggle rollout targeting" },
   { section: "flags", title: t("앱에서 읽기"), keywords: "sdk feature flags" },
@@ -152,12 +154,10 @@ const SEARCH: SearchEntry<SectionId>[] = [
   { section: "members", title: t("접근 권한"), keywords: `members invite role admin viewer people ${t("초대")} ${t("역할")}` },
   { section: "members", title: t("그룹"), keywords: "access groups" },
   { section: "workspace-members", title: t("자원 한도"), keywords: "resource limits cpu memory volume quota" },
-  { section: "workspace-members", title: t("작업 공간 삭제"), keywords: "delete workspace" },
-  { section: "workspace-members", title: t("멤버"), keywords: `workspace members invite role ${t("초대")} ${t("역할")}` },
   { section: "access-groups", title: t("접근 그룹 적용"), keywords: "access groups enforce rbac" },
+  { section: "access-groups", title: t("그룹"), keywords: "new edit access groups people roles" },
   { section: "registries", title: t("레지스트리"), keywords: "docker registry credentials private image" },
   { section: "integrations", title: t("GitHub 웹훅"), keywords: "github webhook push deploy secret" },
-  { section: "integrations", title: t("알림 웹훅"), keywords: "notify webhook discord slack" },
   { section: "mcp", title: t("MCP 주소"), keywords: "mcp ai agent claude cursor vscode token" },
   { section: "mcp", title: t("연결 방식"), keywords: "mcp cli http token" },
   { section: "notifications", title: t("알림 채널"), keywords: "notification channel webhook slack discord email test" },
@@ -177,11 +177,6 @@ const ADMIN_SECTIONS: Record<string, string> = {
   agent: "agent",
 };
 
-/** Section intro: a header-only Card, so it shares the Card title size, width and divider rhythm. */
-function H2({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
-  return <Card title={children} description={sub} />;
-}
-
 /* ── general ─────────────────────────────────────────────────────────── */
 
 function General({ ws }: { ws: Workspace }) {
@@ -191,7 +186,6 @@ function General({ ws }: { ws: Workspace }) {
   const [desc, setDesc] = useState(p.description);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [done, setDone] = useState(false);
   const dirty = name.trim() !== p.name || desc.trim() !== p.description;
   useUnsavedGuard(dirty);
   return (
@@ -207,7 +201,6 @@ function General({ ws }: { ws: Workspace }) {
             await api.updateProject(p.id, { name: name.trim(), description: desc.trim() });
             await qc.invalidateQueries({ queryKey: qk.project(p.id) });
             await qc.invalidateQueries({ queryKey: qk.projects });
-            setDone(true);
             toast(t("저장했습니다."));
           } catch (err) {
             setError(err);
@@ -218,16 +211,13 @@ function General({ ws }: { ws: Workspace }) {
       >
         <div className="space-y-6">
           <Field label={t("이름")}>
-            <Input value={name} onChange={(e) => (setName(e.target.value), setDone(false))} />
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label={t("설명")}>
-            <Input value={desc} onChange={(e) => (setDesc(e.target.value), setDone(false))} placeholder={t("이 프로젝트가 하는 일")} />
-          </Field>
-          <Field label={t("프로젝트 ID")}>
-            <CopyField value={p.id} label={t("프로젝트 ID")} />
+            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("이 프로젝트가 하는 일")} />
           </Field>
           {error ? <ErrorBox error={error} /> : null}
-          <div className="flex items-center justify-between space-x-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <Button type="submit" variant="primary" disabled={!dirty} loading={busy}>
               {t("업데이트")}
             </Button>
@@ -283,11 +273,7 @@ function ProjectWorkspaceGithub({ ws }: { ws: Workspace }) {
     setBusy(true);
     try {
       await api.moveProject(p.id, next);
-      try {
-        writeStorage("aven.workspace.v1", next);
-      } catch {
-        /* ignore */
-      }
+      rememberSelection("workspace", next);
       await qc.invalidateQueries({ queryKey: qk.projects });
       await qc.invalidateQueries({ queryKey: qk.project(p.id) });
       toast(t("프로젝트를 옮겼습니다."));
@@ -380,7 +366,7 @@ function ProjectWorkspaceGithub({ ws }: { ws: Workspace }) {
             <BrandIcon name="github" className="size-5" /> {t("GitHub 계정")}
           </span>
         }
-        description={t("비공개 저장소 클론과 커밋 상태 표시에 쓸 GitHub 계정입니다. 각 사용자가 자기 계정을 연결하고, 프로젝트는 그중 한 사람의 연결을 씁니다.")}
+        description={t("비공개 저장소 클론과 커밋 상태 표시에 쓸 GitHub 연결입니다.")}
         className="mt-8 border-t border-gray-200 pt-8"
       >
         <div className="space-y-4">
@@ -472,26 +458,32 @@ function EnvRow({ env, ws, onRename, onDelete }: { env: Environment; ws: Workspa
   const def = env.id === ws.detail?.default_environment_id;
   const list = canvas.data?.services ?? [];
   const online = list.filter((s) => s.instance.status === "online" || s.instance.status === "scheduled").length;
-  const href = withCtx("/", { project: ws.pid, env: env.name });
+  const href = withCtx("/", { project: ws.pid, env: env.name, ws: ws.wsid });
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
-      <span className="flex size-4 shrink-0 items-center justify-center text-pink-500">{ws.env?.id === env.id ? <Check className="size-4" /> : null}</span>
-      <Link href={href} className="min-w-0 truncate text-base font-medium hover:underline">
-        {env.name}
-      </Link>
-      {def && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-success">{t("기본")}</span>}
-      {env.restricted && <RestrictedBadge />}
-      <PRBadge env={env} link />
-      <span className="ml-auto shrink-0 text-sm tabular-nums text-gray-500">
-        {hidden ? t("Admin 전용") : canvas.isPending ? "…" : t("서비스 {count}개 · 실행 중 {online}개", { count: list.length, online })} · {t("{time} 생성", { time: fmtRelative(env.created_at) })}
-      </span>
-      <EnvRestrictionToggle env={env} canAdmin={caps.canAdmin} />
-      <IconButton label={t("{name} 이름 바꾸기", { name: env.name })} onClick={onRename} {...lock(caps.canEdit && !hidden)}>
-        <Pencil className="size-4" />
-      </IconButton>
-      <IconButton label={t("{name} 삭제", { name: env.name })} onClick={onDelete} disabled={ws.envs.length <= 1} {...lock(caps.canAdmin)}>
-        <Trash2 className="size-4" />
-      </IconButton>
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={href} aria-current={ws.env?.id === env.id || undefined} className="min-w-0 break-all font-medium hover:underline">
+            {env.name}
+          </Link>
+          {ws.env?.id === env.id && <Check className="size-4 shrink-0 text-accent" aria-hidden />}
+          {def && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-success">{t("기본")}</span>}
+          {env.restricted && <RestrictedBadge />}
+          <PRBadge env={env} link />
+        </div>
+        <p className="mt-1 text-xs tabular-nums text-muted">
+          {hidden ? t("Admin 전용") : canvas.isPending ? "…" : t("서비스 {count}개 · 실행 중 {online}개", { count: list.length, online })} · {t("{time} 생성", { time: fmtRelative(env.created_at) })}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <EnvRestrictionToggle env={env} canAdmin={caps.canAdmin} />
+        <IconButton label={t("{name} 이름 바꾸기", { name: env.name })} onClick={onRename} {...lock(caps.canEdit && !hidden)}>
+          <Pencil className="size-4" />
+        </IconButton>
+        <IconButton label={t("{name} 삭제", { name: env.name })} onClick={onDelete} disabled={ws.envs.length <= 1} {...lock(caps.canAdmin)}>
+          <Trash2 className="size-4" />
+        </IconButton>
+      </div>
     </li>
   );
 }
@@ -505,8 +497,7 @@ function Environments({ ws }: { ws: Workspace }) {
   return (
     <>
       <Card
-        title={t("환경")}
-        description={t("환경마다 서비스 설정, 변수, 도메인, 볼륨이 따로 있습니다. production이 아닌 환경에서는 화면 둘레에 색이 표시됩니다.")}
+        description={t("환경마다 서비스 설정, 변수, 도메인, 볼륨이 따로 있습니다.")}
         action={
           <Button variant="primary" onClick={() => setCreating(true)} {...lock(caps.canEdit)}>
             <Plus className="size-3.5" /> {t("새 환경")}
@@ -526,13 +517,13 @@ function Environments({ ws }: { ws: Workspace }) {
       <RenameEnvironmentDialog
         env={renaming}
         onClose={() => setRenaming(null)}
-        onRenamed={(e) => e.id === ws.env?.id && router.replace(withCtx("/settings/", { project: ws.pid, env: e.name }, { section: "environments" }))}
+        onRenamed={(e) => e.id === ws.env?.id && router.replace(withCtx("/settings/", { project: ws.pid, env: e.name, ws: ws.wsid }, { section: "environments" }))}
       />
       <DeleteEnvironmentDialog
         env={deleting}
         onClose={() => setDeleting(null)}
         onDeleted={() => {
-          if (deleting?.id === ws.env?.id) router.replace(withCtx("/settings/", { project: ws.pid }, { section: "environments" }));
+          if (deleting?.id === ws.env?.id) router.replace(withCtx("/settings/", { project: ws.pid, ws: ws.wsid }, { section: "environments" }));
         }}
       />
     </>
@@ -540,18 +531,6 @@ function Environments({ ws }: { ws: Workspace }) {
 }
 
 const PR_DEFAULTS: PREnvironmentSettings = { enabled: false, base_environment_id: null, auto_delete: true, domain: true, focused: false };
-
-function PRToggleRow({ label, hint, checked, onChange, disabled }: { label: string; hint: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <div className="flex items-start gap-4">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold">{label}</div>
-        <div className="mt-0.5 text-sm leading-snug text-gray-500">{hint}</div>
-      </div>
-      <Toggle checked={checked} onChange={onChange} label={label} disabled={disabled} />
-    </div>
-  );
-}
 
 /** PR preview environments: one `pr-<number>` environment per GitHub pull request, forked from a base environment. */
 function PREnvironments({ ws }: { ws: Workspace }) {
@@ -590,6 +569,7 @@ function PREnvironments({ ws }: { ws: Workspace }) {
 
 function PRForm({ ws }: { ws: Workspace }) {
   const qc = useQueryClient();
+  const sys = useSystem();
   const p = ws.detail!;
   const saved0 = p.pr_environments ?? PR_DEFAULTS;
   const forks0 = p.pr_from_forks ?? false;
@@ -636,25 +616,21 @@ function PRForm({ ws }: { ws: Workspace }) {
         }
       }}
     >
-      <div className="border-b border-gray-200 px-5 py-4">
-        <div className="flex items-center gap-2 text-base font-semibold">
-          <GitPullRequest className="size-4 text-pink-600" aria-hidden /> {t("PR 미리보기 환경")}
-        </div>
-        <div className="text-sm text-gray-500">
-          {tr("GitHub PR이 열리면 base 환경을 복사해 {env} 환경을 만들고 PR 브랜치를 배포합니다. 웹훅에 {event} 이벤트가 필요합니다.", {
-            env: <span className="font-mono">pr-&lt;{t("번호")}&gt;</span>,
-            event: <b className="text-foreground">Pull requests</b>,
-          })}
-        </div>
-      </div>
+      <p className="px-5 text-sm text-gray-600">
+        {tr("PR마다 base 환경을 복사한 {env} 환경을 만들고 PR 브랜치를 배포합니다.", { env: <span className="font-mono">pr-&lt;{t("번호")}&gt;</span> })}
+      </p>
       <div className="space-y-5 px-5 py-5">
-        <PRToggleRow
+        <ToggleRow
           label={t("PR 환경 사용")}
-          hint={t("base 환경에서 PR 저장소와 PR base 브랜치를 쓰는 서비스가 있을 때만 만듭니다.")}
+          description={t("base 환경에서 PR 저장소와 PR base 브랜치를 쓰는 서비스가 있을 때만 만듭니다.")}
           checked={cfg.enabled}
           onChange={(v) => set({ enabled: v })}
-        />
-        <Field label={t("base 환경")} hint={t("설정, 변수, 공유 변수를 복사합니다. 볼륨은 빈 볼륨으로 새로 만들고 데이터는 복사하지 않습니다.")}>
+        >
+          {cfg.enabled && (
+            <Hint className="!mt-0">{tr("GitHub 웹훅에 {event} 이벤트가 필요합니다.", { event: <b className="text-foreground">Pull requests</b> })}</Hint>
+          )}
+        </ToggleRow>
+        <Field label={t("base 환경")} hint={t("설정, 변수, 공유 변수를 복사하고 볼륨은 데이터 없이 새로 만듭니다.")}>
           <Select
             value={cfg.base_environment_id ?? ""}
             onChange={(e) => set({ base_environment_id: e.target.value || null })}
@@ -668,39 +644,57 @@ function PRForm({ ws }: { ws: Workspace }) {
             ))}
           </Select>
         </Field>
-        <PRToggleRow
+        <ToggleRow
           label={t("PR이 닫히면 삭제")}
-          hint={t("병합되거나 닫힌 PR의 환경을 컨테이너와 볼륨까지 지웁니다.")}
+          description={t("병합되거나 닫힌 PR의 환경을 컨테이너와 볼륨까지 지웁니다.")}
           checked={cfg.auto_delete}
           onChange={(v) => set({ auto_delete: v })}
           disabled={!cfg.enabled}
         />
-        <PRToggleRow
+        <ToggleRow
           label={t("도메인 생성")}
-          hint={tr("base 환경에서 도메인이 있던 서비스에 {domain} 도메인을 붙입니다(AVEN_BASE_DOMAIN 필요).", {
+          description={tr("도메인이 있던 서비스에 {domain} 도메인을 붙입니다.", {
             domain: <span className="font-mono">&lt;{t("서비스")}&gt;-pr-&lt;{t("번호")}&gt;</span>,
           })}
           checked={cfg.domain}
           onChange={(v) => set({ domain: v })}
           disabled={!cfg.enabled}
-        />
-        <PRToggleRow
+        >
+          {cfg.domain && sys.data && !sys.data.base_domain && (
+            <Hint tone="warn" className="!mt-0">
+              {t("서버에 AVEN_BASE_DOMAIN이 없어 도메인을 만들 수 없습니다.")}
+            </Hint>
+          )}
+        </ToggleRow>
+        <ToggleRow
           label={t("fork PR 허용")}
-          hint={t("다른 저장소(fork)에서 온 PR도 배포합니다. 외부 코드가 이 서버에서 변수와 함께 실행되므로 신뢰할 수 있을 때만 켜세요.")}
+          description={t("다른 저장소(fork)에서 온 PR도 배포합니다.")}
           checked={forks}
           onChange={(v) => (setForks(v), setSaved(false))}
           disabled={!cfg.enabled}
-        />
-        <PRToggleRow
+        >
+          {forks && (
+            <Hint tone="warn" className="!mt-0">
+              {t("외부 코드가 이 서버에서 변수와 함께 실행됩니다. 신뢰할 수 있는 저장소에서만 켜 두세요.")}
+            </Hint>
+          )}
+        </ToggleRow>
+        <ToggleRow
           label={t("집중형 PR 환경")}
-          hint={t("변경 파일이 watch paths 또는 루트 디렉터리에 맞는 저장소 서비스와 그 변수 참조 의존 서비스만 배포합니다. 나머지 서비스의 참조 값은 base 환경에서 가져옵니다.")}
+          description={t("바뀐 파일과 관련된 서비스만 배포합니다.")}
           checked={cfg.focused}
           onChange={(v) => set({ focused: v })}
           disabled={!cfg.enabled}
-        />
-        <PRToggleRow
+        >
+          {cfg.focused && (
+            <Hint className="!mt-0">
+              {t("변경 파일이 watch paths 또는 루트 디렉터리에 맞는 저장소 서비스와 그 변수 참조 의존 서비스만 배포합니다. 나머지 서비스의 참조 값은 base 환경에서 가져옵니다.")}
+            </Hint>
+          )}
+        </ToggleRow>
+        <ToggleRow
           label={t("봇 PR 환경 허용")}
-          hint={t("Dependabot, Renovate 등 GitHub 봇이 연 PR에도 미리보기 환경을 만듭니다.")}
+          description={t("Dependabot, Renovate 등 GitHub 봇이 연 PR에도 미리보기 환경을 만듭니다.")}
           checked={bots}
           onChange={(v) => (setBots(v), setSaved(false))}
           disabled={!cfg.enabled}
@@ -736,7 +730,7 @@ function SharedEditor({ env }: { env: Environment }) {
   const cur = draft ?? base;
   const keys = useMemo(() => [...new Set([...Object.keys(base), ...Object.keys(cur)])].sort(), [base, cur]);
   const changes = keys.filter((k) => base[k] !== cur[k]).length;
-  useUnsavedGuard(changes > 0);
+  useUnsavedGuard(changes > 0 || !!newK || !!newV);
 
   if (shared.isPending) return <Spinner />;
   if (shared.error) return <ErrorBox error={shared.error} />;
@@ -814,7 +808,7 @@ function SharedEditor({ env }: { env: Environment }) {
         })}
       </ul>
       <form
-        className="mt-3 flex gap-2"
+        className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
         onSubmit={(e) => {
           e.preventDefault();
           const k = newK.trim();
@@ -825,7 +819,7 @@ function SharedEditor({ env }: { env: Environment }) {
           setNewV("");
         }}
       >
-        <Input mono value={newK} onChange={(e) => setNewK(e.target.value)} placeholder="VARIABLE_NAME" aria-label={t("새 공유 변수 이름")} className="w-[38%] shrink-0" />
+        <Input mono value={newK} onChange={(e) => setNewK(e.target.value)} placeholder="VARIABLE_NAME" aria-label={t("새 공유 변수 이름")} />
         <Input mono value={newV} onChange={(e) => setNewV(e.target.value)} placeholder={t("값")} aria-label={t("새 공유 변수 값")} autoComplete="off" />
         <Button type="submit" variant="accent" size="lg" disabled={!newK.trim()}>
           <Plus className="size-4" /> {t("추가")}
@@ -880,7 +874,7 @@ function SharedEditor({ env }: { env: Environment }) {
   );
 }
 
-function SharedEnvRow({ env, open: init }: { env: Environment; open: boolean }) {
+function SharedEnvRow({ env, open: init, canEdit }: { env: Environment; open: boolean; canEdit: boolean }) {
   const [open, setOpen] = useState(init);
   // Once opened, keep the editor mounted while collapsed so an unsaved draft survives collapsing the row.
   const [mounted, setMounted] = useState(init);
@@ -890,35 +884,34 @@ function SharedEnvRow({ env, open: init }: { env: Environment; open: boolean }) 
     <li>
       <button type="button" onClick={() => (setOpen((o) => !o), setMounted(true))} aria-expanded={open} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-gray-100/50">
         <ChevronRight className={cx("size-4 text-gray-500 transition-transform", open && "rotate-90")} />
-        <span className="flex-1 text-base font-medium">{env.name}</span>
+        <span className="min-w-0 flex-1 break-all text-base font-medium">{env.name}</span>
         <span className="text-sm tabular-nums text-gray-500">{shared.isPending ? "…" : t("변수 {count}개", { count: n })}</span>
         <Braces className="size-4 text-gray-500" />
       </button>
       {mounted && (
-        <div hidden={!open}>
+        <fieldset hidden={!open} disabled={!canEdit} className="min-w-0">
           <SharedEditor env={env} />
-        </div>
+        </fieldset>
       )}
     </li>
   );
 }
 
-function Shared({ ws }: { ws: Workspace }) {
+function Shared({ ws, canEdit }: { ws: Workspace; canEdit: boolean }) {
   return (
-    <>
-      <Card
-        title={t("공유 변수")}
-        description={tr("환경 안의 모든 서비스가 {ref}으로 참조할 수 있는 변수입니다. 서비스 변수 탭의 ‘공유 변수’ 버튼으로 빠르게 연결하세요.", {
+    <Card>
+      <p className="mb-4 text-sm text-muted">
+        {tr("환경 안의 모든 서비스가 {ref}으로 참조할 수 있는 변수입니다.", {
           ref: <span className="font-mono text-foreground">{t("${{shared.이름}}")}</span>,
         })}
-      >
-        <RowList>
-          {ws.envs.map((e) => (
-            <SharedEnvRow key={e.id} env={e} open={e.id === ws.env?.id && ws.envs.length === 1} />
-          ))}
-        </RowList>
-      </Card>
-    </>
+      </p>
+      {!canEdit && <PermFieldset readOnly note={t("공유 변수는 member 이상만 바꿀 수 있습니다.")}>{null}</PermFieldset>}
+      <RowList>
+        {ws.envs.map((e) => (
+          <SharedEnvRow key={e.id} env={e} canEdit={canEdit} open={e.id === ws.env?.id} />
+        ))}
+      </RowList>
+    </Card>
   );
 }
 
@@ -947,53 +940,53 @@ function Pill({ ok, yes, no }: { ok: boolean; yes: string; no: string }) {
   );
 }
 
-function Integrations({ ws }: { ws: Workspace }) {
-  const qc = useQueryClient();
+/** 통합 › GitHub 웹훅: the server's payload URL, a one-click repository webhook with the user's GitHub connection, and the manual steps folded below. */
+function GitHubWebhook() {
   const gh = useGithub();
-  const p = ws.detail!;
-  const [url, setUrl] = useState(p.notify_webhook_url ?? "");
-  const [events, setEvents] = useState<NotifyEvent[]>(p.notify_events);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
-  const dirty = (url.trim() || null) !== p.notify_webhook_url || [...events].sort().join() !== [...p.notify_events].sort().join();
-  useUnsavedGuard(dirty);
   return (
-    <>
-      <div className="space-y-8">
-        <Card
-          title={
-            <span className="flex items-center gap-2.5">
-              <BrandIcon name="github" className="size-5" /> {t("GitHub 웹훅")}
-            </span>
-          }
-          description={t("자동 배포가 켜진 서비스는 브랜치에 푸시하면 배포됩니다.")}
-        >
-          <div className="space-y-5">
-            {gh.error ? (
-              <ErrorBox error={gh.error} />
-            ) : !gh.data ? (
-              <Spinner />
-            ) : (
-              <>
-                <div>
-                  <div className={LABEL_CLS}>Payload URL</div>
-                  <CopyField value={gh.data.webhook_url} label={t("웹훅 URL")} />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Pill ok={gh.data.secret_configured} yes={t("웹훅 시크릿 설정됨")} no={t("웹훅 시크릿 없음")} />
-                  <Pill ok={gh.data.token_configured} yes={t("GitHub 토큰 있음")} no={t("GitHub 토큰 없음")} />
-                </div>
-                {!gh.data.secret_configured && (
-                  <p className="text-sm text-warn">
-                    {tr("서버에 {name}이 없으면 서명을 확인할 수 없어 웹훅을 받지 않습니다.", { name: <span className="font-mono">AVEN_GITHUB_WEBHOOK_SECRET</span> })}
-                  </p>
-                )}
-                {!gh.data.token_configured && (
-                  <p className="text-sm text-gray-500">{t("위의 GitHub 연결(또는 서버의 AVEN_GITHUB_TOKEN)이 있어야 비공개 저장소를 클론할 수 있습니다.")}</p>
-                )}
-                <p className="text-sm text-gray-500">{t("GitHub를 연결했다면 위의 \"저장소 웹훅 만들기\"로 아래 과정을 대신할 수 있습니다.")}</p>
-                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-gray-600 marker:text-gray-400">
+    <Card
+      title={
+        <span className="flex items-center gap-2.5">
+          <BrandIcon name="github" className="size-5" /> {t("GitHub 웹훅")}
+        </span>
+      }
+      description={t("자동 배포가 켜진 서비스는 브랜치에 푸시하면 배포됩니다.")}
+    >
+      <div className="space-y-5">
+        {gh.error ? (
+          <ErrorBox error={gh.error} />
+        ) : !gh.data ? (
+          <Spinner />
+        ) : (
+          <>
+            <div>
+              <div className={LABEL_CLS}>Payload URL</div>
+              <CopyField value={gh.data.webhook_url} label={t("웹훅 URL")} />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Pill ok={gh.data.secret_configured} yes={t("웹훅 시크릿 설정됨")} no={t("웹훅 시크릿 없음")} />
+              <Pill ok={gh.data.token_configured} yes={t("GitHub 토큰 있음")} no={t("GitHub 토큰 없음")} />
+            </div>
+            {!gh.data.secret_configured && (
+              <p className="text-sm text-warn">
+                {tr("서버에 {name}이 없으면 서명을 확인할 수 없어 웹훅을 받지 않습니다.", { name: <span className="font-mono">AVEN_GITHUB_WEBHOOK_SECRET</span> })}
+              </p>
+            )}
+            {!gh.data.token_configured && (
+              <p className="text-sm text-gray-600">
+                {tr("비공개 저장소를 클론하려면 {link}에서 GitHub를 연결하거나 서버에 {token}을 설정하세요.", {
+                  link: (
+                    <Link href="/account/?section=integrations" className="text-pink-600 hover:underline">
+                      {t("계정 설정")}
+                    </Link>
+                  ),
+                  token: <span className="font-mono">AVEN_GITHUB_TOKEN</span>,
+                })}
+              </p>
+            )}
+            <RepoWebhookForm />
+            <Disclosure label={t("직접 만드는 방법")}>
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-gray-600 marker:text-gray-400">
                   <li>
                     {tr("GitHub 저장소의 {menu}을 엽니다.", { menu: <b className="text-foreground">Settings › Webhooks › Add webhook</b> })}
                   </li>
@@ -1020,42 +1013,57 @@ function Integrations({ ws }: { ws: Workspace }) {
                   </li>
                   <li>{t("서비스 설정 › 소스에서 저장소, 브랜치, 자동 배포를 확인하세요.")}</li>
                 </ol>
-              </>
-            )}
-          </div>
-        </Card>
+            </Disclosure>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
 
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (url.trim() && !/^https:\/\//.test(url.trim())) return setError(t("https://로 시작하는 주소를 입력하세요."));
-            setBusy(true);
-            setError(null);
-            try {
-              await api.updateProject(p.id, { notify_webhook_url: url.trim() || null, notify_events: events });
-              await qc.invalidateQueries({ queryKey: qk.project(p.id) });
-              setSaved(true);
-              toast(t("저장했습니다."));
-            } catch (err) {
-              setError(err);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <Card
-            className="border-t border-gray-200 pt-8"
-            title={t("알림 웹훅")}
-            description={t("Discord나 Slack 호환 웹훅으로 이벤트를 보냅니다.")}
-            footer={
-              <Button type="submit" variant="primary" disabled={!dirty} loading={busy}>
-                {t("저장")}
-              </Button>
-            }
-          >
-            <div className="space-y-5">
+/**
+ * The project webhook from before notification channels (notify_webhook_url + notify_events). The server still delivers it
+ * as an implicit channel, so it stays editable here, on the notifications page, while one is set; clearing the URL removes it.
+ */
+function LegacyNotifyWebhook({ ws }: { ws: Workspace }) {
+  const qc = useQueryClient();
+  const p = ws.detail!;
+  const [url, setUrl] = useState(p.notify_webhook_url ?? "");
+  const [events, setEvents] = useState<NotifyEvent[]>(p.notify_events);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const dirty = (url.trim() || null) !== p.notify_webhook_url || [...events].sort().join() !== [...p.notify_events].sort().join();
+  useUnsavedGuard(dirty);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (url.trim() && !/^https:\/\//.test(url.trim())) return setError(t("https://로 시작하는 주소를 입력하세요."));
+        setBusy(true);
+        setError(null);
+        try {
+          await api.updateProject(p.id, { notify_webhook_url: url.trim() || null, notify_events: events });
+          await qc.invalidateQueries({ queryKey: qk.project(p.id) });
+          toast(t("저장했습니다."));
+        } catch (err) {
+          setError(err);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Card
+        title={t("예전 알림 웹훅")}
+        description={t("알림 채널 전에 만든 프로젝트 웹훅입니다. 주소를 비우고 저장하면 지워집니다.")}
+        footer={
+          <Button type="submit" variant="primary" disabled={!dirty} loading={busy}>
+            {t("저장")}
+          </Button>
+        }
+      >
+        <div className="space-y-5">
             <Field label={t("웹훅 URL")}>
-              <Input mono value={url} onChange={(e) => (setUrl(e.target.value), setSaved(false))} placeholder="https://discord.com/api/webhooks/…" />
+              <Input mono value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://discord.com/api/webhooks/…" />
             </Field>
             <fieldset>
               <legend className={LABEL_CLS}>{t("보낼 이벤트")}</legend>
@@ -1066,7 +1074,6 @@ function Integrations({ ws }: { ws: Workspace }) {
                       type="checkbox"
                       checked={events.includes(ev)}
                       onChange={(e) => {
-                        setSaved(false);
                         setEvents((cur) => (e.target.checked ? [...cur, ev] : cur.filter((x) => x !== ev)));
                       }}
                       className="size-4 cursor-pointer accent-pink-500"
@@ -1078,11 +1085,9 @@ function Integrations({ ws }: { ws: Workspace }) {
               </div>
             </fieldset>
               {error ? <ErrorBox error={error} /> : null}
-            </div>
-          </Card>
-        </form>
-      </div>
-    </>
+        </div>
+      </Card>
+    </form>
   );
 }
 
@@ -1112,11 +1117,7 @@ function Danger({ ws }: { ws: Workspace }) {
     setError(null);
     try {
       await api.deleteProject(p.id);
-      try {
-        removeStorage("aven.project.v1", "keel.project.v1");
-      } catch {
-        /* ignore */
-      }
+      rememberSelection("project", null);
       await qc.invalidateQueries({ queryKey: qk.projects });
       router.replace("/");
     } catch (e) {
@@ -1134,7 +1135,7 @@ function Danger({ ws }: { ws: Workspace }) {
               <li key={sv.id} className="flex items-center gap-3 px-4 py-3">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{sv.name}</span>
                 <Link
-                  href={withCtx("/", { project: p.id }, { svc: sv.id, tab: "settings" })}
+                  href={withCtx("/", { project: p.id, env: ws.env?.name, ws: ws.wsid }, { svc: sv.id, tab: "settings" })}
                   className="inline-flex h-[26px] items-center rounded-md border border-red-200 px-1.5 text-xs text-red-500 hover:bg-red-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 dark:text-red-700"
                 >
                   {t("삭제…")}
@@ -1194,147 +1195,171 @@ function Danger({ ws }: { ws: Workspace }) {
 }
 /* ── page ────────────────────────────────────────────────────────────── */
 
+function isWorkspaceSection(section: SectionId) {
+  return section === "workspace-members" || section === "access-groups";
+}
+
+function SettingsContent({ section, ws, caps }: { section: SectionId; ws: Workspace; caps: ReturnType<typeof useCaps> }) {
+  if (ws.error) return <ErrorBox error={ws.error} />;
+  if (section === "workspace-members" && ws.curWorkspace) return <WorkspaceMembersSettings key={ws.wsid} ws={ws} />;
+  if (section === "access-groups" && ws.wsid) return <AccessGroupsSettings key={ws.wsid} wsid={ws.wsid} />;
+  if (isWorkspaceSection(section)) return ws.isPending ? <Spinner /> : <p className="text-sm text-muted">{t("작업 공간을 찾을 수 없습니다.")}</p>;
+  const project = ws.detail;
+  if (!project) {
+    if (ws.isPending) return <Spinner />;
+    return (
+      <div className="space-y-2 text-sm">
+        <p className="text-muted">{t("설정을 보려면 프로젝트를 선택하세요.")}</p>
+        <Link href={withCtx("/projects/", { ws: ws.wsid })} className="text-accent hover:underline">{t("프로젝트 목록 열기")}</Link>
+      </div>
+    );
+  }
+
+  switch (section) {
+    case "general":
+      return (
+        <>
+          {caps.readOnly && (
+            <p className="mb-4 max-w-3xl rounded-md border border-border bg-gray-100 px-3 py-2 text-sm text-muted">
+              {t("이 프로젝트의 Viewer라서 읽기만 할 수 있습니다. 변수 값은 가려집니다.")}
+            </p>
+          )}
+          <PermFieldset readOnly={!caps.canAdmin} note={t("프로젝트 정보는 프로젝트 admin만 바꿀 수 있습니다.")}>
+            <General key={project.id} ws={ws} />
+          </PermFieldset>
+          <Card title={t("프로젝트 ID")}>
+            <CopyField value={project.id} label={t("프로젝트 ID")} />
+          </Card>
+          <ProjectWorkspaceGithub key={project.id + "-github"} ws={ws} />
+        </>
+      );
+    case "members":
+      return (
+        <>
+          <ProjectMembers key={project.id} pid={project.id} />
+          <div role="group" aria-label={t("그룹")} data-settings-target={t("그룹")}>
+            <ProjectAccessGroups key={project.id} pid={project.id} />
+          </div>
+        </>
+      );
+    case "iac":
+      return <IACSettings key={project.id + "-" + ws.env?.id} ws={ws} canEdit={caps.canEdit} canAdmin={caps.canAdmin} />;
+    case "environments":
+      return <Environments key={project.id} ws={ws} />;
+    case "flags":
+      return <FeatureFlags key={project.id} pid={project.id} environments={ws.envs} currentEnvironmentID={ws.env?.id ?? ""} canAdmin={caps.canAdmin} />;
+    case "shared":
+      return <Shared key={project.id} ws={ws} canEdit={caps.canEdit} />;
+    case "registries":
+      return <RegistriesView key={project.id} pid={project.id} />;
+    case "integrations":
+      return <GitHubWebhook />;
+    case "mcp":
+      return <MCPSettings project={project.name} env={ws.env?.name} />;
+    case "notifications":
+      return (
+        <>
+          <p className="mb-5 max-w-3xl text-sm text-muted">{t("프로젝트 이벤트를 webhook, Slack, Discord, 이메일로 보냅니다.")}</p>
+          <PermFieldset readOnly={!caps.canAdmin} note={t("알림 채널은 프로젝트 admin만 바꿀 수 있습니다.")} className="max-w-3xl">
+            <NotificationChannels key={project.id} pid={project.id} canEdit={caps.canAdmin} title={t("{name} 프로젝트", { name: project.name })} />
+          </PermFieldset>
+          {project.notify_webhook_url && (
+            <div className="mt-8 max-w-3xl border-t border-border pt-8">
+              <PermFieldset readOnly={!caps.canAdmin} note={t("알림 웹훅은 프로젝트 admin만 바꿀 수 있습니다.")}>
+                <LegacyNotifyWebhook key={project.id} ws={ws} />
+              </PermFieldset>
+            </div>
+          )}
+        </>
+      );
+    case "usage":
+      return (
+        <>
+          {!caps.canAdmin && (
+            <PermFieldset readOnly note={t("사용량 알림 기준과 한도는 프로젝트 admin만 바꿀 수 있습니다.")} className="max-w-3xl">
+              {null}
+            </PermFieldset>
+          )}
+          <UsageAlertSettings key={project.id} project={project} canEdit={caps.canAdmin} />
+          <div className="mt-8 max-w-3xl border-t border-border pt-8">
+            <UsageLimitSettings key={project.id} project={project} canEdit={caps.canAdmin} />
+          </div>
+        </>
+      );
+    case "danger":
+      return <Danger key={project.id} ws={ws} />;
+  }
+}
+
 function SettingsInner() {
   const ws = useWorkspace();
   const params = useSearchParams();
   const router = useRouter();
-  const href = useCtxHref();
-  const caps = useCaps(ws.detail?.id, ws.wsid);
-  const allowed = (id: SectionId) =>
-    id === "access-groups" ? caps.workspaceAdmin : id === "danger" || id === "registries" ? caps.canAdmin : true;
-  const groups = GROUPS.map((g) => ({ label: g.label, items: g.ids.filter(allowed).map((id) => ({ id, label: LABEL[id], icon: ICON[id], danger: id === "danger" })) })).filter(
-    (g) => g.items.length > 0,
-  );
-  const nav = groups.flatMap((g) => g.items);
+  const caps = useCaps(ws.pid, ws.wsid);
   const raw = params.get("section");
   const adminSection = raw && Object.hasOwn(ADMIN_SECTIONS, raw) ? ADMIN_SECTIONS[raw] : null;
-  const section: SectionId = nav.find((n) => n.id === raw)?.id ?? "general";
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [focusTitle, setFocusTitle] = useState<{ title: string; seq: number } | null>(null);
-  const go = (id: SectionId, title?: string) => {
-    if (id !== section) router.replace(href("/settings/", { section: id === "general" ? null : id }), { scroll: false });
-    if (title) setFocusTitle((f) => ({ title, seq: (f?.seq ?? 0) + 1 }));
+  const workspace = ws.curWorkspace;
+  const emptyWorkspace = !params.has("project") && !!workspace && !ws.isPending && !ws.error && ws.projects.data?.length === 0;
+  const allowed = (id: SectionId) => {
+    if (id === "access-groups") return caps.workspaceAdmin;
+    if (id === "danger" || id === "registries") return caps.canAdmin;
+    return true;
   };
+  const section = GROUPS.flatMap((group) => group.ids).find((id) => id === raw && allowed(id))
+    ?? (emptyWorkspace && raw === null ? "workspace-members" : "general");
+  const groups = GROUPS.map((group) => ({
+    label: group.label,
+    items: group.ids
+      .filter((id) => allowed(id) && (!emptyWorkspace || isWorkspaceSection(id) || id === section))
+      .map((id) => ({ id, label: LABEL[id], icon: ICON[id], danger: id === "danger" })),
+  })).filter((group) => group.items.length > 0);
+  const workspaceScope = isWorkspaceSection(section);
+  const scopeTitle = workspaceScope ? t("작업 공간 설정") : t("프로젝트 설정");
+  const scopeName = workspaceScope ? workspace?.name : ws.detail?.name ?? ws.projects.data?.find((p) => p.id === ws.pid)?.name;
+  const index = [...SEARCH];
+  if (workspace) {
+    index.push({
+      section: "workspace-members", title: t("작업 공간 · {name}", { name: workspace.name }),
+      keywords: [t("멤버"), t("초대"), t("역할"), "workspace members invite role rename"].join(" "),
+    });
+    if (workspace.role === "owner" && !workspace.personal && !workspace.default) {
+      index.push({ section: "workspace-members", title: t("작업 공간 삭제"), keywords: "delete workspace" });
+    }
+  }
 
-  // After a search pick, wait for the section (and its queries) to render the card, then scroll to it.
   useEffect(() => {
-    if (!focusTitle) return;
-    let tries = 0;
-    let timer = 0;
-    const tick = () => {
-      if (focusHeading(contentRef.current, focusTitle.title) || ++tries > 20) return setFocusTitle(null);
-      timer = window.setTimeout(tick, 100);
-    };
-    timer = window.setTimeout(tick, 0);
-    return () => window.clearTimeout(timer);
-  }, [focusTitle, section]);
+    if (adminSection) router.replace(withCtx("/admin/", { project: params.get("project"), env: params.get("env"), ws: params.get("ws") }, { section: adminSection }));
+  }, [adminSection, params, router]);
 
   useEffect(() => {
-    if (adminSection) router.replace(`/admin/?section=${adminSection}`);
-  }, [adminSection, router]);
-
-  useEffect(() => {
-    document.title = t("설정") + " · aven";
-    return () => {
-      document.title = "aven";
-    };
-  }, []);
+    document.title = [LABEL[section], scopeName, scopeTitle, "aven"].filter(Boolean).join(" · ");
+    return () => { document.title = "Aven"; };
+  }, [section, scopeName, scopeTitle]);
 
   if (adminSection) return <Spinner />;
-
   return (
-    <PageShell title={t("설정")}>
-      <UnsavedChangesProvider
-        render={(guard) => (
-      <SettingsNav label={t("설정 메뉴")} groups={groups} index={SEARCH} value={section} onChange={(id, title) => (id === section ? go(id, title) : guard(() => go(id, title)))}>
-        <div ref={contentRef} className="contents">
-            {ws.error ? (
-              <ErrorBox error={ws.error} />
-            ) : section === "workspace-members" ? (
-              <WorkspaceMembersSettings key={ws.wsid} ws={ws} />
-            ) : section === "access-groups" && ws.wsid ? <AccessGroupsSettings key={ws.wsid} wsid={ws.wsid} />
-            : !ws.detail ? (
-              ws.isPending ? (
-                <Spinner />
-              ) : (
-                <div className="text-sm text-gray-600">{t("프로젝트가 없습니다. 위쪽 프로젝트 메뉴에서 새로 만드세요.")}</div>
-              )
-            ) : section === "general" ? (
-              <>
-                {caps.readOnly && (
-                  <p className="mb-4 max-w-3xl rounded-md border border-gray-200 bg-gray-100 px-3 py-2 text-sm text-gray-600">
-                    {t("이 프로젝트의 Viewer라서 읽기만 할 수 있습니다. 변수 값은 가려집니다.")}
-                  </p>
-                )}
-                <PermFieldset readOnly={!caps.canAdmin} note={t("프로젝트 정보는 프로젝트 admin만 바꿀 수 있습니다.")}>
-                  <General key={ws.detail.id} ws={ws} />
-                </PermFieldset>
-                <div className="max-w-3xl">
-                  <ProjectWorkspaceGithub key={`wsgh-${ws.detail.id}`} ws={ws} />
-                </div>
-              </>
-            ) : section === "members" ? (
-              <>
-                <ProjectMembers key={ws.detail.id} pid={ws.detail.id} />
-                <ProjectAccessGroups key={`groups-${ws.detail.id}`} pid={ws.detail.id} />
-              </>
-            ) : section === "iac" ? (
-              <IACSettings key={`${ws.detail.id}-${ws.env?.id ?? ""}`} ws={ws} canEdit={caps.canEdit} canAdmin={caps.canAdmin} />
-
-
-
-
-
-            ) : section === "environments" ? (
-              <Environments ws={ws} />
-            ) : section === "flags" ? (
-              <FeatureFlags key={ws.detail.id} pid={ws.detail.id} environments={ws.envs} currentEnvironmentID={ws.env?.id ?? ""} canAdmin={caps.canAdmin} />
-            ) : section === "shared" ? (
-              <PermFieldset readOnly={!caps.canEdit} note={t("공유 변수는 member 이상만 바꿀 수 있습니다.")}>
-                <Shared key={ws.detail.id} ws={ws} />
-              </PermFieldset>
-
-            ) : section === "registries" ? (
-              <RegistriesView key={ws.detail.id} pid={ws.detail.id} />
-            ) : section === "integrations" ? (
-              <div className="space-y-8">
-                <GitHubConnectionCard />
-                <PermFieldset readOnly={!caps.canAdmin} note={t("알림 웹훅은 프로젝트 admin만 바꿀 수 있습니다.")} className="border-t border-gray-200 pt-8">
-                  <Integrations key={ws.detail.id} ws={ws} />
-                </PermFieldset>
-              </div>
-            ) : section === "mcp" ? (
-              <MCPSettings project={ws.detail.name} env={ws.env?.name} />
-            ) : section === "notifications" ? (
-              <>
-                <H2 sub={t("이벤트를 webhook(HMAC 서명), Slack, Discord, 이메일로 보냅니다. 실패하면 3번까지 다시 보내고 채널마다 최근 100개의 전달 기록을 남깁니다.")}>
-                  {t("알림 채널")}
-                </H2>
-                <PermFieldset readOnly={!caps.canAdmin} note={t("알림 채널은 프로젝트 admin만 바꿀 수 있습니다.")} className="max-w-3xl">
-                  <NotificationChannels key={ws.detail.id} pid={ws.detail.id} canEdit={caps.canAdmin} title={t("{name} 프로젝트", { name: ws.detail.name })} />
-                </PermFieldset>
-              </>
-            ) : section === "usage" ? (
-              <>
-                {!caps.canAdmin && (
-                  <PermFieldset readOnly note={t("사용량 알림 기준과 한도는 프로젝트 admin만 바꿀 수 있습니다.")} className="max-w-3xl">
-                    {null}
-                  </PermFieldset>
-                )}
-                <UsageAlertSettings key={ws.detail.id} project={ws.detail} canEdit={caps.canAdmin} />
-                <div className="mt-8 max-w-3xl border-t border-gray-200 pt-8">
-                  <UsageLimitSettings key={`limit-${ws.detail.id}`} project={ws.detail} canEdit={caps.canAdmin} />
-                </div>
-              </>
-
-            ) : (
-              <Danger ws={ws} />
-            )}
-        </div>
-      </SettingsNav>
-        )}
-      />
-    </PageShell>
+    <div className={cx("flex min-h-full min-w-0 flex-col bg-background dark:bg-secondaryBg", ws.env && !ws.isDefaultEnv && "[--settings-nav-top:1.375rem]")}>
+      <UnsavedChangesProvider render={(guard) => (
+        <SettingsNav
+          label={t("설정 메뉴")} groups={groups} index={index} value={section}
+          onChange={(id) => {
+            if (id === section) return;
+            const ctx = { ws: ws.wsid ?? params.get("ws"), project: ws.pid ?? params.get("project"), env: params.get("env") };
+            guard(() => window.history.replaceState(null, "", withCtx(window.location.pathname, ctx, { section: id === "general" ? null : id })));
+          }}
+        >
+          <header className="mb-6 max-w-3xl border-b border-border pb-5">
+            <p className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+              {workspaceScope ? <Building2 className="size-4 shrink-0" aria-hidden /> : <Folder className="size-4 shrink-0" aria-hidden />}
+              {scopeTitle}
+              {scopeName && <><span aria-hidden className="text-dim">/</span><span className="min-w-0 break-all font-medium text-foreground">{scopeName}</span></>}
+            </p>
+            <h1 className="text-h3 font-semibold text-foreground">{LABEL[section]}</h1>
+          </header>
+          <SettingsContent ws={ws} section={section} caps={caps} />
+        </SettingsNav>
+      )} />
+    </div>
   );
 }
 

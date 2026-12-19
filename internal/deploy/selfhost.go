@@ -9,17 +9,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/turin-dev/aven/internal/compat"
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/selfhost"
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// self 서비스(KEEL_SELF_SERVICE): Aven이 자기 자신(aven-server)을 빌드하고 배포한다(docs/selfhost.md).
+// self 서비스(AVEN_SELF_SERVICE): Aven이 자기 자신(aven-server)을 빌드하고 배포한다(docs/aven-on-aven.md).
 // 빌드까지는 보통 서비스와 같고, 컨테이너를 띄우는 대신 aven-selfupgrade 컨테이너가 aven-server 컨테이너를 교체한다.
 // 이 배포는 컨테이너를 갖지 않으므로 reconcile·scale·sleep 대상이 아니다.
+
+// TriggerSelfUpdate builds a published release of the configured self service. Enqueue with the tag in
+// Spec.Branch, the configured source in ReqSpec, and the release's full commit SHA in Commit.SHA.
+const TriggerSelfUpdate = "self-update"
+
+var errSelfUpdateTarget = errors.New("self-update no longer targets the configured self service")
 
 // selfOtherWait는 교체 전에 다른 배포가 끝나기를 기다리는 최대 시간이다(교체하면 진행 중인 배포는 실패 처리된다).
 var selfOtherWait = 15 * time.Minute
@@ -66,27 +72,33 @@ func (m *Manager) isSelf(t *Target) bool {
 	return m.IsSelfService(t.Service.ID)
 }
 
-// SettingSelfService는 대시보드에서 정한 self 서비스 ID를 담는 settings 키다(KEEL_SELF_SERVICE가 있으면 그 값이 우선한다).
+// SettingSelfService는 대시보드에서 정한 self 서비스 ID를 담는 settings 키다(AVEN_SELF_SERVICE가 있으면 그 값이 우선한다).
 const SettingSelfService = "self_service"
 
 // SelfServiceID는 aven-server 자신을 배포하는 서비스 ID다(없으면 "").
 func (m *Manager) SelfServiceID() string {
+	m.selfMu.RLock()
+	defer m.selfMu.RUnlock()
+	return m.selfServiceIDLocked()
+}
+
+func (m *Manager) selfServiceIDLocked() string {
 	if m.Cfg.SelfServiceID != "" {
 		return m.Cfg.SelfServiceID
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	return m.selfID
 }
 
-// SelfServiceFromEnv는 self 서비스를 KEEL_SELF_SERVICE로 정했는지 알려준다(그러면 대시보드에서 바꿀 수 없다).
+// SelfServiceFromEnv는 self 서비스를 AVEN_SELF_SERVICE로 정했는지 알려준다(그러면 대시보드에서 바꿀 수 없다).
 func (m *Manager) SelfServiceFromEnv() bool { return m.Cfg.SelfServiceID != "" }
 
 // SetSelfService는 self 서비스를 정하거나(id) 해제한다(""). DB에 저장하므로 재시작해도 유지된다.
 func (m *Manager) SetSelfService(ctx context.Context, id string) error {
 	if m.SelfServiceFromEnv() {
-		return errors.New("self 서비스가 KEEL_SELF_SERVICE로 정해져 있어 대시보드에서 바꿀 수 없습니다")
+		return errors.New("self 서비스가 AVEN_SELF_SERVICE로 정해져 있어 대시보드에서 바꿀 수 없습니다")
 	}
+	m.selfMu.Lock()
+	defer m.selfMu.Unlock()
 	var err error
 	if id == "" {
 		err = m.Store.DeleteSetting(ctx, SettingSelfService)
@@ -96,17 +108,15 @@ func (m *Manager) SetSelfService(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	m.mu.Lock()
 	m.selfID = id
-	m.mu.Unlock()
 	return nil
 }
 
 func (m *Manager) loadSelfService(ctx context.Context) {
+	m.selfMu.Lock()
+	defer m.selfMu.Unlock()
 	if v, err := m.Store.GetSetting(ctx, SettingSelfService); err == nil {
-		m.mu.Lock()
 		m.selfID = v
-		m.mu.Unlock()
 	}
 }
 
@@ -117,7 +127,7 @@ func (m *Manager) selfEnvFile() string {
 	if m.Cfg.SelfEnvFile != "" {
 		return m.Cfg.SelfEnvFile
 	}
-	return compat.DefaultEnvFile() // /etc/aven/aven.env, 없으면 예전 설치의 /etc/keel/aven.env·keel.env
+	return platform.DefaultEnvFile()
 }
 
 // IsSelfService는 서비스가 aven-server 자신을 배포하는 self 서비스인지 알려준다.
@@ -127,15 +137,17 @@ func (m *Manager) IsSelfService(serviceID string) bool {
 }
 
 // ErrSelfService는 컨테이너를 다루는 작업(중지, 재시작, scale, sleep)을 self 서비스에 하려 할 때의 오류다.
-var ErrSelfService = errors.New("aven-server 자신(self 서비스)은 중지·재시작·scale·sleep할 수 없습니다. 다시 배포하거나 호스트에서 docker로 다루세요(docs/selfhost.md)")
+var ErrSelfService = errors.New("aven-server 자신(self 서비스)은 중지·재시작·scale·sleep할 수 없습니다. 다시 배포하거나 호스트에서 docker로 다루세요(docs/aven-on-aven.md)")
 
 // ErrSelfInUse는 self 서비스(또는 그것을 담은 환경·프로젝트)를 지우려 할 때의 오류다. 먼저 self 서비스 지정을 해제해야 한다.
 var ErrSelfInUse = errors.New("aven-server 자신(self 서비스)이 들어 있어 지울 수 없습니다. 먼저 어드민 › Owner · 초기 설정에서 Aven 관리를 해제하세요")
 
+var errSelfPlacement = errors.New("aven-server 자신(self 서비스)은 aven-server가 도는 로컬 노드에 replica 1개로만 배포할 수 있습니다")
+
 // checkSelfPlacement는 self 서비스가 로컬 노드에만 배치되는지 본다(빌드 전에 확인한다).
 func (m *Manager) checkSelfPlacement(d *store.Deployment) error {
 	if !isLocal(d.NodeID) || len(extraPlacementNodes(d)) > 0 {
-		return errors.New("aven-server 자신(self 서비스)은 aven-server가 도는 로컬 노드에 replica 1개로만 배포할 수 있습니다")
+		return errSelfPlacement
 	}
 	return nil
 }
@@ -143,6 +155,9 @@ func (m *Manager) checkSelfPlacement(d *store.Deployment) error {
 // selfDeploy는 이미지가 준비된 self 배포를 aven-selfupgrade에 넘긴다. 교체에 성공하면 이 프로세스는 멈추고
 // 새 aven-server가 시작하면서 배포를 live로 끝낸다(finishSelfDeploy). 여기로 돌아오면 upgrader가 이전 서버를 건드리기 전에 실패한 것이다.
 func (m *Manager) selfDeploy(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book) error {
+	if d.Trigger == TriggerSelfUpdate && !m.IsSelfService(d.ServiceID) {
+		return errSelfUpdateTarget
+	}
 	if err := m.checkSelfPlacement(d); err != nil {
 		return err
 	}
@@ -150,7 +165,7 @@ func (m *Manager) selfDeploy(ctx context.Context, t *Target, d *store.Deployment
 	unit := ""
 	if !selfhost.Active() {
 		if unit = sd.Unit(); unit == "" {
-			return errors.New("aven-server가 self 컨테이너로도 systemd 서비스로도 돌고 있지 않아 스스로 교체할 수 없습니다(docs/selfhost.md의 bootstrap). 이미지는 빌드됐습니다: " + *d.Image)
+			return errors.New("aven-server가 self 컨테이너로도 systemd 서비스로도 돌고 있지 않아 스스로 교체할 수 없습니다(docs/aven-on-aven.md의 bootstrap). 이미지는 빌드됐습니다: " + *d.Image)
 		}
 	}
 	envFile := m.selfEnvFile()
@@ -169,10 +184,12 @@ func (m *Manager) selfDeploy(ctx context.Context, t *Target, d *store.Deployment
 	if unit != "" {
 		return m.selfBootstrap(ctx, d, b, unit, prev, paths)
 	}
-	sd.Remove(ctx, selfhost.UpgraderName, 0)
 	args := selfhost.UpgraderArgs(selfhost.UpgradeOpts{Image: *d.Image, Deployment: d.ID, Previous: prev, Paths: paths})
 	b.Printf("aven-selfupgrade가 aven-server를 %s로 교체합니다. 대시보드와 API가 잠시 끊깁니다", *d.Image)
-	if err := sd.Run(ctx, args); err != nil {
+	if err := m.startSelfHandoff(d, func() error {
+		sd.Remove(ctx, selfhost.UpgraderName, 0)
+		return sd.Run(ctx, args)
+	}); err != nil {
 		return fmt.Errorf("aven-selfupgrade 시작 실패: %w", err)
 	}
 	// 교체에 성공하면 이 프로세스가 먼저 멈추므로 Wait는 돌아오지 않는다.
@@ -186,6 +203,19 @@ func (m *Manager) selfDeploy(ctx context.Context, t *Target, d *store.Deployment
 		return fmt.Errorf("aven-selfupgrade: %w", werr)
 	}
 	return fmt.Errorf("aven-selfupgrade가 aven-server를 바꾸지 못하고 끝났습니다 (exit %d)", code)
+}
+
+// A self-update can wait for other deployments after building. Serialize its final target check and
+// launch with SetSelfService, releasing the lock before waiting for the new server.
+func (m *Manager) startSelfHandoff(d *store.Deployment, start func() error) error {
+	if d.Trigger == TriggerSelfUpdate {
+		m.selfMu.RLock()
+		defer m.selfMu.RUnlock()
+		if d.ServiceID == "" || d.ServiceID != m.selfServiceIDLocked() {
+			return errSelfUpdateTarget
+		}
+	}
+	return start()
 }
 
 // selfBootstrapWait는 systemd에서 컨테이너로 옮기는 bootstrap 유닛을 기다리는 최대 시간이다.
@@ -207,7 +237,10 @@ func (m *Manager) selfBootstrap(ctx context.Context, d *store.Deployment, b *log
 		"--data", p.DataDir, "--env-file", p.EnvFile, "--docker-root", p.DockerRoot}
 	b.Printf("aven-server가 systemd 유닛 %s로 돌고 있습니다. 이번 배포로 aven-server 컨테이너로 옮깁니다(유닛은 비활성화되고 비상용으로 남습니다)", unit)
 	b.Printf("bootstrap을 %s에서 시작합니다. 대시보드와 API가 잠시 끊깁니다", job)
-	if _, err := sd.Host(ctx, "systemd-run", args...); err != nil {
+	if err := m.startSelfHandoff(d, func() error {
+		_, err := sd.Host(ctx, "systemd-run", args...)
+		return err
+	}); err != nil {
 		return fmt.Errorf("bootstrap 시작 실패: %w", err)
 	}
 	// 성공하면 bootstrap이 이 서버를 멈추므로 아래 루프는 끝나지 않는다. 넘긴 뒤에는 취소와 무관하게 기다린다.

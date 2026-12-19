@@ -106,7 +106,7 @@ func TestRenameGeneratedDomainMovesAuthAndClaim(t *testing.T) {
 func TestTCPProxyTunnelRefusedAndPatchKeepsPublicPort(t *testing.T) {
 	f := newGHFixture(t)
 	fixtureProxy(t, f)
-	t.Setenv("KEEL_INGRESS_MODE", "")
+	t.Setenv("AVEN_INGRESS_MODE", "")
 	f.mgr.Cfg.TCPPortMin, f.mgr.Cfg.TCPPortMax, f.mgr.Cfg.ProxyBind = 29900, 29999, "127.0.0.1"
 	pv := map[string]string{"sid": f.db.ID, "eid": f.prod.ID}
 
@@ -240,7 +240,7 @@ func TestGraphQLTCPProxyMapping(t *testing.T) {
 func TestTCPProxyAllowlist(t *testing.T) {
 	f := newGHFixture(t)
 	fixtureProxy(t, f)
-	t.Setenv("KEEL_INGRESS_MODE", "")
+	t.Setenv("AVEN_INGRESS_MODE", "")
 	f.mgr.Cfg.TCPPortMin, f.mgr.Cfg.TCPPortMax, f.mgr.Cfg.ProxyBind = 29900, 29999, "127.0.0.1"
 	f.mgr.Cfg.TCPAllowDefault = []string{"192.0.2.0/24"}
 	pv := map[string]string{"sid": f.db.ID, "eid": f.prod.ID}

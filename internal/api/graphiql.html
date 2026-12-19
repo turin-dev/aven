@@ -21,8 +21,8 @@
     .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 280px; gap: 16px; }
     .bar { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
     button { padding: 8px 16px; cursor: pointer; }
-    button.primary { background: #2563eb; border-color: #2563eb; }
-    button.primary:hover { background: #1d4ed8; }
+    button.primary { background: #516d24; border-color: #516d24; }
+    button.primary:hover { background: #435a1e; }
     button:disabled { opacity: .6; cursor: wait; }
     pre { min-height: 360px; max-height: 75vh; overflow: auto; margin: 0; padding: 12px; border: 1px solid #343c46; border-radius: 6px; background: #171c22; white-space: pre-wrap; overflow-wrap: anywhere; }
     #schema { max-height: 75vh; overflow: auto; border: 1px solid #343c46; border-radius: 6px; padding: 8px 10px; background: #171c22; font-size: 12px; }
@@ -46,7 +46,7 @@
         <label for="variables">변수 (JSON)</label>
         <textarea id="variables" spellcheck="false">{}</textarea>
         <label for="token">API 토큰 (선택, 비우면 로그인 세션 사용)</label>
-        <input id="token" type="password" autocomplete="off" placeholder="keel_…">
+        <input id="token" type="password" autocomplete="off" placeholder="aven_…">
         <div class="bar">
           <button id="run" class="primary" type="button">실행</button>
           <span class="hint" id="status" role="status" aria-live="polite"></span>

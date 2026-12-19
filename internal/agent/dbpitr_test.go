@@ -10,16 +10,16 @@ import (
 
 func TestPITRWALMountsDataVolumeReadOnly(t *testing.T) {
 	f := dbDocker()
-	f.out = []byte("KEELPITR 000000010000000000000002 0\n")
+	f.out = []byte("AVENPITR 000000010000000000000002 0\n")
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}}
 	r := pgReq()
-	r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "keel-vol-abcdefgh", "/var/lib/postgresql/data"
+	r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "aven-vol-abcdefgh", "/var/lib/postgresql/data"
 	if _, err := h.Handle(context.Background(), agentprotocol.OpDBBackup, mustJSON(r), func(any) {}); err != nil {
 		t.Fatal(err)
 	}
 	s := f.gotSpec
-	if len(s.Mounts) != 1 || !s.Mounts[0].ReadOnly || s.Mounts[0].Volume != "keel-vol-abcdefgh" ||
-		s.Env["PITR_DIR"] != "/var/lib/postgresql/data/aven-pitr/wal" || !strings.Contains(s.Cmd[1], "AVENPITR") || !strings.Contains(s.Cmd[1], "keel-pitr/wal") {
+	if len(s.Mounts) != 1 || !s.Mounts[0].ReadOnly || s.Mounts[0].Volume != "aven-vol-abcdefgh" ||
+		s.Env["PITR_DIR"] != "/var/lib/postgresql/data/aven-pitr/wal" || !strings.Contains(s.Cmd[1], "AVENPITR") || strings.Contains(s.Cmd[1], "keel-pitr") {
 		t.Fatalf("spec: %+v", s)
 	}
 }
@@ -54,13 +54,13 @@ func TestPITRRejects(t *testing.T) {
 		"mariadb base":       func(r *agentprotocol.DBToolRequest) { r.Kind, r.Action = "mariadb", agentprotocol.PITRBase },
 		"wal without volume": func(r *agentprotocol.DBToolRequest) { r.Action = agentprotocol.PITRWAL },
 		"wal foreign volume": func(r *agentprotocol.DBToolRequest) {
-			r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "keel-vol-zzzzzzzz", "/data"
+			r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "aven-vol-zzzzzzzz", "/data"
 		},
 		"wal dotdot": func(r *agentprotocol.DBToolRequest) {
-			r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "keel-vol-abcdefgh", "/data/../etc"
+			r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "aven-vol-abcdefgh", "/data/../etc"
 		},
 		"wal quote in path": func(r *agentprotocol.DBToolRequest) {
-			r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "keel-vol-abcdefgh", "/data'x"
+			r.Action, r.Volume, r.MountPath = agentprotocol.PITRWAL, "aven-vol-abcdefgh", "/data'x"
 		},
 		"binlog on postgres": func(r *agentprotocol.DBToolRequest) {
 			r.Action, r.Files = agentprotocol.PITRBinlog, []string{"binlog.000001"}
@@ -92,11 +92,11 @@ func TestPITRRestorePostgresNeedsStoppedVolume(t *testing.T) {
 	h := &Handler{Docker: f, Proxy: &fakeProxy{}, WorkDir: t.TempDir()}
 	req := pgReq()
 	req.Action, req.TargetTime = agentprotocol.PITRRestore, "2026-10-18T10:00:00Z"
-	req.Volume, req.MountPath, req.DataDir = "keel-vol-abcdefgh", "/var/lib/postgresql/data", "/var/lib/postgresql/data/pgdata"
+	req.Volume, req.MountPath, req.DataDir = "aven-vol-abcdefgh", "/var/lib/postgresql/data", "/var/lib/postgresql/data/pgdata"
 	if err := uploadAll(t, h, agentprotocol.UploadBeginRequest{Kind: agentprotocol.UploadDBTool, DB: &req}, []byte("tar")); err == nil {
 		t.Fatal("restore into a running postgres accepted")
 	}
-	f.states["keel-db-abc-1"].Running = false
+	f.states["aven-db-abc-1"].Running = false
 	if err := uploadAll(t, h, agentprotocol.UploadBeginRequest{Kind: agentprotocol.UploadDBTool, DB: &req}, []byte("tar")); err != nil {
 		t.Fatal(err)
 	}

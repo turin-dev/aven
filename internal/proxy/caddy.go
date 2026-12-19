@@ -5,55 +5,54 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/turin-dev/aven/internal/edge"
+	"github.com/turin-dev/aven/internal/netcheck"
 )
 
-const (
-	ContainerName       = "aven-proxy"
-	LegacyContainerName = "keel-proxy"
-)
+const ContainerName = "aven-proxy"
 
 // wake handler용 unix socket. aven-server와 aven-proxy가 같은 docker volume을 나눠 쓴다
 // (컨테이너 → 호스트 TCP는 호스트 방화벽에 막힐 수 있어서 쓰지 않는다).
-// 예전 설치의 keel-proxy가 이미 떠 있으면 그 컨테이너·볼륨·마운트 경로를 그대로 쓴다.
 const (
-	WakeVolume       = "aven-proxy-wake"
-	LegacyWakeVolume = "keel-proxy-wake"
-	WakeDir          = "/run/aven"
-	LegacyWakeDir    = "/run/keel"
-	WakeSocket       = WakeDir + "/wake.sock"
+	WakeVolume = "aven-proxy-wake"
+	WakeDir    = "/run/aven"
+	WakeSocket = WakeDir + "/wake.sock"
 	// AdminSocket은 Caddy 관리 API다. 공유 볼륨 안의 unix socket이라 같은 네트워크의 컨테이너(aven 앱, 외부 네트워크)는
 	// 닿지 못하고 호스트의 aven-server/aven-agent(root)만 쓴다. 예전에는 컨테이너 안 0.0.0.0:2019였는데 Host 헤더만 검사했다.
 	AdminSocket      = WakeDir + "/caddy-admin.sock"
+	adminAddress     = "unix/" + AdminSocket
+	adminListen      = adminAddress + "|0600"
 	WakeDial         = "unix/" + WakeSocket
 	NativeWakeListen = "0.0.0.0:5381"
 	NativeWakeAddr   = "host.docker.internal:5381"
 	NativeSelfListen = "0.0.0.0:7071"
 	NativeSelfAddr   = "host.docker.internal:7071"
 
-	DataVolume         = "aven-caddy-data"
-	LegacyDataVolume   = "keel-caddy-data"
-	ConfigVolume       = "aven-caddy-config"
-	LegacyConfigVolume = "keel-caddy-config"
+	DataVolume   = "aven-caddy-data"
+	ConfigVolume = "aven-caddy-config"
 )
 
 // 와일드카드 도메인(*.example.com)의 on-demand TLS 허가 확인(ask).
-// Caddy의 http permission 모듈은 unix socket으로 요청하지 못하므로, keel-proxy 컨테이너 안의 loopback에만 여는
+// Caddy의 http permission 모듈은 unix socket으로 요청하지 못하므로, aven-proxy 컨테이너 안의 loopback에만 여는
 // 작은 서버(TLSAskListen)가 요청을 wake socket으로 넘긴다. Host를 TLSAskHost로 바꿔 보내므로
 // wake handler(aven-server / aven-agent)가 일반 wake 요청과 구분한다. 외부(:80/:443)에서는 닿지 않는다.
 const (
@@ -143,8 +142,8 @@ type Config struct {
 	OTLPEndpoint string
 	TraceToken   string
 
-	// TrustedProxies는 keel-proxy 앞단 proxy의 IP/CIDR이다(이 주소에서 온 X-Forwarded-For만 믿는다). nil이면
-	// AVEN_PROXY_TRUSTED_PROXIES를 읽는다(예전 이름 KEEL_도 읽는다). Cloudflare 공개 대역은 항상 믿는다(forwarded.go).
+	// TrustedProxies는 aven-proxy 앞단 proxy의 IP/CIDR이다(이 주소에서 온 X-Forwarded-For만 믿는다). nil이면
+	// AVEN_PROXY_TRUSTED_PROXIES를 읽는다. Cloudflare 공개 대역은 항상 믿는다(forwarded.go).
 	TrustedProxies []string
 	// AccessLogFollower tails a non-Docker Caddy process, such as the Kubernetes chart sidecar.
 	AccessLogFollower func(context.Context, func(AccessLog))
@@ -176,7 +175,6 @@ type Route struct {
 	Edge       *edge.Settings `json:",omitempty"`
 
 	// CheckToken이 있으면 이 호스트의 DomainCheckPath 요청에 "aven-domain-check=<token>"으로 답한다(도메인 소유 확인, netcheck).
-	// 예전 /.well-known/keel/domain-check 도 같은 토큰으로 답한다.
 	// auth, 리다이렉트, 엣지, 경로 규칙보다 먼저 처리한다. omitempty: 옛 agent는 모르는 필드를 거부한다(서버가 빼고 다시 보낸다).
 	CheckToken string `json:",omitempty"`
 	Wake       bool   `json:"wake,omitempty"` // this route targets the local wake handler
@@ -189,24 +187,17 @@ type Route struct {
 }
 
 // DomainCheckPath는 도메인 소유 확인 경로다(netcheck.CheckPath와 같다).
-const DomainCheckPath = "/.well-known/aven/domain-check"
-
-// LegacyDomainCheckPath는 예전 확인 경로다(netcheck.LegacyCheckPath와 같다).
-const LegacyDomainCheckPath = "/.well-known/keel/domain-check"
+const DomainCheckPath = netcheck.CheckPath
 
 // DomainCheckBody는 DomainCheckPath의 응답 본문이다(netcheck.CheckBody와 같다).
-func DomainCheckBody(token string) string { return "aven-domain-check=" + token }
-
-// LegacyDomainCheckBody는 예전 확인 본문이다(netcheck.LegacyCheckBody와 같다).
-func LegacyDomainCheckBody(token string) string { return "keel-domain-check=" + token }
+func DomainCheckBody(token string) string { return netcheck.CheckBody(token) }
 
 // domainCheckHandler는 확인 경로 요청에만 토큰으로 답하고 나머지는 다음 handler로 넘긴다.
-// 본문에 새 값과 예전 값을 함께 넣어, 아직 keel-domain-check= 를 찾는 확인도 통과한다.
 func domainCheckHandler(token string) map[string]any {
 	return map[string]any{"handler": "subroute", "routes": []map[string]any{{
-		"match": []map[string]any{{"path": []string{DomainCheckPath, LegacyDomainCheckPath}}},
+		"match": []map[string]any{{"path": []string{DomainCheckPath}}},
 		"handle": []map[string]any{{"handler": "static_response", "status_code": 200,
-			"body":    DomainCheckBody(token) + "\n" + LegacyDomainCheckBody(token),
+			"body":    DomainCheckBody(token),
 			"headers": map[string][]string{"Content-Type": {"text/plain; charset=utf-8"}, "Cache-Control": {"no-store"}}}},
 		"terminal": true,
 	}}}
@@ -234,9 +225,6 @@ type Caddy struct {
 	adminPath string // AdminSocket의 호스트 경로(WakeVolume의 mountpoint 아래)
 	client    *http.Client
 
-	nameMu        sync.Mutex
-	haveNames     bool
-	lay           runtimeNames
 	applyMu       sync.Mutex
 	lastApplied   []byte // 마지막으로 Caddy가 받아들인 설정(Build 결과)
 	lastAppliedAt time.Time
@@ -271,7 +259,7 @@ func (c *Caddy) adminClient(ctx context.Context) (*http.Client, error) {
 		return c.client, nil
 	}
 	if c.adminPath == "" {
-		out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "inspect", "--format", "{{.Mountpoint}}", c.Resolve(ctx).WakeVolume).Output()
+		out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "inspect", "--format", "{{.Mountpoint}}", WakeVolume).Output()
 		if err != nil {
 			return nil, fmt.Errorf("locate caddy admin socket: %w", err)
 		}
@@ -288,46 +276,70 @@ func (c *Caddy) adminClient(ctx context.Context) (*http.Client, error) {
 	return c.client, nil
 }
 
-// EnsureRunning은 aven-proxy 컨테이너가 없으면 띄운다. 이미 떠 있는 keel-proxy는 지우지 않는다.
+// EnsureRunning은 aven-proxy 컨테이너가 없으면 띄운다.
 func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	c.forgetApplied() // 컨테이너를 새로 만들거나 다시 시작하면 설정을 다시 넣어야 한다
-	n := c.Resolve(ctx)
-	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "inspect", n.WakeVolume).CombinedOutput(); err != nil {
-		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "create", "--label", "aven.managed=true", "--label", "keel.managed=true", n.WakeVolume).CombinedOutput(); err != nil {
+	logDriver := ""
+	if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "info", "--format", "{{.LoggingDriver}}").Output(); err == nil {
+		logDriver = strings.TrimSpace(string(out))
+	}
+	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "inspect", WakeVolume).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "volume", "create", "--label", "aven.managed=true", WakeVolume).CombinedOutput(); err != nil {
 			return fmt.Errorf("create wake volume: %v: %s", err, out)
 		}
 	}
+	// A replacement interrupted after the rename leaves only the previous proxy; give it its name back.
+	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", ContainerName).CombinedOutput(); err != nil {
+		if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", replacedContainer).CombinedOutput(); err == nil {
+			exec.CommandContext(ctx, c.cfg.DockerBin, "rename", replacedContainer, ContainerName).Run()
+		}
+	}
 	// wake volume이 없는 예전 proxy는 다시 만든다(인증서는 caddy data 볼륨에 남는다).
-	if mounts, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{range .Mounts}}{{.Name}} {{end}}", n.Container).CombinedOutput(); err == nil &&
-		!strings.Contains(string(mounts), n.WakeVolume) {
-		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", n.Container).Run()
+	if mounts, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{range .Mounts}}{{.Name}} {{end}}", ContainerName).CombinedOutput(); err == nil &&
+		!slices.Contains(strings.Fields(string(mounts)), WakeVolume) {
+		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", ContainerName).Run()
 	}
 	// 관리 API를 TCP(2019)로 publish하던 예전 proxy는 다시 만든다. --resume이 autosave의 예전 admin 설정(0.0.0.0:2019)을
 	// 다시 읽지 않도록 autosave도 지운다(라우트는 aven이 곧 다시 넣는다).
-	if ports, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{json .HostConfig.PortBindings}}", n.Container).CombinedOutput(); err == nil &&
+	if ports, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{json .HostConfig.PortBindings}}", ContainerName).CombinedOutput(); err == nil &&
 		strings.Contains(string(ports), `"2019/tcp"`) {
-		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", n.Container).Run()
-		exec.CommandContext(ctx, c.cfg.DockerBin, "run", "--rm", "--network", "none", "-v", n.ConfigVolume+":/config", "--entrypoint", "rm", c.cfg.Image,
+		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", ContainerName).Run()
+		exec.CommandContext(ctx, c.cfg.DockerBin, "run", "--rm", "--network", "none", "-v", ConfigVolume+":/config", "--entrypoint", "rm", c.cfg.Image,
 			"-f", "/config/caddy/autosave.json").Run()
 	}
 	// tracing exporter 설정(OTEL_*)이 다른 proxy도 다시 만든다. 환경 변수는 컨테이너를 만들 때만 정해진다.
-	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", n.Container).CombinedOutput(); err == nil && !c.traceEnvMatches(ctx) {
-		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", n.Container).Run()
+	if _, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", ContainerName).CombinedOutput(); err == nil && !c.traceEnvMatches(ctx) {
+		exec.CommandContext(ctx, c.cfg.DockerBin, "rm", "-f", ContainerName).Run()
 	}
-	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{.State.Running}}", n.Container).CombinedOutput()
+	// Only migrate unbounded json-file logs when the replacement driver supports rotation. The old proxy is kept
+	// (stopped and renamed) until the new one answers, so a failed replacement does not leave the node without one.
+	if logConfig, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{json .HostConfig.LogConfig}}", ContainerName).Output(); err == nil &&
+		proxyLogNeedsMigration(logConfig, logDriver) {
+		return c.replaceProxy(ctx, network, logDriver)
+	}
+	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "inspect", "--format", "{{.State.Running}}", ContainerName).CombinedOutput()
 	if err == nil && strings.TrimSpace(string(out)) == "true" {
 		return c.waitAdmin(ctx)
 	}
 	if err == nil { // 있는데 멈춰 있음
-		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "start", n.Container).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "start", ContainerName).CombinedOutput(); err != nil {
 			return fmt.Errorf("start proxy: %v: %s", err, out)
 		}
 		return c.waitAdmin(ctx)
 	}
+	if err := c.runProxy(ctx, network, logDriver); err != nil {
+		return err
+	}
+	return c.waitAdmin(ctx)
+}
+
+// runProxy creates and starts the proxy container. The caller waits for the admin API.
+func (c *Caddy) runProxy(ctx context.Context, network, logDriver string) error {
 	// admin은 공유 볼륨 안의 unix socket에서만 연다(네트워크로는 닿지 않는다).
 	bootstrap := `{"admin":{"listen":"` + c.adminListenPath() + `"}}`
-	args := []string{"run", "-d", "--name", n.Container, "--network", network, "--restart", "unless-stopped",
-		"--label", "aven.managed=true", "--label", "keel.managed=true", "--label", "aven.role=proxy", "--label", "keel.role=proxy"}
+	args := []string{"run", "-d", "--name", ContainerName, "--network", network, "--restart", "unless-stopped",
+		"--label", "aven.managed=true", "--label", "aven.role=proxy"}
+	args = append(args, proxyLogArgs(logDriver)...)
 	if c.cfg.WakeAddr == "" {
 		args = append(args, "--add-host", "host.docker.internal:host-gateway")
 	}
@@ -335,7 +347,7 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 		"-p", c.publish(c.cfg.HTTPPort, "80"),
 		"-p", c.publish(c.cfg.HTTPSPort, "443"),
 		"-p", c.publish(c.cfg.HTTPSPort, "443/udp"),
-		"-v", n.DataVolume+":/data", "-v", n.ConfigVolume+":/config", "-v", n.WakeVolume+":"+n.WakeDir,
+		"-v", DataVolume+":/data", "-v", ConfigVolume+":/config", "-v", WakeVolume+":"+WakeDir,
 		"-e", "CADDY_BOOTSTRAP",
 		"-e", "OTEL_EXPORTER_OTLP_ENDPOINT", "-e", "OTEL_EXPORTER_OTLP_PROTOCOL", "-e", "OTEL_EXPORTER_OTLP_HEADERS",
 		"--user", "0:0", "--entrypoint", "sh", c.cfg.Image,
@@ -347,7 +359,82 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("run proxy: %v: %s", err, out)
 	}
+	return nil
+}
+
+// replacedContainer holds the previous proxy while replaceProxy starts its successor.
+const replacedContainer = ContainerName + "-replaced"
+
+// replaceProxy recreates a running proxy with log rotation. It checks the image first and keeps the old container,
+// stopped and renamed, until the new one answers on its admin API; if that fails the old proxy is started again.
+// When the image is not available the migration is skipped and the current proxy keeps serving.
+func (c *Caddy) replaceProxy(ctx context.Context, network, logDriver string) error {
+	docker := func(args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, c.cfg.DockerBin, args...).CombinedOutput()
+	}
+	if _, err := docker("image", "inspect", c.cfg.Image); err != nil {
+		if out, err := docker("pull", c.cfg.Image); err != nil {
+			log.Printf("proxy: keeping the current proxy without log rotation: image %s is not available: %v: %s", c.cfg.Image, err, out)
+			return c.startExisting(ctx)
+		}
+	}
+	docker("rm", "-f", replacedContainer)
+	if out, err := docker("stop", ContainerName); err != nil {
+		return fmt.Errorf("stop proxy for log rotation: %v: %s", err, out)
+	}
+	if out, err := docker("rename", ContainerName, replacedContainer); err != nil {
+		docker("start", ContainerName)
+		return fmt.Errorf("rename proxy for log rotation: %v: %s", err, out)
+	}
+	err := c.runProxy(ctx, network, logDriver)
+	if err == nil {
+		err = c.waitAdmin(ctx)
+	}
+	if err != nil {
+		docker("rm", "-f", ContainerName)
+		if out, rerr := docker("rename", replacedContainer, ContainerName); rerr != nil {
+			return fmt.Errorf("replace proxy for log rotation: %v; restore previous proxy: %v: %s", err, rerr, out)
+		}
+		c.forgetApplied()
+		if rerr := c.startExisting(ctx); rerr != nil {
+			return fmt.Errorf("replace proxy for log rotation: %v; restart previous proxy: %v", err, rerr)
+		}
+		return fmt.Errorf("replace proxy for log rotation (the previous proxy was restored): %w", err)
+	}
+	docker("rm", "-f", replacedContainer)
+	return nil
+}
+
+// startExisting starts the proxy container if it is stopped and waits for its admin API.
+func (c *Caddy) startExisting(ctx context.Context) error {
+	if out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "start", ContainerName).CombinedOutput(); err != nil {
+		return fmt.Errorf("start proxy: %v: %s", err, out)
+	}
 	return c.waitAdmin(ctx)
+}
+
+// proxyLogArgs pins the compatible driver so a daemon default change cannot
+// make the rotation options invalid between inspection and container creation.
+func proxyLogArgs(driver string) []string {
+	if driver != "json-file" && driver != "local" {
+		return nil
+	}
+	return []string{"--log-driver", driver, "--log-opt", "max-size=20m", "--log-opt", "max-file=3"}
+}
+
+func proxyLogNeedsMigration(raw []byte, driver string) bool {
+	if len(proxyLogArgs(driver)) == 0 {
+		return false
+	}
+	var config struct {
+		Type   string
+		Config map[string]string
+	}
+	if json.Unmarshal(raw, &config) != nil || config.Type != "json-file" {
+		return false
+	}
+	size := strings.TrimSpace(config.Config["max-size"])
+	return size == "" || size == "-1"
 }
 
 func (c *Caddy) publish(hostPort int, ctr string) string {
@@ -355,6 +442,15 @@ func (c *Caddy) publish(hostPort int, ctr string) string {
 		return fmt.Sprintf("%d:%s", hostPort, ctr)
 	}
 	return fmt.Sprintf("%s:%d:%s", c.cfg.BindIP, hostPort, ctr)
+}
+
+// adminListenPath is where Caddy opens its admin API: the shared unix socket, or 127.0.0.1:AdminPort
+// when AdminPort is set (the Kubernetes chart sidecar and tests).
+func (c *Caddy) adminListenPath() string {
+	if c.cfg.AdminPort != 0 {
+		return "127.0.0.1:" + strconv.Itoa(c.cfg.AdminPort)
+	}
+	return adminListen
 }
 
 func (c *Caddy) waitAdmin(ctx context.Context) error {
@@ -414,8 +510,7 @@ func (c *Caddy) Ping(ctx context.Context) error {
 }
 
 func (c *Caddy) pingThroughDocker(ctx context.Context) error {
-	sock := c.socketDir() + "/caddy-admin.sock"
-	cmd := exec.CommandContext(ctx, c.cfg.DockerBin, "exec", c.Resolve(ctx).Container, "sh", "-c", "test -S '"+sock+"'")
+	cmd := exec.CommandContext(ctx, c.cfg.DockerBin, "exec", ContainerName, "sh", "-c", "test -S '"+AdminSocket+"'")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("Caddy admin socket is not ready: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -423,9 +518,8 @@ func (c *Caddy) pingThroughDocker(ctx context.Context) error {
 }
 
 func (c *Caddy) reloadThroughDocker(ctx context.Context, body []byte) error {
-	address := strings.TrimSuffix(c.adminListenPath(), "|0600")
-	cmd := exec.CommandContext(ctx, c.cfg.DockerBin, "exec", "-i", c.Resolve(ctx).Container,
-		"caddy", "reload", "--config", "-", "--adapter", "json", "--address", address)
+	cmd := exec.CommandContext(ctx, c.cfg.DockerBin, "exec", "-i", ContainerName,
+		"caddy", "reload", "--config", "-", "--adapter", "json", "--address", adminAddress)
 	cmd.Stdin = bytes.NewReader(body)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("reload Caddy config: %w: %s", err, strings.TrimSpace(string(out)))
@@ -459,7 +553,6 @@ type hostCfg struct {
 	viaEdge    bool   // origin 서버 라우트(엣지 엔진이 보낸 요청)
 	checkToken string // Route.CheckToken
 	unverified bool   // Route.Unverified
-	wakeDir    string // 비면 WakeDir. 예전 proxy는 /run/keel
 	acmeRelay  *ACMERelay
 }
 
@@ -662,7 +755,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		for _, host := range r.Hosts {
 			h := byHost[host]
 			if h == nil {
-				h = &hostCfg{host: host, wakeDir: c.socketDir(), wakeSecret: c.cfg.WakeSecret}
+				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret}
 				byHost[host] = h
 			}
 			if h.edge == nil && r.Edge != nil && r.Edge.Enabled() {
@@ -826,7 +919,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		}
 	}
 	if len(originRoutes) > 0 {
-		servers[EdgeOriginServer] = originServer(c.socketDir(), originRoutes)
+		servers[EdgeOriginServer] = originServer(originRoutes)
 	}
 	apps := map[string]any{}
 	var policies []map[string]any
@@ -886,13 +979,17 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		if len(onDemandHosts) > 0 {
 			// Caddy 2.8+의 http permission 모듈. GET <endpoint>?domain=<이름>이 200이면 발급한다.
 			automation["on_demand"] = map[string]any{"permission": map[string]any{"module": "http", "endpoint": "http://" + TLSAskListen + TLSAskPath}}
+			askHeaders := map[string][]string{"Host": {TLSAskHost}}
+			if c.cfg.WakeSecret != "" {
+				askHeaders["X-Aven-Wake-Secret"] = []string{c.cfg.WakeSecret}
+			}
 			servers["aven-tls-ask"] = map[string]any{
 				"listen":          []string{TLSAskListen},
 				"automatic_https": map[string]any{"disable": true},
 				"routes": []map[string]any{{"handle": []map[string]any{{
 					"handler":   "reverse_proxy",
-					"upstreams": []map[string]any{{"dial": c.wakeDial()}},
-					"headers":   c.wakeHeaders(map[string][]string{"Host": {TLSAskHost}}),
+					"upstreams": []map[string]any{{"dial": cmp.Or(c.cfg.WakeAddr, WakeDial)}},
+					"headers":   map[string]any{"request": map[string]any{"set": askHeaders}},
 				}}}},
 			}
 		}
@@ -1056,7 +1153,7 @@ func eachLine(r io.Reader, max int, fn func(string)) {
 	}
 }
 
-// FollowAccessLogs는 keel-proxy 컨테이너 stdout을 따라가며 access log를 넘긴다. ctx가 끝날 때까지 재시도한다.
+// FollowAccessLogs는 aven-proxy 컨테이너 stdout을 따라가며 access log를 넘긴다. ctx가 끝날 때까지 재시도한다.
 func (c *Caddy) FollowAccessLogs(ctx context.Context, out func(AccessLog)) {
 	if c.cfg.AccessLogFollower != nil {
 		c.cfg.AccessLogFollower(ctx, out)
@@ -1064,7 +1161,7 @@ func (c *Caddy) FollowAccessLogs(ctx context.Context, out func(AccessLog)) {
 	}
 	for ctx.Err() == nil {
 		cctx, cancel := context.WithCancel(ctx)
-		cmd := exec.CommandContext(cctx, c.cfg.DockerBin, "logs", "-f", "--since", "1s", c.Resolve(ctx).Container)
+		cmd := exec.CommandContext(cctx, c.cfg.DockerBin, "logs", "-f", "--since", "1s", ContainerName)
 		cmd.WaitDelay = 2 * time.Second
 		so, err := cmd.StdoutPipe()
 		if err == nil && cmd.Start() == nil {
@@ -1086,8 +1183,7 @@ func (c *Caddy) FollowAccessLogs(ctx context.Context, out func(AccessLog)) {
 
 // Connect는 proxy 컨테이너를 환경 네트워크에 붙인다.
 func (c *Caddy) Connect(ctx context.Context, network string) error {
-	network = c.resolveNetwork(ctx, network)
-	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "network", "connect", network, c.Resolve(ctx).Container).CombinedOutput()
+	out, err := exec.CommandContext(ctx, c.cfg.DockerBin, "network", "connect", network, ContainerName).CombinedOutput()
 	if err != nil && !strings.Contains(string(out), "already") {
 		return fmt.Errorf("connect proxy to %s: %v: %s", network, err, out)
 	}

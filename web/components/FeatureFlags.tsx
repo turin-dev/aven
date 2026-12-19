@@ -7,7 +7,7 @@ import { api, type Environment, type FeatureFlag, type FeatureFlagRule, type Fea
 import { toast } from "@/lib/uiState";
 import { lock } from "@/components/Perm";
 import { useUnsavedGuard } from "@/components/SettingsGuard";
-import { Button, Card, CopyButton, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, useConfirm } from "@/components/ui";
+import { Button, Card, CopyButton, Dialog, EmptyState, ErrorBox, Field, Hint, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, useConfirm } from "@/components/ui";
 import { t, tr } from "@/lib/i18n";
 
 /* ── values ─────────────────────────────────────────────────────────────
@@ -400,7 +400,7 @@ export function FeatureFlags({ pid, environments, currentEnvironmentID, canAdmin
     <>
       <Card
         title={t("기능 플래그")}
-        description={t("배포 없이 기능을 켜고 끄거나 일부 사용자에게만 내보냅니다. 기본값과 타기팅 규칙은 환경마다 따로 있습니다. 정적인 설정과 비밀 값은 변수를 쓰세요.")}
+        description={t("배포 없이 기능을 켜고 끄거나 일부 사용자에게만 내보냅니다.")}
       >
         <div className="mb-4 flex flex-wrap items-center gap-2">
             <Select aria-label={t("환경")} value={environmentID} onChange={(e) => setPicked(e.target.value)} className="w-44">
@@ -412,7 +412,7 @@ export function FeatureFlags({ pid, environments, currentEnvironmentID, canAdmin
               <Plus className="size-3.5" /> {t("플래그 만들기")}
             </Button>
         </div>
-        {!canAdmin && <p className="mb-4 text-sm text-gray-500">{t("플래그를 만들고 바꾸는 것은 프로젝트 admin만 할 수 있습니다. 보기 권한으로는 내용을 볼 수만 있습니다.")}</p>}
+        {!canAdmin && <p className="mb-4 text-sm text-gray-500">{t("플래그는 프로젝트 admin만 만들고 바꿀 수 있습니다.")}</p>}
         {error ? <ErrorBox error={error} className="mb-4" /> : null}
         {query.isPending ? (
           <Spinner />
@@ -463,10 +463,17 @@ export function FeatureFlags({ pid, environments, currentEnvironmentID, canAdmin
       </Card>
       <Card
         title={t("앱에서 읽기")}
-        description={t("SDK는 플래그를 메모리에 두고 백그라운드에서 갱신하므로 읽기가 즉시 끝납니다. 토큰은 계정 → API 토큰에서 프로젝트 또는 환경 범위(viewer면 충분)로 만들고, 서비스 변수 AVEN_URL·AVEN_TOKEN으로 넣으세요. 환경은 배포에 주입되는 AVEN_ENVIRONMENT_ID를 따릅니다.")}
+        description={t("SDK가 플래그를 메모리에 두고 백그라운드에서 갱신하므로 읽기가 바로 끝납니다.")}
         action={<CopyButton value={SDK_SNIPPET} />}
       >
         <pre className="overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 p-4 font-mono text-xs leading-5 text-gray-700">{SDK_SNIPPET}</pre>
+        <Hint>
+          {tr("서비스 변수 {url}·{token}에 서버 주소와 viewer 토큰(계정 › API 토큰)을 넣으세요. 환경은 배포에 주입되는 {env}를 따릅니다.", {
+            url: <span className="font-mono">AVEN_URL</span>,
+            token: <span className="font-mono">AVEN_TOKEN</span>,
+            env: <span className="font-mono">AVEN_ENVIRONMENT_ID</span>,
+          })}
+        </Hint>
       </Card>
       {editing !== undefined && environment && (
         <FeatureFlagDialog key={`${editing?.id ?? "new"}-${environmentID}`} pid={pid} environment={environment} flag={editing} onClose={() => setEditing(undefined)} />

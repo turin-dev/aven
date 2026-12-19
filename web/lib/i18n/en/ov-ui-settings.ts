@@ -2,8 +2,11 @@
 const en: Record<string, string> = {
   // settings nav, search, unsaved-changes guard
   "검색 결과": "Search results",
+  "검색 결과 {count}개": "{count} {count|result|results}",
   "검색어 지우기": "Clear search",
   "설정 검색": "Search settings",
+  "섹션": "Sections",
+  "섹션 내용으로 건너뛰기": "Skip to section content",
   "일치하는 설정이 없습니다": "No matching settings",
   "알림·사용량": "Alerts & usage",
   "저장하지 않은 변경 사항": "Unsaved changes",
@@ -11,6 +14,15 @@ const en: Record<string, string> = {
   "저장하지 않고 나가기": "Leave without saving",
 
   // project settings page
+  "환경|설정 메뉴": "Environments",
+  "레지스트리|설정 메뉴": "Registries",
+  "프로젝트 멤버": "Project members",
+  "작업 공간 멤버": "Workspace members",
+  "작업 공간 설정": "Workspace settings",
+  "프로젝트 위험 구역": "Project danger zone",
+  "GitHub 및 웹훅": "GitHub & webhooks",
+  "설정을 보려면 프로젝트를 선택하세요.": "Select a project to view its settings.",
+  "프로젝트 목록 열기": "View projects",
   "옮기기": "Move",
   "프로젝트 옮기기": "Move project",
   "{project} 프로젝트를 {workspace} 작업 공간으로 옮깁니다. 멤버와 접근 권한은 대상 작업 공간을 따르게 되어, 지금 이 프로젝트를 보는 사람 중 일부는 접근을 잃을 수 있습니다.":

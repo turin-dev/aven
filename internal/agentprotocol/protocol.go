@@ -111,7 +111,7 @@ const (
 	OpTCPRemove                 = "tcpproxy.remove"
 	OpTCPReconcile              = "tcpproxy.reconcile"
 	OpTCPStatus                 = "tcpproxy.status"
-	OpAccessLogs                = "proxy.accesslog_follow" // 오래 걸리는 stream: keel-proxy access log
+	OpAccessLogs                = "proxy.accesslog_follow" // 오래 걸리는 stream: aven-proxy access log
 	OpEvents                    = "events.follow"          // 오래 걸리는 stream: aven 컨테이너 die/start 이벤트
 	OpVolumeExport              = "volume.export"          // stream: 볼륨 tar 스트림을 chunk로
 	// db.backup(stream): 이 노드의 aven DB 컨테이너를 덤프해 chunk로 보낸다(DBToolRequest, 스크립트는 agent에 고정; dbtool.go).
@@ -140,8 +140,10 @@ const (
 	// ports.listening: 인스턴스의 app 컨테이너가 listen 중인 TCP 포트(호스트에서 /proc/<pid>/net/tcp{,6}를 읽는다, exec 없음).
 	// 이 작업을 모르는 옛 agent는 거부한다(서버는 감지 결과 없이 "unavailable"로 보여 준다).
 	OpPortsListening = "ports.listening"
-	// egress.status: 환경의 IPv6 egress 상태와 차단 가능 여부. Docker는 경로/NAT66을 읽고 Kubernetes는 API에서 도달성을 확인할 수 없어 모름을 반환한다.
-	// egress.ensure: outbound_ipv6=false인 인스턴스를 Docker DOCKER-USER 규칙 또는 확인된 Kubernetes NetworkPolicy allowlist로 제한한다.
+	// egress.status: 환경의 IPv6 egress 상태와 차단 가능 여부(읽기 전용). Docker는 경로/NAT66 규칙을 읽고 Kubernetes는 API에서 도달성을 확인할 수 없어 모름을 반환한다.
+	// egress.ensure: outbound_ipv6=false인 인스턴스의 IPv6 egress를 Docker DOCKER-USER ip6tables 규칙(aven:egress6:<id>) 또는
+	// 확인된 Kubernetes NetworkPolicy allowlist로 막고 오래된 aven 규칙을 지운다. 이 작업을 모르는 옛 agent는 거부한다
+	// (서버는 상태를 "모름"으로 보이고 차단 토글을 거부한다).
 	OpEgressStatus = "egress.status"
 	OpEgressEnsure = "egress.ensure"
 	// ipv6.addrs: 노드 인터페이스의 전역 IPv6 주소(읽기 전용, ip -j -6 addr). 서버가 IPv6 풀을 정하기 전에 겹치는 주소가 없는지 본다.
@@ -226,7 +228,7 @@ type PingResult struct {
 	Railpack         bool             `json:"railpack"`
 	// MeshPort는 mesh gateway가 켜져 있으면 그 포트다(사설 주소에서 listen). 0이면 mesh를 쓸 수 없다(옛 agent 포함).
 	MeshPort int `json:"mesh_port,omitempty"`
-	// ExternalUpstreams는 이 노드의 keel-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 KEEL_EXTERNAL_UPSTREAMS).
+	// ExternalUpstreams는 이 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 AVEN_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string `json:"external_upstreams,omitempty"`
 }
 
@@ -542,7 +544,7 @@ type TCPProxyRequest struct {
 	ProjectID     string `json:"project_id"`
 	EnvID         string `json:"env_id"`
 	Network       string `json:"network"`
-	Target        string `json:"target"` // 환경 네트워크 안의 서비스 alias(<service>.<env>.keel.internal)
+	Target        string `json:"target"` // 환경 네트워크 안의 서비스 alias(<service>.<env>.aven.internal)
 	PublicPort    int    `json:"public_port"`
 	ContainerPort int    `json:"container_port"`
 	// AllowCIDRs is the effective client allowlist (normalized IPv4 CIDRs); empty admits everyone.
@@ -598,7 +600,7 @@ const (
 type UploadBeginRequest struct {
 	Kind   string `json:"kind"`             // volume | source | db.restore | image
 	Volume string `json:"volume,omitempty"` // kind=volume: 채울 볼륨 이름
-	// Image는 kind=image: 아카이브에 들어 있어야 하는 유일한 이미지 이름(keel/<service>:<tag>)이다.
+	// Image는 kind=image: 아카이브에 들어 있어야 하는 유일한 이미지 이름(aven/<service>:<tag>)이다.
 	Image string `json:"image,omitempty"`
 	// DB는 kind=db.restore: 업로드가 끝나면 이 DB 컨테이너에 복원 도구를 stdin=업로드 데이터로 실행한다.
 	DB *DBToolRequest `json:"db,omitempty"`
@@ -652,7 +654,7 @@ type WakeResult struct {
 	Port      int    `json:"port"`
 }
 
-// PortsListeningRequest는 ports.listening 요청이다. agent는 이 노드에서 keel.instance 라벨이 InstanceID인 app 컨테이너만 읽는다.
+// PortsListeningRequest는 ports.listening 요청이다. agent는 이 노드에서 aven.instance 라벨이 InstanceID인 app 컨테이너만 읽는다.
 type PortsListeningRequest struct {
 	InstanceID string `json:"instance_id"`
 }
@@ -684,7 +686,7 @@ type IPv6AddrsResult struct {
 }
 
 // IPv6EnsureRequest는 ipv6.ensure 요청이다. Addresses는 풀 안에서 이 노드에 붙어 있어야 할 /128 주소 전체다(agent가 다시 검사한다).
-// Iface가 비면 agent가 정한다(KEEL_IPV6_IFACE, 아니면 공인 IPv6를 가진 인터페이스나 기본 경로의 인터페이스).
+// Iface가 비면 agent가 정한다(AVEN_IPV6_IFACE, 아니면 공인 IPv6를 가진 인터페이스나 기본 경로의 인터페이스).
 type IPv6EnsureRequest struct {
 	Iface     string   `json:"iface,omitempty"`
 	Pool      string   `json:"pool"`

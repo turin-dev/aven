@@ -39,6 +39,9 @@ func TestJSON(t *testing.T) {
 
 func TestTOMLAndFind(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "keel.json"), []byte("invalid"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	os.WriteFile(filepath.Join(dir, "railway.toml"), []byte(`
 [build]
 builder = "RAILPACK"

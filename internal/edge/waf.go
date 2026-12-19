@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/turin-dev/aven/internal/compat"
 )
 
 // ---- 요청 제한 ----
@@ -136,15 +134,12 @@ func managedMatch(r *http.Request) string {
 // ---- 브라우저 확인(Under Attack Mode, challenge 규칙) ----
 
 const (
-	ClearanceCookie       = "__aven_clearance"
-	LegacyClearanceCookie = "__keel_clearance"
-	ChallengePath         = "/.aven/challenge"
-	LegacyChallengePath   = "/.keel/challenge"
-	CDNTracePath          = "/.aven/cdn-trace"
-	LegacyCDNTracePath    = "/.keel/cdn-trace"
-	challengeBits         = 14 // 브라우저에서 수 ms~수십 ms 걸리는 작업 증명
-	challengeTTL          = 5 * time.Minute
-	clearanceLifetime     = 24 * time.Hour
+	ClearanceCookie   = "__aven_clearance"
+	ChallengePath     = "/.aven/challenge"
+	CDNTracePath      = "/.aven/cdn-trace"
+	challengeBits     = 14 // 브라우저에서 수 ms~수십 ms 걸리는 작업 증명
+	challengeTTL      = 5 * time.Minute
+	clearanceLifetime = 24 * time.Hour
 )
 
 func sign(secret, msg string) string {
@@ -168,11 +163,7 @@ func clearanceValue(secret, host, ua string, exp time.Time) string {
 func hasClearance(r *http.Request, secret, host string, now time.Time) bool {
 	c, err := r.Cookie(ClearanceCookie)
 	if err != nil {
-		c, err = r.Cookie(LegacyClearanceCookie)
-		if err != nil {
-			return false
-		}
-		compat.NoteLegacyResource("clearance-cookie", "cookie "+LegacyClearanceCookie, "cookie "+ClearanceCookie)
+		return false
 	}
 	e, sig, ok := strings.Cut(c.Value, ".")
 	if !ok {
@@ -235,7 +226,7 @@ func safeReturn(raw string) string {
 // writeChallenge는 확인 페이지(브라우저) 또는 403(그 밖)을 쓴다.
 func writeChallenge(w http.ResponseWriter, r *http.Request, secret, host string, now time.Time) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Keel-Edge", "challenge")
+	w.Header().Set("X-Aven-Edge", "challenge")
 	if !wantsChallengePage(r) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
@@ -280,8 +271,8 @@ const challengeHTML = `<!doctype html>
 <meta name="robots" content="noindex"><title>브라우저 확인 중…</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#fafafa;color:#222;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
 main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}p{color:#555;font-size:.9rem;line-height:1.5}
-.s{width:2rem;height:2rem;border:3px solid #ddd;border-top-color:#7c3aed;border-radius:50%%;margin:0 auto 1.25rem;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
-@media (prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}.s{border-color:#333;border-top-color:#a78bfa}}</style></head>
+.s{width:2rem;height:2rem;border:3px solid #ddd;border-top-color:#608426;border-radius:50%%;margin:0 auto 1.25rem;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-color-scheme:dark){body{background:#111;color:#eee}p{color:#aaa}.s{border-color:#333;border-top-color:#8FB34E}}</style></head>
 <body><main><div class="s"></div><h1>%s 접속 전에 브라우저를 확인하고 있습니다</h1>
 <p>이 사이트는 지금 공격 방어 모드(Under Attack Mode)입니다. 잠시 후 자동으로 이동합니다.</p>
 <noscript><p><strong>계속하려면 JavaScript를 켜 주세요.</strong></p></noscript>

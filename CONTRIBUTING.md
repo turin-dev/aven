@@ -4,13 +4,29 @@ Bug reports, documentation fixes and code contributions are welcome.
 
 ## Before making a change
 
-- Search existing issues and discussions for related work.
+- Search existing [issues](https://github.com/turin-dev/aven/issues) and [discussions](https://github.com/turin-dev/aven/discussions) for related work. Questions and ideas go to Discussions; bugs and agreed work go to issues.
 - For a substantial change, open an issue first to agree on its scope.
 - Keep pull requests focused and describe the user-visible behavior, implementation and any migration or security impact.
 
+## Branches
+
+`preview` is the integration branch. Pull requests target it, and release candidates are tagged on it.
+
+`main` is the production branch. The website (aven.turin.my) deploys from it, `install.aven.turin.my` serves its `install-server.sh`, and releases are tagged on it. It changes only through promotions from `preview` and hotfixes, described under [Pull requests](#pull-requests).
+
+Name the branch for a pull request `dev/YYYY-MM-feature-name`: the year and month the work starts, then a short name in lowercase words joined by hyphens.
+
+```sh
+git switch -c dev/2026-12-agent-self-update origin/preview
+```
+
+Large pieces of work that land over several pull requests can use an epic branch, `epic/YYYY-MM-name` (the month may be left out). Only the repository owner and maintainers open epic branches; feature branches then target the epic, and the epic merges into `preview` through its own pull request.
+
+CI checks the name on every pull request (Dependabot's branches are exempt, and so are `preview` and `main` when one is merged into the other). To fix a branch that is already pushed, rename it with `git branch -m dev/YYYY-MM-feature-name`, push it and open the pull request from the new branch.
+
 ## Development
 
-The project uses Go for the server, agents and CLI, and Next.js with TypeScript for the web UI. See the root README for build requirements.
+The project uses Go for the server, agents and CLI, and Next.js with TypeScript for the web UI. See the [build guide](docs/build-from-source.md) for requirements.
 
 Useful checks before opening a pull request:
 
@@ -39,7 +55,45 @@ Keep the Korean key exactly as it appears in the UI, translate whole sentences r
 
 ## Pull requests
 
+Every change to `main` and `preview` goes through a pull request. CI has to pass and every review conversation has to be resolved before it merges, for the owner too, and neither branch can be force-pushed or deleted. Pull requests are squash-merged: the pull request title becomes the commit subject on the base branch and the description becomes its body. Commits inside the branch can be whatever helps you work; merge the base branch into the branch or rebase it as you like.
+
+Pull requests between `preview` and `main` are merged with a merge commit, so each branch keeps the other's history, the next promotion shows only new work, and the release notes list every pull request. A **promotion** merges `preview` into `main` for a release (see [Releases](#releases)). A **back-merge** merges `main` into `preview` after a hotfix. When either one has conflicts, branch `dev/YYYY-MM-name` from its head branch, merge the base branch into it, resolve the conflicts there, open the pull request from that branch and merge it with a merge commit.
+
+A **hotfix** is a fix that cannot wait for the next release. Branch it from `main`, open the pull request against `main` and squash-merge it. Then back-merge `main` into `preview`, after the patch release if the fix needs one. Dependabot opens version updates against `preview` and security updates against `main`. Treat a security update like a hotfix. Security updates ignore the `commit-message` settings in `dependabot.yml`, so when the title check fails on one, change its title to a Conventional Commits subject such as `build(deps): bump <package> from <old> to <new>`. The check runs again when the title changes.
+
+The title follows [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`, for example `feat(nodes): record node machine traits` or `fix(proxy): keep HTTP/3 on reload`. CI checks it.
+
+GitHub requests a review from the code owners in [.github/CODEOWNERS](.github/CODEOWNERS) when a pull request opens. It reads the file from the pull request's base branch, so a change to it applies to pull requests into `main` only after the next promotion.
+
+| Type | For |
+| --- | --- |
+| `feat` | a new user-visible capability |
+| `fix` | a bug fix |
+| `docs` | documentation only |
+| `refactor`, `perf`, `test` | code changes that do not change behavior, speed-ups, tests |
+| `build`, `ci`, `chore` | dependencies and build, CI, other maintenance |
+| `revert` | reverting an earlier change |
+
+The scope is optional and names the area, such as `api`, `web`, `agent`, `nodes`, `proxy`, `cli`, `website` or `deps`. Write the summary in the imperative and lowercase, without a trailing period. Mark a breaking change with `!` (`feat(api)!: ...`) and describe the upgrade in the description.
+
 - Explain the problem and the change in the pull request description.
 - Include tests for behavior changes and update the relevant documentation.
 - Call out breaking API, database migration, deployment or configuration changes.
+- Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for any change a user or operator would notice (Added, Changed, Fixed, Removed, Security, and Upgrade notes for anything they have to do). Internal refactors, tests and CI changes do not need one.
 - Do not include real credentials, customer data, private hostnames or generated build artifacts.
+
+## Releases
+
+Aven releases at most once a month. A month with no change a user or operator would notice since the last release is skipped, and the version is not bumped for it. Patch releases after a hotfix go out whenever they are needed.
+
+Only the repository owner and maintainers can push `v*` tags. A pushed tag can never be moved or deleted, because Aven on Aven deploys the exact commit a release tag points to. The release workflow only publishes release tags that are on `main` and release candidate tags that are on `preview`.
+
+To publish a release candidate, tag the head of `preview` `vX.Y.Z-rc.N` after its CI passes and push the tag. The release workflow publishes it as a pre-release that is never marked latest, with the **Unreleased** section as its notes. Servers on the Prerelease channel can then install it.
+
+A release takes three steps.
+
+1. On `preview`, rename **Unreleased** in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`, add a new empty **Unreleased** section and update the compare links at the bottom. Merge that as `chore(release): vX.Y.Z`.
+2. Promote `preview` to `main` with a pull request titled `chore(release): promote vX.Y.Z`, merged with a merge commit.
+3. Tag that merge commit `vX.Y.Z` and push the tag. The release workflow builds the bundles and publishes the release with that changelog section as its notes; it fails if the section is missing.
+
+For a patch release after a hotfix, make the same changelog change in a `chore(release): vX.Y.Z` pull request into `main`, tag its commit on `main` and back-merge `main` into `preview`.

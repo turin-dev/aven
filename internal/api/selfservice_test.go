@@ -157,7 +157,7 @@ func TestServerConfig(t *testing.T) {
 	_, ownerC := freshAccount(t, f, "boss@example.com", store.RoleOwner)
 	_, adminC := freshAccount(t, f, "operator@example.com", store.RoleAdmin)
 	envFile := filepath.Join(t.TempDir(), "aven.env")
-	os.WriteFile(envFile, []byte("# aven\nKEEL_PUBLIC_URL=https://a.example\nKEEL_SMTP_PASSWORD=hunter22\n"), 0o600)
+	os.WriteFile(envFile, []byte("# aven\nAVEN_PUBLIC_URL=https://a.example\nAVEN_SMTP_PASSWORD=hunter22\n"), 0o600)
 	f.mgr.Cfg.SelfEnvFile = envFile
 
 	if w := req(h, "GET", "/api/owner/server-config", "", adminC); w.Code != 403 {
@@ -168,19 +168,19 @@ func TestServerConfig(t *testing.T) {
 		t.Fatalf("view: %+v", v)
 	}
 	for _, e := range v.Entries {
-		if e.Name == "KEEL_SMTP_PASSWORD" && (e.Value != "" || !e.Set) {
+		if e.Name == "AVEN_SMTP_PASSWORD" && (e.Value != "" || !e.Set) {
 			t.Fatalf("secret leaked: %+v", e)
 		}
 	}
-	if w := req(h, "PUT", "/api/owner/server-config", `{"set":{"KEEL_DATA":"/tmp"}}`, ownerC); w.Code != 400 {
+	if w := req(h, "PUT", "/api/owner/server-config", `{"set":{"AVEN_DATA":"/tmp"}}`, ownerC); w.Code != 400 {
 		t.Fatalf("fixed key: %d", w.Code)
 	}
-	w := req(h, "PUT", "/api/owner/server-config", `{"set":{"KEEL_BASE_DOMAIN":"apps.example"},"unset":["KEEL_PUBLIC_URL"]}`, ownerC)
+	w := req(h, "PUT", "/api/owner/server-config", `{"set":{"AVEN_BASE_DOMAIN":"apps.example"},"unset":["AVEN_PUBLIC_URL"]}`, ownerC)
 	if w.Code != 200 {
 		t.Fatalf("put: %d %s", w.Code, w.Body)
 	}
 	b, _ := os.ReadFile(envFile)
-	if string(b) != "# aven\nKEEL_SMTP_PASSWORD=hunter22\nAVEN_BASE_DOMAIN=apps.example\n" {
+	if string(b) != "# aven\nAVEN_SMTP_PASSWORD=hunter22\nAVEN_BASE_DOMAIN=apps.example\n" {
 		t.Fatalf("file: %q", b)
 	}
 	v = decodeBody[serverConfigView](t, w)
@@ -200,12 +200,10 @@ func TestSelfUpdateCheck(t *testing.T) {
 	old, latest := "1111111111111111111111111111111111111111", "3333333333333333333333333333333333333333"
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/acme/aven/commits/main":
+		case "/repos/acme/aven/releases":
+			fmt.Fprint(w, `[{"tag_name":"v1.2.0","name":"1.2.0","published_at":"2026-10-25T10:00:00Z"}]`)
+		case "/repos/acme/aven/commits/refs/tags/v1.2.0":
 			fmt.Fprintf(w, `{"sha":%q,"commit":{"message":"Third\n\nbody","author":{"name":"Ann","date":"2026-10-25T10:00:00Z"}}}`, latest)
-		case "/repos/acme/aven/compare/" + old + "..." + latest:
-			fmt.Fprintf(w, `{"status":"ahead","ahead_by":2,"commits":[
-				{"sha":"2222222222222222222222222222222222222222","commit":{"message":"Second","author":{"name":"Bo","date":"2026-10-25T09:00:00Z"}}},
-				{"sha":%q,"commit":{"message":"Third","author":{"name":"Ann","date":"2026-10-25T10:00:00Z"}}}]}`, latest)
 		default:
 			http.NotFound(w, r)
 		}
@@ -229,10 +227,10 @@ func TestSelfUpdateCheck(t *testing.T) {
 	}
 	v = decodeBody[selfServiceView](t, w)
 	u := v.Update
-	if u == nil || !u.Available || u.Behind != 2 || u.Latest == nil || u.Latest.SHA != latest || u.Latest.Message != "Third" || len(u.Commits) != 2 || u.Commits[0].SHA != latest || u.Error != "" {
+	if u == nil || !u.Available || u.Behind != 0 || u.Latest == nil || u.Latest.SHA != latest || u.Latest.Message != "Third" || u.Release == nil || u.Release.Tag != "v1.2.0" || u.Error != "" {
 		t.Fatalf("update: %+v", u)
 	}
-	if !v.Server.UpdateAvailable || v.Server.UpdateBehind != 2 {
+	if !v.Server.UpdateAvailable || v.Server.UpdateBehind != 0 {
 		t.Fatalf("server info: %+v", v.Server)
 	}
 	inst := decodeBody[map[string]any](t, req(h, "GET", fmt.Sprintf("/api/services/%s/instances/%s", v.ServiceID, v.EnvironmentID), "", ownerC))

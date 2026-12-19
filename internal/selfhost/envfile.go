@@ -9,11 +9,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	"github.com/turin-dev/aven/internal/compat"
 )
 
-// 서버 설정(env 파일): 대시보드에서 aven-server 자신의 KEEL_* 설정을 읽고 고친다.
+// 서버 설정(env 파일): 대시보드에서 aven-server 자신의 AVEN_* 설정을 읽고 고친다.
 // 파일은 docker --env-file과 systemd EnvironmentFile이 함께 읽으므로 KEY=VALUE 한 줄씩, 따옴표 없이 쓴다.
 // 주석과 줄 순서는 그대로 두고 바뀐 줄만 고친다. 새 키는 끝에 붙인다.
 
@@ -26,7 +24,7 @@ type ConfigKey struct {
 	Fixed bool
 }
 
-// ConfigKeys는 aven-server가 읽는 설정이다(cmd/aven-server, internal의 os.Getenv("KEEL_…")).
+// ConfigKeys는 aven-server가 읽는 설정이다(cmd/aven-server, internal의 os.Getenv("AVEN_…")).
 var ConfigKeys = []ConfigKey{
 	{Name: "AVEN_PUBLIC_URL", Group: "general"},
 	{Name: "AVEN_BASE_DOMAIN", Group: "general"},
@@ -107,7 +105,6 @@ var secretPattern = regexp.MustCompile(`(PASSWORD|SECRET|TOKEN|_KEY$)`)
 var keyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,127}$`)
 
 func lookupKey(name string) ConfigKey {
-	name = compat.CanonicalEnv(name)
 	for _, k := range ConfigKeys {
 		if k.Name == name {
 			return k
@@ -176,27 +173,12 @@ var ErrConfig = errors.New("서버 설정")
 
 // Apply는 키를 바꾸거나(set) 지운다(unset). 바꿀 수 없는 키나 형식이 잘못된 값은 거부한다.
 func (f *EnvFile) Apply(set map[string]string, unset []string) error {
-	canonSet := map[string]string{}
 	for k, v := range set {
-		ck := compat.CanonicalEnv(k)
-		if err := validateEntry(ck, v); err != nil {
+		if err := validateEntry(k, v); err != nil {
 			return err
 		}
-		if _, exists := canonSet[ck]; exists {
-			return fmt.Errorf("%w: %s와 %s를 같이 바꿀 수 없습니다", ErrConfig, ck, compat.LegacyEnv(ck))
-		}
-		if k != ck {
-			compat.WarnOnce("envfile:"+k, "%s is set; use %s instead (the old name still works)", k, ck)
-		}
-		canonSet[k] = v
-		canonSet[ck] = v
-		delete(canonSet, k)
-		canonSet[ck] = v
 	}
-	set = map[string]string{}
-	for k, v := range canonSet {
-		set[compat.CanonicalEnv(k)] = v
-	}
+	drop := map[string]bool{}
 	for _, k := range unset {
 		if !keyPattern.MatchString(k) {
 			return fmt.Errorf("%w: 잘못된 키 %q", ErrConfig, k)
@@ -204,18 +186,10 @@ func (f *EnvFile) Apply(set map[string]string, unset []string) error {
 		if lookupKey(k).Fixed {
 			return fmt.Errorf("%w: %s는 대시보드에서 바꿀 수 없습니다", ErrConfig, k)
 		}
-		if compat.CanonicalEnv(k) == "AVEN_ADMIN_PASSWORD" {
+		if k == "AVEN_ADMIN_PASSWORD" {
 			return fmt.Errorf("%w: AVEN_ADMIN_PASSWORD는 지울 수 없습니다(서버가 시작하지 못합니다)", ErrConfig)
 		}
-	}
-	drop := map[string]bool{}
-	for _, k := range unset {
 		drop[k] = true
-		drop[compat.CanonicalEnv(k)] = true
-		drop[compat.LegacyEnv(compat.CanonicalEnv(k))] = true
-	}
-	for k := range set {
-		drop[compat.LegacyEnv(k)] = true
 	}
 	done := map[string]bool{}
 	out := f.lines[:0:0]
@@ -274,7 +248,7 @@ func validateEntry(k, v string) error {
 	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 		return fmt.Errorf("%w: %s 값에서 따옴표를 빼세요", ErrConfig, k)
 	}
-	switch compat.CanonicalEnv(k) {
+	switch k {
 	case "AVEN_ADMIN_PASSWORD":
 		if len(v) < 8 {
 			return fmt.Errorf("%w: AVEN_ADMIN_PASSWORD는 8자 이상이어야 합니다", ErrConfig)
@@ -326,12 +300,6 @@ func (f *EnvFile) Entries(running func(string) (string, bool)) []ConfigEntry {
 	var out []ConfigEntry
 	add := func(k ConfigKey) {
 		v, set := vals[k.Name]
-		if !set {
-			if lv, ok := vals[compat.LegacyEnv(k.Name)]; ok {
-				v, set = lv, true
-				compat.WarnOnce("envfile:"+compat.LegacyEnv(k.Name), "%s is set; use %s instead (the old name still works)", compat.LegacyEnv(k.Name), k.Name)
-			}
-		}
 		e := ConfigEntry{Name: k.Name, Group: k.Group, Secret: k.Secret, Fixed: k.Fixed, Set: set}
 		if set && !k.Secret {
 			e.Value = v
@@ -339,14 +307,10 @@ func (f *EnvFile) Entries(running func(string) (string, bool)) []ConfigEntry {
 		// self 컨테이너가 덮어쓰는 키(Fixed)는 프로세스 값이 파일과 달라도 대기 중인 변경이 아니다.
 		if !k.Fixed {
 			cur, ok := running(k.Name)
-			if !ok {
-				cur, ok = running(compat.LegacyEnv(k.Name))
-			}
 			e.Pending = ok != set || cur != v
 		}
 		out = append(out, e)
 		seen[k.Name] = true
-		seen[compat.LegacyEnv(k.Name)] = true
 	}
 	for _, k := range ConfigKeys {
 		add(k)
@@ -366,7 +330,7 @@ func (f *EnvFile) Entries(running func(string) (string, bool)) []ConfigEntry {
 
 // ---------------- 마지막으로 정상 동작한 설정 ----------------
 
-// goodEnvName은 마지막으로 서버가 정상으로 뜬 env 파일 사본이다(KEEL_DATA 아래). 교체가 실패하면 env 파일을 이것으로 되돌린다.
+// goodEnvName은 마지막으로 서버가 정상으로 뜬 env 파일 사본이다(AVEN_DATA 아래). 교체가 실패하면 env 파일을 이것으로 되돌린다.
 const goodEnvName = "selfhost-env.good"
 
 func goodEnvPath(dataDir string) string { return filepath.Join(dataDir, goodEnvName) }

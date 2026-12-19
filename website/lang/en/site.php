@@ -24,36 +24,36 @@ return [
     ],
 
     'canvas' => [
-        'label' => 'Animated example of a project on the Aven canvas',
-        'building' => 'Building',
-        'deploying' => 'Deploying',
-        'online' => 'Online',
-        'toast' => 'api deployed in 41s',
-        'hint' => 'Drag the services around.',
+        'label' => 'Aven dashboard demo: an example project you can use',
+        'hint' => 'This is the real dashboard, running in your browser on an example project. Everything works: redeploy, add a database, open logs and traces, use the shell, ask the agent. Your changes stay until you reload.',
         'commit' => 'fix: cache home page queries',
     ],
 
     'features' => [
         [
             'key' => 'deploy',
+            'alt' => 'Service panel with a redeploy building next to the active deployment',
             'title' => 'Push, and it is live',
             'text' => 'Point Aven at a GitHub repository. Every push builds with your Dockerfile or with Railpack, waits for the health check and switches traffic without downtime. Pull requests get their own preview environment.',
             'points' => ['Dockerfile or Railpack, no config needed', 'Zero-downtime switch and rollback from the deployment history', 'Preview environment per pull request'],
         ],
         [
             'key' => 'data',
+            'alt' => 'The database step of the create menu: PostgreSQL, MySQL, Redis and MongoDB',
             'title' => 'Databases that look after themselves',
             'text' => 'Start PostgreSQL, MySQL, Redis or MongoDB next to your app. Aven can put the connection string in your variables. Backups to S3-compatible storage are off until you turn them on.',
             'points' => ['Point-in-time recovery for Postgres and MySQL', 'PgBouncer, major version upgrades, HA clusters', 'S3-compatible buckets'],
         ],
         [
             'key' => 'network',
+            'alt' => 'Networking settings: a custom domain with a certificate and its own IPv6 address, and the private DNS name',
             'title' => 'Domains, TLS and IPv6 handled',
             'text' => 'Add a domain and Aven issues the certificate. Every domain can have its own public IPv6 address, and services talk to each other over private DNS names.',
             'points' => ['Automatic Let\'s Encrypt certificates', 'A dedicated IPv6 address per domain', 'TCP proxies, path rules, redirects'],
         ],
         [
             'key' => 'servers',
+            'alt' => 'The node list with eu1, kr1 and us1 online, their CPU and memory',
             'title' => 'One server today, ten tomorrow',
             'text' => 'Install the agent on another machine with one command. Place services where you want, spread replicas, autoscale, and move a service together with its volume.',
             'points' => ['Encrypted mesh over Tailscale or WireGuard', 'Autoscaling on CPU, memory or requests', 'Move services with their data'],

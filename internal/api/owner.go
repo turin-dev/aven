@@ -17,13 +17,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/turin-dev/aven/internal/compat"
+	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
 
 // ---- 서버 owner 전용 관리(docs/permissions.md의 "서버 owner 전용 관리") ----
 //
-// 서버 owner(users.role=owner, AVEN_SUPERADMINS, 기본 계정)만 쓰는 기능이다. KEEL_SUPERADMINS도 동작한다. 서버 관리자(admin)는 쓸 수 없고,
+// 서버 owner(users.role=owner, AVEN_SUPERADMINS, 기본 계정)만 쓰는 기능이다. 서버 관리자(admin)는 쓸 수 없고,
 // 작업 공간 owner/admin과도 무관하다. 모든 라우트는 세션으로만 부를 수 있다(API 토큰·OAuth 불가).
 //
 //   - 관리자 권한 범위: owner가 서버 관리자에게 어드민 기능을 기능별로 허용/차단한다(authorize가 강제).
@@ -174,7 +174,7 @@ func (s *Server) allowedAdminCaps(ctx context.Context, p *principal) []string {
 	return out
 }
 
-// ownerPrincipal은 점검 모드와 관리자 권한 범위의 영향을 받지 않는 주체다(서버 owner, AVEN_API_TOKEN). KEEL_API_TOKEN도 동작한다.
+// ownerPrincipal은 점검 모드와 관리자 권한 범위의 영향을 받지 않는 주체다(서버 owner, AVEN_API_TOKEN).
 func (s *Server) ownerPrincipal(p *principal) bool {
 	return p != nil && (p.Via == viaEnvToken || s.instanceOwner(p.User))
 }
@@ -208,7 +208,7 @@ func (s *Server) loginBlocked(ctx context.Context, u *store.User) bool {
 	return m.Enabled && m.BlockLogins
 }
 
-// superAdminIDs는 AVEN_SUPERADMINS 계정의 사용자 ID다(KEEL_SUPERADMINS도 동작, users.role과 무관하게 owner라 일괄 정리에서 뺀다).
+// superAdminIDs는 AVEN_SUPERADMINS 계정의 사용자 ID다(users.role과 무관하게 owner라 일괄 정리에서 뺀다).
 func (s *Server) superAdminIDs(ctx context.Context) ([]string, error) {
 	if len(s.SuperAdmins) == 0 {
 		return nil, nil
@@ -314,17 +314,10 @@ func (s *Server) getOwnerOverview(w http.ResponseWriter, r *http.Request) {
 		ann.Level = "info"
 	}
 	var dbBytes int64
-	dbName := compat.DBName
 	dir := s.dataDir()
 	if dir != "" {
-		next := filepath.Join(dir, compat.DBName)
-		prev := filepath.Join(dir, compat.LegacyDBName)
-		if fi, err := os.Stat(next); err == nil {
+		if fi, err := os.Stat(platform.DBPath(dir)); err == nil {
 			dbBytes = fi.Size()
-		} else if fi, err := os.Stat(prev); err == nil {
-			dbBytes = fi.Size()
-			dbName = compat.LegacyDBName
-			compat.WarnOnce("owner-db", "database %s is in use; %s is the new name (the old file still works)", prev, next)
 		}
 	}
 	writeJSON(w, 200, map[string]any{
@@ -337,7 +330,7 @@ func (s *Server) getOwnerOverview(w http.ResponseWriter, r *http.Request) {
 		"server": map[string]any{
 			"version": s.Version, "node": s.NodeName, "go_version": runtime.Version(), "pid": os.Getpid(),
 			"started_at": serverStartedAt, "uptime_seconds": int64(time.Since(serverStartedAt).Seconds()),
-			"systemd": os.Getenv("INVOCATION_ID") != "", "data_dir": dir, "db_name": dbName, "db_bytes": dbBytes,
+			"systemd": os.Getenv("INVOCATION_ID") != "", "data_dir": dir, "db_name": platform.DBName, "db_bytes": dbBytes,
 			"public_url": s.PublicURL,
 			// 비밀값은 설정 여부만 보여 준다.
 			"admin_password_set": s.AdminPassword != "", "legacy_api_token_set": s.APIToken != "",
@@ -661,7 +654,7 @@ func (s *Server) revokeTokens(w http.ResponseWriter, r *http.Request) {
 // ---- 소유권 이전 ----
 
 // transferOwnership은 대상 계정을 서버 owner로 올리고, stay_owner가 아니면 요청한 owner를 서버 관리자(admin)로 내린다.
-// 기본 계정과 AVEN_SUPERADMINS(KEEL_SUPERADMINS도 동작)는 역할과 무관하게 owner라 내려가지 않는다(stay_owner와 같다).
+// 기본 계정과 AVEN_SUPERADMINS는 역할과 무관하게 owner라 내려가지 않는다(stay_owner와 같다).
 func (s *Server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p := principalFrom(r)
@@ -706,7 +699,7 @@ func (s *Server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"owner": target.ID, "still_owner": stillOwner})
 }
 
-// nonOwner는 일괄 폐기 대상(서버 owner, 기본 계정, KEEL_SUPERADMINS가 아닌 계정)인지다.
+// nonOwner는 일괄 폐기 대상(서버 owner, 기본 계정, AVEN_SUPERADMINS가 아닌 계정)인지다.
 func (s *Server) nonOwner(u *store.User) bool {
 	return !u.Builtin && u.Role != store.RoleOwner && !s.SuperAdmins[store.NormalizeEmail(u.Email)]
 }
@@ -797,13 +790,13 @@ func (s *Server) backupDir() (string, bool) {
 	return filepath.Join(dir, "backups"), true
 }
 
-type keelBackup struct {
+type ownerBackup struct {
 	Name       string    `json:"name"`
 	Bytes      int64     `json:"bytes"`
 	ModifiedAt time.Time `json:"modified_at"`
 }
 
-func (s *Server) listKeelBackups(w http.ResponseWriter, r *http.Request) {
+func (s *Server) listOwnerBackups(w http.ResponseWriter, r *http.Request) {
 	dir, ok := s.backupDir()
 	if !ok {
 		writeErr(w, 503, "데이터 디렉터리를 알 수 없습니다")
@@ -814,20 +807,20 @@ func (s *Server) listKeelBackups(w http.ResponseWriter, r *http.Request) {
 		s.storeErr(w, err)
 		return
 	}
-	out := []keelBackup{}
+	out := []ownerBackup{}
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !backupName.MatchString(e.Name()) {
 			continue
 		}
 		if fi, err := e.Info(); err == nil {
-			out = append(out, keelBackup{e.Name(), fi.Size(), fi.ModTime()})
+			out = append(out, ownerBackup{e.Name(), fi.Size(), fi.ModTime()})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ModifiedAt.After(out[j].ModifiedAt) })
 	writeJSON(w, 200, out)
 }
 
-func (s *Server) createKeelBackup(w http.ResponseWriter, r *http.Request) {
+func (s *Server) createOwnerBackup(w http.ResponseWriter, r *http.Request) {
 	dir, ok := s.backupDir()
 	if !ok {
 		writeErr(w, 503, "데이터 디렉터리를 알 수 없습니다")
@@ -837,7 +830,7 @@ func (s *Server) createKeelBackup(w http.ResponseWriter, r *http.Request) {
 		s.storeErr(w, err)
 		return
 	}
-	name := "keel-owner-" + time.Now().UTC().Format("20060102-150405") + ".db"
+	name := "aven-owner-" + time.Now().UTC().Format("20060102-150405") + ".db"
 	path := filepath.Join(dir, name)
 	if _, err := os.Stat(path); err == nil {
 		writeErr(w, 409, "같은 이름의 백업이 있습니다. 잠시 뒤 다시 시도하세요")
@@ -857,10 +850,10 @@ func (s *Server) createKeelBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "owner.backup_created", name, fmt.Sprintf("aven DB를 백업했습니다(%d bytes)", fi.Size()))
-	writeJSON(w, 201, keelBackup{name, fi.Size(), fi.ModTime()})
+	writeJSON(w, 201, ownerBackup{name, fi.Size(), fi.ModTime()})
 }
 
-func (s *Server) keelBackupPath(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+func (s *Server) ownerBackupPath(w http.ResponseWriter, r *http.Request) (string, string, bool) {
 	dir, ok := s.backupDir()
 	if !ok {
 		writeErr(w, 503, "데이터 디렉터리를 알 수 없습니다")
@@ -879,8 +872,8 @@ func (s *Server) keelBackupPath(w http.ResponseWriter, r *http.Request) (string,
 	return name, path, true
 }
 
-func (s *Server) downloadKeelBackup(w http.ResponseWriter, r *http.Request) {
-	name, path, ok := s.keelBackupPath(w, r)
+func (s *Server) downloadOwnerBackup(w http.ResponseWriter, r *http.Request) {
+	name, path, ok := s.ownerBackupPath(w, r)
 	if !ok {
 		return
 	}
@@ -902,8 +895,8 @@ func (s *Server) downloadKeelBackup(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 
-func (s *Server) deleteKeelBackup(w http.ResponseWriter, r *http.Request) {
-	name, path, ok := s.keelBackupPath(w, r)
+func (s *Server) deleteOwnerBackup(w http.ResponseWriter, r *http.Request) {
+	name, path, ok := s.ownerBackupPath(w, r)
 	if !ok {
 		return
 	}

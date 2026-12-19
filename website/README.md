@@ -13,6 +13,8 @@ It is a small Laravel 13 app with no database, sessions or build step: Blade vie
 | `config/site.php` | Install host, fallback release and the `aven up` transcript shown on the page |
 | `resources/views/home.blade.php` | The landing page |
 | `app/Http/Controllers/InstallController.php` | `install.aven.turin.my`: serves `install-server.sh` from Aven's `main` (cached for 5 minutes, last good copy kept as a fallback) and an HTML preview for link crawlers |
+| `app/Http/Controllers/ReportController.php` | `report.aven.turin.my`: receives failed-install reports into `storage/app/private/install-reports` |
+| `app/Http/Controllers/AdminController.php`, `resources/views/admin/` | `admin.aven.turin.my`: lists those reports with counts by cause, step, version and distribution, behind HTTP Basic sign-in (`app/Http/Middleware/AdminBasicAuth.php`) |
 | `app/Support/DiscordEmbed.php`, `app/Support/StructuredData.php` | Discord link embeds and JSON-LD |
 | `resources/views/llms*.blade.php`, `sitemap.blade.php` | `/llms.txt`, `/llms-full.txt`, `/sitemap.xml` |
 | `public/` | CSS, JS, fonts, images and the demo videos |
@@ -41,6 +43,8 @@ Run these from `website/`. Then open http://localhost:8080 (or http://localhost:
 ## Deploy
 
 The production site runs on Aven itself and is deployed with `aven up` from this directory. It needs one variable, `APP_KEY`; everything else has defaults in the `Dockerfile`.
+
+`admin.aven.turin.my` answers 404 until `AVEN_ADMIN_PASSWORD_HASH` is set to a `password_hash()` value, for example the output of `php -r 'echo password_hash("your password", PASSWORD_DEFAULT), PHP_EOL;'`. The user name is `admin` (`AVEN_ADMIN_USER`) and times are shown in `Asia/Seoul` (`AVEN_ADMIN_TIMEZONE`). Reports and the admin site read the same `storage/app/private/install-reports` volume.
 
 ## Contributing
 

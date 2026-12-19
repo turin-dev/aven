@@ -133,11 +133,9 @@ func (n *Notifier) Deliver(ctx context.Context, ch *store.NotificationChannel, p
 		}
 		headers := map[string]string{
 			"X-Aven-Event": pl.Kind, "X-Aven-Delivery": pl.ID,
-			"X-Keel-Event": pl.Kind, "X-Keel-Delivery": pl.ID,
 		}
 		if sig != "" {
 			headers["X-Aven-Signature"] = sig
-			headers["X-Keel-Signature"] = sig
 		}
 		res = PostJSON(ctx, n.httpClient(), ch.Config.URL, body, headers, n.backoff())
 	}

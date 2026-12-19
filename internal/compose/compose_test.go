@@ -184,7 +184,7 @@ func TestHealthParse(t *testing.T) {
 func TestEnvFileSymlinkOutsideRepo(t *testing.T) {
 	outside := t.TempDir()
 	secret := outside + "/aven.env"
-	os.WriteFile(secret, []byte("KEEL_ADMIN_PASSWORD=hunter2\n"), 0o600)
+	os.WriteFile(secret, []byte("AVEN_ADMIN_PASSWORD=hunter2\n"), 0o600)
 	repo := t.TempDir()
 	os.WriteFile(repo+"/app.env", []byte("GOOD=1\n"), 0o644)
 	if err := os.Symlink(secret, repo+"/leak.env"); err != nil {
@@ -209,7 +209,7 @@ func TestEnvFileSymlinkOutsideRepo(t *testing.T) {
 	if vars["GOOD"] != "1" {
 		t.Fatalf("regular env_file not read: %v", vars)
 	}
-	if _, ok := vars["KEEL_ADMIN_PASSWORD"]; ok {
+	if _, ok := vars["AVEN_ADMIN_PASSWORD"]; ok {
 		t.Fatal("env_file symlink escaped the repository")
 	}
 	if _, ok := vars["A"]; ok {

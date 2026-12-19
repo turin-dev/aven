@@ -105,7 +105,7 @@ func TestPatchNodeIPv6Pool(t *testing.T) {
 	if code, out := call(store.LocalNodeID, `{"ipv6_pool":""}`); code != 200 || out["ipv6_pool"] != "" {
 		t.Fatalf("clear: %d %v", code, out)
 	}
-	// 로컬 노드는 KEEL_IPV6_POOL이 우선한다.
+	// 로컬 노드는 AVEN_IPV6_POOL이 우선한다.
 	f.mgr.Cfg.IPv6Pool = "2001:db8:6b:1943:f::/80"
 	if code, out := call(store.LocalNodeID, `{"name":"main"}`); code != 200 || out["ipv6_pool"] != "2001:db8:6b:1943:f::/80" {
 		t.Fatalf("env override: %d %v", code, out)
@@ -182,7 +182,7 @@ func TestDomainDedicatedIPv6View(t *testing.T) {
 		t.Fatalf("dedicated: %+v", v.DNS[0])
 	}
 	// ingress 이름이 있으면 CNAME이 먼저, 대안 AAAA가 전용 주소다.
-	t.Setenv("KEEL_INGRESS_HOSTNAME", "main.edge.example.net")
+	t.Setenv("AVEN_INGRESS_HOSTNAME", "main.edge.example.net")
 	v = f.srv.domainView(f.ctx, in, app)
 	if v.DNS[0].Type != "CNAME" || v.DNS[1].Type != "AAAA" || v.DNS[1].Value != appIP || !v.DNS[1].Alternative {
 		t.Fatalf("cname: %+v", v.DNS)

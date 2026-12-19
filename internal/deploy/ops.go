@@ -28,7 +28,7 @@ func (m *Manager) UploadPath() string {
 	return filepath.Join(m.uploadDir(), store.NewID("upl")+".tar.gz")
 }
 
-// ensureEnvNetwork는 노드에 환경 네트워크를 만들고 그 노드의 keel-proxy를 붙인다(원격 노드는 agent가 붙인다).
+// ensureEnvNetwork는 노드에 환경 네트워크를 만들고 그 노드의 aven-proxy를 붙인다(원격 노드는 agent가 붙인다).
 func (m *Manager) ensureEnvNetwork(ctx context.Context, env *store.Environment, nodeID string) error {
 	name := EnvNetwork(env.ID)
 	if !isLocal(nodeID) || m.localDrv != nil {
@@ -50,7 +50,7 @@ func liveStatus(st string) bool {
 	return st == store.InstOnline || st == store.InstDeploying || st == store.InstCrashed
 }
 
-// SyncProxy는 DB 기준으로 모든 노드의 라우트를 다시 만들어 적용한다. 로컬 keel-proxy의 오류만 돌려준다
+// SyncProxy는 DB 기준으로 모든 노드의 라우트를 다시 만들어 적용한다. 로컬 aven-proxy의 오류만 돌려준다
 // (원격 노드 오류는 로그로 남기고, 노드가 다시 연결되면 ReconcileNode가 다시 보낸다).
 func (m *Manager) SyncProxy(ctx context.Context) error {
 	m.syncDomainIPv6Async() // 도메인 추가·삭제 뒤(API가 SyncProxy를 부른다) 도메인별 IPv6도 맞춘다
@@ -63,7 +63,7 @@ func (m *Manager) SyncProxy(ctx context.Context) error {
 	return errs[store.LocalNodeID]
 }
 
-// syncProxy는 노드별 라우트를 만들어 각 노드의 keel-proxy에 넣고 노드별 오류를 돌려준다.
+// syncProxy는 노드별 라우트를 만들어 각 노드의 aven-proxy에 넣고 노드별 오류를 돌려준다.
 // 인스턴스의 라우트는 현재 배포가 도는 노드의 proxy에만 들어간다.
 func (m *Manager) syncProxy(ctx context.Context) map[string]error {
 	m.proxyMu.Lock()
@@ -188,7 +188,7 @@ func (m *Manager) syncProxy(ctx context.Context) map[string]error {
 	return errs
 }
 
-// externalAllowed는 노드 nk의 keel-proxy가 upstream으로 보낼 수 있는지다(노드 설정의 허용 목록).
+// externalAllowed는 노드 nk의 aven-proxy가 upstream으로 보낼 수 있는지다(노드 설정의 허용 목록).
 func (m *Manager) externalAllowed(ctx context.Context, nk, upstream string) bool {
 	if nk == store.LocalNodeID {
 		return slices.Contains(m.Cfg.ExternalUpstreams, upstream)

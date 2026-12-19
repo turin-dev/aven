@@ -12,7 +12,7 @@ import { Button, ErrorBox, Field, Input } from "@/components/ui";
 import { AuthHeader, AuthShell, OrDivider, PasswordInput } from "@/components/AuthKit";
 
 const noopSubscribe = () => () => {};
-const PRIMARY_GLOW = { boxShadow: "0px 4px 24px 0px rgba(133, 59, 206, 0.27)" };
+const PRIMARY_GLOW = { boxShadow: "0px 4px 24px 0px color-mix(in srgb, var(--pink-500) 27%, transparent)" };
 const TOTP_RE = /^\d{6}$/;
 
 type Step = "password" | "code" | "passkey";

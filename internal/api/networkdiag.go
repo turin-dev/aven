@@ -66,10 +66,10 @@ func (s *Server) networkDiagnostics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodeID := d.NodeOf(container)
-	dns := s.runNetworkDiagnostic(r.Context(), nodeID, container, []string{"sh", "-c", dnsDiagnosticScript, "keel-dns", req.Host})
+	dns := s.runNetworkDiagnostic(r.Context(), nodeID, container, []string{"sh", "-c", dnsDiagnosticScript, "aven-dns", req.Host})
 	tcp := networkDiagnosticCheck{Skipped: true, Available: true}
 	if req.Port > 0 {
-		tcp = s.runNetworkDiagnostic(r.Context(), nodeID, container, []string{"sh", "-c", tcpDiagnosticScript, "keel-tcp", req.Host, strconv.Itoa(req.Port)})
+		tcp = s.runNetworkDiagnostic(r.Context(), nodeID, container, []string{"sh", "-c", tcpDiagnosticScript, "aven-tcp", req.Host, strconv.Itoa(req.Port)})
 	}
 	writeJSON(w, 200, map[string]any{
 		"checked_at": time.Now().UTC(), "service_id": c.svc.ID, "replica": container,
@@ -83,7 +83,7 @@ echo "DNS check unavailable: getent and nslookup are not installed in this image
 exit 127`
 
 const tcpDiagnosticScript = `if command -v nc >/dev/null 2>&1; then nc -z -w 3 "$1" "$2" && { echo "connected to $1:$2"; exit 0; }; exit 1; fi
-if command -v bash >/dev/null 2>&1; then exec bash -c 'exec 3<>"/dev/tcp/$1/$2" && echo "connected to $1:$2"' keel-tcp "$1" "$2"; fi
+if command -v bash >/dev/null 2>&1; then exec bash -c 'exec 3<>"/dev/tcp/$1/$2" && echo "connected to $1:$2"' aven-tcp "$1" "$2"; fi
 if command -v busybox >/dev/null 2>&1; then busybox nc -z -w 3 "$1" "$2" && { echo "connected to $1:$2"; exit 0; }; exit 1; fi
 echo "TCP check unavailable: nc and bash are not installed in this image" >&2
 exit 127`
