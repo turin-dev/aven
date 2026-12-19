@@ -1172,7 +1172,7 @@ func (d *Docker) LoadImage(ctx context.Context, r io.Reader) error {
 func (d *Docker) ImportVolume(ctx context.Context, volume, name string, r io.Reader) error {
 	cmd := exec.CommandContext(ctx, d.bin(), "run", "--rm", "-i", "--name", name, "--label", LabelManaged+"=true", "--label", LabelRole+"="+RoleHelper,
 		"--network", "none", "--mount", "type=volume,source="+volume+",target=/data", HelperImage,
-		"sh", "-c", "find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /data -xpf -")
+		"sh", "-c", RestoreVolumeScript)
 	cmd.WaitDelay = 5 * time.Second
 	var out bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r, &out, &out

@@ -184,8 +184,7 @@ func (c *Client) ImportVolume(ctx context.Context, namespace, name string, src i
 		return err
 	}
 	return c.withVolumeHelper(ctx, namespace, name, false, func(pod string) error {
-		command := []string{"sh", "-c", "find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /data -xpf -"}
-		return c.execVolumeHelper(ctx, namespace, pod, command, src, io.Discard)
+		return c.execVolumeHelper(ctx, namespace, pod, []string{"sh", "-c", node.RestoreVolumeScript}, src, io.Discard)
 	})
 }
 
