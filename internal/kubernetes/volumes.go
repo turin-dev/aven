@@ -242,6 +242,9 @@ func (c *Client) withVolumeHelper(ctx context.Context, namespace, volume string,
 					RestartPolicy:                corev1.RestartPolicyNever,
 					AutomountServiceAccountToken: boolPtr(false),
 					NodeName:                     nodeName,
+					// The helper only sleeps, and sh ignores SIGTERM as PID 1. A short grace period
+					// releases its claims right after the Job is deleted.
+					TerminationGracePeriodSeconds: int64Ptr(1),
 					Containers: []corev1.Container{{
 						Name: "volume-helper", Image: helperImage, ImagePullPolicy: corev1.PullIfNotPresent,
 						Command:      []string{"sh", "-c", "sleep 21600"},

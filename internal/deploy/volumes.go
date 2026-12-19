@@ -59,6 +59,7 @@ func (m *Manager) CreateBackup(ctx context.Context, v *store.Volume) (*store.Bac
 		return nil, err
 	}
 	b.Path = m.backupPath(v, b)
+	b.Kind = backupKind(b.Path)
 	m.Store.UpdateBackup(ctx, b)
 	go func() {
 		ctx := context.Background()
@@ -119,6 +120,13 @@ func (m *Manager) backupPath(v *store.Volume, b *store.Backup) string {
 		return store.SnapshotBackupPrefix + "aven-bak-" + strings.TrimPrefix(b.ID, "bak_")
 	}
 	return filepath.Join(m.backupDir(), v.ID, b.ID+".tar.zst")
+}
+
+func backupKind(path string) string {
+	if strings.HasPrefix(path, store.SnapshotBackupPrefix) {
+		return store.BackupMethodSnapshot
+	}
+	return store.BackupMethodArchive
 }
 
 // volumeSnapshotter is a runtime that keeps volume backups as snapshots (Kubernetes VolumeSnapshots).
