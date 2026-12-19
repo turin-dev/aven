@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock, Download, MoreVertical, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { api, type Backup, type BackupDestination, type CanvasService, type DbBackup, type Environment, type Volume } from "@/lib/api";
+import { api, type Backup, type BackupDestination, type BackupMethod, type CanvasService, type DbBackup, type Environment, type Volume } from "@/lib/api";
 import { qk, useBackupSchedule, useBackups, useCanvas, useCaps } from "@/lib/queries";
 import { dbBackupSchedule } from "@/lib/dbBackupSchedule";
 import { cronError, describeCron, nextRuns } from "@/lib/cron";
@@ -226,6 +226,7 @@ function VolumeBackups({ svc, vol, many }: { svc: CanvasService; vol: Volume; ma
   const [editing, setEditing] = useState(false);
   const [cron, setCron] = useState("");
   const [keep, setKeep] = useState("7");
+  const [method, setMethod] = useState<BackupMethod>("archive");
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     setError(null);
@@ -243,8 +244,9 @@ function VolumeBackups({ svc, vol, many }: { svc: CanvasService; vol: Volume; ma
   };
   const savedCron = schedule.data?.cron ?? "";
   const savedKeep = schedule.data?.keep ?? 7;
+  const savedMethod = schedule.data?.method ?? "archive";
   const keepN = Math.max(1, Number(keep) || 7);
-  const dirty = cron.trim() !== savedCron || keepN !== savedKeep;
+  const dirty = cron.trim() !== savedCron || keepN !== savedKeep || method !== savedMethod;
   const list = backups.data ?? [];
   const running = list.some((b) => b.status === "running");
   const lastFailed = list[0]?.status === "failed" ? list[0] : undefined;
@@ -252,6 +254,7 @@ function VolumeBackups({ svc, vol, many }: { svc: CanvasService; vol: Volume; ma
   const edit = () => {
     setCron(savedCron);
     setKeep(String(savedKeep));
+    setMethod(savedMethod);
     setEditing(true);
   };
 
@@ -287,9 +290,16 @@ function VolumeBackups({ svc, vol, many }: { svc: CanvasService; vol: Volume; ma
             canEdit={canEdit}
             onCancel={() => setEditing(false)}
             onSave={async () => {
-              if (await run("sched", () => api.setBackupSchedule(vol.id, { cron: cron.trim() || null, keep: keepN }))) setEditing(false);
+              if (await run("sched", () => api.setBackupSchedule(vol.id, { cron: cron.trim() || null, keep: keepN, method }))) setEditing(false);
             }}
-          />
+          >
+            <Field label={t("백업 방식")} hint={method === "snapshot" ? t("Kubernetes VolumeSnapshot으로 클러스터 안에 보관합니다. 클러스터를 잃으면 백업도 함께 사라집니다.") : t("볼륨을 압축해 Aven 서버에 보관합니다.")}>
+              <Select value={method} onChange={(e) => setMethod(e.target.value as BackupMethod)} aria-label={t("백업 방식")}>
+                <option value="archive">{t("압축 파일 (Aven 서버)")}</option>
+                <option value="snapshot">{t("VolumeSnapshot (Kubernetes)")}</option>
+              </Select>
+            </Field>
+          </ScheduleForm>
         )}
         {error ? <ErrorBox error={error} /> : null}
         {backups.error ? (
@@ -308,7 +318,7 @@ function VolumeBackups({ svc, vol, many }: { svc: CanvasService; vol: Volume; ma
                 status={b.status}
                 at={b.created_at}
                 error={b.error}
-                details={b.status === "done" && <> · {fmtBytes(b.size_bytes)}</>}
+                details={b.status === "done" && <> · {fmtBytes(b.size_bytes)}{b.kind === "snapshot" && <> · VolumeSnapshot</>}</>}
                 busy={busy === "restore-" + b.id || busy === "del-" + b.id}
                 menu={(close) => (
                   <>

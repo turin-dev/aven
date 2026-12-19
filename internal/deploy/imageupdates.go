@@ -259,12 +259,12 @@ func (m *Manager) backupBeforeImageUpdate(ctx context.Context, in *store.Instanc
 		if err := m.Store.CreateBackup(ctx, b); err != nil {
 			return err
 		}
-		b.Path = filepath.Join(dir, b.ID+".tar.zst")
+		b.Path = m.backupPath(v, b)
 		m.Store.UpdateBackup(ctx, b)
 		if err := m.writeBackup(ctx, v, b); err != nil {
 			msg := err.Error()
 			b.Status, b.Error = "failed", &msg
-			os.Remove(b.Path)
+			m.removeBackupData(ctx, v, b)
 			m.Store.UpdateBackup(ctx, b)
 			m.emitVolume(ctx, v, "volume.backup.failed", fmt.Sprintf("볼륨 %s 백업 실패 (이미지 자동 업데이트 %s): %v", v.Name, update.TargetImage, err))
 			return fmt.Errorf("volume %s: %w", v.Name, err)

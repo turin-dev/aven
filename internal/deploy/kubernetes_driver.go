@@ -25,6 +25,25 @@ type kubernetesDriver struct {
 
 var _ Driver = (*kubernetesDriver)(nil)
 var _ sourceBuildAgent = (*kubernetesDriver)(nil)
+var _ volumeSnapshotter = (*kubernetesDriver)(nil)
+
+func (d *kubernetesDriver) createVolumeSnapshot(ctx context.Context, volume, snapshot string) (int64, error) {
+	ctx, cancel := withLongDeadline(ctx, 6*time.Hour)
+	defer cancel()
+	var result agentprotocol.KubernetesVolumeSnapshotResult
+	err := d.call(ctx, agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.KubernetesVolumeSnapshotRequest{Volume: volume, Snapshot: snapshot}, &result)
+	return result.SizeBytes, err
+}
+
+func (d *kubernetesDriver) deleteVolumeSnapshot(ctx context.Context, volume, snapshot string) error {
+	return d.call(ctx, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.KubernetesVolumeSnapshotRequest{Volume: volume, Snapshot: snapshot}, nil)
+}
+
+func (d *kubernetesDriver) restoreVolumeSnapshot(ctx context.Context, volume, snapshot string) error {
+	ctx, cancel := withLongDeadline(ctx, 6*time.Hour)
+	defer cancel()
+	return d.call(ctx, agentprotocol.OpKubernetesVolumeSnapshotRestore, agentprotocol.KubernetesVolumeSnapshotRequest{Volume: volume, Snapshot: snapshot}, nil)
+}
 
 // The source and build operations are runtime-neutral agent operations. A cluster controller
 // serves them when it was installed with builds enabled, building with its BuildKit.

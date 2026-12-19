@@ -392,7 +392,7 @@ func (m *Manager) deleteVolumeDataOn(ctx context.Context, v *store.Volume, nodes
 	}
 	bs, _ := m.Store.ListBackups(ctx, v.ID)
 	for _, b := range bs {
-		os.Remove(b.Path)
+		m.removeBackupData(ctx, v, b)
 	}
 }
 

@@ -1303,9 +1303,18 @@ type Volume struct {
 	DockerName string  `json:"-"`
 	BackupCron *string `json:"-"`
 	BackupKeep int     `json:"-"`
+	// BackupMethod is BackupMethodArchive or BackupMethodSnapshot.
+	BackupMethod string `json:"-"`
 	// LimitState는 마지막으로 알린 상한 상태다: "" | near | exceeded (같은 상태는 한 번만 알린다).
 	LimitState string `json:"-"`
 }
+
+// Volume backup methods. An archive is a tar.zst file on the Aven server. A snapshot is a
+// VolumeSnapshot that stays in the volume's Kubernetes cluster.
+const (
+	BackupMethodArchive  = "archive"
+	BackupMethodSnapshot = "snapshot"
+)
 
 // 볼륨 크기 상한 상태
 const (
@@ -1314,14 +1323,14 @@ const (
 	VolumeLimitExceeded = "exceeded"
 )
 
-const volumeCols = `id, project_id, environment_id, instance_id, name, mount_path, docker_name, backup_cron, backup_keep, created_at, size_limit_mb, limit_state, storage_class, access_mode`
+const volumeCols = `id, project_id, environment_id, instance_id, name, mount_path, docker_name, backup_cron, backup_keep, created_at, size_limit_mb, limit_state, storage_class, access_mode, backup_method`
 
 func scanVolume(r scanner) (*Volume, error) {
 	var v Volume
 	var inst, cron sql.NullString
 	var limit sql.NullInt64
 	var created string
-	if err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &inst, &v.Name, &v.MountPath, &v.DockerName, &cron, &v.BackupKeep, &created, &limit, &v.LimitState, &v.StorageClass, &v.AccessMode); err != nil {
+	if err := r.Scan(&v.ID, &v.ProjectID, &v.EnvironmentID, &inst, &v.Name, &v.MountPath, &v.DockerName, &cron, &v.BackupKeep, &created, &limit, &v.LimitState, &v.StorageClass, &v.AccessMode, &v.BackupMethod); err != nil {
 		return nil, notFound(err)
 	}
 	if limit.Valid {
@@ -1387,8 +1396,11 @@ func (s *Store) createVolume(ctx context.Context, v *Volume) error {
 	if v.BackupKeep <= 0 {
 		v.BackupKeep = 7
 	}
-	_, err := s.q.ExecContext(ctx, `INSERT INTO volumes (`+volumeCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		v.ID, v.ProjectID, v.EnvironmentID, v.InstanceID, v.Name, v.MountPath, v.DockerName, v.BackupCron, v.BackupKeep, ts(v.CreatedAt), v.SizeLimitMB, v.LimitState, v.StorageClass, v.AccessMode)
+	if v.BackupMethod == "" {
+		v.BackupMethod = BackupMethodArchive
+	}
+	_, err := s.q.ExecContext(ctx, `INSERT INTO volumes (`+volumeCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		v.ID, v.ProjectID, v.EnvironmentID, v.InstanceID, v.Name, v.MountPath, v.DockerName, v.BackupCron, v.BackupKeep, ts(v.CreatedAt), v.SizeLimitMB, v.LimitState, v.StorageClass, v.AccessMode, v.BackupMethod)
 	return conflict(err)
 }
 
@@ -1397,8 +1409,8 @@ func (s *Store) UpdateVolume(ctx context.Context, v *Volume) error {
 }
 
 func (s *Store) updateVolume(ctx context.Context, v *Volume) error {
-	return affected(s.q.ExecContext(ctx, `UPDATE volumes SET instance_id=?, name=?, mount_path=?, backup_cron=?, backup_keep=?, size_limit_mb=? WHERE id=?`,
-		v.InstanceID, v.Name, v.MountPath, v.BackupCron, v.BackupKeep, v.SizeLimitMB, v.ID))
+	return affected(s.q.ExecContext(ctx, `UPDATE volumes SET instance_id=?, name=?, mount_path=?, backup_cron=?, backup_keep=?, size_limit_mb=?, backup_method=? WHERE id=?`,
+		v.InstanceID, v.Name, v.MountPath, v.BackupCron, v.BackupKeep, v.SizeLimitMB, v.BackupMethod, v.ID))
 }
 
 // SetVolumeLimitState는 마지막으로 알린 크기 상한 상태를 기록한다.
@@ -1418,7 +1430,13 @@ type Backup struct {
 	Status    string    `json:"status"` // running | done | failed
 	Error     *string   `json:"error"`
 	Path      string    `json:"-"`
+	// Kind is BackupMethodArchive or BackupMethodSnapshot, derived from Path.
+	Kind string `json:"kind"`
 }
+
+// SnapshotBackupPrefix starts the Path of a backup kept as a Kubernetes VolumeSnapshot; the rest is
+// the VolumeSnapshot name.
+const SnapshotBackupPrefix = "k8s-snapshot:"
 
 const backupCols = `id, volume_id, path, size_bytes, status, error, created_at`
 
@@ -1431,6 +1449,10 @@ func scanBackup(r scanner) (*Backup, error) {
 	}
 	b.Error = nullStr(errS)
 	b.CreatedAt = parseTS(created)
+	b.Kind = BackupMethodArchive
+	if strings.HasPrefix(b.Path, SnapshotBackupPrefix) {
+		b.Kind = BackupMethodSnapshot
+	}
 	return &b, nil
 }
 

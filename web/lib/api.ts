@@ -626,6 +626,7 @@ export type Backup = {
   created_at: string;
   status: "running" | "done" | "failed";
   error: string | null;
+  kind?: BackupMethod;
 };
 
 export type DeploymentStatus =
@@ -1472,7 +1473,9 @@ export type KubernetesHelmRelease = { namespace: string; release: string; status
 export type KubernetesHelmRevision = { revision: number; status: string };
 export type Registry = { host: string; username: string; has_password: boolean; for_build: boolean; build_repository?: string };
 export type RegistryInput = { host: string; username: string; password: string | null; for_build: boolean; build_repository: string };
-export type BackupSchedule = { cron: string | null; keep: number };
+/** archive: a tar.zst file on the Aven server. snapshot: a Kubernetes VolumeSnapshot kept in the volume's cluster. */
+export type BackupMethod = "archive" | "snapshot";
+export type BackupSchedule = { cron: string | null; keep: number; method?: BackupMethod };
 export type DeployKey = { service_id: ID; public_key: string; fingerprint: string; created_at: string };
 export type DbBackup = {
   id: ID;
@@ -2193,7 +2196,7 @@ export const api = {
   createBackup: (vid: ID) => request<Backup>("POST", `/volumes/${enc(vid)}/backups`),
   restoreBackup: (bid: ID) => request<void>("POST", `/backups/${enc(bid)}/restore`),
   deleteBackup: (bid: ID) => request<void>("DELETE", `/backups/${enc(bid)}`),
-  setBackupSchedule: (vid: ID, input: { cron: string | null; keep: number }) =>
+  setBackupSchedule: (vid: ID, input: { cron: string | null; keep: number; method?: BackupMethod }) =>
     request<void>("PUT", `/volumes/${enc(vid)}/backup-schedule`, input),
 
   // SSH deploy key (private key never leaves the server)

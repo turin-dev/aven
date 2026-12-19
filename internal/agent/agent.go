@@ -1076,6 +1076,9 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		}
 		return nil, err
 
+	case agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.OpKubernetesVolumeSnapshotRestore:
+		return h.kubernetesVolumeSnapshot(ctx, op, payload)
+
 	case agentprotocol.OpVolumeExport:
 		var r agentprotocol.VolumeExportRequest
 		if err := decodeStrict(payload, &r); err != nil {
@@ -1247,7 +1250,8 @@ func kubernetesOperationAllowed(op string) bool {
 		agentprotocol.OpExecRun,
 		agentprotocol.OpSourceFetch, agentprotocol.OpImageBuild, agentprotocol.OpSourceCleanup:
 		return true
-	case agentprotocol.OpNetLogFollow:
+	case agentprotocol.OpNetLogFollow,
+		agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotDelete, agentprotocol.OpKubernetesVolumeSnapshotRestore:
 		return true
 	case agentprotocol.OpProxyApply, agentprotocol.OpAccessLogs:
 		return true
@@ -1669,7 +1673,8 @@ func opTimeout(op string) time.Duration {
 		return 25 * time.Hour
 	case agentprotocol.OpKubernetesWorkloadRun:
 		return 25 * time.Hour
-	case agentprotocol.OpVolumeExport, agentprotocol.OpUploadFinish, agentprotocol.OpDBBackup:
+	case agentprotocol.OpVolumeExport, agentprotocol.OpUploadFinish, agentprotocol.OpDBBackup,
+		agentprotocol.OpKubernetesVolumeSnapshotCreate, agentprotocol.OpKubernetesVolumeSnapshotRestore:
 		return 6 * time.Hour
 	case agentprotocol.OpExecStart:
 		return 12 * time.Hour // 서버가 30분 유휴 제한을 따로 건다

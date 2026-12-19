@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -311,8 +312,9 @@ func (s *Server) backupSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Cron *string `json:"cron"`
-		Keep int     `json:"keep"`
+		Cron   *string `json:"cron"`
+		Keep   int     `json:"keep"`
+		Method string  `json:"method"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -333,6 +335,20 @@ func (s *Server) backupSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Keep > 0 {
 		v.BackupKeep = in.Keep
+	}
+	switch in.Method {
+	case "":
+	case store.BackupMethodArchive:
+		v.BackupMethod = in.Method
+	case store.BackupMethodSnapshot:
+		if err := s.checkSnapshotBackups(r.Context(), v); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		v.BackupMethod = in.Method
+	default:
+		writeErr(w, 400, "method must be archive or snapshot")
+		return
 	}
 	if err := s.Store.UpdateVolume(r.Context(), v); err != nil {
 		s.storeErr(w, err)
@@ -372,7 +388,28 @@ func (s *Server) getBackupSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"cron": v.BackupCron, "keep": v.BackupKeep})
+	writeJSON(w, 200, map[string]any{"cron": v.BackupCron, "keep": v.BackupKeep, "method": v.BackupMethod})
+}
+
+// checkSnapshotBackups allows snapshot backups only for a volume attached to a service on a
+// Kubernetes node whose StorageClass, as last reported, has a VolumeSnapshotClass.
+func (s *Server) checkSnapshotBackups(ctx context.Context, v *store.Volume) error {
+	if v.InstanceID == nil {
+		return errors.New("snapshot backups need the volume attached to a service on a Kubernetes node")
+	}
+	in, err := s.Store.GetInstance(ctx, *v.InstanceID)
+	if err != nil {
+		return err
+	}
+	n, err := s.Store.GetNode(ctx, s.Deploy.HomeNode(ctx, in))
+	if err != nil || n.Runtime != node.RuntimeKubernetes {
+		return errors.New("snapshot backups need the volume's service on a Kubernetes node")
+	}
+	class, found := node.FindStorageClass(n.StorageClasses, v.StorageClass)
+	if !found || !class.Snapshots {
+		return fmt.Errorf("the volume's StorageClass on %s has no VolumeSnapshotClass, so it cannot be backed up with snapshots", n.Name)
+	}
+	return nil
 }
 
 // listEnvVolumes는 환경의 모든 볼륨(분리된 것 포함)이다.

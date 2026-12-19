@@ -411,6 +411,11 @@ const en: Record<string, string> = {
   "볼륨 확장 불가": "no volume expansion",
   "스냅샷 지원": "snapshots",
   "스냅샷 없음": "no snapshots",
+  "백업 방식": "Backup method",
+  "Kubernetes VolumeSnapshot으로 클러스터 안에 보관합니다. 클러스터를 잃으면 백업도 함께 사라집니다.": "Kept in the cluster as a Kubernetes VolumeSnapshot. If the cluster is lost, the backups go with it.",
+  "볼륨을 압축해 Aven 서버에 보관합니다.": "Compresses the volume and keeps it on the Aven server.",
+  "압축 파일 (Aven 서버)": "Archive (Aven server)",
+  "VolumeSnapshot (Kubernetes)": "VolumeSnapshot (Kubernetes)",
   "ReadWriteMany 가능": "ReadWriteMany available",
   "ReadWriteMany 불가": "no ReadWriteMany",
 };

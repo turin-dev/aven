@@ -72,6 +72,18 @@ var migrations = []func(ctx context.Context, tx *Store) error{
 	migrateUserAppearance,
 	migrateKubernetesStacks,
 	migrateKubernetesVolumeProvisioning,
+	migrateVolumeBackupMethod,
+}
+
+// migrateVolumeBackupMethod records how a volume is backed up: an archive on the Aven server, or a
+// VolumeSnapshot in its Kubernetes cluster.
+func migrateVolumeBackupMethod(ctx context.Context, tx *Store) error {
+	cols, err := tx.tableColumns(ctx, "volumes")
+	if err != nil || slices.Contains(cols, "backup_method") {
+		return err
+	}
+	_, err = tx.q.ExecContext(ctx, `ALTER TABLE volumes ADD COLUMN backup_method TEXT NOT NULL DEFAULT 'archive'`)
+	return err
 }
 
 func migrateKubernetesVolumeProvisioning(ctx context.Context, tx *Store) error {

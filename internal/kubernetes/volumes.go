@@ -115,7 +115,7 @@ func (c *Client) VolumeSizes(ctx context.Context, namespace string) (map[string]
 			defer wg.Done()
 			for name := range jobs {
 				var output bytes.Buffer
-				err := c.withVolumeHelper(ctx, namespace, name, true, func(pod string) error {
+				err := c.withVolumeHelper(ctx, namespace, name, true, "", func(pod string) error {
 					return c.execVolumeHelper(ctx, namespace, pod, []string{"du", "-sk", "/data"}, nil, &output)
 				})
 				if err != nil {
@@ -170,7 +170,7 @@ func (c *Client) ExportVolume(ctx context.Context, namespace, name string, dst i
 	if dst == nil {
 		return errors.New("volume export destination is required")
 	}
-	return c.withVolumeHelper(ctx, namespace, name, true, func(pod string) error {
+	return c.withVolumeHelper(ctx, namespace, name, true, "", func(pod string) error {
 		return c.execVolumeHelper(ctx, namespace, pod, []string{"sh", "-c", "tar -C /data -cf - ."}, nil, dst)
 	})
 }
@@ -183,12 +183,14 @@ func (c *Client) ImportVolume(ctx context.Context, namespace, name string, src i
 	if err := c.VolumeIdle(ctx, namespace, name); err != nil {
 		return err
 	}
-	return c.withVolumeHelper(ctx, namespace, name, false, func(pod string) error {
+	return c.withVolumeHelper(ctx, namespace, name, false, "", func(pod string) error {
 		return c.execVolumeHelper(ctx, namespace, pod, []string{"sh", "-c", node.RestoreVolumeScript}, src, io.Discard)
 	})
 }
 
-func (c *Client) withVolumeHelper(ctx context.Context, namespace, volume string, readOnly bool, run func(pod string) error) error {
+// withVolumeHelper runs run against a short-lived helper Pod that mounts volume at /data and, when
+// sourceClaim is set, that claim read-only at /snapshot.
+func (c *Client) withVolumeHelper(ctx context.Context, namespace, volume string, readOnly bool, sourceClaim string, run func(pod string) error) error {
 	if err := validateVolumeIdentity(namespace, volume); err != nil {
 		return err
 	}
@@ -218,6 +220,16 @@ func (c *Client) withVolumeHelper(ctx context.Context, namespace, volume string,
 		node.LabelVolumeID: volume,
 		volumeHelperLabel:  jobLabel,
 	}
+	mounts := []corev1.VolumeMount{{Name: "data", MountPath: "/data", ReadOnly: readOnly}}
+	volumes := []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{
+		PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volume, ReadOnly: readOnly},
+	}}}
+	if sourceClaim != "" {
+		mounts = append(mounts, corev1.VolumeMount{Name: "source", MountPath: "/snapshot", ReadOnly: true})
+		volumes = append(volumes, corev1.Volume{Name: "source", VolumeSource: corev1.VolumeSource{
+			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: sourceClaim, ReadOnly: true},
+		}})
+	}
 	job := &batchv1.Job{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "batch/v1", Kind: "Job"},
 		ObjectMeta: metav1.ObjectMeta{Name: jobName, Namespace: namespace, Labels: labels},
@@ -233,11 +245,9 @@ func (c *Client) withVolumeHelper(ctx context.Context, namespace, volume string,
 					Containers: []corev1.Container{{
 						Name: "volume-helper", Image: helperImage, ImagePullPolicy: corev1.PullIfNotPresent,
 						Command:      []string{"sh", "-c", "sleep 21600"},
-						VolumeMounts: []corev1.VolumeMount{{Name: "data", MountPath: "/data", ReadOnly: readOnly}},
+						VolumeMounts: mounts,
 					}},
-					Volumes: []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{
-						PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volume, ReadOnly: readOnly},
-					}}},
+					Volumes: volumes,
 				},
 			},
 		},

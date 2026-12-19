@@ -700,3 +700,20 @@ type IPv6EnsureRequest struct {
 
 // IPv6EnsureResult는 ipv6.ensure의 결과다.
 type IPv6EnsureResult = node.IPv6EnsureResult
+
+// Volume snapshot backups on clusters whose StorageClass has a VolumeSnapshotClass.
+const (
+	OpKubernetesVolumeSnapshotCreate  = "kubernetes.volume.snapshot.create"
+	OpKubernetesVolumeSnapshotDelete  = "kubernetes.volume.snapshot.delete"
+	OpKubernetesVolumeSnapshotRestore = "kubernetes.volume.snapshot.restore"
+)
+
+// KubernetesVolumeSnapshotRequest names an Aven PVC and a VolumeSnapshot of it in the controller's namespace.
+type KubernetesVolumeSnapshotRequest struct {
+	Volume   string `json:"volume"`
+	Snapshot string `json:"snapshot"`
+}
+
+type KubernetesVolumeSnapshotResult struct {
+	SizeBytes int64 `json:"size_bytes"`
+}

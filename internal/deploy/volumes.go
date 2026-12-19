@@ -58,7 +58,7 @@ func (m *Manager) CreateBackup(ctx context.Context, v *store.Volume) (*store.Bac
 	if err := m.Store.CreateBackup(ctx, b); err != nil {
 		return nil, err
 	}
-	b.Path = filepath.Join(dir, b.ID+".tar.zst")
+	b.Path = m.backupPath(v, b)
 	m.Store.UpdateBackup(ctx, b)
 	go func() {
 		ctx := context.Background()
@@ -66,7 +66,7 @@ func (m *Manager) CreateBackup(ctx context.Context, v *store.Volume) (*store.Bac
 		if err != nil {
 			msg := err.Error()
 			b.Status, b.Error = "failed", &msg
-			os.Remove(b.Path)
+			m.removeBackupData(ctx, v, b)
 			m.Store.UpdateBackup(ctx, b)
 			m.emitVolume(ctx, v, "volume.backup.failed", fmt.Sprintf("볼륨 %s 백업 실패: %v", v.Name, err))
 			return
@@ -93,7 +93,7 @@ func (m *Manager) CreateBackupSync(ctx context.Context, v *store.Volume) (*store
 	if err := m.Store.CreateBackup(ctx, b); err != nil {
 		return nil, err
 	}
-	b.Path = filepath.Join(dir, b.ID+".tar.zst")
+	b.Path = m.backupPath(v, b)
 	if err := m.Store.UpdateBackup(ctx, b); err != nil {
 		return b, err
 	}
@@ -101,7 +101,7 @@ func (m *Manager) CreateBackupSync(ctx context.Context, v *store.Volume) (*store
 		msg := err.Error()
 		b.Status, b.Error = "failed", &msg
 		_ = m.Store.UpdateBackup(context.WithoutCancel(ctx), b)
-		os.Remove(b.Path)
+		m.removeBackupData(context.WithoutCancel(ctx), v, b)
 		return b, err
 	}
 	b.Status = "done"
@@ -112,9 +112,56 @@ func (m *Manager) CreateBackupSync(ctx context.Context, v *store.Volume) (*store
 	return b, nil
 }
 
+// backupPath is where a backup's data lives: a tar.zst file in the backup directory, or a
+// VolumeSnapshot named after the backup when the volume is backed up with snapshots.
+func (m *Manager) backupPath(v *store.Volume, b *store.Backup) string {
+	if v.BackupMethod == store.BackupMethodSnapshot {
+		return store.SnapshotBackupPrefix + "aven-bak-" + strings.TrimPrefix(b.ID, "bak_")
+	}
+	return filepath.Join(m.backupDir(), v.ID, b.ID+".tar.zst")
+}
+
+// volumeSnapshotter is a runtime that keeps volume backups as snapshots (Kubernetes VolumeSnapshots).
+type volumeSnapshotter interface {
+	createVolumeSnapshot(ctx context.Context, volume, snapshot string) (int64, error)
+	deleteVolumeSnapshot(ctx context.Context, volume, snapshot string) error
+	restoreVolumeSnapshot(ctx context.Context, volume, snapshot string) error
+}
+
+// removeBackupData deletes a backup's archive file or VolumeSnapshot. A snapshot on a cluster
+// that cannot be reached is left in place and logged.
+func (m *Manager) removeBackupData(ctx context.Context, v *store.Volume, b *store.Backup) {
+	snapshot, isSnapshot := strings.CutPrefix(b.Path, store.SnapshotBackupPrefix)
+	if !isSnapshot {
+		os.Remove(b.Path)
+		return
+	}
+	drv, err := m.volumeDriver(ctx, v)
+	if err == nil {
+		snapshotter, ok := drv.(volumeSnapshotter)
+		if !ok {
+			err = errors.New("the volume's node cannot delete VolumeSnapshots")
+		} else {
+			err = snapshotter.deleteVolumeSnapshot(ctx, v.DockerName, snapshot)
+		}
+	}
+	if err != nil {
+		m.log().Warn("delete volume snapshot backup", "backup", b.ID, "snapshot", snapshot, "err", err)
+	}
+}
+
 func (m *Manager) writeBackup(ctx context.Context, v *store.Volume, b *store.Backup) error {
 	drv, err := m.volumeDriver(ctx, v)
 	if err != nil {
+		return err
+	}
+	if snapshot, isSnapshot := strings.CutPrefix(b.Path, store.SnapshotBackupPrefix); isSnapshot {
+		snapshotter, ok := drv.(volumeSnapshotter)
+		if !ok {
+			return errors.New("snapshot backups need the volume to be on a Kubernetes node")
+		}
+		size, err := snapshotter.createVolumeSnapshot(ctx, v.DockerName, snapshot)
+		b.SizeBytes = size
 		return err
 	}
 	if err := ensureVolume(ctx, drv, v, m.volumeLabels(v)); err != nil {
@@ -161,7 +208,7 @@ func (m *Manager) pruneBackups(ctx context.Context, v *store.Volume) {
 		}
 		n++
 		if n > cur.BackupKeep {
-			os.Remove(b.Path)
+			m.removeBackupData(ctx, cur, b)
 			m.Store.DeleteBackup(ctx, b.ID)
 		}
 	}
@@ -171,7 +218,11 @@ func (m *Manager) DeleteBackup(ctx context.Context, b *store.Backup) error {
 	if b.Status == "running" {
 		return errors.New("backup is still running")
 	}
-	os.Remove(b.Path)
+	if v, err := m.Store.GetVolume(ctx, b.VolumeID); err == nil {
+		m.removeBackupData(ctx, v, b)
+	} else {
+		os.Remove(b.Path)
+	}
 	return m.Store.DeleteBackup(ctx, b.ID)
 }
 
@@ -253,27 +304,7 @@ func (m *Manager) restore(ctx context.Context, v *store.Volume, b *store.Backup)
 			}
 		}
 	}
-	f, err := os.Open(b.Path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	dec, err := zstd.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer dec.Close()
-	pr, pw := io.Pipe()
-	copied := make(chan struct{})
-	go func() {
-		defer close(copied)
-		_, err := io.Copy(pw, dec)
-		pw.CloseWithError(err)
-	}()
-	name := "aven-restore-" + strings.TrimPrefix(b.ID, "bak_")
-	ierr := drv.ImportVolume(ctx, v.DockerName, name, pr)
-	pr.Close()
-	<-copied // dec.Close(defer)가 아직 읽고 있는 decoder를 닫지 않게 복사가 끝나기를 기다린다
+	ierr := m.importBackup(ctx, drv, v, b)
 	if cur != nil && t != nil {
 		restart := func() {
 			for _, c := range cur.Containers {
@@ -334,4 +365,38 @@ func HumanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "kMGTPE"[exp])
+}
+
+// importBackup replaces the volume's contents with a backup: it streams an archive through the
+// driver, or restores the VolumeSnapshot on the cluster.
+func (m *Manager) importBackup(ctx context.Context, drv Driver, v *store.Volume, b *store.Backup) error {
+	if snapshot, isSnapshot := strings.CutPrefix(b.Path, store.SnapshotBackupPrefix); isSnapshot {
+		snapshotter, ok := drv.(volumeSnapshotter)
+		if !ok {
+			return errors.New("snapshot backups can only be restored on the volume's Kubernetes node")
+		}
+		return snapshotter.restoreVolumeSnapshot(ctx, v.DockerName, snapshot)
+	}
+	f, err := os.Open(b.Path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	dec, err := zstd.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer dec.Close()
+	pr, pw := io.Pipe()
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, err := io.Copy(pw, dec)
+		pw.CloseWithError(err)
+	}()
+	name := "aven-restore-" + strings.TrimPrefix(b.ID, "bak_")
+	err = drv.ImportVolume(ctx, v.DockerName, name, pr)
+	pr.Close()
+	<-copied // dec.Close(defer)가 아직 읽고 있는 decoder를 닫지 않게 복사가 끝나기를 기다린다
+	return err
 }
