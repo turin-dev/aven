@@ -1346,7 +1346,10 @@ func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, er
 		route.Upstreams = append([]string(nil), route.Upstreams...)
 		for j, upstream := range route.Upstreams {
 			if upstream == WakeUpstream {
+				// The ingress Pod's sidecar passes wake requests to the controller, which accepts only
+				// those carrying the wake secret; Caddy adds it to wake routes.
 				route.Upstreams[j] = "127.0.0.1:5381"
+				route.Wake = true
 				continue
 			}
 			if slices.Contains(h.ExternalUpstreams, upstream) {
