@@ -81,7 +81,8 @@ func runDataPlane(ctx context.Context, role string, log *slog.Logger) error {
 		return err
 	}
 	state := &dataPlaneState{status: kubernetes.DataPlaneStatus{Role: role}}
-	listener, err := net.Listen("tcp", ":"+strconv.Itoa(kubernetes.DataPlaneStatusPort))
+	// Flow Pods share the node's network, so the chart can move their status port.
+	listener, err := net.Listen("tcp", ":"+strconv.Itoa(envInt("K8S_STATUS_PORT", kubernetes.DataPlaneStatusPort)))
 	if err != nil {
 		return fmt.Errorf("listen for status requests: %w", err)
 	}
@@ -98,8 +99,10 @@ func runDataPlane(ctx context.Context, role string, log *slog.Logger) error {
 		return runTCPDataPlane(ctx, kube, namespace, state, log)
 	case kubernetes.DataPlaneMesh:
 		return runMeshDataPlane(ctx, kube, namespace, state, log)
+	case kubernetes.DataPlaneFlows:
+		return runFlowsDataPlane(ctx, kube, namespace, state, log)
 	}
-	return fmt.Errorf("unknown data-plane role %q (want ingress, dns, tcp or mesh)", role)
+	return fmt.Errorf("unknown data-plane role %q (want ingress, dns, tcp, mesh or flows)", role)
 }
 
 // warnOnce logs an error only when it differs from the previous one, for loops that retry every few seconds.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"time"
@@ -26,6 +27,7 @@ const (
 	DataPlaneDNS     = "dns"
 	DataPlaneTCP     = "tcp"
 	DataPlaneMesh    = "mesh"
+	DataPlaneFlows   = "flows"
 
 	// DataPlaneLabel holds the role on every data-plane Pod.
 	DataPlaneLabel = "aven.dev/data-plane"
@@ -184,4 +186,26 @@ func ownedSecretOwnerID(name string) string { return WorkloadOwnerID("secret:" +
 func SettingsHash(settings []byte) string {
 	digest := sha256.Sum256(settings)
 	return hex.EncodeToString(digest[:12])
+}
+
+// NodePodAddresses returns the addresses of the Pods on a node that have their own network, in
+// all namespaces.
+func (c *Client) NodePodAddresses(ctx context.Context, nodeName string) (map[netip.Addr]bool, error) {
+	list, err := c.core.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + nodeName})
+	if err != nil {
+		return nil, fmt.Errorf("list the Pods of node %s: %w", nodeName, err)
+	}
+	out := map[netip.Addr]bool{}
+	for i := range list.Items {
+		pod := &list.Items[i]
+		if pod.Spec.HostNetwork {
+			continue
+		}
+		for _, ip := range pod.Status.PodIPs {
+			if addr, err := netip.ParseAddr(ip.IP); err == nil {
+				out[addr] = true
+			}
+		}
+	}
+	return out, nil
 }

@@ -70,3 +70,25 @@ func (s *packetSocket) Read(buf []byte) (int, int, error) {
 }
 
 func (s *packetSocket) Close() error { return unix.Close(s.fd) }
+
+// openDirectionalCapture opens a capture on a Pod's host interface that reports frame direction.
+func openDirectionalCapture(ifname string) (directionalCapture, error) {
+	c, err := openCapture(ifname)
+	if err != nil {
+		return nil, err
+	}
+	return c.(*packetSocket), nil
+}
+
+// ReadDirection is Read that also reports whether the host sent the frame on the interface.
+func (s *packetSocket) ReadDirection(buf []byte) (int, int, bool, error) {
+	n, from, err := unix.Recvfrom(s.fd, buf, unix.MSG_TRUNC)
+	if err != nil {
+		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EINTR) {
+			return 0, 0, false, nil
+		}
+		return 0, 0, false, err
+	}
+	link, _ := from.(*unix.SockaddrLinklayer)
+	return min(n, len(buf)), n, link != nil && link.Pkttype == unix.PACKET_OUTGOING, nil
+}

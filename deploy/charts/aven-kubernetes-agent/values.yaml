@@ -119,6 +119,20 @@ dns:
   replicas: 2
   resources: {}
 
+# Connection (flow) logs of workload Pods. A DaemonSet on every node captures packets on the Pods'
+# host interfaces with host networking and CAP_NET_RAW, so this is off by default and the release
+# namespace's Pod Security level must allow host networking.
+flowLogs:
+  enabled: false
+  # Host-side Pod interface names to capture on; the default covers common CNIs.
+  interfaces: "^(veth|cali|lxc|eni|gke|azv|vnet|tap)"
+  # Status port on the node's network.
+  statusPort: 9097
+  resources: {}
+  nodeSelector: {}
+  tolerations:
+    - operator: Exists
+
 # Scheduling of the data-plane Pods (ingress, DNS, TCP and mesh). Spreading puts each role's
 # replicas on different nodes and zones when the cluster has them, and the PodDisruptionBudget lets
 # a drain stop only one replica of a role at a time.

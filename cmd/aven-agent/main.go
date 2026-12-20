@@ -145,7 +145,7 @@ func main() {
 	var kubernetesDNSService string
 	var kubernetesDNSLog *netlog.Collector
 	var kubernetesTCPProxyService string
-	var kubernetesEgressPolicyEnforced, kubernetesWorkloads bool
+	var kubernetesEgressPolicyEnforced, kubernetesWorkloads, kubernetesFlowLogs bool
 	var kubernetesIngress *agent.KubernetesIngress
 	kubernetesNamespace := strings.TrimSpace(os.Getenv("AVEN_AGENT_NAMESPACE"))
 	kubernetesRelease := strings.TrimSpace(platform.Env("K8S_RELEASE"))
@@ -208,6 +208,11 @@ func main() {
 			os.Exit(1)
 		}
 		kubernetesDNSService = strings.TrimSpace(platform.Env("K8S_DNS_SERVICE_NAME"))
+		kubernetesFlowLogs, parseErr = strconv.ParseBool(env("K8S_FLOW_LOGS", "false"))
+		if parseErr != nil {
+			log.Error("Kubernetes flow log setting must be true or false", "err", parseErr)
+			os.Exit(1)
+		}
 		if kubernetesEgressPolicyEnforced && kubernetesDNSService == "" {
 			log.Error("Kubernetes IPv6 egress enforcement requires the Aven private DNS Service")
 			os.Exit(1)
@@ -230,6 +235,9 @@ func main() {
 			kubernetesDNSLog = &netlog.Collector{NodeID: cred.NodeID, Log: log}
 			kubernetesDNSLog.SetStatus(netlog.Status{Node: cred.NodeID, Active: true})
 			go followKubernetesDNSLogs(ctx, kube, kubernetesNamespace, kubernetesRelease, kubernetesDNSLog)
+			if kubernetesFlowLogs {
+				go followKubernetesFlowLogs(ctx, kube, kubernetesNamespace, kubernetesRelease, kubernetesDNSLog)
+			}
 		}
 		if enabled, _ := strconv.ParseBool(env("K8S_INGRESS_ENABLED", "false")); enabled {
 			secret := strings.TrimSpace(platform.Env("K8S_INGRESS_ROUTES_SECRET"))
@@ -276,6 +284,9 @@ func main() {
 		}
 		if kubernetesDNSService != "" {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesPrivateDNS, node.RuntimeCapabilityKubernetesDNSLogs)
+			if kubernetesFlowLogs {
+				h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesFlowLogs)
+			}
 			h.NetLog = kubernetesDNSLog
 		}
 		// Aven workloads need a managed namespace for owned objects and the private DNS

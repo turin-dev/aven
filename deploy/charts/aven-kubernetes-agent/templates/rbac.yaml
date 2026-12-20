@@ -171,7 +171,10 @@ roleRef:
   kind: ClusterRole
   name: {{ include "aven-kubernetes-agent.fullname" . }}-projects
 ---
-# The data-plane Pods read Pods and Services of all project namespaces for DNS records and the mesh.
+{{- end }}
+{{- if or .Values.workloads.projectNamespaces.enabled .Values.flowLogs.enabled }}
+# The data-plane Pods read Pods and Services of all namespaces: DNS records and the mesh span the
+# project namespaces, and flow Pods tell the Pods of their node apart.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

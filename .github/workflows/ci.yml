@@ -118,6 +118,7 @@ jobs:
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.enabled=false --set tcp.enabled=true --set rbac.clusterScoped=true --set rbac.kubeletStats=true --set mesh.enabled=true --set-string mesh.address=10.0.0.40:7443
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set builds.enabled=true --set ingress.enabled=false --set-string serverCASecretName=aven-ca
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set workloads.projectNamespaces.enabled=false --set workloads.projectNamespaces.resourceQuota.pods=50
+          helm lint --strict deploy/charts/aven-kubernetes-agent $required --set flowLogs.enabled=true --set workloads.projectNamespaces.enabled=false
           helm lint --strict deploy/charts/aven-kubernetes-agent $required --set ingress.persistence.enabled=false --set ingress.replicas=3 --set dataPlane.topologySpread=false --set dataPlane.podDisruptionBudget=false
       - name: Lint the aven-server chart with each TLS setup
         run: |

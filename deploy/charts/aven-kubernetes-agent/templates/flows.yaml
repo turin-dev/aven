@@ -1,0 +1,68 @@
+{{- if .Values.flowLogs.enabled }}
+{{- $ctx := dict "root" . "role" "flows" }}
+# Records the connections of Aven workload Pods on every node. It shares the node's network and
+# captures packets on the Pods' host interfaces, so it runs as root with only CAP_NET_RAW and needs
+# a namespace whose Pod Security level allows host networking.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "aven-kubernetes-agent.dataPlaneName" $ctx }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "aven-kubernetes-agent.dataPlaneServiceAccountName" . }}
+      automountServiceAccountToken: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- with .Values.flowLogs.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.flowLogs.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: flows
+          image: {{ include "aven-kubernetes-agent.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: status
+              containerPort: {{ .Values.flowLogs.statusPort }}
+              protocol: TCP
+          env:
+            {{- include "aven-kubernetes-agent.dataPlaneEnv" $ctx | nindent 12 }}
+            - name: AVEN_K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: AVEN_K8S_STATUS_PORT
+              value: {{ .Values.flowLogs.statusPort | quote }}
+            - name: AVEN_K8S_FLOW_INTERFACES
+              value: {{ .Values.flowLogs.interfaces | quote }}
+          {{- include "aven-kubernetes-agent.dataPlaneProbe" $ctx | nindent 10 }}
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_RAW"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.flowLogs.resources | nindent 12 }}
+{{- end }}
