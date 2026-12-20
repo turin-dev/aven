@@ -57,14 +57,14 @@ func runMeshDataPlane(ctx context.Context, kube *kubernetes.Client, namespace st
 	failed := false
 	var readErr, podsErr, applyWarn warnOnce
 	for ctx.Err() == nil {
-		next, err := kube.DataPlaneSecret(ctx, namespace, identitySecret)
+		next, err := kube.OwnedSecret(ctx, namespace, identitySecret)
 		if err == nil && next != nil {
 			if string(next[meshIdentityNodeID]) != nodeID || !bytes.Equal(next[meshIdentityCA], ca) {
 				return errors.New("the cluster's node identity changed; restarting to load it")
 			}
 			setMeshIdentity(credentials{NodeID: nodeID, Key: string(next[meshIdentityKey]), Certificate: string(next[meshIdentityCert]), CA: string(ca)})
 		}
-		data, err := kube.DataPlaneSecret(ctx, namespace, settingsSecret)
+		data, err := kube.OwnedSecret(ctx, namespace, settingsSecret)
 		readErr.warn(log, "read the saved mesh settings", err)
 		changed := false
 		if err == nil && data == nil && body == nil {
@@ -118,7 +118,7 @@ func runMeshDataPlane(ctx context.Context, kube *kubernetes.Client, namespace st
 func waitMeshIdentity(ctx context.Context, kube *kubernetes.Client, namespace, name string, log *slog.Logger) (map[string][]byte, error) {
 	var readErr warnOnce
 	for {
-		data, err := kube.DataPlaneSecret(ctx, namespace, name)
+		data, err := kube.OwnedSecret(ctx, namespace, name)
 		readErr.warn(log, "read the mesh identity", err)
 		if err == nil && len(data[meshIdentityKey]) > 0 && len(data[meshIdentityCert]) > 0 {
 			return data, nil
@@ -138,7 +138,7 @@ func publishKubernetesMeshIdentity(ctx context.Context, kube *kubernetes.Client,
 	for ctx.Err() == nil {
 		retry := time.Duration(0)
 		if c := meshCredentials.Load(); c != nil && c.Key != "" && c.Certificate != "" {
-			err := kube.SaveDataPlaneSecret(ctx, namespace, name, map[string][]byte{
+			err := kube.SaveOwnedSecret(ctx, namespace, name, map[string][]byte{
 				meshIdentityNodeID: []byte(c.NodeID), meshIdentityCert: []byte(c.Certificate),
 				meshIdentityKey: []byte(c.Key), meshIdentityCA: []byte(c.CA),
 			})

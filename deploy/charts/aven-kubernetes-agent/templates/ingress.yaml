@@ -24,9 +24,11 @@ metadata:
     {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
+  # The leading controller replica labels its Pod.
   selector:
     app.kubernetes.io/instance: {{ .Release.Name }}
     app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+    aven.dev/controller-leader: "true"
   ports:
     - name: wake
       port: 5381

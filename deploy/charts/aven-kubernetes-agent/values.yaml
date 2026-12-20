@@ -38,7 +38,7 @@ workloads:
 # Build source images inside the cluster with a rootless BuildKit Deployment and push them to the
 # project's build registry. BuildKit needs the Unconfined seccomp and AppArmor profiles, so this is
 # off by default and source builds run on the Aven server. Sources are cloned into the controller's
-# data volume, so raise persistence.size for large repositories.
+# scratch volume, so raise controller.workDirSizeLimit for large repositories.
 builds:
   enabled: false
   image: moby/buildkit:v0.35.2-rootless
@@ -156,12 +156,12 @@ rbac:
   # The nodes/proxy permission also reaches other kubelet endpoints, so it is off by default.
   kubeletStats: false
 
-persistence:
-  enabled: true
-  accessModes:
-    - ReadWriteOnce
-  size: 1Gi
-  storageClassName: ""
+# Controller replicas. One leads through a Lease and talks to the Aven server; the others take over
+# within about 15 seconds when it stops. The node credentials are kept in a Secret.
+controller:
+  replicas: 2
+  # Scratch space for build sources and uploads (emptyDir).
+  workDirSizeLimit: 10Gi
 
 podAnnotations: {}
 podLabels: {}

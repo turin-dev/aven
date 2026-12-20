@@ -110,6 +110,16 @@ func main() {
 		log.Error("TLS setup", "err", err)
 		os.Exit(1)
 	}
+	var kube *kubernetes.Client
+	if strings.EqualFold(strings.TrimSpace(*runtimeKindFlag), string(node.RuntimeKubernetes)) {
+		if kube, err = startKubernetesController(ctx, log); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Error("Kubernetes controller", "err", err)
+			os.Exit(1)
+		}
+	}
 	// Secrets created with kubectl --from-file usually keep the file's trailing newline.
 	*token = strings.TrimSpace(*token)
 	cred, err := loadCredentials(*config)
@@ -130,7 +140,6 @@ func main() {
 	}
 	var docker *node.Docker
 	var caddy *proxy.Caddy
-	var kube *kubernetes.Client
 	var external []string
 	var v4, v6 string
 	var kubernetesDNSService string
@@ -171,11 +180,6 @@ func main() {
 			v6 = *ipv6
 		}
 	} else {
-		kube, err = kubernetes.NewInCluster()
-		if err != nil {
-			log.Error("Kubernetes client", "err", err)
-			os.Exit(1)
-		}
 		if _, err := kube.ServerVersion(); err != nil {
 			log.Error("Kubernetes API", "err", err)
 			os.Exit(1)
@@ -381,6 +385,7 @@ func main() {
 		case <-time.After(wait):
 		}
 	}
+	waitLeaseRelease()
 }
 
 func httpClient(caFile string) (*http.Client, error) {
@@ -408,7 +413,13 @@ func httpClient(caFile string) (*http.Client, error) {
 
 func loadCredentials(path string) (credentials, error) {
 	var c credentials
-	b, err := os.ReadFile(path)
+	var b []byte
+	var err error
+	if credentialSecret.kube != nil {
+		b, err = readCredentialSecret()
+	} else {
+		b, err = os.ReadFile(path)
+	}
 	if err == nil {
 		err = json.Unmarshal(b, &c)
 	}
@@ -422,6 +433,9 @@ func saveCredentials(path string, c credentials) error {
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
+	}
+	if credentialSecret.kube != nil {
+		return writeCredentialSecret(b)
 	}
 	return agentpki.WriteFileAtomic(path, b)
 }

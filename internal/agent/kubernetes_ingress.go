@@ -39,18 +39,18 @@ func (k *KubernetesIngress) Apply(ctx context.Context, routes []proxy.Route) err
 	if err != nil {
 		return err
 	}
-	previous, err := k.Client.DataPlaneSecret(ctx, k.Namespace, k.Secret)
+	previous, err := k.Client.OwnedSecret(ctx, k.Namespace, k.Secret)
 	if err != nil {
 		return err
 	}
 	if !bytes.Equal(previous[IngressRoutesKey], body) {
-		if err := k.Client.SaveDataPlaneSecret(ctx, k.Namespace, k.Secret, map[string][]byte{IngressRoutesKey: body}); err != nil {
+		if err := k.Client.SaveOwnedSecret(ctx, k.Namespace, k.Secret, map[string][]byte{IngressRoutesKey: body}); err != nil {
 			return err
 		}
 	}
 	err = k.waitApplied(ctx, kubernetes.SettingsHash(body))
 	if rejected, ok := err.(ingressRejected); ok && previous != nil && !bytes.Equal(previous[IngressRoutesKey], body) {
-		if restoreErr := k.Client.SaveDataPlaneSecret(ctx, k.Namespace, k.Secret, previous); restoreErr != nil {
+		if restoreErr := k.Client.SaveOwnedSecret(ctx, k.Namespace, k.Secret, previous); restoreErr != nil {
 			return fmt.Errorf("%w; restoring the previous routes failed: %v", rejected, restoreErr)
 		}
 	}

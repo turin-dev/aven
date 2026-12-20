@@ -144,8 +144,8 @@ func (c *Client) FollowDataPlaneLogs(ctx context.Context, namespace, release, ro
 	}
 }
 
-// SaveDataPlaneSecret creates or replaces an Aven-owned Secret holding a data-plane role's settings.
-func (c *Client) SaveDataPlaneSecret(ctx context.Context, namespace, name string, data map[string][]byte) error {
+// SaveOwnedSecret creates or replaces an Aven-owned Secret, such as the settings of a data-plane role.
+func (c *Client) SaveOwnedSecret(ctx context.Context, namespace, name string, data map[string][]byte) error {
 	secret := &corev1.Secret{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
@@ -156,15 +156,15 @@ func (c *Client) SaveDataPlaneSecret(ctx context.Context, namespace, name string
 	if err != nil {
 		return err
 	}
-	if _, err := c.Apply(ctx, object, ApplyOptions{Namespace: namespace, OwnerID: dataPlaneSecretOwnerID(name), FieldManager: "aven-data-plane", ForceConflicts: true}); err != nil {
+	if _, err := c.Apply(ctx, object, ApplyOptions{Namespace: namespace, OwnerID: ownedSecretOwnerID(name), FieldManager: "aven-secrets", ForceConflicts: true}); err != nil {
 		return fmt.Errorf("save Secret %s: %w", name, err)
 	}
 	return nil
 }
 
-// DataPlaneSecret reads a Secret saved by SaveDataPlaneSecret; it returns nil data when the Secret
+// OwnedSecret reads a Secret saved by SaveOwnedSecret; it returns nil data when the Secret
 // does not exist.
-func (c *Client) DataPlaneSecret(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+func (c *Client) OwnedSecret(ctx context.Context, namespace, name string) (map[string][]byte, error) {
 	secret, err := c.core.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
@@ -172,13 +172,13 @@ func (c *Client) DataPlaneSecret(ctx context.Context, namespace, name string) (m
 	if err != nil {
 		return nil, fmt.Errorf("read Secret %s: %w", name, err)
 	}
-	if secret.Labels[ManagedByLabel] != managedByAven || secret.Labels[OwnerIDLabel] != dataPlaneSecretOwnerID(name) {
+	if secret.Labels[ManagedByLabel] != managedByAven || secret.Labels[OwnerIDLabel] != ownedSecretOwnerID(name) {
 		return nil, fmt.Errorf("Secret %s is not owned by Aven", name)
 	}
 	return secret.Data, nil
 }
 
-func dataPlaneSecretOwnerID(name string) string { return WorkloadOwnerID("data-plane:" + name) }
+func ownedSecretOwnerID(name string) string { return WorkloadOwnerID("secret:" + name) }
 
 // SettingsHash identifies saved data-plane settings in DataPlaneStatus.
 func SettingsHash(settings []byte) string {

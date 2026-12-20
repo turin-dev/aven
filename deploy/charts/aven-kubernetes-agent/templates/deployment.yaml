@@ -10,9 +10,8 @@ metadata:
   labels:
     {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+  # One replica leads through a Lease and talks to the Aven server; the others wait to take over.
+  replicas: {{ .Values.controller.replicas }}
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
@@ -51,6 +50,14 @@ spec:
               value: kubernetes
             - name: AVEN_K8S_RELEASE
               value: {{ .Release.Name | quote }}
+            - name: AVEN_K8S_LEASE_NAME
+              value: {{ include "aven-kubernetes-agent.fullname" . | quote }}
+            - name: AVEN_AGENT_CREDENTIALS_SECRET
+              value: {{ include "aven-kubernetes-agent.credentialsName" . | quote }}
+            - name: AVEN_AGENT_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             {{- include "aven-kubernetes-agent.projectNamespaceEnv" . | nindent 12 }}
             {{- if .Values.workloads.projectNamespaces.enabled }}
             - name: AVEN_K8S_WORKLOAD_ROLE
@@ -150,13 +157,10 @@ spec:
               readOnly: true
             {{- end }}
       volumes:
+        # Build sources and upload staging. The node credentials are in a Secret.
         - name: data
-          {{- if .Values.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ include "aven-kubernetes-agent.credentialsName" . }}
-          {{- else }}
-          emptyDir: {}
-          {{- end }}
+          emptyDir:
+            sizeLimit: {{ .Values.controller.workDirSizeLimit | quote }}
         - name: tmp
           emptyDir: {}
         {{- if .Values.serverCASecretName }}
@@ -180,6 +184,14 @@ spec:
               - key: client.key
                 path: tls.key
         {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -193,3 +205,17 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
 
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}

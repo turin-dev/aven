@@ -53,7 +53,7 @@ func (h *Handler) kubernetesMeshEnsure(ctx context.Context, r agentprotocol.Mesh
 	if err != nil {
 		return off, err
 	}
-	if err := h.Kubernetes.SaveDataPlaneSecret(ctx, h.KubernetesNamespace, h.KubernetesMeshSecret, map[string][]byte{MeshSettingsKey: body}); err != nil {
+	if err := h.Kubernetes.SaveOwnedSecret(ctx, h.KubernetesNamespace, h.KubernetesMeshSecret, map[string][]byte{MeshSettingsKey: body}); err != nil {
 		return off, err
 	}
 	imports := make([]kubernetes.MeshImport, 0, len(r.Imports))

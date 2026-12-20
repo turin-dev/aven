@@ -58,7 +58,7 @@ func runIngressDataPlane(ctx context.Context, kube *kubernetes.Client, namespace
 	var appliedAt time.Time
 	var readErr, peersErr warnOnce
 	for tick := 0; ctx.Err() == nil; tick++ {
-		data, err := kube.DataPlaneSecret(ctx, namespace, secret)
+		data, err := kube.OwnedSecret(ctx, namespace, secret)
 		readErr.warn(log, "read the saved routes", err)
 		changed := false
 		if err == nil && data == nil && body == nil {
