@@ -16,6 +16,9 @@ volumeHelperImage: busybox:1.36.1
 # Set false to register the cluster only for manifests, stacks and Helm releases.
 workloads:
   enabled: true
+  # Extended resource that services with gpus set request, for example amd.com/gpu. The nodes need
+  # the vendor's device plugin.
+  gpuResource: nvidia.com/gpu
   # Put each project's workloads, volumes and network policies in a namespace of its own,
   # <prefix>-<project id>, created on first deploy. The controller then needs cluster-wide rights
   # to create namespaces and to bind its workload role in them, and cluster-wide read access to

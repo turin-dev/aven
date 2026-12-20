@@ -351,3 +351,9 @@ func (c *Client) waitNamespaceAccess(ctx context.Context, namespace string) erro
 		}
 	}
 }
+
+// DefaultGPUResource is the extended resource Pods request GPUs with unless the chart names another.
+const DefaultGPUResource = "nvidia.com/gpu"
+
+// SetGPUResource names the extended resource GPUs are requested with, such as amd.com/gpu.
+func (c *Client) SetGPUResource(name string) { c.gpuResource = name }

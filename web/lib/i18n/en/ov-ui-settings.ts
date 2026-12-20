@@ -123,6 +123,13 @@ const en: Record<string, string> = {
   // permission notes
   "알림 채널은 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change notification channels.",
   "사용량 알림 기준과 한도는 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change usage alerts and limits.",
+  "GPU": "GPU",
+  "GPU 수": "Number of GPUs",
+  "Kubernetes 노드 선택": "Kubernetes node selection",
+  "노드 레이블": "Node labels",
+  "허용할 taint": "Tolerated taints",
+  "레플리카를 놓을 클러스터 노드의 레이블과 허용할 taint입니다. 한 줄에 하나씩 씁니다.": "Labels of the cluster nodes replicas run on, and the taints they tolerate. One per line.",
+  "레플리카마다 쓸 GPU 수입니다. 노드에 GPU 드라이버가 있어야 하고, 클러스터에는 GPU device plugin이 있어야 합니다.": "GPUs for each replica. Nodes need GPU drivers, and clusters need a GPU device plugin.",
 };
 
 export default en;

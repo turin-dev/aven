@@ -216,6 +216,7 @@ func main() {
 			log.Error("a Kubernetes controller needs AVEN_AGENT_NAMESPACE and AVEN_K8S_RELEASE")
 			os.Exit(1)
 		}
+		kube.SetGPUResource(strings.TrimSpace(platform.Env("K8S_GPU_RESOURCE")))
 		if err := setupProjectNamespaces(kube, kubernetesNamespace, true); err != nil {
 			log.Error("Kubernetes project namespaces", "err", err)
 			os.Exit(1)

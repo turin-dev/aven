@@ -382,6 +382,10 @@ export type ServiceInstance = {
   /** v1.3: resource limits (null/absent = unlimited) and variable names passed to builds as BuildKit secrets. */
   memory_limit_mb?: number | null;
   cpu_limit?: number | null;
+  /** GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes); absent = none. */
+  gpus?: number;
+  /** Kubernetes node labels and tolerations; only for services on clusters. */
+  scheduling?: Scheduling | null;
   build_secrets?: string[];
   /** v1.6: reuse a retained image when source and build inputs match. */
   skip_builds?: boolean;
@@ -527,6 +531,8 @@ export type InstancePatch = Partial<
     | "sleep_after_s"
     | "memory_limit_mb"
     | "cpu_limit"
+    | "gpus"
+    | "scheduling"
     | "build_secrets"
     | "skip_builds"
     | "build_node"
@@ -1448,6 +1454,8 @@ export type NodeIPv6Status = {
   checked_at?: string | null;
 };
 export type NodeMetricPoint = { t: string; cpu_percent: number; memory_bytes: number; disk_free_bytes: number };
+export type Toleration = { key?: string; operator?: "Equal" | "Exists"; value?: string; effect?: string };
+export type Scheduling = { node_selector?: Record<string, string>; tolerations?: Toleration[] };
 export type JoinToken = { token: string; expires_at: string; command: string; runtime?: "docker" | "kubernetes"; server_url?: string; chart_url?: string };
 export type KubernetesObjectRef = { api_version: string; kind: string; namespace?: string; name: string };
 export type KubernetesStackPreview = {

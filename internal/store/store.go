@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/secret"
 	"strings"
 	"time"
@@ -636,6 +637,10 @@ type Spec struct {
 	// 자원 제한(docker --memory / --cpus). nil이면 제한 없음.
 	MemoryLimitMB *int     `json:"memory_limit_mb,omitempty"`
 	CPULimit      *float64 `json:"cpu_limit,omitempty"`
+	// GPUs는 replica마다 줄 GPU 수다(docker --gpus, Kubernetes GPU 자원 limit). 0이면 없음.
+	GPUs int `json:"gpus,omitempty"`
+	// Scheduling은 Kubernetes 노드 선택(node selector, toleration)이다. Docker 노드에는 둘 수 없다.
+	Scheduling *node.Scheduling `json:"scheduling,omitempty"`
 	// BuildSecrets는 빌드 비밀로 다룰 변수 이름이다. BuildKit --secret으로만 넘기고 build arg로는 넘기지 않는다.
 	BuildSecrets []string `json:"build_secrets,omitempty"`
 	// SkipBuilds면 repo 배포에서 같은 빌드 입력의 보존된 이미지를 재사용한다.

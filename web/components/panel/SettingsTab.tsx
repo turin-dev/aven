@@ -34,6 +34,7 @@ import { ImageUpdateSettings } from "./ImageUpdateSettings";
 import { AddButton, CARD, Changed, FIELD, Hint, PrimaryNotice, SettingItem as Item } from "./settings/primitives";
 import { ServerConfigSettings } from "./settings/ServerConfig";
 import { ReplicaLimits } from "./settings/ReplicaLimits";
+import { SchedulingFields } from "./settings/Scheduling";
 import { ImageSourceCard, RepoSourceCard, BranchCard, SourceRow } from "./settings/SourceCard";
 import { DangerZone } from "./settings/DangerZone";
 import { CronHint } from "./settings/CronHint";
@@ -688,6 +689,34 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
       >
         <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} />
       </Item>
+
+      <Item
+        label={t("GPU")}
+        keywords="gpu nvidia cuda accelerator 그래픽"
+        badge={<Changed on={stage.changed("gpus")} />}
+        description={t("레플리카마다 쓸 GPU 수입니다. 노드에 GPU 드라이버가 있어야 하고, 클러스터에는 GPU device plugin이 있어야 합니다.")}
+      >
+        <Input
+          size="sm"
+          mono
+          inputMode="numeric"
+          value={String(draft.gpus ?? 0)}
+          onChange={(e) => stage.set("gpus", Math.min(16, Number(e.target.value.replace(/[^0-9]/g, "").slice(0, 2)) || 0))}
+          aria-label={t("GPU 수")}
+          className={cx(FIELD, "w-[72px] tabular-nums")}
+        />
+      </Item>
+
+      {nodes.data?.some((n) => n.runtime === "kubernetes" && (n.id === draft.node_id || draft.placement?.some((p) => p.node_id === n.id))) && (
+        <Item
+          label={t("Kubernetes 노드 선택")}
+          keywords="kubernetes node selector toleration taint 노드 레이블"
+          badge={<Changed on={stage.changed("scheduling")} />}
+          description={t("레플리카를 놓을 클러스터 노드의 레이블과 허용할 taint입니다. 한 줄에 하나씩 씁니다.")}
+        >
+          <SchedulingFields value={draft.scheduling} onChange={(v) => stage.set("scheduling", v)} />
+        </Item>
+      )}
 
       <Item
         label={t("자동 확장")}

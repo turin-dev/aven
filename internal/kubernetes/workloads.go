@@ -115,7 +115,7 @@ func (c *Client) ApplyWorkload(ctx context.Context, namespace, ownerID string, s
 	if err != nil {
 		return rollback(err)
 	}
-	workload, staleKind, err := workloadObject(namespace, labels, selector, secretName, spec, dnsConfig)
+	workload, staleKind, err := workloadObject(namespace, labels, selector, secretName, spec, dnsConfig, c.gpuResource)
 	if err != nil {
 		return rollback(err)
 	}
@@ -192,7 +192,7 @@ func (c *Client) RunWorkloadToCompletion(ctx context.Context, namespace, ownerID
 		labels[workloadNetworkLabel] = spec.Network
 	}
 	selector := map[string]string{workloadLabel: workloadIdentity(spec.Name)}
-	object, staleKind, err := workloadObject(namespace, labels, selector, workloadSecretName(spec.Name), spec, dnsConfig)
+	object, staleKind, err := workloadObject(namespace, labels, selector, workloadSecretName(spec.Name), spec, dnsConfig, c.gpuResource)
 	if err != nil {
 		return -1, err
 	}
@@ -664,6 +664,12 @@ func validateWorkload(namespace, ownerID string, spec node.RunSpec) error {
 	if strings.TrimSpace(spec.Image) == "" {
 		return errors.New("workload image is required")
 	}
+	if spec.GPUs < 0 || spec.GPUs > node.MaxGPUs {
+		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+	}
+	if err := spec.Scheduling.Validate(); err != nil {
+		return err
+	}
 	if spec.Network != "" && !strings.HasPrefix(spec.Network, "aven-") {
 		return errors.New("workload network is not Aven managed")
 	}
@@ -777,7 +783,7 @@ func (c *Client) setDeploymentStrategy(ctx context.Context, namespace, ownerID, 
 	return nil
 }
 
-func workloadObject(namespace string, labels, selector map[string]string, secretName string, spec node.RunSpec, dnsConfig *corev1.PodDNSConfig) (k8sruntime.Object, string, error) {
+func workloadObject(namespace string, labels, selector map[string]string, secretName string, spec node.RunSpec, dnsConfig *corev1.PodDNSConfig, gpuResource string) (k8sruntime.Object, string, error) {
 	container := corev1.Container{Name: "app", Image: spec.Image, ImagePullPolicy: corev1.PullAlways}
 	if spec.Entrypoint != nil {
 		container.Command = []string{*spec.Entrypoint}
@@ -814,6 +820,15 @@ func workloadObject(namespace string, labels, selector map[string]string, secret
 		}
 		container.Resources = corev1.ResourceRequirements{Limits: limits, Requests: requests}
 	}
+	if spec.GPUs > 0 {
+		if gpuResource == "" {
+			gpuResource = DefaultGPUResource
+		}
+		if container.Resources.Limits == nil {
+			container.Resources.Limits = corev1.ResourceList{}
+		}
+		container.Resources.Limits[corev1.ResourceName(gpuResource)] = *resource.NewQuantity(int64(spec.GPUs), resource.DecimalSI)
+	}
 	if spec.User != "" {
 		parts := strings.Split(spec.User, ":")
 		uid, _ := strconv.ParseInt(parts[0], 10, 64)
@@ -834,6 +849,20 @@ func workloadObject(namespace string, labels, selector map[string]string, secret
 		AutomountServiceAccountToken: boolPtr(false), NodeName: spec.NodeName}
 	if dnsConfig != nil {
 		pod.DNSPolicy = corev1.DNSNone
+	}
+	if spec.Scheduling != nil {
+		pod.NodeSelector = spec.Scheduling.NodeSelector
+		for _, t := range spec.Scheduling.Tolerations {
+			pod.Tolerations = append(pod.Tolerations, corev1.Toleration{Key: t.Key, Operator: corev1.TolerationOperator(t.Operator),
+				Value: t.Value, Effect: corev1.TaintEffect(t.Effect)})
+		}
+	}
+	if instance := labels[node.LabelInstance]; instance != "" && spec.NodeName == "" {
+		// Each replica is its own Deployment; spreading by instance keeps replicas on different nodes when it can.
+		pod.TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
+			MaxSkew: 1, TopologyKey: corev1.LabelHostname, WhenUnsatisfiable: corev1.ScheduleAnyway,
+			LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelInstance: instance}},
+		}}
 	}
 	pod.ImagePullSecrets = []corev1.LocalObjectReference{{Name: imagePullSecretName(node.ImageHost(spec.Image))}}
 	if spec.Hostname != "" {

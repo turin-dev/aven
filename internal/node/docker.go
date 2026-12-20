@@ -689,6 +689,10 @@ type RunSpec struct {
 	CPUs                  string // docker --cpus (예: "0.5"). 비면 제한 없음
 	NodeName              string // Kubernetes helper placement for shared RWO PVCs; ignored by Docker
 	ActiveDeadlineSeconds int64  // Kubernetes Job deadline; ignored by Docker
+	// GPUs is the number of GPUs for the container: docker --gpus, or a GPU resource limit on Kubernetes.
+	GPUs int `json:",omitempty"`
+	// Scheduling places the Pod on Kubernetes nodes; Docker does not use it.
+	Scheduling *Scheduling `json:",omitempty"`
 }
 
 func (s RunSpec) args(detach bool) ([]string, []string) {
@@ -731,6 +735,9 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	}
 	if s.CPUs != "" {
 		args = append(args, "--cpus", s.CPUs)
+	}
+	if s.GPUs > 0 {
+		args = append(args, "--gpus", fmt.Sprint(s.GPUs))
 	}
 	if s.User != "" {
 		args = append(args, "--user", s.User)

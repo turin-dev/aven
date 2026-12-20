@@ -201,6 +201,12 @@ func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	if !containerRe.MatchString(s.Name) {
 		return fmt.Errorf("container name %q is not allowed", s.Name)
 	}
+	if s.GPUs < 0 || s.GPUs > node.MaxGPUs {
+		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+	}
+	if err := s.Scheduling.Validate(); err != nil {
+		return err
+	}
 	if !imageRe.MatchString(s.Image) {
 		return fmt.Errorf("image %q is not allowed", s.Image)
 	}
