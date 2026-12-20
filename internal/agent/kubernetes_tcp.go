@@ -120,6 +120,9 @@ func (p *kubernetesTCPProxy) reconcile(ctx context.Context, routes []kubernetes.
 		if err := ValidateTCPProxy(request); err != nil {
 			return fmt.Errorf("invalid persisted Kubernetes TCP proxy route: %w", err)
 		}
+		if route.PublicPort == kubernetes.DataPlaneStatusPort {
+			return fmt.Errorf("Kubernetes TCP proxy port %d is reserved for the TCP Pods' status", route.PublicPort)
+		}
 		if _, exists := nextRoutes[route.PublicPort]; exists || instances[route.InstanceID] {
 			return errors.New("duplicate Kubernetes TCP proxy instance or public port")
 		}

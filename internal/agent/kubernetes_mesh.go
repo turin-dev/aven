@@ -104,7 +104,7 @@ func assignMeshImportPorts(imports []mesh.Import, current map[string]int) map[st
 }
 
 // kubernetesMeshStatus waits briefly for a mesh Pod to load the settings with hash and returns its
-// gateway status.
+// gateway status, with the error of a Pod that could not apply all of them.
 func (h *Handler) kubernetesMeshStatus(ctx context.Context, hash string) mesh.Status {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -113,12 +113,16 @@ func (h *Handler) kubernetesMeshStatus(ctx context.Context, hash string) mesh.St
 		for _, pod := range pods {
 			status, err := kubernetes.FetchDataPlaneStatus(ctx, pod)
 			var st mesh.Status
-			if err == nil && status.Applied == hash && json.Unmarshal(status.Mesh, &st) == nil {
-				if st.Peers == nil {
-					st.Peers = []mesh.PeerStatus{}
-				}
-				return st
+			if err != nil || (status.Applied != hash && status.Rejected != hash) || json.Unmarshal(status.Mesh, &st) != nil {
+				continue
 			}
+			if st.Peers == nil {
+				st.Peers = []mesh.PeerStatus{}
+			}
+			if status.Rejected == hash {
+				st.Error = strings.TrimSpace(st.Error + " mesh Pod " + pod.Name + ": " + status.Error)
+			}
+			return st
 		}
 		select {
 		case <-ctx.Done():

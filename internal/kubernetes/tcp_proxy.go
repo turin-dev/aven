@@ -78,6 +78,10 @@ func (c *Client) TCPProxyPortFree(ctx context.Context, namespace string, port in
 	if port < 1024 || port > 65535 {
 		return false, errors.New("TCP proxy port must be 1024..65535")
 	}
+	if port == DataPlaneStatusPort {
+		// The TCP Pods serve their status on this port.
+		return false, nil
+	}
 	service, err := c.getTCPProxyService(ctx, namespace)
 	if err != nil {
 		return false, err

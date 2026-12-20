@@ -54,7 +54,8 @@ func runMeshDataPlane(ctx context.Context, kube *kubernetes.Client, namespace st
 	var body []byte
 	var settings agent.KubernetesMeshSettings
 	var nets map[string]mesh.EnvNet
-	var readErr, podsErr warnOnce
+	failed := false
+	var readErr, podsErr, applyWarn warnOnce
 	for ctx.Err() == nil {
 		next, err := kube.DataPlaneSecret(ctx, namespace, identitySecret)
 		if err == nil && next != nil {
@@ -94,13 +95,13 @@ func runMeshDataPlane(ctx context.Context, kube *kubernetes.Client, namespace st
 				nets, changed = wanted, true
 			}
 		}
-		if changed {
+		if changed || failed {
+			// Apply keeps the imports it could bind. The settings count as applied only when all
+			// listeners are in place; until then they are applied again on every poll.
 			_, applyErr := gateway.Apply(settings.Config, nets, settings.Ports)
-			// Apply keeps the imports it could bind; the failed ones show in the status.
-			state.applied(kubernetes.SettingsHash(body), nil)
-			if applyErr != nil {
-				log.Warn("mesh gateway", "err", applyErr)
-			}
+			applyWarn.warn(log, "mesh gateway", applyErr)
+			state.applied(kubernetes.SettingsHash(body), applyErr)
+			failed = applyErr != nil
 		}
 		if status, err := json.Marshal(gateway.Status()); err == nil {
 			state.update(func(s *kubernetes.DataPlaneStatus) { s.Mesh = status })

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"fmt"
 	"net/netip"
 	"regexp"
 )
@@ -65,7 +66,7 @@ func acmeRelayRoutes(host string, r *ACMERelay) []map[string]any {
 		}
 		return []map[string]any{m}
 	}
-	relay := func(via string) []map[string]any { return relayHandler(r.NextAddrs, via) }
+	relay := func(via string) []map[string]any { return relayHandler(r.NextAddrs, via, "4s") }
 	notFound := []map[string]any{{"handler": "static_response", "status_code": 404, "body": "not found"}}
 	return []map[string]any{
 		// 처음 받은 노드: 지나간 노드 목록을 시작한다.
@@ -129,25 +130,32 @@ func acmePeerRoutes(host string, p acmePeers, next *ACMERelay) []map[string]any 
 		// The request came back to this replica: none of the replicas after it knew the token.
 		{"match": match(visited(p.self)), "handle": notFound, "terminal": true},
 	}
-	for _, peer := range p.peers {
+	for i, peer := range p.peers {
+		// A peer that is starting or gone falls through to the peers after it. Peers already visited
+		// come last in the ring order and answer 404 if the request reaches them again.
+		var addrs []string
+		for _, later := range p.peers[i:] {
+			addrs = append(addrs, later.Addr)
+		}
 		routes = append(routes, map[string]any{
 			"match":    match(map[string]any{"not": []map[string]any{visited(peer.ID)}}),
-			"handle":   relayHandler([]string{peer.Addr}, via),
+			"handle":   relayHandler(addrs, via, fmt.Sprintf("%ds", 4*len(addrs))),
 			"terminal": true,
 		})
 	}
 	if next != nil {
 		routes = append(routes, map[string]any{
 			"match":    match(map[string]any{"not": []map[string]any{visited(next.Next), visited(next.Self)}}),
-			"handle":   relayHandler(next.NextAddrs, via+next.Self+","),
+			"handle":   relayHandler(next.NextAddrs, via+next.Self+",", "4s"),
 			"terminal": true,
 		})
 	}
 	return append(routes, map[string]any{"match": match(nil), "handle": notFound, "terminal": true})
 }
 
-// relayHandler passes an ACME request to the first reachable address with the visited list via.
-func relayHandler(addrs []string, via string) []map[string]any {
+// relayHandler passes an ACME request to the first reachable address with the visited list via,
+// trying the addresses in order for at most tryDuration.
+func relayHandler(addrs []string, via, tryDuration string) []map[string]any {
 	return []map[string]any{{
 		"handler":   "reverse_proxy",
 		"upstreams": upstreamList(addrs),
@@ -155,7 +163,7 @@ func relayHandler(addrs []string, via string) []map[string]any {
 		"transport": map[string]any{"protocol": "http", "dial_timeout": "3s", "response_header_timeout": "20s"},
 		"load_balancing": map[string]any{
 			"selection_policy": map[string]any{"policy": "first"},
-			"try_duration":     "4s",
+			"try_duration":     tryDuration,
 		},
 	}}
 }

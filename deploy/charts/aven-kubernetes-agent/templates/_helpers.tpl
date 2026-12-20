@@ -89,7 +89,7 @@ aven.dev/data-plane: {{ .role }}
 {{- if .Values.serviceAccount.create -}}
 {{- printf "%s-data-plane" (include "aven-kubernetes-agent.fullname" .) -}}
 {{- else -}}
-{{- required "serviceAccount.dataPlaneName is required when serviceAccount.create is false" .Values.serviceAccount.dataPlaneName -}}
+{{- default (required "serviceAccount.name is required when serviceAccount.create is false" .Values.serviceAccount.name) .Values.serviceAccount.dataPlaneName -}}
 {{- end -}}
 {{- end -}}
 

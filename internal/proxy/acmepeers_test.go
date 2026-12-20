@@ -54,3 +54,19 @@ func TestACMEPeerRelay(t *testing.T) {
 		}
 	}
 }
+
+// A peer that is unavailable falls through to the peers after it, so the replica that started the
+// order still gets the request.
+func TestACMEPeerRelaySkipsUnavailablePeer(t *testing.T) {
+	routes := acmePeerRoutes("app.example.com", acmePeers{self: "ingress-0", peers: []ACMEPeer{
+		{ID: "ingress-1", Addr: "10.244.0.11:80"}, {ID: "ingress-2", Addr: "10.244.0.12:80"},
+	}}, nil)
+	first, _ := json.Marshal(routes[1]["handle"])
+	if !strings.Contains(string(first), "10.244.0.11:80") || !strings.Contains(string(first), "10.244.0.12:80") {
+		t.Fatalf("the relay to ingress-1 does not fall back to ingress-2: %s", first)
+	}
+	last, _ := json.Marshal(routes[2]["handle"])
+	if strings.Contains(string(last), "10.244.0.11:80") {
+		t.Fatalf("the relay to ingress-2 goes back to ingress-1: %s", last)
+	}
+}

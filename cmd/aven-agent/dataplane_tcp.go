@@ -41,17 +41,19 @@ func runTCPDataPlane(ctx context.Context, kube *kubernetes.Client, namespace str
 	}()
 	forwarder := agent.NewTCPForwarder(ctx, namespace)
 	var last []kubernetes.TCPProxyRoute
-	loaded := false
+	loaded, failed := false, false
 	var readErr, setErr warnOnce
 	for ctx.Err() == nil {
 		routes, err := kube.TCPProxyRoutes(ctx, namespace)
 		readErr.warn(log, "read the TCP proxy routes", err)
-		if err == nil && (!loaded || !reflect.DeepEqual(routes, last)) {
+		if err == nil && (!loaded || failed || !reflect.DeepEqual(routes, last)) {
 			body, _ := json.Marshal(routes)
-			setErr.warn(log, "listen on the TCP proxy ports", forwarder.Set(routes))
-			// A port this Pod cannot listen on is logged; the other routes are served.
-			state.applied(kubernetes.SettingsHash(body), nil)
-			last, loaded = routes, true
+			// Ports this Pod could not listen on are left out and tried again on the next poll; the
+			// other routes are served meanwhile. The Pod becomes ready after all routes applied once.
+			err := forwarder.Set(routes)
+			setErr.warn(log, "listen on the TCP proxy ports", err)
+			state.applied(kubernetes.SettingsHash(body), err)
+			last, loaded, failed = routes, true, err != nil
 		}
 		select {
 		case <-ctx.Done():

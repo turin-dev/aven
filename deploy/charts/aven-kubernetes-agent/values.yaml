@@ -124,7 +124,8 @@ tcp:
 serviceAccount:
   create: true
   name: ""
-  # Read-only ServiceAccount of the data-plane Pods, required when create is false.
+  # ServiceAccount of the data-plane Pods when create is false; empty uses name. They only read
+  # Pods, Services and their saved settings.
   dataPlaneName: ""
 
 rbac:
