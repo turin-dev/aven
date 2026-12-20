@@ -37,6 +37,8 @@ type TCPProxyRoute struct {
 	PublicPort    int      `json:"public_port"`
 	ContainerPort int      `json:"container_port"`
 	AllowCIDRs    []string `json:"allow_cidrs,omitempty"`
+	// Namespace is where the instance's private Service runs, when projects have namespaces.
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // SetTCPProxyServiceName enables the chart-managed public TCP LoadBalancer Service.
@@ -100,6 +102,9 @@ func (c *Client) ValidateTCPProxyTarget(ctx context.Context, namespace string, r
 }
 
 func (c *Client) checkTCPProxyTarget(ctx context.Context, namespace string, route TCPProxyRoute, allowMissing bool) error {
+	if route.Namespace != "" {
+		namespace = route.Namespace
+	}
 	if len(validation.IsDNS1123Label(namespace)) > 0 {
 		return fmt.Errorf("invalid Kubernetes namespace %q", namespace)
 	}

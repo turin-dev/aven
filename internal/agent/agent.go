@@ -992,7 +992,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		routes := r.Routes
 		if h.Runtime == node.RuntimeKubernetes {
 			var err error
-			routes, err = h.kubernetesProxyRoutes(routes)
+			routes, err = h.kubernetesProxyRoutes(ctx, routes)
 			if err != nil {
 				return nil, err
 			}
@@ -1337,7 +1337,7 @@ func ValidateRoutesWith(routes []proxy.Route, external []string) error {
 
 // kubernetesProxyRoutes maps Docker-style Aven workload names to their ClusterIP Services.
 // The incoming routes are validated before conversion, so a server cannot choose an arbitrary cluster address.
-func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, error) {
+func (h *Handler) kubernetesProxyRoutes(ctx context.Context, routes []proxy.Route) ([]proxy.Route, error) {
 	if h.Kubernetes == nil || h.KubernetesNamespace == "" {
 		return nil, errors.New("Kubernetes proxy namespace is not configured")
 	}
@@ -1364,7 +1364,7 @@ func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, er
 				return nil, fmt.Errorf("Kubernetes proxy upstream %q has an invalid port", upstream)
 			}
 			// Use the cluster DNS search path so clusters with a non-default DNS suffix work too.
-			service := kubernetes.WorkloadServiceName(workload) + "." + h.KubernetesNamespace
+			service := kubernetes.WorkloadServiceName(workload) + "." + h.Kubernetes.WorkloadNamespace(ctx, h.KubernetesNamespace, workload)
 			route.Upstreams[j] = net.JoinHostPort(service, port)
 		}
 		out[i] = route

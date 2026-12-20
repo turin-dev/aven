@@ -602,7 +602,7 @@ func (h *Handler) WakeHandler() http.Handler {
 				return
 			}
 			// Use the cluster DNS search path so clusters with a non-default DNS suffix work too.
-			service := kubernetes.WorkloadServiceName(res.Container) + "." + h.KubernetesNamespace
+			service := kubernetes.WorkloadServiceName(res.Container) + "." + h.Kubernetes.WorkloadNamespace(ctx, h.KubernetesNamespace, res.Container)
 			proxy.WakeReverseProxy(&url.URL{Scheme: "http", Host: net.JoinHostPort(service, strconv.Itoa(res.Port))}).ServeHTTP(w, r)
 			return
 		}

@@ -51,6 +51,10 @@ func (c *Client) ApplyWorkload(ctx context.Context, namespace, ownerID string, s
 	if err := validateWorkload(namespace, ownerID, spec); err != nil {
 		return err
 	}
+	namespace, err := c.placeWorkload(ctx, namespace, spec)
+	if err != nil {
+		return err
+	}
 	labels := copyLabels(spec.Labels)
 	resourceName := WorkloadServiceName(spec.Name)
 	identity := workloadIdentity(spec.Name)
@@ -173,6 +177,10 @@ func (c *Client) RunWorkloadToCompletion(ctx context.Context, namespace, ownerID
 	spec.Restart = "no"
 	if err := validateWorkload(namespace, ownerID, spec); err != nil {
 		return -1, err
+	}
+	namespace, placeErr := c.placeWorkload(ctx, namespace, spec)
+	if placeErr != nil {
+		return -1, placeErr
 	}
 	dnsConfig, err := c.workloadDNSConfig(ctx, namespace, spec.Aliases)
 	if err != nil {
@@ -361,6 +369,10 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 	if envID == "" || len(validation.IsValidLabelValue(envID)) > 0 {
 		return errors.New("environment network requires a valid Aven environment ID")
 	}
+	namespace, err := c.placeNamespace(ctx, namespace, name, labels)
+	if err != nil {
+		return err
+	}
 	if sandboxID := labels[node.LabelSandbox]; sandboxID != "" {
 		return c.ensureSandboxNetwork(ctx, namespace, name, sandboxID, labels)
 	}
@@ -374,7 +386,9 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{
 				{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelEnv: envID}}},
-				{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelRole: "proxy"}}},
+				// The ingress, TCP and mesh Pods and the controller run in the agent chart's namespace.
+				{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelRole: "proxy"}},
+					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{corev1.LabelMetadataName: c.dnsNamespace(namespace)}}},
 			}},
 			},
 		},
@@ -408,7 +422,7 @@ func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sand
 					{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}}},
 					{IPBlock: &networkingv1.IPBlock{CIDR: "::/0", Except: []string{"fc00::/7", "fe80::/10"}}},
 				}},
-				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
+				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}, NamespaceSelector: &metav1.LabelSelector{}}},
 					Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dnsPort}, {Protocol: &tcp, Port: &dnsPort}}},
 			},
 		},
@@ -423,6 +437,7 @@ func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sand
 
 // SandboxImage returns the image of a running Aven sandbox workload.
 func (c *Client) SandboxImage(ctx context.Context, namespace, name string) (string, error) {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	podName, err := c.runningWorkloadPod(ctx, namespace, name)
 	if err != nil {
 		return "", err
@@ -444,6 +459,8 @@ func (c *Client) SandboxImage(ctx context.Context, namespace, name string) (stri
 
 // DeleteEnvironmentNetwork removes only the policy created for this Aven environment network.
 func (c *Client) DeleteEnvironmentNetwork(ctx context.Context, namespace, name string) error {
+	namespace = c.environmentNetworkNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	return c.Delete(ctx, ObjectRef{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Namespace: namespace, Name: hashedName("aven-env-", name)}, WorkloadOwnerID(name), namespace, false)
 }
 
@@ -460,6 +477,10 @@ func (c *Client) EnsureVolumeWithOptions(ctx context.Context, namespace, name st
 	}
 	if errs := validation.IsDNS1123Label(name); len(errs) > 0 {
 		return fmt.Errorf("invalid volume name %q: %s", name, strings.Join(errs, ", "))
+	}
+	namespace, err := c.placeNamespace(ctx, namespace, name, labels)
+	if err != nil {
+		return err
 	}
 	if storageClass != "" && len(validation.IsDNS1123Subdomain(storageClass)) > 0 {
 		return fmt.Errorf("invalid Kubernetes StorageClass name %q", storageClass)
@@ -544,6 +565,8 @@ func (c *Client) EnsureVolumeWithOptions(ctx context.Context, namespace, name st
 
 // RemoveVolume deletes an Aven-owned PVC. Kubernetes finalizers keep the claim until its storage is detached.
 func (c *Client) RemoveVolume(ctx context.Context, namespace, name string) error {
+	namespace = c.volumeNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	return c.Delete(ctx, ObjectRef{APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: namespace, Name: name}, WorkloadOwnerID(name), namespace, false)
 }
 
@@ -591,6 +614,8 @@ func imagePullSecretName(host string) string { return hashedName("aven-pull-", h
 
 // DeleteWorkload removes only the resources owned by this Aven deployment.
 func (c *Client) DeleteWorkload(ctx context.Context, namespace, ownerID, name string) error {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
 		return fmt.Errorf("invalid workload namespace %q: %s", namespace, strings.Join(errs, ", "))
 	}
@@ -955,7 +980,8 @@ func (c *Client) InspectWorkloads(ctx context.Context, namespace string, names [
 		if !workloadNameRe.MatchString(name) {
 			return nil, fmt.Errorf("invalid workload name %q", name)
 		}
-		pods, err := c.workloadPods(ctx, namespace, name)
+		workloadNamespace := c.WorkloadNamespace(ctx, namespace, name)
+		pods, err := c.workloadPods(ctx, workloadNamespace, name)
 		if err != nil {
 			return nil, err
 		}
@@ -963,7 +989,7 @@ func (c *Client) InspectWorkloads(ctx context.Context, namespace string, names [
 			out[name] = workloadState(name, pods[0])
 			continue
 		}
-		state, err := c.workloadWithoutPod(ctx, namespace, name)
+		state, err := c.workloadWithoutPod(ctx, workloadNamespace, name)
 		if err != nil {
 			return nil, err
 		}
@@ -985,7 +1011,7 @@ func (c *Client) ListWorkloads(ctx context.Context, namespace string) (map[strin
 		{Group: "apps", Version: "v1", Resource: "deployments"},
 		{Group: "batch", Version: "v1", Resource: "jobs"},
 	} {
-		list, err := c.api.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+		list, err := c.api.Resource(gvr).Namespace(c.listScope(namespace)).List(ctx, metav1.ListOptions{LabelSelector: selector})
 		if err != nil {
 			return nil, fmt.Errorf("list Kubernetes workloads: %w", err)
 		}
@@ -1225,6 +1251,7 @@ func (c *Client) workloadWithoutPod(ctx context.Context, namespace, name string)
 
 // WorkloadAction applies start, stop, or restart to an owned Deployment or Job.
 func (c *Client) WorkloadAction(ctx context.Context, namespace, name, action string) error {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
 		return fmt.Errorf("invalid workload namespace %q: %s", namespace, strings.Join(errs, ", "))
 	}
@@ -1378,6 +1405,7 @@ func (c *Client) ProbeWorkload(ctx context.Context, namespace, name, network, ki
 
 // WorkloadLogs streams the application container's Kubernetes logs.
 func (c *Client) WorkloadLogs(ctx context.Context, namespace, name, tail, since string, follow bool, out func(node.LogLine)) error {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	pods, err := c.workloadPods(ctx, namespace, name)
 	if err != nil {
 		return err

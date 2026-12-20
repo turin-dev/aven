@@ -26,6 +26,7 @@ func volumeSnapshotOwnerID(name string) string { return WorkloadOwnerID("volume-
 // CreateVolumeSnapshot takes a VolumeSnapshot of an Aven PVC with a VolumeSnapshotClass for the
 // PVC's provisioner, waits until it is ready to use, and returns its restore size in bytes.
 func (c *Client) CreateVolumeSnapshot(ctx context.Context, namespace, volume, name string) (int64, error) {
+	namespace = c.volumeNamespace(ctx, namespace, volume)
 	if err := validateVolumeIdentity(namespace, volume); err != nil {
 		return 0, err
 	}
@@ -114,6 +115,8 @@ func (c *Client) waitVolumeSnapshot(ctx context.Context, namespace, name string)
 
 // DeleteVolumeSnapshot deletes a VolumeSnapshot that Aven created. A missing snapshot is not an error.
 func (c *Client) DeleteVolumeSnapshot(ctx context.Context, namespace, name string) error {
+	namespace = c.snapshotNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	ref := ObjectRef{APIVersion: "snapshot.storage.k8s.io/v1", Kind: "VolumeSnapshot", Namespace: namespace, Name: name}
 	return c.Delete(ctx, ref, volumeSnapshotOwnerID(name), namespace, false)
 }
@@ -122,6 +125,7 @@ func (c *Client) DeleteVolumeSnapshot(ctx context.Context, namespace, name strin
 // cannot roll an existing PVC back to a snapshot, so Aven provisions a temporary PVC from the
 // snapshot and copies it over with the same staged restore archive restores use.
 func (c *Client) RestoreVolumeSnapshot(ctx context.Context, namespace, volume, name string) error {
+	namespace = c.volumeNamespace(ctx, namespace, volume)
 	if err := c.VolumeIdle(ctx, namespace, volume); err != nil {
 		return err
 	}

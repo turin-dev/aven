@@ -87,19 +87,19 @@ func (c *Client) WorkloadStats(ctx context.Context, namespace string, names []st
 	if len(names) == 0 {
 		return nil, nil
 	}
-	metrics, err := c.api.Resource(podMetricsGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
+	metrics, err := c.api.Resource(podMetricsGVR).Namespace(c.listScope(namespace)).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("read Kubernetes Pod metrics (metrics-server is required): %w", err)
 	}
 	metricsByPod := make(map[string]*unstructured.Unstructured, len(metrics.Items))
 	for i := range metrics.Items {
 		item := &metrics.Items[i]
-		metricsByPod[item.GetName()] = item
+		metricsByPod[item.GetNamespace()+"/"+item.GetName()] = item
 	}
 	podsByName := make(map[string][]*unstructured.Unstructured, len(names))
 	var podNodes []string
 	for _, name := range names {
-		pods, err := c.workloadPods(ctx, namespace, name)
+		pods, err := c.workloadPods(ctx, c.WorkloadNamespace(ctx, namespace, name), name)
 		if err != nil {
 			return nil, err
 		}
@@ -110,18 +110,18 @@ func (c *Client) WorkloadStats(ctx context.Context, namespace string, names []st
 			}
 		}
 	}
-	network := c.podNetworkCounters(ctx, namespace, podNodes)
+	network := c.podNetworkCounters(ctx, podNodes)
 	var out []node.Stats
 	for _, name := range names {
 		pods := podsByName[name]
 		stat := node.Stats{Name: name}
 		found := false
 		for _, pod := range pods {
-			if counters, ok := network[pod.GetName()]; ok {
+			if counters, ok := network[pod.GetNamespace()+"/"+pod.GetName()]; ok {
 				stat.Rx += counters.RxBytes
 				stat.Tx += counters.TxBytes
 			}
-			podMetric := metricsByPod[pod.GetName()]
+			podMetric := metricsByPod[pod.GetNamespace()+"/"+pod.GetName()]
 			if podMetric == nil {
 				continue
 			}
@@ -194,7 +194,7 @@ type kubeletSummary struct {
 // nodes through the API server node proxy. The Metrics API has no network data, and the node proxy
 // needs the chart's opt-in rbac.kubeletStats permission. Without it, or for a node whose kubelet
 // does not answer, the Pods on that node have no network counters.
-func (c *Client) podNetworkCounters(ctx context.Context, namespace string, nodeNames []string) map[string]podNetworkCounters {
+func (c *Client) podNetworkCounters(ctx context.Context, nodeNames []string) map[string]podNetworkCounters {
 	out := map[string]podNetworkCounters{}
 	if c.core == nil {
 		return out
@@ -209,8 +209,8 @@ func (c *Client) podNetworkCounters(ctx context.Context, namespace string, nodeN
 			continue
 		}
 		for _, pod := range summary.Pods {
-			if pod.PodRef.Namespace == namespace && pod.Network != nil {
-				out[pod.PodRef.Name] = *pod.Network
+			if pod.Network != nil {
+				out[pod.PodRef.Namespace+"/"+pod.PodRef.Name] = *pod.Network
 			}
 		}
 	}

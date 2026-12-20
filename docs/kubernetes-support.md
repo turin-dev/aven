@@ -122,6 +122,18 @@ The chart separates the controller, which talks to the Aven server and changes c
 - The mesh Pods hold a copy of the cluster node's private key and certificate in a Secret, so they can authenticate to other nodes without the controller. The controller updates it when the certificate is renewed.
 - Waking a sleeping service still needs the controller and the Aven server: the ingress Pods pass wake requests to the controller's `<release>-controller` Service with a shared secret.
 
+### Project namespaces
+
+With `workloads.projectNamespaces.enabled=true` (the default), each project's workloads, volumes, environment network policies, private Services and helper Jobs run in a namespace of their own, `<prefix>-<project id>` (for example `aven-prj-2nonijucwxfv4`). The controller creates the namespace on the project's first deploy on the cluster, with:
+
+- the Pod Security admission level `workloads.projectNamespaces.podSecurity` (`baseline` by default),
+- a RoleBinding that grants the controller the chart's workload ClusterRole in that namespace only,
+- a ResourceQuota from `workloads.projectNamespaces.resourceQuota` and LimitRange defaults from `defaultRequests` and `defaultLimits`, when set. CPU and memory quotas reject Pods without requests or limits, so set the defaults with them.
+
+The ingress, DNS, TCP and mesh Pods stay in the release namespace and reach workloads across namespaces; environment NetworkPolicies admit them by namespace and the `aven.role=proxy` label. The private DNS server answers a private name only with the querying workload's own environment, because environment names such as `production` repeat across projects.
+
+Project namespaces need more cluster access than a single namespace: the controller can create namespaces and RoleBindings, bind the workload ClusterRole, and read Pods, Services, PVCs, Deployments, Jobs, NetworkPolicies and VolumeSnapshots in all namespaces; the data-plane Pods can read Pods and Services in all namespaces. Set `workloads.projectNamespaces.enabled=false` to keep every workload in the release namespace with namespace-scoped RBAC. Project namespaces are not deleted with the project; remove an empty one with `kubectl delete namespace`.
+
 ### Build and runtime separation
 
 - Builds produce immutable OCI images and record the resulting digest.

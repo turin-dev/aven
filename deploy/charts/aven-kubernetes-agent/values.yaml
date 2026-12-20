@@ -16,6 +16,24 @@ volumeHelperImage: busybox:1.36.1
 # Set false to register the cluster only for manifests, stacks and Helm releases.
 workloads:
   enabled: true
+  # Put each project's workloads, volumes and network policies in a namespace of its own,
+  # <prefix>-<project id>, created on first deploy. The controller then needs cluster-wide rights
+  # to create namespaces and to bind its workload role in them, and cluster-wide read access to
+  # Pods, Services and other workload objects. Set false to keep all workloads in the release
+  # namespace.
+  projectNamespaces:
+    enabled: true
+    prefix: aven
+    # Pod Security admission level enforced in project namespaces: privileged, baseline,
+    # restricted, or "" for none. Many images do not run under restricted.
+    podSecurity: baseline
+    # Hard limits of a ResourceQuota in each project namespace, for example
+    # {"requests.cpu": "4", "limits.memory": "8Gi", "pods": "50"}. CPU and memory quotas reject
+    # Pods without requests or limits, so set defaultRequests and defaultLimits with them.
+    resourceQuota: {}
+    # LimitRange defaults for containers without their own requests or limits.
+    defaultRequests: {}
+    defaultLimits: {}
 
 # Build source images inside the cluster with a rootless BuildKit Deployment and push them to the
 # project's build registry. BuildKit needs the Unconfined seccomp and AppArmor profiles, so this is

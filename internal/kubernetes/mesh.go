@@ -166,7 +166,7 @@ func (c *Client) ListMeshImportRecords(ctx context.Context, namespace string) ([
 		if ip == nil {
 			continue
 		}
-		out = append(out, PrivateDNSRecord{Aliases: aliases, Addresses: []net.IP{ip}})
+		out = append(out, PrivateDNSRecord{Aliases: aliases, Addresses: []net.IP{ip}, EnvID: service.Labels[node.LabelEnv]})
 	}
 	return out, nil
 }

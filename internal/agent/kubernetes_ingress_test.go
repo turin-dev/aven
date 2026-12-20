@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/kubernetes"
@@ -11,7 +12,7 @@ import (
 // Caddy sends the wake secret the controller requires.
 func TestKubernetesProxyRoutesMarkWakeRoutes(t *testing.T) {
 	h := &Handler{Kubernetes: &kubernetes.Client{}, KubernetesNamespace: "aven-system"}
-	routes, err := h.kubernetesProxyRoutes([]proxy.Route{
+	routes, err := h.kubernetesProxyRoutes(context.Background(), []proxy.Route{
 		{Hosts: []string{"sleepy.example.com"}, Upstreams: []string{WakeUpstream}},
 		{Hosts: []string{"app.example.com"}, Upstreams: []string{"aven-web-abc-1:80"}},
 	})

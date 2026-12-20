@@ -16,6 +16,7 @@ import (
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/node"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // kubernetesTCPProxy keeps the cluster's TCP proxy routes: it checks each route's target, saves the
@@ -75,6 +76,7 @@ func (p *kubernetesTCPProxy) upsert(ctx context.Context, request agentprotocol.T
 		return err
 	}
 	route := tcpRouteFromRequest(request)
+	route.Namespace = p.client.PrivateServiceNamespace(ctx, p.namespace, route.InstanceID)
 	if err := p.client.ValidateTCPProxyTarget(ctx, p.namespace, route); err != nil {
 		return err
 	}
@@ -127,6 +129,7 @@ func (p *kubernetesTCPProxy) reconcile(ctx context.Context, routes []kubernetes.
 			return errors.New("duplicate Kubernetes TCP proxy instance or public port")
 		}
 		if validateTargets {
+			route.Namespace = p.client.PrivateServiceNamespace(ctx, p.namespace, route.InstanceID)
 			if err := p.client.ValidateTCPProxyTarget(ctx, p.namespace, route); err != nil {
 				return err
 			}
@@ -180,6 +183,9 @@ func (f *TCPForwarder) Set(routes []kubernetes.TCPProxyRoute) error {
 	for _, route := range routes {
 		if err := ValidateTCPProxy(tcpRequestFromRoute(route)); err != nil {
 			return fmt.Errorf("invalid saved Kubernetes TCP proxy route: %w", err)
+		}
+		if route.Namespace != "" && len(validation.IsDNS1123Label(route.Namespace)) > 0 {
+			return fmt.Errorf("invalid namespace %q in a saved Kubernetes TCP proxy route", route.Namespace)
 		}
 		next[route.PublicPort] = route
 	}
@@ -241,7 +247,11 @@ func (f *TCPForwarder) forward(client net.Conn, route kubernetes.TCPProxyRoute, 
 	if !found || !tcpClientAllowed(client.RemoteAddr(), route.AllowCIDRs) {
 		return
 	}
-	backend := kubernetes.PrivateServiceName(route.InstanceID) + "." + f.namespace
+	namespace := f.namespace
+	if route.Namespace != "" {
+		namespace = route.Namespace
+	}
+	backend := kubernetes.PrivateServiceName(route.InstanceID) + "." + namespace
 	dialCtx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
 	defer cancel()
 	dialer := net.Dialer{}

@@ -107,6 +107,21 @@ aven.dev/data-plane: {{ .role }}
   valueFrom:
     fieldRef:
       fieldPath: metadata.name
+{{- include "aven-kubernetes-agent.projectNamespaceEnv" .root }}
+{{- end -}}
+
+{{- /* Tells the controller and the data-plane Pods that workloads live in project namespaces. */ -}}
+{{- define "aven-kubernetes-agent.projectNamespaceEnv" -}}
+{{- if .Values.workloads.projectNamespaces.enabled }}
+- name: AVEN_K8S_PROJECT_NAMESPACES
+  value: "true"
+- name: AVEN_K8S_NAMESPACE_PREFIX
+  value: {{ .Values.workloads.projectNamespaces.prefix | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "aven-kubernetes-agent.workloadRoleName" -}}
+{{- printf "%s-workloads" (include "aven-kubernetes-agent.fullname" .) -}}
 {{- end -}}
 
 {{- /* The data-plane container's readiness: it serves only after it loaded its saved settings. */ -}}

@@ -51,6 +51,23 @@ spec:
               value: kubernetes
             - name: AVEN_K8S_RELEASE
               value: {{ .Release.Name | quote }}
+            {{- include "aven-kubernetes-agent.projectNamespaceEnv" . | nindent 12 }}
+            {{- if .Values.workloads.projectNamespaces.enabled }}
+            - name: AVEN_K8S_WORKLOAD_ROLE
+              value: {{ include "aven-kubernetes-agent.workloadRoleName" . | quote }}
+            - name: AVEN_K8S_SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.serviceAccountName
+            - name: AVEN_K8S_POD_SECURITY
+              value: {{ .Values.workloads.projectNamespaces.podSecurity | quote }}
+            - name: AVEN_K8S_PROJECT_QUOTA
+              value: {{ .Values.workloads.projectNamespaces.resourceQuota | toJson | quote }}
+            - name: AVEN_K8S_PROJECT_DEFAULT_REQUESTS
+              value: {{ .Values.workloads.projectNamespaces.defaultRequests | toJson | quote }}
+            - name: AVEN_K8S_PROJECT_DEFAULT_LIMITS
+              value: {{ .Values.workloads.projectNamespaces.defaultLimits | toJson | quote }}
+            {{- end }}
             - name: AVEN_AGENT_NAMESPACE
               valueFrom:
                 fieldRef:

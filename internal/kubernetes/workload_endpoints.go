@@ -22,7 +22,7 @@ func (c *Client) WorkloadEndpoints(ctx context.Context, namespace string) (map[s
 	if len(validation.IsDNS1123Label(namespace)) > 0 {
 		return nil, fmt.Errorf("invalid workload namespace %q", namespace)
 	}
-	pods, err := c.core.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: workloadLabel})
+	pods, err := c.core.CoreV1().Pods(c.listScope(namespace)).List(ctx, metav1.ListOptions{LabelSelector: workloadLabel})
 	if err != nil {
 		return nil, fmt.Errorf("list Aven workload Pods: %w", err)
 	}

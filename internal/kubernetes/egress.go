@@ -55,6 +55,21 @@ func (c *Client) EgressStatus(namespace, envID string) *node.EgressStatus {
 // EgressEnsure reconciles one namespace-scoped NetworkPolicy for all instances
 // whose outbound_ipv6 setting is disabled.
 func (c *Client) EgressEnsure(ctx context.Context, namespace string, blocked []string) (*node.EgressEnsureResult, error) {
+	if c.projects == nil {
+		return c.egressEnsureIn(ctx, namespace, blocked)
+	}
+	// Each project namespace gets the policy; it selects the blocked instances' Pods by label.
+	var result *node.EgressEnsureResult
+	for _, target := range append(c.projectNamespaceNames(ctx), namespace) {
+		var err error
+		if result, err = c.egressEnsureIn(ctx, target, blocked); err != nil {
+			return result, err
+		}
+	}
+	return result, nil
+}
+
+func (c *Client) egressEnsureIn(ctx context.Context, namespace string, blocked []string) (*node.EgressEnsureResult, error) {
 	if len(validation.IsDNS1123Label(namespace)) > 0 {
 		return nil, fmt.Errorf("invalid workload namespace %q", namespace)
 	}
@@ -91,11 +106,11 @@ func (c *Client) EgressEnsure(ctx context.Context, namespace string, blocked []s
 		return result, nil
 	}
 
-	dnsPeers, err := c.privateDNSPeers(ctx, namespace)
+	dnsPeers, err := c.privateDNSPeers(ctx, c.dnsNamespace(namespace))
 	if err != nil {
 		return nil, err
 	}
-	servicePeers, err := c.avenServicePeers(ctx, namespace)
+	servicePeers, err := c.avenServicePeers(ctx, c.listScope(namespace))
 	if err != nil {
 		return nil, err
 	}

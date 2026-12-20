@@ -29,7 +29,7 @@ func (c *Client) FollowWorkloadEvents(ctx context.Context, namespace string, out
 	if len(validation.IsDNS1123Label(namespace)) != 0 || out == nil {
 		return errors.New("invalid Kubernetes workload event request")
 	}
-	resource := c.api.Resource(schema.GroupVersionResource{Version: "v1", Resource: "pods"}).Namespace(namespace)
+	resource := c.api.Resource(schema.GroupVersionResource{Version: "v1", Resource: "pods"}).Namespace(c.listScope(namespace))
 	selector := workloadLabel // label existence selector: only Pods created by the Aven workload driver
 	list, err := resource.List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
@@ -38,7 +38,7 @@ func (c *Client) FollowWorkloadEvents(ctx context.Context, namespace string, out
 	snapshots := make(map[string]workloadPodSnapshot, len(list.Items))
 	for i := range list.Items {
 		pod := &list.Items[i]
-		snapshot, ok, err := c.workloadPodSnapshot(ctx, namespace, pod)
+		snapshot, ok, err := c.workloadPodSnapshot(ctx, pod.GetNamespace(), pod)
 		if err != nil {
 			return err
 		}
@@ -79,7 +79,7 @@ func (c *Client) FollowWorkloadEvents(ctx context.Context, namespace string, out
 				continue
 			}
 			key := podEventKey(pod)
-			snapshot, managed, err := c.workloadPodSnapshot(ctx, namespace, pod)
+			snapshot, managed, err := c.workloadPodSnapshot(ctx, pod.GetNamespace(), pod)
 			if err != nil {
 				return err
 			}

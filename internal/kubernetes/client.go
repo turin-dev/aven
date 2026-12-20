@@ -45,6 +45,11 @@ type Client struct {
 	privateDNSService   string
 	tcpProxyService     string
 	networkPolicyEgress bool
+	// releaseNamespace is the agent chart's namespace. projects and namespaces are set when each
+	// project gets a namespace of its own (SetProjectNamespaces).
+	releaseNamespace string
+	projects         *ProjectNamespaces
+	namespaces       *namespaceIndex
 }
 
 type ApplyOptions struct {

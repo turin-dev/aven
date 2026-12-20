@@ -212,6 +212,10 @@ func main() {
 			log.Error("a Kubernetes controller needs AVEN_AGENT_NAMESPACE and AVEN_K8S_RELEASE")
 			os.Exit(1)
 		}
+		if err := setupProjectNamespaces(kube, kubernetesNamespace, true); err != nil {
+			log.Error("Kubernetes project namespaces", "err", err)
+			os.Exit(1)
+		}
 		if kubernetesDNSService != "" {
 			if err := kube.SetPrivateDNSServiceName(kubernetesDNSService); err != nil {
 				log.Error("Kubernetes private DNS Service", "err", err)

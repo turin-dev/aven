@@ -77,6 +77,9 @@ func runDataPlane(ctx context.Context, role string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := setupProjectNamespaces(kube, namespace, false); err != nil {
+		return err
+	}
 	state := &dataPlaneState{status: kubernetes.DataPlaneStatus{Role: role}}
 	listener, err := net.Listen("tcp", ":"+strconv.Itoa(kubernetes.DataPlaneStatusPort))
 	if err != nil {

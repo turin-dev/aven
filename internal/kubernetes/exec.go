@@ -23,6 +23,7 @@ import (
 
 // ExecWorkload opens a TTY in the app container of an Aven-owned workload Pod.
 func (c *Client) ExecWorkload(ctx context.Context, namespace, name string, command []string, cols, rows int) (node.ExecSession, error) {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	if err := validateExecTarget(namespace, name, command); err != nil {
 		return nil, err
 	}
@@ -42,6 +43,7 @@ func (c *Client) ExecWorkload(ctx context.Context, namespace, name string, comma
 
 // ExecWorkloadRun runs one non-interactive command in an Aven-owned workload Pod.
 func (c *Client) ExecWorkloadRun(ctx context.Context, namespace, name string, request node.ExecRunRequest) (*node.ExecOutput, error) {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	if err := validateExecTarget(namespace, name, request.Cmd); err != nil {
 		return nil, err
 	}
@@ -94,6 +96,7 @@ func (c *Client) ExecWorkloadRun(ctx context.Context, namespace, name string, re
 
 // ExecWorkloadStream runs one command with raw streams inside an Aven-owned Pod.
 func (c *Client) ExecWorkloadStream(ctx context.Context, namespace, name string, command []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	if err := validateExecTarget(namespace, name, command); err != nil {
 		return -1, err
 	}
@@ -131,6 +134,10 @@ func (c *Client) RunWorkloadStream(ctx context.Context, namespace string, spec n
 	ownerID := WorkloadOwnerID(spec.Name)
 	if err := validateWorkload(namespace, ownerID, spec); err != nil {
 		return -1, err
+	}
+	namespace, placeErr := c.placeWorkload(ctx, namespace, spec)
+	if placeErr != nil {
+		return -1, placeErr
 	}
 	if spec.Entrypoint == nil || len(spec.Cmd) == 0 {
 		return -1, errors.New("Kubernetes streamed Job requires an explicit command")
