@@ -388,7 +388,7 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 }
 
 // ensureSandboxNetwork gives an isolated sandbox's Pods a NetworkPolicy that allows egress only to
-// public addresses and to the Aven private DNS on the controller, so code in a sandbox cannot reach
+// public addresses and to the Aven private DNS Pods, so code in a sandbox cannot reach
 // the cluster's other Pods or private networks. Like environment isolation, it needs a CNI that
 // enforces NetworkPolicy.
 func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sandboxID string, labels map[string]string) error {

@@ -16,8 +16,7 @@ spec:
   loadBalancerIP: {{ . | quote }}
   {{- end }}
   selector:
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+    {{- include "aven-kubernetes-agent.dataPlaneSelector" (dict "root" . "role" "mesh") | nindent 4 }}
   ports:
     - name: mesh
       port: {{ .Values.mesh.service.port }}

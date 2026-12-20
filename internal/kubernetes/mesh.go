@@ -58,25 +58,6 @@ func (c *Client) EnvPodPrefixes(ctx context.Context, namespace string) (map[stri
 	return out, nil
 }
 
-// PodSelector returns the labels that select the given Pod's Deployment replicas, used to point
-// mesh import Services at the controller.
-func (c *Client) PodSelector(ctx context.Context, namespace, pod string) (map[string]string, error) {
-	current, err := c.core.CoreV1().Pods(namespace).Get(ctx, pod, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("read controller Pod %q: %w", pod, err)
-	}
-	selector := map[string]string{}
-	for _, key := range []string{"app.kubernetes.io/instance", "app.kubernetes.io/name"} {
-		if value := current.Labels[key]; value != "" {
-			selector[key] = value
-		}
-	}
-	if len(selector) != 2 {
-		return nil, fmt.Errorf("controller Pod %q lacks the chart's instance and name labels", pod)
-	}
-	return selector, nil
-}
-
 // MeshImport is a service on another node that workloads in this cluster reach through the mesh
 // gateway: Ports maps each service port to the gateway's local port for it.
 type MeshImport struct {
@@ -113,7 +94,7 @@ func (c *Client) MeshImportPorts(ctx context.Context, namespace string) (map[str
 
 const meshServiceAnnotation = "aven.dev/mesh-service"
 
-// ReconcileMeshImports keeps one ClusterIP Service per import, selecting the controller Pod and
+// ReconcileMeshImports keeps one ClusterIP Service per import, selecting the mesh Pods and
 // forwarding the service ports to the gateway's local ports, and deletes the import Services that
 // are no longer wanted. The private DNS server answers the import's names with the Service address.
 func (c *Client) ReconcileMeshImports(ctx context.Context, namespace string, selector map[string]string, imports []MeshImport) error {

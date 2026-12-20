@@ -18,53 +18,32 @@ import (
 	"github.com/turin-dev/aven/internal/node"
 )
 
+// kubernetesTCPProxy keeps the cluster's TCP proxy routes: it checks each route's target, saves the
+// routes in the cluster and publishes their ports on the TCP LoadBalancer Service. The TCP
+// data-plane Pods behind that Service listen on the ports (TCPForwarder).
 type kubernetesTCPProxy struct {
 	client    *kubernetes.Client
 	namespace string
-	ctx       context.Context
 
-	updateMu  sync.Mutex
-	mu        sync.Mutex
-	routes    map[int]kubernetes.TCPProxyRoute
-	listeners map[int]net.Listener
-	active    map[net.Conn]struct{}
-	bootstrap net.Listener
-	closed    bool
+	updateMu sync.Mutex
+	mu       sync.Mutex
+	routes   map[int]kubernetes.TCPProxyRoute
 }
 
 func (h *Handler) StartKubernetesTCPProxy(ctx context.Context) error {
 	if h.Kubernetes == nil || h.KubernetesNamespace == "" {
 		return errors.New("Kubernetes TCP proxy requires a Kubernetes client and namespace")
 	}
-	port, err := h.Kubernetes.TCPProxyBootstrapPort(ctx, h.KubernetesNamespace)
-	if err != nil {
-		return err
-	}
-	bootstrap, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
-	if err != nil {
-		return fmt.Errorf("listen on Kubernetes TCP proxy bootstrap port %d: %w", port, err)
-	}
-	p := &kubernetesTCPProxy{
-		client: h.Kubernetes, namespace: h.KubernetesNamespace, ctx: ctx,
-		routes: map[int]kubernetes.TCPProxyRoute{}, listeners: map[int]net.Listener{},
-		active: map[net.Conn]struct{}{}, bootstrap: bootstrap,
-	}
+	p := &kubernetesTCPProxy{client: h.Kubernetes, namespace: h.KubernetesNamespace, routes: map[int]kubernetes.TCPProxyRoute{}}
 	routes, err := h.Kubernetes.TCPProxyRoutes(ctx, h.KubernetesNamespace)
 	if err == nil {
 		err = p.reconcile(ctx, routes, false)
 	}
 	if err != nil {
-		_ = bootstrap.Close()
-		p.close()
 		return fmt.Errorf("restore Kubernetes TCP proxy routes: %w", err)
 	}
 	h.tcpProxy = p
-	go p.acceptBootstrap()
 	go p.reconcileLoop(ctx)
-	go func() {
-		<-ctx.Done()
-		p.close()
-	}()
 	return nil
 }
 
@@ -86,16 +65,6 @@ func (p *kubernetesTCPProxy) reconcileLoop(ctx context.Context) {
 				slog.Warn("reconcile Kubernetes TCP proxy Service", "err", err)
 			}
 		}
-	}
-}
-
-func (p *kubernetesTCPProxy) acceptBootstrap() {
-	for {
-		conn, err := p.bootstrap.Accept()
-		if err != nil {
-			return
-		}
-		_ = conn.Close()
 	}
 }
 
@@ -165,81 +134,112 @@ func (p *kubernetesTCPProxy) reconcile(ctx context.Context, routes []kubernetes.
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed {
-		return errors.New("Kubernetes TCP proxy is stopping")
-	}
-	newListeners := make(map[int]net.Listener)
-	for port := range nextRoutes {
-		if old, ok := p.routes[port]; ok && old.InstanceID != nextRoutes[port].InstanceID {
+	for port, route := range nextRoutes {
+		if old, ok := p.routes[port]; ok && old.InstanceID != route.InstanceID {
 			return fmt.Errorf("Kubernetes TCP proxy port %d already belongs to another instance", port)
 		}
-		if p.listeners[port] != nil {
+	}
+	if err := p.client.ReconcileTCPProxy(ctx, p.namespace, routeValues(nextRoutes)); err != nil {
+		return err
+	}
+	p.routes = nextRoutes
+	return nil
+}
+
+// TCPForwarder listens on the public ports of the cluster's TCP proxy routes in a TCP data-plane
+// Pod and forwards allowed clients to each route's private Service.
+type TCPForwarder struct {
+	namespace string
+	ctx       context.Context
+
+	mu        sync.Mutex
+	routes    map[int]kubernetes.TCPProxyRoute
+	listeners map[int]net.Listener
+	active    map[net.Conn]struct{}
+	closed    bool
+}
+
+// NewTCPForwarder returns a forwarder for routes in namespace that stops when ctx ends.
+func NewTCPForwarder(ctx context.Context, namespace string) *TCPForwarder {
+	f := &TCPForwarder{namespace: namespace, ctx: ctx, routes: map[int]kubernetes.TCPProxyRoute{},
+		listeners: map[int]net.Listener{}, active: map[net.Conn]struct{}{}}
+	go func() {
+		<-ctx.Done()
+		f.close()
+	}()
+	return f
+}
+
+// Set listens on the ports of routes and stops listening on the other ports. A port it cannot
+// listen on is reported in the error and the other routes still apply.
+func (f *TCPForwarder) Set(routes []kubernetes.TCPProxyRoute) error {
+	next := make(map[int]kubernetes.TCPProxyRoute, len(routes))
+	for _, route := range routes {
+		if err := ValidateTCPProxy(tcpRequestFromRoute(route)); err != nil {
+			return fmt.Errorf("invalid saved Kubernetes TCP proxy route: %w", err)
+		}
+		next[route.PublicPort] = route
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return errors.New("Kubernetes TCP forwarder is stopping")
+	}
+	var errs []error
+	for port := range next {
+		if f.listeners[port] != nil {
 			continue
 		}
 		listener, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
 		if err != nil {
-			for _, opened := range newListeners {
-				_ = opened.Close()
-			}
-			return fmt.Errorf("listen on Kubernetes TCP proxy port %d: %w", port, err)
+			errs = append(errs, fmt.Errorf("listen on TCP proxy port %d: %w", port, err))
+			delete(next, port)
+			continue
 		}
-		newListeners[port] = listener
+		f.listeners[port] = listener
+		go f.accept(port, listener)
 	}
-	clientRoutes := make([]kubernetes.TCPProxyRoute, 0, len(nextRoutes))
-	for _, route := range nextRoutes {
-		clientRoutes = append(clientRoutes, route)
-	}
-	if err := p.client.ReconcileTCPProxy(ctx, p.namespace, clientRoutes); err != nil {
-		for _, listener := range newListeners {
+	for port, listener := range f.listeners {
+		if _, wanted := next[port]; !wanted {
 			_ = listener.Close()
-		}
-		return err
-	}
-	for port, listener := range p.listeners {
-		if _, wanted := nextRoutes[port]; !wanted {
-			_ = listener.Close()
-			delete(p.listeners, port)
+			delete(f.listeners, port)
 		}
 	}
-	p.routes = nextRoutes
-	for port, listener := range newListeners {
-		p.listeners[port] = listener
-		go p.accept(port, listener)
-	}
-	return nil
+	f.routes = next
+	return errors.Join(errs...)
 }
 
-func (p *kubernetesTCPProxy) accept(port int, listener net.Listener) {
+func (f *TCPForwarder) accept(port int, listener net.Listener) {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
 			return
 		}
-		p.mu.Lock()
-		if p.closed || p.listeners[port] != listener {
-			p.mu.Unlock()
+		f.mu.Lock()
+		if f.closed || f.listeners[port] != listener {
+			f.mu.Unlock()
 			_ = conn.Close()
 			return
 		}
-		p.active[conn] = struct{}{}
-		route, ok := p.routes[port]
-		p.mu.Unlock()
-		go p.forward(conn, route, ok)
+		f.active[conn] = struct{}{}
+		route, ok := f.routes[port]
+		f.mu.Unlock()
+		go f.forward(conn, route, ok)
 	}
 }
 
-func (p *kubernetesTCPProxy) forward(client net.Conn, route kubernetes.TCPProxyRoute, found bool) {
+func (f *TCPForwarder) forward(client net.Conn, route kubernetes.TCPProxyRoute, found bool) {
 	defer func() {
-		p.mu.Lock()
-		delete(p.active, client)
-		p.mu.Unlock()
+		f.mu.Lock()
+		delete(f.active, client)
+		f.mu.Unlock()
 		_ = client.Close()
 	}()
 	if !found || !tcpClientAllowed(client.RemoteAddr(), route.AllowCIDRs) {
 		return
 	}
-	backend := kubernetes.PrivateServiceName(route.InstanceID) + "." + p.namespace
-	dialCtx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
+	backend := kubernetes.PrivateServiceName(route.InstanceID) + "." + f.namespace
+	dialCtx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
 	defer cancel()
 	dialer := net.Dialer{}
 	upstream, err := dialer.DialContext(dialCtx, "tcp", net.JoinHostPort(backend, strconv.Itoa(route.ContainerPort)))
@@ -289,21 +289,19 @@ func tcpClientAllowed(address net.Addr, cidrs []string) bool {
 	return false
 }
 
-func (p *kubernetesTCPProxy) close() {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
+func (f *TCPForwarder) close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
 		return
 	}
-	p.closed = true
-	for _, listener := range p.listeners {
+	f.closed = true
+	for _, listener := range f.listeners {
 		_ = listener.Close()
 	}
-	_ = p.bootstrap.Close()
-	for conn := range p.active {
+	for conn := range f.active {
 		_ = conn.Close()
 	}
-	p.mu.Unlock()
 }
 
 func routeValues(routes map[int]kubernetes.TCPProxyRoute) []kubernetes.TCPProxyRoute {

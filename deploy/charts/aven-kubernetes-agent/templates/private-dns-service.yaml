@@ -7,10 +7,8 @@ metadata:
     {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
-  publishNotReadyAddresses: true
   selector:
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+    {{- include "aven-kubernetes-agent.dataPlaneSelector" (dict "root" . "role" "dns") | nindent 4 }}
   ports:
     - name: dns-udp
       port: 53

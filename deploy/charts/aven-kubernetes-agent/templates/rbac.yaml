@@ -1,4 +1,45 @@
 {{- if .Values.rbac.create }}
+# The data-plane Pods only read: Services and Pods for DNS records, peers and endpoints, and the
+# settings the controller saved for them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}-data-plane
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["aven-tcp-proxy-routes"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - {{ include "aven-kubernetes-agent.routesSecretName" . }}
+      - {{ include "aven-kubernetes-agent.meshSettingsName" . }}
+      - {{ include "aven-kubernetes-agent.meshIdentityName" . }}
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}-data-plane
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "aven-kubernetes-agent.dataPlaneServiceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "aven-kubernetes-agent.fullname" . }}-data-plane
+---
 {{- $namespaces := .Values.rbac.managedNamespaces | default (list .Release.Namespace) }}
 {{- range $namespace := $namespaces }}
 apiVersion: rbac.authorization.k8s.io/v1

@@ -2,56 +2,128 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/mesh"
 )
 
-// kubernetesMeshEnsure applies a mesh configuration on a cluster controller. The gateway listens
-// on the controller Pod's address for each import and accepts connections only from Pods of the
-// import's environment. Each import gets a ClusterIP Service in front of those listeners, and the
-// private DNS server resolves the import's names to it, in place of Docker's forwarder containers.
+// MeshSettingsKey is the key of KubernetesMeshSettings in the cluster's mesh Secret.
+const MeshSettingsKey = "settings.json"
+
+// Mesh import ports: the mesh Pods listen on one port in this range per imported service port.
+const (
+	meshImportPortFirst = 20000
+	meshImportPortLast  = 29999
+)
+
+// KubernetesMeshSettings is what the controller saves for the cluster's mesh Pods.
+type KubernetesMeshSettings struct {
+	Config mesh.Config `json:"config"`
+	// Ports maps "env/service/port" of each import to the port the mesh Pods listen on for it,
+	// which the import's ClusterIP Service forwards to.
+	Ports map[string]int `json:"ports"`
+}
+
+// MeshImportKey is the key of an imported service port in KubernetesMeshSettings.Ports.
+func MeshImportKey(envID, service string, port int) string {
+	return fmt.Sprintf("%s/%s/%d", envID, service, port)
+}
+
+// kubernetesMeshEnsure saves a mesh configuration for the cluster's mesh Pods. They run the mesh
+// gateway: other nodes dial them through the chart's mesh Service, and workloads reach each import
+// through a ClusterIP Service in front of the Pods, which the private DNS server resolves the
+// import's names to. Only Pods of the import's environment may connect to it.
 func (h *Handler) kubernetesMeshEnsure(ctx context.Context, r agentprotocol.MeshEnsureRequest) (agentprotocol.MeshStatus, error) {
-	if h.Kubernetes == nil || h.KubernetesNamespace == "" || !h.KubernetesPodIP.IsValid() || len(h.KubernetesPodSelector) == 0 {
-		return h.Mesh.Status(), errors.New("the cluster mesh needs the controller's namespace, Pod address and labels")
+	off := mesh.Status{Enabled: false, Peers: []mesh.PeerStatus{}, Reason: "the cluster mesh is disabled"}
+	if h.Kubernetes == nil || h.KubernetesNamespace == "" || h.KubernetesRelease == "" || h.KubernetesMeshSecret == "" {
+		return off, errors.New("the cluster mesh is disabled (install the agent chart with mesh.enabled=true)")
 	}
-	prefixes, err := h.Kubernetes.EnvPodPrefixes(ctx, h.KubernetesNamespace)
+	current, err := h.Kubernetes.MeshImportPorts(ctx, h.KubernetesNamespace)
 	if err != nil {
-		return h.Mesh.Status(), err
+		return off, err
 	}
-	nets := map[string]mesh.EnvNet{}
-	for _, im := range r.Imports {
-		nets[im.EnvID] = mesh.EnvNet{Gateway: h.KubernetesPodIP, Subnets: prefixes[im.EnvID]}
-	}
-	prefer, err := h.Kubernetes.MeshImportPorts(ctx, h.KubernetesNamespace)
+	ports := assignMeshImportPorts(r.Imports, current)
+	body, err := json.Marshal(KubernetesMeshSettings{Config: r, Ports: ports})
 	if err != nil {
-		return h.Mesh.Status(), err
+		return off, err
 	}
-	bindings, applyErr := h.Mesh.Apply(r, nets, prefer)
-	local := map[string]map[int]int{}
-	for _, b := range bindings {
-		key := b.EnvID + "/" + b.Service
-		if local[key] == nil {
-			local[key] = map[int]int{}
-		}
-		local[key][b.Port] = int(b.Local.Port())
+	if err := h.Kubernetes.SaveDataPlaneSecret(ctx, h.KubernetesNamespace, h.KubernetesMeshSecret, map[string][]byte{MeshSettingsKey: body}); err != nil {
+		return off, err
 	}
-	var imports []kubernetes.MeshImport
+	imports := make([]kubernetes.MeshImport, 0, len(r.Imports))
 	for _, im := range r.Imports {
-		ports := local[im.EnvID+"/"+im.Service]
-		if len(ports) != len(im.Ports) {
-			continue // The environment has no Pods yet; the next sync after a deploy adds it.
+		local := map[int]int{}
+		for _, port := range im.Ports {
+			local[port] = ports[MeshImportKey(im.EnvID, im.Service, port)]
 		}
-		imports = append(imports, kubernetes.MeshImport{EnvID: im.EnvID, Service: im.Service, Ports: ports,
+		imports = append(imports, kubernetes.MeshImport{EnvID: im.EnvID, Service: im.Service, Ports: local,
 			Aliases: kubernetes.QualifiedMeshAliases(im.AllAliases(), im.EnvName)})
 	}
-	reconcileErr := h.Kubernetes.ReconcileMeshImports(ctx, h.KubernetesNamespace, h.KubernetesPodSelector, imports)
-	st := h.Mesh.Status()
-	if err := errors.Join(applyErr, reconcileErr); err != nil {
-		st.Error = fmt.Sprintf("%s %s", st.Error, err.Error())
+	selector := map[string]string{"app.kubernetes.io/instance": h.KubernetesRelease, kubernetes.DataPlaneLabel: kubernetes.DataPlaneMesh}
+	reconcileErr := h.Kubernetes.ReconcileMeshImports(ctx, h.KubernetesNamespace, selector, imports)
+	st := h.kubernetesMeshStatus(ctx, kubernetes.SettingsHash(body))
+	if reconcileErr != nil {
+		st.Error = strings.TrimSpace(st.Error + " " + reconcileErr.Error())
 	}
 	return st, nil
+}
+
+// assignMeshImportPorts gives every imported service port a mesh Pod port, keeping the port its
+// import Service already forwards to.
+func assignMeshImportPorts(imports []mesh.Import, current map[string]int) map[string]int {
+	out := map[string]int{}
+	used := map[int]bool{}
+	for _, im := range imports {
+		for _, port := range im.Ports {
+			key := MeshImportKey(im.EnvID, im.Service, port)
+			if local := current[key]; local >= meshImportPortFirst && local <= meshImportPortLast && !used[local] {
+				out[key], used[local] = local, true
+			}
+		}
+	}
+	next := meshImportPortFirst
+	for _, im := range imports {
+		for _, port := range im.Ports {
+			key := MeshImportKey(im.EnvID, im.Service, port)
+			if out[key] != 0 {
+				continue
+			}
+			for used[next] && next < meshImportPortLast {
+				next++
+			}
+			out[key], used[next] = next, true
+		}
+	}
+	return out
+}
+
+// kubernetesMeshStatus waits briefly for a mesh Pod to load the settings with hash and returns its
+// gateway status.
+func (h *Handler) kubernetesMeshStatus(ctx context.Context, hash string) mesh.Status {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		pods, _ := h.Kubernetes.DataPlanePods(ctx, h.KubernetesNamespace, h.KubernetesRelease, kubernetes.DataPlaneMesh)
+		for _, pod := range pods {
+			status, err := kubernetes.FetchDataPlaneStatus(ctx, pod)
+			var st mesh.Status
+			if err == nil && status.Applied == hash && json.Unmarshal(status.Mesh, &st) == nil {
+				if st.Peers == nil {
+					st.Peers = []mesh.PeerStatus{}
+				}
+				return st
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return mesh.Status{Enabled: true, Peers: []mesh.PeerStatus{}, Error: "no mesh Pod has loaded the settings yet"}
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }

@@ -17,7 +17,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -95,9 +94,11 @@ type Handler struct {
 	RailpackFrontend          string
 	// BuildKit builds and pushes images on a Kubernetes controller installed with builds enabled.
 	BuildKit *node.BuildKit
-	// KubernetesPodIP and KubernetesPodSelector locate the controller Pod for mesh import Services.
-	KubernetesPodIP       netip.Addr
-	KubernetesPodSelector map[string]string
+	// KubernetesRelease is the agent chart's Helm release, whose data-plane Pods carry the
+	// cluster's traffic. KubernetesMeshSecret is the Secret the mesh Pods read their settings from;
+	// empty when the cluster is not in the mesh.
+	KubernetesRelease    string
+	KubernetesMeshSecret string
 	// KubernetesDomainIPv6 gives each per-domain IPv6 address its own LoadBalancer Service, of
 	// KubernetesIPv6LoadBalancerClass when set.
 	KubernetesDomainIPv6            bool
@@ -129,8 +130,7 @@ type Handler struct {
 	wakeMu sync.Mutex
 	wakes  map[string]*wakeFlight // host → 진행 중인 wake 요청(같은 host의 동시 요청은 하나로 묶는다)
 
-	hostsMu sync.Mutex
-	hosts   map[string]bool // 마지막으로 적용한 proxy 라우트의 호스트 → on-demand TLS 허가 여부(Route.Unverified면 false)
+	tlsHosts proxy.TLSHosts // 마지막으로 적용한 proxy 라우트의 호스트 → on-demand TLS 허가 여부(Route.Unverified면 false)
 
 	clone func(ctx context.Context, repo, branch, sha, dir, token string, out func(string)) (*node.Commit, error)
 }
@@ -1000,7 +1000,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := h.Proxy.Apply(ctx, routes); err != nil {
 			return nil, err
 		}
-		h.setRouteHosts(r.Routes)
+		h.tlsHosts.Set(r.Routes)
 		return nil, nil
 
 	case agentprotocol.OpTCPEnsure:

@@ -38,28 +38,19 @@ spec:
           image: {{ include "aven-kubernetes-agent.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["--runtime", "kubernetes"]
+          {{- if .Values.ingress.enabled }}
           ports:
-            - name: dns-udp
-              containerPort: 5353
-              protocol: UDP
-            - name: dns-tcp
-              containerPort: 5353
+            - name: wake
+              containerPort: 5381
               protocol: TCP
-            {{- if .Values.tcp.enabled }}
-            - name: tcp-bootstrap
-              containerPort: {{ .Values.tcp.service.bootstrapPort }}
-              protocol: TCP
-            {{- end }}
-            {{- if .Values.mesh.enabled }}
-            - name: mesh
-              containerPort: 7443
-              protocol: TCP
-            {{- end }}
+          {{- end }}
           env:
             - name: AVEN_SERVER_URL
               value: {{ required "serverURL is required" .Values.serverURL | quote }}
             - name: AVEN_AGENT_RUNTIME
               value: kubernetes
+            - name: AVEN_K8S_RELEASE
+              value: {{ .Release.Name | quote }}
             - name: AVEN_AGENT_NAMESPACE
               valueFrom:
                 fieldRef:
@@ -70,10 +61,6 @@ spec:
               value: /var/lib/aven-agent
             - name: AVEN_K8S_VOLUME_HELPER_IMAGE
               value: {{ .Values.volumeHelperImage | quote }}
-            - name: AVEN_AGENT_POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
             - name: AVEN_K8S_DNS_SERVICE_NAME
               value: {{ include "aven-kubernetes-agent.privateDNSName" . | quote }}
             {{- if .Values.tcp.enabled }}
@@ -89,12 +76,13 @@ spec:
               value: "true"
             - name: AVEN_K8S_INGRESS_SERVICE_NAME
               value: {{ include "aven-kubernetes-agent.fullname" . | quote }}
-            - name: AVEN_TLS
-              value: {{ .Values.ingress.tlsMode | quote }}
-            - name: AVEN_ACME_EMAIL
-              value: {{ .Values.ingress.acmeEmail | quote }}
-            - name: AVEN_PROXY_ADMIN_PORT
-              value: "2019"
+            - name: AVEN_K8S_INGRESS_ROUTES_SECRET
+              value: {{ include "aven-kubernetes-agent.routesSecretName" . | quote }}
+            - name: AVEN_K8S_WAKE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "aven-kubernetes-agent.wakeName" . }}
+                  key: secret
             {{- if .Values.ingress.domainIPv6.enabled }}
             - name: AVEN_K8S_DOMAIN_IPV6
               value: "true"
@@ -114,10 +102,10 @@ spec:
             {{- if .Values.mesh.enabled }}
             - name: AVEN_K8S_MESH_ADDRESS
               value: {{ required "mesh.address is required with mesh.enabled: the private IP and port other nodes reach the mesh Service at" .Values.mesh.address | quote }}
-            - name: AVEN_AGENT_POD_IP
-              valueFrom:
-                fieldRef:
-                  fieldPath: status.podIP
+            - name: AVEN_K8S_MESH_SECRET
+              value: {{ include "aven-kubernetes-agent.meshSettingsName" . | quote }}
+            - name: AVEN_K8S_MESH_IDENTITY_SECRET
+              value: {{ include "aven-kubernetes-agent.meshIdentityName" . | quote }}
             {{- end }}
             {{- if .Values.builds.enabled }}
             - name: AVEN_K8S_BUILDKIT_ADDR
@@ -144,56 +132,6 @@ spec:
               mountPath: /var/run/aven-buildkit
               readOnly: true
             {{- end }}
-        {{- if .Values.ingress.enabled }}
-        - name: proxy
-          image: {{ .Values.ingress.proxy.image | quote }}
-          imagePullPolicy: {{ .Values.ingress.proxy.imagePullPolicy }}
-          command: ["caddy"]
-          args: ["run", "--config", "/etc/caddy/bootstrap.json", "--resume"]
-          ports:
-            - name: http
-              containerPort: 80
-              protocol: TCP
-            - name: https
-              containerPort: 443
-              protocol: TCP
-            - name: https-udp
-              containerPort: 443
-              protocol: UDP
-          env:
-            - name: XDG_DATA_HOME
-              value: /data
-            - name: XDG_CONFIG_HOME
-              value: /config
-          securityContext:
-            runAsNonRoot: false
-            runAsUser: 0
-            runAsGroup: 0
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-              add: ["NET_BIND_SERVICE"]
-            seccompProfile:
-              type: RuntimeDefault
-          resources:
-            {{- toYaml .Values.ingress.proxy.resources | nindent 12 }}
-          readinessProbe:
-            tcpSocket:
-              port: http
-            periodSeconds: 5
-          volumeMounts:
-            - name: proxy-data
-              mountPath: /data
-            - name: proxy-config
-              mountPath: /config
-            - name: proxy-bootstrap
-              mountPath: /etc/caddy/bootstrap.json
-              subPath: bootstrap.json
-              readOnly: true
-            - name: proxy-tmp
-              mountPath: /tmp
-        {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -224,22 +162,6 @@ spec:
                 path: tls.crt
               - key: client.key
                 path: tls.key
-        {{- end }}
-        {{- if .Values.ingress.enabled }}
-        - name: proxy-data
-          {{- if .Values.ingress.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ include "aven-kubernetes-agent.proxyDataName" . }}
-          {{- else }}
-          emptyDir: {}
-          {{- end }}
-        - name: proxy-config
-          emptyDir: {}
-        - name: proxy-bootstrap
-          configMap:
-            name: {{ include "aven-kubernetes-agent.proxyConfigName" . }}
-        - name: proxy-tmp
-          emptyDir: {}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

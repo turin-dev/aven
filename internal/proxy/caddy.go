@@ -150,8 +150,6 @@ type Config struct {
 	// TrustedProxies는 aven-proxy 앞단 proxy의 IP/CIDR이다(이 주소에서 온 X-Forwarded-For만 믿는다). nil이면
 	// AVEN_PROXY_TRUSTED_PROXIES를 읽는다. Cloudflare 공개 대역은 항상 믿는다(forwarded.go).
 	TrustedProxies []string
-	// AccessLogFollower tails a non-Docker Caddy process, such as the Kubernetes chart sidecar.
-	AccessLogFollower func(context.Context, func(AccessLog))
 }
 
 // Route는 호스트(들)의 규칙 하나다. 같은 호스트에 경로가 다른 Route가 여러 개 있을 수 있다.
@@ -229,6 +227,9 @@ type Caddy struct {
 	adminMu   sync.Mutex
 	adminPath string // AdminSocket의 호스트 경로(WakeVolume의 mountpoint 아래)
 	client    *http.Client
+
+	peersMu sync.Mutex
+	peers   acmePeers // other replicas of this proxy (SetACMEPeers)
 
 	applyMu       sync.Mutex
 	lastApplied   []byte // 마지막으로 Caddy가 받아들인 설정(Build 결과)
@@ -818,6 +819,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 	var tlsRoutes, plainRoutes []map[string]any
 	var acmeHosts, internalHosts, onDemandHosts []string
 	var relayRoutes []map[string]any
+	peers := c.acmePeers()
 	relayHost := map[string]bool{} // ACME relay가 있는 호스트: 정책에서 TLS-ALPN-01을 끈다
 	var originRoutes []map[string]any
 	// 와일드카드와 TLS 모드가 다른 구체 호스트: 구체 호스트의 라우트가 없는 쪽 서버에서는 와일드카드가 그 이름을 잡아
@@ -863,7 +865,10 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 			internalHosts = append(internalHosts, n)
 		default:
 			tlsRoutes = append(tlsRoutes, rt)
-			if h.acmeRelay != nil {
+			if len(peers.peers) > 0 {
+				relayHost[n] = true
+				relayRoutes = append(relayRoutes, acmePeerRoutes(n, peers, h.acmeRelay)...)
+			} else if h.acmeRelay != nil {
 				relayHost[n] = true
 				relayRoutes = append(relayRoutes, acmeRelayRoutes(n, h.acmeRelay)...)
 			}
@@ -1161,10 +1166,6 @@ func eachLine(r io.Reader, max int, fn func(string)) {
 
 // FollowAccessLogs는 aven-proxy 컨테이너 stdout을 따라가며 access log를 넘긴다. ctx가 끝날 때까지 재시도한다.
 func (c *Caddy) FollowAccessLogs(ctx context.Context, out func(AccessLog)) {
-	if c.cfg.AccessLogFollower != nil {
-		c.cfg.AccessLogFollower(ctx, out)
-		return
-	}
 	for ctx.Err() == nil {
 		cctx, cancel := context.WithCancel(ctx)
 		cmd := exec.CommandContext(cctx, c.cfg.DockerBin, "logs", "-f", "--since", "1s", ContainerName)

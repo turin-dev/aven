@@ -41,6 +41,9 @@ builds:
 # needs an address on the nodes' private network, usually an internal LoadBalancer.
 mesh:
   enabled: false
+  # Mesh gateway Pods. They keep cross-node connections working while the controller is down.
+  replicas: 2
+  resources: {}
   # Private IP and port of the mesh Service as the other nodes reach it, for example 10.0.0.40:7443.
   address: ""
   service:
@@ -56,6 +59,14 @@ networkPolicy:
 
 ingress:
   enabled: true
+  # Ingress Pods (Caddy, the edge engine and a sidecar that loads Aven's routes). They keep serving
+  # the last routes while the controller or the Aven server is down. Each Pod gets its own
+  # certificates and passes ACME HTTP-01 requests it did not start to the other Pods, so every
+  # replica orders its own certificate for each domain; keep the count small (Let's Encrypt allows
+  # 5 certificates for the same names per week).
+  replicas: 2
+  # Resources of the ingress Pods' sidecar; ingress.proxy.resources is Caddy's.
+  resources: {}
   tlsMode: auto
   acmeEmail: ""
   # Serve each domain on its own IPv6 address from the node's IPv6 pool, through one LoadBalancer
@@ -74,6 +85,7 @@ ingress:
       externalTrafficPolicy: Cluster
       loadBalancerIP: ""
       loadBalancerClass: ""
+  # Certificate storage of each ingress Pod.
   persistence:
     enabled: true
     accessModes:
@@ -81,10 +93,28 @@ ingress:
     size: 1Gi
     storageClassName: ""
 
+# Private DNS Pods: Aven service names for workloads, other names forwarded to the cluster DNS.
+dns:
+  replicas: 2
+  resources: {}
+
+# Scheduling of the data-plane Pods (ingress, DNS, TCP and mesh). Spreading puts each role's
+# replicas on different nodes and zones when the cluster has them, and the PodDisruptionBudget lets
+# a drain stop only one replica of a role at a time.
+dataPlane:
+  topologySpread: true
+  podDisruptionBudget: true
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
 # TCP proxy uses a dedicated LoadBalancer Service so its source IP can be preserved
 # for Aven's client CIDR allowlists. Enable only when cluster TCP exposure is needed.
 tcp:
   enabled: false
+  # TCP forwarder Pods behind the TCP LoadBalancer Service.
+  replicas: 2
+  resources: {}
   service:
     annotations: {}
     loadBalancerIP: ""
@@ -94,6 +124,8 @@ tcp:
 serviceAccount:
   create: true
   name: ""
+  # Read-only ServiceAccount of the data-plane Pods, required when create is false.
+  dataPlaneName: ""
 
 rbac:
   create: true

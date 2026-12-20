@@ -22,19 +22,23 @@ type kubernetesPrivateDNS struct {
 	mu               sync.RWMutex
 	records          map[string][]net.IP
 	lastRefreshError string
-	// netLog records the DNS queries of Aven workload Pods, attributed through endpoints.
-	netLog    *netlog.Collector
+	// record receives the DNS queries of Aven workload Pods, attributed through endpoints.
+	record    func(netlog.DNSQuery)
 	endpoints map[string]kubernetes.WorkloadEndpoint
 }
 
-func runKubernetesPrivateDNS(ctx context.Context, client *kubernetes.Client, namespace string, netLog *netlog.Collector, log *slog.Logger) {
+// runKubernetesPrivateDNS serves the private DNS until ctx ends. It calls ready once it has read
+// the records, and record with each query of an Aven workload.
+func runKubernetesPrivateDNS(ctx context.Context, client *kubernetes.Client, namespace string, record func(netlog.DNSQuery), ready func(), log *slog.Logger) {
 	upstreams, searches := kubernetes.ResolverSettings("/etc/resolv.conf")
 	resolver := &kubernetesPrivateDNS{
 		client: client, namespace: namespace, upstreams: upstreams, searches: searches,
-		log: log, records: map[string][]net.IP{}, netLog: netLog,
+		log: log, records: map[string][]net.IP{}, record: record,
 	}
 	if err := resolver.refresh(ctx); err != nil {
 		log.Warn("initial Kubernetes private DNS refresh failed", "err", err)
+	} else {
+		ready()
 	}
 
 	servers := []*dns.Server{
@@ -63,6 +67,8 @@ func runKubernetesPrivateDNS(ctx context.Context, client *kubernetes.Client, nam
 		case <-ticker.C:
 			if err := resolver.refresh(ctx); err != nil {
 				resolver.warnRefresh(err)
+			} else {
+				ready()
 			}
 		}
 	}
@@ -181,7 +187,7 @@ func (r *kubernetesPrivateDNS) answer(request *dns.Msg, local net.Addr) (*dns.Ms
 // recordQuery adds a DNS query from an Aven workload Pod to the network logs. Queries from other
 // Pods are not recorded.
 func (r *kubernetesPrivateDNS) recordQuery(remote net.Addr, request, response *dns.Msg, resolver string, start time.Time) {
-	if r.netLog == nil || len(request.Question) == 0 {
+	if r.record == nil || len(request.Question) == 0 {
 		return
 	}
 	source, _, err := net.SplitHostPort(remote.String())
@@ -211,7 +217,7 @@ func (r *kubernetesPrivateDNS) recordQuery(remote net.Addr, request, response *d
 			cnames = append(cnames, strings.TrimSuffix(value.Target, "."))
 		}
 	}
-	r.netLog.RecordDNS(netlog.DNSQuery{
+	r.record(netlog.DNSQuery{
 		T: start.UTC(), Environment: endpoint.EnvironmentID, ServiceID: endpoint.ServiceID, Replica: endpoint.Replica,
 		QName: strings.TrimSuffix(question.Name, "."), QType: netlog.QTypeName(question.Qtype), Zone: netlog.Zone(question.Name),
 		RCode: dns.RcodeToString[response.Rcode], Status: status, Answers: answers, CNAMEChain: cnames,

@@ -90,19 +90,6 @@ func (c *Client) TCPProxyPortFree(ctx context.Context, namespace string, port in
 	return true, nil
 }
 
-func (c *Client) TCPProxyBootstrapPort(ctx context.Context, namespace string) (int, error) {
-	service, err := c.getTCPProxyService(ctx, namespace)
-	if err != nil {
-		return 0, err
-	}
-	for _, port := range service.Spec.Ports {
-		if port.Name == "tcp-bootstrap" && port.Protocol == corev1.ProtocolTCP && port.TargetPort.Type == intstr.Int && port.TargetPort.IntVal == port.Port {
-			return int(port.Port), nil
-		}
-	}
-	return 0, errors.New("Kubernetes TCP proxy Service must expose tcp-bootstrap to the same controller port")
-}
-
 // ValidateTCPProxyTarget confirms the backend is the stable private Service for this instance.
 func (c *Client) ValidateTCPProxyTarget(ctx context.Context, namespace string, route TCPProxyRoute) error {
 	return c.checkTCPProxyTarget(ctx, namespace, route, false)
