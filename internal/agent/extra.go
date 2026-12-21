@@ -602,7 +602,7 @@ func (h *Handler) WakeHandler() http.Handler {
 				return
 			}
 			// Use the cluster DNS search path so clusters with a non-default DNS suffix work too.
-			service := kubernetes.WorkloadServiceName(res.Container) + "." + h.KubernetesNamespace
+			service := kubernetes.WorkloadServiceName(res.Container) + "." + h.Kubernetes.WorkloadNamespace(ctx, h.KubernetesNamespace, res.Container)
 			proxy.WakeReverseProxy(&url.URL{Scheme: "http", Host: net.JoinHostPort(service, strconv.Itoa(res.Port))}).ServeHTTP(w, r)
 			return
 		}
@@ -659,36 +659,10 @@ func (h *Handler) wake(ctx context.Context, host string) (agentprotocol.WakeResu
 	}
 }
 
-// setRouteHosts는 서버가 마지막으로 적용한 라우트의 호스트와 on-demand TLS 허가 여부를 기억한다.
-// 호스트의 라우트 중 하나라도 Unverified면(소유 확인 전 신규 도메인) 허가하지 않는다.
-func (h *Handler) setRouteHosts(routes []proxy.Route) {
-	hosts := map[string]bool{}
-	for _, r := range routes {
-		for _, host := range r.Hosts {
-			ok, seen := hosts[host]
-			if !seen {
-				ok = true
-			}
-			hosts[host] = ok && !r.Unverified
-		}
-	}
-	h.hostsMu.Lock()
-	h.hosts = hosts
-	h.hostsMu.Unlock()
-}
-
 // TLSAllowed는 이 노드의 aven-proxy가 host의 인증서를 on-demand로 받아도 되는지다:
 // 서버가 이 노드에 적용한 라우트의 호스트(정확히 같은 것이 먼저, 없으면 와일드카드)이고, 그 라우트가 Unverified가 아닐 때만.
 // agent에는 DB가 없으므로 확인 여부는 서버가 라우트에 실어 보낸다(확인되면 서버가 Unverified 없이 다시 보낸다).
-func (h *Handler) TLSAllowed(host string) bool {
-	h.hostsMu.Lock()
-	defer h.hostsMu.Unlock()
-	if ok, seen := h.hosts[host]; seen {
-		return ok
-	}
-	w := proxy.WildcardFor(host)
-	return w != "" && h.hosts[w]
-}
+func (h *Handler) TLSAllowed(host string) bool { return h.tlsHosts.Allowed(host) }
 
 // WakeRoute는 잠든 서비스의 라우트가 가리키는 upstream이다(aven-proxy와 같이 쓰는 볼륨의 unix socket).
 const WakeUpstream = proxy.WakeDial

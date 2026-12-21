@@ -200,15 +200,7 @@ func (c *Collector) Classify(env string, a netip.Addr) Endpoint {
 		}
 		return Endpoint{Kind: "private"}
 	}
-	switch {
-	case a.IsLoopback() || a.IsLinkLocalUnicast():
-		return Endpoint{Kind: "host"}
-	case a.IsPrivate() || cgnat.Contains(a):
-		return Endpoint{Kind: "private"}
-	case a.IsGlobalUnicast():
-		return Endpoint{Kind: "internet"}
-	}
-	return Endpoint{Kind: "unknown"}
+	return addressKind(a)
 }
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")

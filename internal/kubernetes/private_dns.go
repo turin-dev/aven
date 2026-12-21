@@ -24,6 +24,8 @@ import (
 type PrivateDNSRecord struct {
 	Aliases   []string
 	Addresses []net.IP
+	// EnvID is the environment whose workloads may resolve the aliases.
+	EnvID string
 }
 
 // PrivateServiceName returns the stable per-instance Service name used by the Aven DNS resolver.
@@ -77,7 +79,7 @@ func (c *Client) workloadDNSConfig(ctx context.Context, namespace string, aliase
 	if c.privateDNSService == "" {
 		return nil, nil
 	}
-	service, err := c.core.CoreV1().Services(namespace).Get(ctx, c.privateDNSService, metav1.GetOptions{})
+	service, err := c.core.CoreV1().Services(c.dnsNamespace(namespace)).Get(ctx, c.privateDNSService, metav1.GetOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("read Aven DNS Service %q: %w", c.privateDNSService, err)
 	}
@@ -296,7 +298,7 @@ func (c *Client) ListPrivateDNSRecords(ctx context.Context, namespace string) ([
 	if len(validation.IsDNS1123Label(namespace)) > 0 {
 		return nil, fmt.Errorf("invalid workload namespace %q", namespace)
 	}
-	list, err := c.core.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{LabelSelector: privateServiceLabel + "=true"})
+	list, err := c.core.CoreV1().Services(c.listScope(namespace)).List(ctx, metav1.ListOptions{LabelSelector: privateServiceLabel + "=true"})
 	if err != nil {
 		return nil, fmt.Errorf("list Aven private DNS Services: %w", err)
 	}
@@ -340,7 +342,7 @@ func (c *Client) ListPrivateDNSRecords(ctx context.Context, namespace string) ([
 			}
 		}
 		if len(addresses) > 0 {
-			out = append(out, PrivateDNSRecord{Aliases: aliases, Addresses: addresses})
+			out = append(out, PrivateDNSRecord{Aliases: aliases, Addresses: addresses, EnvID: envID})
 		}
 	}
 	return out, nil

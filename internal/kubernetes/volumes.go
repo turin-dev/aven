@@ -44,6 +44,7 @@ func (c *Client) SetVolumeHelperImage(image string) error {
 
 // VolumeIdle reports whether no non-terminal Pod currently mounts the PVC.
 func (c *Client) VolumeIdle(ctx context.Context, namespace, name string) error {
+	namespace = c.volumeNamespace(ctx, namespace, name)
 	if err := validateVolumeIdentity(namespace, name); err != nil {
 		return err
 	}
@@ -69,6 +70,7 @@ func (c *Client) VolumeIdle(ctx context.Context, namespace, name string) error {
 
 // CheckOwnedVolume verifies that a PVC exists and belongs to the requested Aven workload.
 func (c *Client) CheckOwnedVolume(ctx context.Context, namespace, name string) error {
+	namespace = c.volumeNamespace(ctx, namespace, name)
 	_, err := c.ownedVolume(ctx, namespace, name)
 	return err
 }
@@ -78,11 +80,12 @@ func (c *Client) VolumeSizes(ctx context.Context, namespace string) (map[string]
 	if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
 		return nil, fmt.Errorf("invalid Kubernetes volume namespace %q", namespace)
 	}
-	pvcs, err := c.core.CoreV1().PersistentVolumeClaims(namespace).List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + managedByAven})
+	pvcs, err := c.core.CoreV1().PersistentVolumeClaims(c.listScope(namespace)).List(ctx, metav1.ListOptions{LabelSelector: ManagedByLabel + "=" + managedByAven})
 	if err != nil {
 		return nil, fmt.Errorf("list Aven Kubernetes PVCs: %w", err)
 	}
 	var names []string
+	namespaceOf := map[string]string{}
 	for i := range pvcs.Items {
 		pvc := &pvcs.Items[i]
 		name := pvc.Name
@@ -90,8 +93,9 @@ func (c *Client) VolumeSizes(ctx context.Context, namespace string) (map[string]
 			pvc.Labels[ManagedByLabel] != managedByAven || pvc.Labels[OwnerIDLabel] != WorkloadOwnerID(name) {
 			continue
 		}
-		if err := validateVolumeIdentity(namespace, name); err == nil {
+		if err := validateVolumeIdentity(pvc.Namespace, name); err == nil {
 			names = append(names, name)
+			namespaceOf[name] = pvc.Namespace
 		}
 	}
 	if len(names) > 10000 {
@@ -115,8 +119,8 @@ func (c *Client) VolumeSizes(ctx context.Context, namespace string) (map[string]
 			defer wg.Done()
 			for name := range jobs {
 				var output bytes.Buffer
-				err := c.withVolumeHelper(ctx, namespace, name, true, "", func(pod string) error {
-					return c.execVolumeHelper(ctx, namespace, pod, []string{"du", "-sk", "/data"}, nil, &output)
+				err := c.withVolumeHelper(ctx, namespaceOf[name], name, true, "", func(pod string) error {
+					return c.execVolumeHelper(ctx, namespaceOf[name], pod, []string{"du", "-sk", "/data"}, nil, &output)
 				})
 				if err != nil {
 					results <- measured{name: name, err: err}
@@ -170,6 +174,7 @@ func (c *Client) ExportVolume(ctx context.Context, namespace, name string, dst i
 	if dst == nil {
 		return errors.New("volume export destination is required")
 	}
+	namespace = c.volumeNamespace(ctx, namespace, name)
 	return c.withVolumeHelper(ctx, namespace, name, true, "", func(pod string) error {
 		return c.execVolumeHelper(ctx, namespace, pod, []string{"sh", "-c", "tar -C /data -cf - ."}, nil, dst)
 	})
@@ -180,6 +185,7 @@ func (c *Client) ImportVolume(ctx context.Context, namespace, name string, src i
 	if src == nil {
 		return errors.New("volume import source is required")
 	}
+	namespace = c.volumeNamespace(ctx, namespace, name)
 	if err := c.VolumeIdle(ctx, namespace, name); err != nil {
 		return err
 	}

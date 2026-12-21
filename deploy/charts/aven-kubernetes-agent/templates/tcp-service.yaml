@@ -2,8 +2,8 @@
 {{- if or (lt (int .Values.tcp.service.bootstrapPort) 1024) (gt (int .Values.tcp.service.bootstrapPort) 65535) }}
 {{- fail "tcp.service.bootstrapPort must be between 1024 and 65535" }}
 {{- end }}
-{{- if or (eq (int .Values.tcp.service.bootstrapPort) 80) (eq (int .Values.tcp.service.bootstrapPort) 443) (eq (int .Values.tcp.service.bootstrapPort) 5353) }}
-{{- fail "tcp.service.bootstrapPort conflicts with an Aven controller listener" }}
+{{- if eq (int .Values.tcp.service.bootstrapPort) 9095 }}
+{{- fail "tcp.service.bootstrapPort conflicts with the TCP Pods' status port 9095" }}
 {{- end }}
 apiVersion: v1
 kind: Service
@@ -29,8 +29,7 @@ spec:
   loadBalancerClass: {{ . | quote }}
   {{- end }}
   selector:
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+    {{- include "aven-kubernetes-agent.dataPlaneSelector" (dict "root" . "role" "tcp") | nindent 4 }}
   ports:
     - name: tcp-bootstrap
       port: {{ .Values.tcp.service.bootstrapPort }}

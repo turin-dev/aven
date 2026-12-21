@@ -12,7 +12,7 @@ import (
 
 func TestPrivateDNSRecordsWorkloadQueries(t *testing.T) {
 	collector := &netlog.Collector{NodeID: "nod_k8s"}
-	resolver := &kubernetesPrivateDNS{netLog: collector, endpoints: map[string]kubernetes.WorkloadEndpoint{
+	resolver := &kubernetesPrivateDNS{record: collector.RecordDNS, endpoints: map[string]kubernetes.WorkloadEndpoint{
 		"10.244.0.7": {EnvironmentID: "env_a", ServiceID: "svc_web", Replica: "aven-web-1"},
 	}}
 	request := new(dns.Msg)

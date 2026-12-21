@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,27 +15,33 @@ import (
 )
 
 type kubernetesPrivateDNS struct {
-	client           *kubernetes.Client
-	namespace        string
-	upstreams        []string
-	searches         []string
-	log              *slog.Logger
-	mu               sync.RWMutex
-	records          map[string][]net.IP
+	client    *kubernetes.Client
+	namespace string
+	upstreams []string
+	searches  []string
+	log       *slog.Logger
+	mu        sync.RWMutex
+	// records holds the addresses of each private name with the environment they belong to.
+	// Environment names repeat across projects, so a workload only gets its own environment's.
+	records          map[string][]privateAddress
 	lastRefreshError string
-	// netLog records the DNS queries of Aven workload Pods, attributed through endpoints.
-	netLog    *netlog.Collector
+	// record receives the DNS queries of Aven workload Pods, attributed through endpoints.
+	record    func(netlog.DNSQuery)
 	endpoints map[string]kubernetes.WorkloadEndpoint
 }
 
-func runKubernetesPrivateDNS(ctx context.Context, client *kubernetes.Client, namespace string, netLog *netlog.Collector, log *slog.Logger) {
+// runKubernetesPrivateDNS serves the private DNS until ctx ends. It calls ready once it has read
+// the records, and record with each query of an Aven workload.
+func runKubernetesPrivateDNS(ctx context.Context, client *kubernetes.Client, namespace string, record func(netlog.DNSQuery), ready func(), log *slog.Logger) {
 	upstreams, searches := kubernetes.ResolverSettings("/etc/resolv.conf")
 	resolver := &kubernetesPrivateDNS{
 		client: client, namespace: namespace, upstreams: upstreams, searches: searches,
-		log: log, records: map[string][]net.IP{}, netLog: netLog,
+		log: log, records: map[string][]privateAddress{}, record: record,
 	}
 	if err := resolver.refresh(ctx); err != nil {
 		log.Warn("initial Kubernetes private DNS refresh failed", "err", err)
+	} else {
+		ready()
 	}
 
 	servers := []*dns.Server{
@@ -63,6 +70,8 @@ func runKubernetesPrivateDNS(ctx context.Context, client *kubernetes.Client, nam
 		case <-ticker.C:
 			if err := resolver.refresh(ctx); err != nil {
 				resolver.warnRefresh(err)
+			} else {
+				ready()
 			}
 		}
 	}
@@ -83,19 +92,16 @@ func (r *kubernetesPrivateDNS) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	next := make(map[string][]net.IP, len(list)*4)
+	next := make(map[string][]privateAddress, len(list)*4)
 	for _, record := range list {
 		for _, alias := range record.Aliases {
-			add := func(name string) {
-				key := dns.CanonicalName(name)
-				for _, ip := range record.Addresses {
-					clone := append(net.IP(nil), ip...)
-					if !containsIP(next[key], clone) {
-						next[key] = append(next[key], clone)
-					}
+			key := dns.CanonicalName(alias)
+			for _, ip := range record.Addresses {
+				entry := privateAddress{ip: append(net.IP(nil), ip...), env: record.EnvID}
+				if !slices.ContainsFunc(next[key], entry.equal) {
+					next[key] = append(next[key], entry)
 				}
 			}
-			add(alias)
 		}
 	}
 	r.mu.Lock()
@@ -117,25 +123,23 @@ func (r *kubernetesPrivateDNS) warnRefresh(err error) {
 	}
 }
 
-func containsIP(ips []net.IP, target net.IP) bool {
-	for _, ip := range ips {
-		if ip.Equal(target) {
-			return true
-		}
-	}
-	return false
+type privateAddress struct {
+	ip  net.IP
+	env string
 }
+
+func (a privateAddress) equal(b privateAddress) bool { return a.env == b.env && a.ip.Equal(b.ip) }
 
 func (r *kubernetesPrivateDNS) ServeDNS(w dns.ResponseWriter, request *dns.Msg) {
 	start := time.Now()
-	response, resolver := r.answer(request, w.LocalAddr())
+	response, resolver := r.answer(request, w.LocalAddr(), w.RemoteAddr())
 	_ = w.WriteMsg(response)
 	r.recordQuery(w.RemoteAddr(), request, response, resolver, start)
 }
 
 // answer resolves a query and names the resolver that answered: this server for Aven private
 // names and errors, or the cluster DNS upstream it forwarded to.
-func (r *kubernetesPrivateDNS) answer(request *dns.Msg, local net.Addr) (*dns.Msg, string) {
+func (r *kubernetesPrivateDNS) answer(request *dns.Msg, local, remote net.Addr) (*dns.Msg, string) {
 	self, _, _ := net.SplitHostPort(local.String())
 	if len(request.Question) == 0 {
 		response := new(dns.Msg)
@@ -151,7 +155,8 @@ func (r *kubernetesPrivateDNS) answer(request *dns.Msg, local net.Addr) (*dns.Ms
 			return response, upstream
 		}
 	}
-	addresses, found := r.privateAddresses(name)
+	source, _, _ := net.SplitHostPort(remote.String())
+	addresses, found := r.privateAddresses(name, source)
 	if found {
 		response := new(dns.Msg)
 		response.SetReply(request)
@@ -181,7 +186,7 @@ func (r *kubernetesPrivateDNS) answer(request *dns.Msg, local net.Addr) (*dns.Ms
 // recordQuery adds a DNS query from an Aven workload Pod to the network logs. Queries from other
 // Pods are not recorded.
 func (r *kubernetesPrivateDNS) recordQuery(remote net.Addr, request, response *dns.Msg, resolver string, start time.Time) {
-	if r.netLog == nil || len(request.Question) == 0 {
+	if r.record == nil || len(request.Question) == 0 {
 		return
 	}
 	source, _, err := net.SplitHostPort(remote.String())
@@ -211,7 +216,7 @@ func (r *kubernetesPrivateDNS) recordQuery(remote net.Addr, request, response *d
 			cnames = append(cnames, strings.TrimSuffix(value.Target, "."))
 		}
 	}
-	r.netLog.RecordDNS(netlog.DNSQuery{
+	r.record(netlog.DNSQuery{
 		T: start.UTC(), Environment: endpoint.EnvironmentID, ServiceID: endpoint.ServiceID, Replica: endpoint.Replica,
 		QName: strings.TrimSuffix(question.Name, "."), QType: netlog.QTypeName(question.Qtype), Zone: netlog.Zone(question.Name),
 		RCode: dns.RcodeToString[response.Rcode], Status: status, Answers: answers, CNAMEChain: cnames,
@@ -219,11 +224,19 @@ func (r *kubernetesPrivateDNS) recordQuery(remote net.Addr, request, response *d
 	})
 }
 
-func (r *kubernetesPrivateDNS) privateAddresses(name string) ([]net.IP, bool) {
+// privateAddresses returns the addresses of a private name for the Pod at source: those of its
+// environment, or all of them for a source that is not an Aven workload.
+func (r *kubernetesPrivateDNS) privateAddresses(name, source string) ([]net.IP, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	addresses, ok := r.records[dns.CanonicalName(name)]
-	return addresses, ok
+	endpoint, workload := r.endpoints[source]
+	var addresses []net.IP
+	for _, entry := range r.records[dns.CanonicalName(name)] {
+		if !workload || entry.env == endpoint.EnvironmentID {
+			addresses = append(addresses, entry.ip)
+		}
+	}
+	return addresses, len(addresses) > 0
 }
 
 func (r *kubernetesPrivateDNS) forward(request *dns.Msg) (*dns.Msg, string) {

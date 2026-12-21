@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 
 	"github.com/turin-dev/aven/internal/agentpki"
-	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/node"
 )
@@ -20,8 +19,20 @@ import (
 // meshCert는 mesh gateway가 쓰는 현재 노드 인증서다(인증서가 갱신되면 바뀐다).
 var meshCert atomic.Pointer[tls.Certificate]
 
+// meshCredentials holds the credentials of the current mesh certificate, and meshIdentityChanged
+// signals each change, for the cluster controller to pass them on to its mesh Pods.
+var (
+	meshCredentials     atomic.Pointer[credentials]
+	meshIdentityChanged = make(chan struct{}, 1)
+)
+
 // setMeshIdentity는 credentials의 키와 인증서로 mesh용 TLS 인증서를 만든다(옛 Bearer 비밀키만 있으면 비운다).
 func setMeshIdentity(c credentials) {
+	meshCredentials.Store(&c)
+	select {
+	case meshIdentityChanged <- struct{}{}:
+	default:
+	}
 	if c.Key == "" || c.Certificate == "" {
 		meshCert.Store(nil)
 		return
@@ -130,26 +141,18 @@ func checkMeshProxy(proxy string) error {
 // mesh Service forwards the advertised address to it.
 const kubernetesMeshListen = ":7443"
 
-// startKubernetesMesh runs the mesh gateway in the cluster controller. advertised is the private IP
-// and port of the chart's mesh Service, which other nodes dial.
-func startKubernetesMesh(ctx context.Context, kube *kubernetes.Client, namespace, advertised string, cred credentials, log *slog.Logger) (*mesh.Gateway, netip.AddrPort, error) {
+// kubernetesMeshAddress checks the private IP and port of the chart's mesh Service, which other
+// nodes dial to reach the cluster's mesh Pods.
+func kubernetesMeshAddress(advertised string, cred credentials) (netip.AddrPort, error) {
 	address, err := netip.ParseAddrPort(advertised)
 	if err != nil {
-		return nil, netip.AddrPort{}, fmt.Errorf("AVEN_K8S_MESH_ADDRESS must be a private IP and port: %w", err)
+		return netip.AddrPort{}, fmt.Errorf("AVEN_K8S_MESH_ADDRESS must be a private IP and port: %w", err)
 	}
 	if _, ok := mesh.ParsePrivateIP(address.Addr().String()); !ok {
-		return nil, netip.AddrPort{}, errors.New("AVEN_K8S_MESH_ADDRESS must be a private IP (RFC1918, ULA or 100.64.0.0/10), for example an internal LoadBalancer address")
+		return netip.AddrPort{}, errors.New("AVEN_K8S_MESH_ADDRESS must be a private IP (RFC1918, ULA or 100.64.0.0/10), for example an internal LoadBalancer address")
 	}
 	if cred.CA == "" || cred.Key == "" {
-		return nil, netip.AddrPort{}, errors.New("mesh needs a certificate-based node identity (re-enroll or restart after the credential upgrade)")
+		return netip.AddrPort{}, errors.New("mesh needs a certificate-based node identity (re-enroll or restart after the credential upgrade)")
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM([]byte(cred.CA)) {
-		return nil, netip.AddrPort{}, errors.New("invalid pinned CA")
-	}
-	setMeshIdentity(cred)
-	gw := &mesh.Gateway{NodeID: cred.NodeID, Listen: kubernetesMeshListen, Roots: pool, Cert: currentMeshCert,
-		Resolve: &kubernetes.MeshResolver{Client: kube, Namespace: namespace}, Log: log}
-	go gw.Run(ctx)
-	return gw, address, nil
+	return address, nil
 }

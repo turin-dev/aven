@@ -18,7 +18,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -89,11 +88,19 @@ func main() {
 	meshProxy := flag.String("mesh-proxy", platform.Env("MESH_PROXY"), "HTTP proxy (host:port, loopback or private) used to reach other mesh nodes, e.g. tailscaled's --outbound-http-proxy-listen in userspace networking")
 	meshListen := flag.String("mesh-listen", platform.Env("MESH_LISTEN"), "IP the mesh gateway binds instead of --private-address, e.g. 127.0.0.1 when Tailscale runs with userspace networking and forwards to loopback (loopback or private IPs only)")
 	netLogs := flag.String("network-logs", env("NETWORK_LOGS", "on"), "DNS query and network flow logs from the environment bridges (needs CAP_NET_RAW): on | off")
+	dataPlane := flag.String("data-plane", platform.Env("K8S_DATA_PLANE"), "run one data-plane role of a Kubernetes cluster's agent chart (ingress | dns | tcp | mesh) in place of the agent")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if *dataPlane != "" {
+		if err := runDataPlane(ctx, strings.TrimSpace(*dataPlane), log); err != nil && ctx.Err() == nil {
+			log.Error("aven data plane", "role", *dataPlane, "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *server == "" || !strings.HasPrefix(*server, "https://") {
 		log.Error("server URL must use HTTPS")
 		os.Exit(1)
@@ -102,6 +109,16 @@ func main() {
 	if err != nil {
 		log.Error("TLS setup", "err", err)
 		os.Exit(1)
+	}
+	var kube *kubernetes.Client
+	if strings.EqualFold(strings.TrimSpace(*runtimeKindFlag), string(node.RuntimeKubernetes)) {
+		if kube, err = startKubernetesController(ctx, log); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Error("Kubernetes controller", "err", err)
+			os.Exit(1)
+		}
 	}
 	// Secrets created with kubectl --from-file usually keep the file's trailing newline.
 	*token = strings.TrimSpace(*token)
@@ -123,13 +140,15 @@ func main() {
 	}
 	var docker *node.Docker
 	var caddy *proxy.Caddy
-	var kube *kubernetes.Client
 	var external []string
 	var v4, v6 string
 	var kubernetesDNSService string
 	var kubernetesDNSLog *netlog.Collector
 	var kubernetesTCPProxyService string
-	var kubernetesEgressPolicyEnforced, kubernetesWorkloads bool
+	var kubernetesEgressPolicyEnforced, kubernetesWorkloads, kubernetesFlowLogs bool
+	var kubernetesIngress *agent.KubernetesIngress
+	kubernetesNamespace := strings.TrimSpace(os.Getenv("AVEN_AGENT_NAMESPACE"))
+	kubernetesRelease := strings.TrimSpace(platform.Env("K8S_RELEASE"))
 	if runtimeKind == node.RuntimeDocker {
 		docker = &node.Docker{}
 		if err := docker.Ping(ctx); err != nil {
@@ -161,11 +180,6 @@ func main() {
 			v6 = *ipv6
 		}
 	} else {
-		kube, err = kubernetes.NewInCluster()
-		if err != nil {
-			log.Error("Kubernetes client", "err", err)
-			os.Exit(1)
-		}
 		if _, err := kube.ServerVersion(); err != nil {
 			log.Error("Kubernetes API", "err", err)
 			os.Exit(1)
@@ -194,8 +208,22 @@ func main() {
 			os.Exit(1)
 		}
 		kubernetesDNSService = strings.TrimSpace(platform.Env("K8S_DNS_SERVICE_NAME"))
+		kubernetesFlowLogs, parseErr = strconv.ParseBool(env("K8S_FLOW_LOGS", "false"))
+		if parseErr != nil {
+			log.Error("Kubernetes flow log setting must be true or false", "err", parseErr)
+			os.Exit(1)
+		}
 		if kubernetesEgressPolicyEnforced && kubernetesDNSService == "" {
 			log.Error("Kubernetes IPv6 egress enforcement requires the Aven private DNS Service")
+			os.Exit(1)
+		}
+		if kubernetesNamespace == "" || kubernetesRelease == "" {
+			log.Error("a Kubernetes controller needs AVEN_AGENT_NAMESPACE and AVEN_K8S_RELEASE")
+			os.Exit(1)
+		}
+		kube.SetGPUResource(strings.TrimSpace(platform.Env("K8S_GPU_RESOURCE")))
+		if err := setupProjectNamespaces(kube, kubernetesNamespace, true); err != nil {
+			log.Error("Kubernetes project namespaces", "err", err)
 			os.Exit(1)
 		}
 		if kubernetesDNSService != "" {
@@ -203,41 +231,21 @@ func main() {
 				log.Error("Kubernetes private DNS Service", "err", err)
 				os.Exit(1)
 			}
-			namespace := strings.TrimSpace(os.Getenv("AVEN_AGENT_NAMESPACE"))
-			if namespace == "" {
-				log.Error("Kubernetes private DNS requires AVEN_AGENT_NAMESPACE")
-				os.Exit(1)
-			}
-			// Workload DNS goes through this server, so it is where the cluster's network logs come from.
+			// Workload DNS goes through the DNS Pods, so their query logs are the cluster's network logs.
 			kubernetesDNSLog = &netlog.Collector{NodeID: cred.NodeID, Log: log}
 			kubernetesDNSLog.SetStatus(netlog.Status{Node: cred.NodeID, Active: true})
-			go runKubernetesPrivateDNS(ctx, kube, namespace, kubernetesDNSLog, log)
+			go followKubernetesDNSLogs(ctx, kube, kubernetesNamespace, kubernetesRelease, kubernetesDNSLog)
+			if kubernetesFlowLogs {
+				go followKubernetesFlowLogs(ctx, kube, kubernetesNamespace, kubernetesRelease, kubernetesDNSLog)
+			}
 		}
 		if enabled, _ := strconv.ParseBool(env("K8S_INGRESS_ENABLED", "false")); enabled {
-			namespace := strings.TrimSpace(os.Getenv("AVEN_AGENT_NAMESPACE"))
-			podName := strings.TrimSpace(os.Getenv("AVEN_AGENT_POD_NAME"))
-			if namespace == "" || podName == "" {
-				log.Error("Kubernetes proxy sidecar requires AVEN_AGENT_NAMESPACE and AVEN_AGENT_POD_NAME")
+			secret := strings.TrimSpace(platform.Env("K8S_INGRESS_ROUTES_SECRET"))
+			if secret == "" {
+				log.Error("Kubernetes ingress requires AVEN_K8S_INGRESS_ROUTES_SECRET")
 				os.Exit(1)
 			}
-			caddy = proxy.New(proxy.Config{
-				AdminPort: envInt("PROXY_ADMIN_PORT", 2019), WakeAddr: "127.0.0.1:5381",
-				// The controller and the Caddy sidecar share the Pod's loopback interface.
-				EdgeAddr: "127.0.0.1:5382", EdgeOriginAddr: "127.0.0.1:5383",
-				TLS: proxy.TLSMode(env("TLS", "auto")), ACMEEmail: platform.Env("ACME_EMAIL"),
-				AccessLogFollower: func(ctx context.Context, out func(proxy.AccessLog)) {
-					kube.FollowPodLogs(ctx, namespace, podName, "proxy", func(line string) {
-						if entry, ok := proxy.ParseAccessLog(line); ok {
-							out(entry)
-						}
-					})
-				},
-			})
-			if _, err := caddy.StartLoopbackEdge(ctx, log); err != nil {
-				log.Warn("edge engine disabled (CDN caching, WAF and edge rules are not applied on this cluster)", "err", err)
-			} else {
-				log.Info("edge engine listening", "address", "127.0.0.1:5382")
-			}
+			kubernetesIngress = &agent.KubernetesIngress{Client: kube, Namespace: kubernetesNamespace, Release: kubernetesRelease, Secret: secret}
 		}
 	}
 	workDir := filepath.Join(*dataDir, "work")
@@ -251,11 +259,14 @@ func main() {
 		log.Error("work dir", "err", err)
 		os.Exit(1)
 	}
-	h := &agent.Handler{Kubernetes: kube, KubernetesNamespace: strings.TrimSpace(os.Getenv("AVEN_AGENT_NAMESPACE")), KubernetesIngressService: strings.TrimSpace(os.Getenv("AVEN_K8S_INGRESS_SERVICE_NAME")), KubernetesTCPProxyService: kubernetesTCPProxyService, Runtime: runtimeKind, WorkDir: workDir, Railpack: *railpack, RailpackFrontend: *frontend,
+	h := &agent.Handler{Kubernetes: kube, KubernetesNamespace: kubernetesNamespace, KubernetesRelease: kubernetesRelease, KubernetesIngressService: strings.TrimSpace(os.Getenv("AVEN_K8S_INGRESS_SERVICE_NAME")), KubernetesTCPProxyService: kubernetesTCPProxyService, Runtime: runtimeKind, WorkDir: workDir, Railpack: *railpack, RailpackFrontend: *frontend,
 		Version: version, IPv4: v4, IPv6: v6, IPv6Iface: strings.TrimSpace(*ipv6Iface), Private: *private, DataDir: *dataDir, TCPBind: *proxyBind, NodeID: cred.NodeID,
 		ExternalUpstreams: external}
 	if caddy != nil {
-		h.Proxy = caddy // same typed-nil concern as Docker: Kubernetes ingress can be disabled
+		h.Proxy = caddy
+	}
+	if kubernetesIngress != nil {
+		h.Proxy = kubernetesIngress // same typed-nil concern as Docker: Kubernetes ingress can be disabled
 	}
 	if docker != nil {
 		// Assign only a real client: a nil *node.Docker in the interface field would pass
@@ -273,6 +284,9 @@ func main() {
 		}
 		if kubernetesDNSService != "" {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesPrivateDNS, node.RuntimeCapabilityKubernetesDNSLogs)
+			if kubernetesFlowLogs {
+				h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesFlowLogs)
+			}
 			h.NetLog = kubernetesDNSLog
 		}
 		// Aven workloads need a managed namespace for owned objects and the private DNS
@@ -299,33 +313,32 @@ func main() {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesBuilds)
 		}
 		if advertised := strings.TrimSpace(os.Getenv("AVEN_K8S_MESH_ADDRESS")); advertised != "" {
-			podIP, err := netip.ParseAddr(strings.TrimSpace(os.Getenv("AVEN_AGENT_POD_IP")))
-			if err != nil {
-				log.Error("the Kubernetes mesh needs AVEN_AGENT_POD_IP", "err", err)
-				os.Exit(1)
-			}
-			selector, err := kube.PodSelector(ctx, h.KubernetesNamespace, strings.TrimSpace(os.Getenv("AVEN_AGENT_POD_NAME")))
+			address, err := kubernetesMeshAddress(advertised, cred)
 			if err != nil {
 				log.Error("Kubernetes mesh", "err", err)
 				os.Exit(1)
 			}
-			gw, address, err := startKubernetesMesh(ctx, kube, h.KubernetesNamespace, advertised, cred, log)
-			if err != nil {
-				log.Error("Kubernetes mesh", "err", err)
+			settings, identity := strings.TrimSpace(platform.Env("K8S_MESH_SECRET")), strings.TrimSpace(platform.Env("K8S_MESH_IDENTITY_SECRET"))
+			if settings == "" || identity == "" {
+				log.Error("the Kubernetes mesh needs AVEN_K8S_MESH_SECRET and AVEN_K8S_MESH_IDENTITY_SECRET")
 				os.Exit(1)
 			}
-			// The server reaches the gateway at the advertised address, reported as the private address.
-			h.Mesh, h.MeshPort, h.Private = gw, int(address.Port()), address.Addr().String()
-			h.KubernetesPodIP, h.KubernetesPodSelector = podIP, selector
+			setMeshIdentity(cred)
+			go publishKubernetesMeshIdentity(ctx, kube, kubernetesNamespace, identity, log)
+			// The server reaches the mesh Pods at the advertised address, reported as the private address.
+			h.KubernetesMeshSecret, h.MeshPort, h.Private = settings, int(address.Port()), address.Addr().String()
 		}
-		if enabled, _ := strconv.ParseBool(env("K8S_DOMAIN_IPV6", "false")); enabled && caddy != nil {
+		if enabled, _ := strconv.ParseBool(env("K8S_DOMAIN_IPV6", "false")); enabled && kubernetesIngress != nil {
 			h.KubernetesDomainIPv6 = true
 			h.KubernetesIPv6LoadBalancerClass = strings.TrimSpace(os.Getenv("AVEN_K8S_DOMAIN_IPV6_LB_CLASS"))
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesDomainIPv6)
 		}
-		if caddy != nil {
+		if kubernetesIngress != nil {
 			h.RuntimeCapabilities = append(h.RuntimeCapabilities, node.RuntimeCapabilityKubernetesIngress)
-			startKubernetesWake(ctx, h, log)
+			if err := startKubernetesWake(ctx, h, platform.Env("K8S_WAKE_SECRET"), log); err != nil {
+				log.Error("Kubernetes wake handler", "err", err)
+				os.Exit(1)
+			}
 		}
 	} else {
 		setMeshIdentity(cred)
@@ -384,6 +397,7 @@ func main() {
 		case <-time.After(wait):
 		}
 	}
+	waitLeaseRelease()
 }
 
 func httpClient(caFile string) (*http.Client, error) {
@@ -411,7 +425,13 @@ func httpClient(caFile string) (*http.Client, error) {
 
 func loadCredentials(path string) (credentials, error) {
 	var c credentials
-	b, err := os.ReadFile(path)
+	var b []byte
+	var err error
+	if credentialSecret.kube != nil {
+		b, err = readCredentialSecret()
+	} else {
+		b, err = os.ReadFile(path)
+	}
 	if err == nil {
 		err = json.Unmarshal(b, &c)
 	}
@@ -425,6 +445,9 @@ func saveCredentials(path string, c credentials) error {
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
+	}
+	if credentialSecret.kube != nil {
+		return writeCredentialSecret(b)
 	}
 	return agentpki.WriteFileAtomic(path, b)
 }

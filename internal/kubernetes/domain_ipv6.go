@@ -17,7 +17,7 @@ func domainIPv6OwnerID(address netip.Addr) string {
 }
 
 // ReconcileDomainIPv6 gives each per-domain IPv6 address its own LoadBalancer Service that requests
-// the address and forwards to the Caddy sidecar with the ingress Service's selector and ports. It
+// the address and forwards to the ingress Pods with the ingress Service's selector and ports. It
 // deletes the Services of addresses no longer wanted and reports how many Services the load
 // balancer has given their requested address. The load balancer must honor loadBalancerIP for IPv6,
 // as MetalLB and kube-vip do.

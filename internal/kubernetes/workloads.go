@@ -51,6 +51,10 @@ func (c *Client) ApplyWorkload(ctx context.Context, namespace, ownerID string, s
 	if err := validateWorkload(namespace, ownerID, spec); err != nil {
 		return err
 	}
+	namespace, err := c.placeWorkload(ctx, namespace, spec)
+	if err != nil {
+		return err
+	}
 	labels := copyLabels(spec.Labels)
 	resourceName := WorkloadServiceName(spec.Name)
 	identity := workloadIdentity(spec.Name)
@@ -111,7 +115,7 @@ func (c *Client) ApplyWorkload(ctx context.Context, namespace, ownerID string, s
 	if err != nil {
 		return rollback(err)
 	}
-	workload, staleKind, err := workloadObject(namespace, labels, selector, secretName, spec, dnsConfig)
+	workload, staleKind, err := workloadObject(namespace, labels, selector, secretName, spec, dnsConfig, c.gpuResource)
 	if err != nil {
 		return rollback(err)
 	}
@@ -174,6 +178,10 @@ func (c *Client) RunWorkloadToCompletion(ctx context.Context, namespace, ownerID
 	if err := validateWorkload(namespace, ownerID, spec); err != nil {
 		return -1, err
 	}
+	namespace, placeErr := c.placeWorkload(ctx, namespace, spec)
+	if placeErr != nil {
+		return -1, placeErr
+	}
 	dnsConfig, err := c.workloadDNSConfig(ctx, namespace, spec.Aliases)
 	if err != nil {
 		return -1, fmt.Errorf("configure Aven private DNS: %w", err)
@@ -184,7 +192,7 @@ func (c *Client) RunWorkloadToCompletion(ctx context.Context, namespace, ownerID
 		labels[workloadNetworkLabel] = spec.Network
 	}
 	selector := map[string]string{workloadLabel: workloadIdentity(spec.Name)}
-	object, staleKind, err := workloadObject(namespace, labels, selector, workloadSecretName(spec.Name), spec, dnsConfig)
+	object, staleKind, err := workloadObject(namespace, labels, selector, workloadSecretName(spec.Name), spec, dnsConfig, c.gpuResource)
 	if err != nil {
 		return -1, err
 	}
@@ -361,6 +369,10 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 	if envID == "" || len(validation.IsValidLabelValue(envID)) > 0 {
 		return errors.New("environment network requires a valid Aven environment ID")
 	}
+	namespace, err := c.placeNamespace(ctx, namespace, name, labels)
+	if err != nil {
+		return err
+	}
 	if sandboxID := labels[node.LabelSandbox]; sandboxID != "" {
 		return c.ensureSandboxNetwork(ctx, namespace, name, sandboxID, labels)
 	}
@@ -374,7 +386,9 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{
 				{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelEnv: envID}}},
-				{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelRole: "proxy"}}},
+				// The ingress, TCP and mesh Pods and the controller run in the agent chart's namespace.
+				{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelRole: "proxy"}},
+					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{corev1.LabelMetadataName: c.dnsNamespace(namespace)}}},
 			}},
 			},
 		},
@@ -388,7 +402,7 @@ func (c *Client) EnsureEnvironmentNetwork(ctx context.Context, namespace, name s
 }
 
 // ensureSandboxNetwork gives an isolated sandbox's Pods a NetworkPolicy that allows egress only to
-// public addresses and to the Aven private DNS on the controller, so code in a sandbox cannot reach
+// public addresses and to the Aven private DNS Pods, so code in a sandbox cannot reach
 // the cluster's other Pods or private networks. Like environment isolation, it needs a CNI that
 // enforces NetworkPolicy.
 func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sandboxID string, labels map[string]string) error {
@@ -408,7 +422,7 @@ func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sand
 					{IPBlock: &networkingv1.IPBlock{CIDR: "0.0.0.0/0", Except: []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}}},
 					{IPBlock: &networkingv1.IPBlock{CIDR: "::/0", Except: []string{"fc00::/7", "fe80::/10"}}},
 				}},
-				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
+				{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}, NamespaceSelector: &metav1.LabelSelector{}}},
 					Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dnsPort}, {Protocol: &tcp, Port: &dnsPort}}},
 			},
 		},
@@ -423,6 +437,7 @@ func (c *Client) ensureSandboxNetwork(ctx context.Context, namespace, name, sand
 
 // SandboxImage returns the image of a running Aven sandbox workload.
 func (c *Client) SandboxImage(ctx context.Context, namespace, name string) (string, error) {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	podName, err := c.runningWorkloadPod(ctx, namespace, name)
 	if err != nil {
 		return "", err
@@ -444,6 +459,8 @@ func (c *Client) SandboxImage(ctx context.Context, namespace, name string) (stri
 
 // DeleteEnvironmentNetwork removes only the policy created for this Aven environment network.
 func (c *Client) DeleteEnvironmentNetwork(ctx context.Context, namespace, name string) error {
+	namespace = c.environmentNetworkNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	return c.Delete(ctx, ObjectRef{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Namespace: namespace, Name: hashedName("aven-env-", name)}, WorkloadOwnerID(name), namespace, false)
 }
 
@@ -460,6 +477,10 @@ func (c *Client) EnsureVolumeWithOptions(ctx context.Context, namespace, name st
 	}
 	if errs := validation.IsDNS1123Label(name); len(errs) > 0 {
 		return fmt.Errorf("invalid volume name %q: %s", name, strings.Join(errs, ", "))
+	}
+	namespace, err := c.placeNamespace(ctx, namespace, name, labels)
+	if err != nil {
+		return err
 	}
 	if storageClass != "" && len(validation.IsDNS1123Subdomain(storageClass)) > 0 {
 		return fmt.Errorf("invalid Kubernetes StorageClass name %q", storageClass)
@@ -544,6 +565,8 @@ func (c *Client) EnsureVolumeWithOptions(ctx context.Context, namespace, name st
 
 // RemoveVolume deletes an Aven-owned PVC. Kubernetes finalizers keep the claim until its storage is detached.
 func (c *Client) RemoveVolume(ctx context.Context, namespace, name string) error {
+	namespace = c.volumeNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	return c.Delete(ctx, ObjectRef{APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: namespace, Name: name}, WorkloadOwnerID(name), namespace, false)
 }
 
@@ -591,6 +614,8 @@ func imagePullSecretName(host string) string { return hashedName("aven-pull-", h
 
 // DeleteWorkload removes only the resources owned by this Aven deployment.
 func (c *Client) DeleteWorkload(ctx context.Context, namespace, ownerID, name string) error {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
+	defer c.forget(name)
 	if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
 		return fmt.Errorf("invalid workload namespace %q: %s", namespace, strings.Join(errs, ", "))
 	}
@@ -638,6 +663,12 @@ func validateWorkload(namespace, ownerID string, spec node.RunSpec) error {
 	}
 	if strings.TrimSpace(spec.Image) == "" {
 		return errors.New("workload image is required")
+	}
+	if spec.GPUs < 0 || spec.GPUs > node.MaxGPUs {
+		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+	}
+	if err := spec.Scheduling.Validate(); err != nil {
+		return err
 	}
 	if spec.Network != "" && !strings.HasPrefix(spec.Network, "aven-") {
 		return errors.New("workload network is not Aven managed")
@@ -752,7 +783,7 @@ func (c *Client) setDeploymentStrategy(ctx context.Context, namespace, ownerID, 
 	return nil
 }
 
-func workloadObject(namespace string, labels, selector map[string]string, secretName string, spec node.RunSpec, dnsConfig *corev1.PodDNSConfig) (k8sruntime.Object, string, error) {
+func workloadObject(namespace string, labels, selector map[string]string, secretName string, spec node.RunSpec, dnsConfig *corev1.PodDNSConfig, gpuResource string) (k8sruntime.Object, string, error) {
 	container := corev1.Container{Name: "app", Image: spec.Image, ImagePullPolicy: corev1.PullAlways}
 	if spec.Entrypoint != nil {
 		container.Command = []string{*spec.Entrypoint}
@@ -789,6 +820,15 @@ func workloadObject(namespace string, labels, selector map[string]string, secret
 		}
 		container.Resources = corev1.ResourceRequirements{Limits: limits, Requests: requests}
 	}
+	if spec.GPUs > 0 {
+		if gpuResource == "" {
+			gpuResource = DefaultGPUResource
+		}
+		if container.Resources.Limits == nil {
+			container.Resources.Limits = corev1.ResourceList{}
+		}
+		container.Resources.Limits[corev1.ResourceName(gpuResource)] = *resource.NewQuantity(int64(spec.GPUs), resource.DecimalSI)
+	}
 	if spec.User != "" {
 		parts := strings.Split(spec.User, ":")
 		uid, _ := strconv.ParseInt(parts[0], 10, 64)
@@ -809,6 +849,20 @@ func workloadObject(namespace string, labels, selector map[string]string, secret
 		AutomountServiceAccountToken: boolPtr(false), NodeName: spec.NodeName}
 	if dnsConfig != nil {
 		pod.DNSPolicy = corev1.DNSNone
+	}
+	if spec.Scheduling != nil {
+		pod.NodeSelector = spec.Scheduling.NodeSelector
+		for _, t := range spec.Scheduling.Tolerations {
+			pod.Tolerations = append(pod.Tolerations, corev1.Toleration{Key: t.Key, Operator: corev1.TolerationOperator(t.Operator),
+				Value: t.Value, Effect: corev1.TaintEffect(t.Effect)})
+		}
+	}
+	if instance := labels[node.LabelInstance]; instance != "" && spec.NodeName == "" {
+		// Each replica is its own Deployment; spreading by instance keeps replicas on different nodes when it can.
+		pod.TopologySpreadConstraints = []corev1.TopologySpreadConstraint{{
+			MaxSkew: 1, TopologyKey: corev1.LabelHostname, WhenUnsatisfiable: corev1.ScheduleAnyway,
+			LabelSelector: &metav1.LabelSelector{MatchLabels: map[string]string{node.LabelInstance: instance}},
+		}}
 	}
 	pod.ImagePullSecrets = []corev1.LocalObjectReference{{Name: imagePullSecretName(node.ImageHost(spec.Image))}}
 	if spec.Hostname != "" {
@@ -955,7 +1009,8 @@ func (c *Client) InspectWorkloads(ctx context.Context, namespace string, names [
 		if !workloadNameRe.MatchString(name) {
 			return nil, fmt.Errorf("invalid workload name %q", name)
 		}
-		pods, err := c.workloadPods(ctx, namespace, name)
+		workloadNamespace := c.WorkloadNamespace(ctx, namespace, name)
+		pods, err := c.workloadPods(ctx, workloadNamespace, name)
 		if err != nil {
 			return nil, err
 		}
@@ -963,7 +1018,7 @@ func (c *Client) InspectWorkloads(ctx context.Context, namespace string, names [
 			out[name] = workloadState(name, pods[0])
 			continue
 		}
-		state, err := c.workloadWithoutPod(ctx, namespace, name)
+		state, err := c.workloadWithoutPod(ctx, workloadNamespace, name)
 		if err != nil {
 			return nil, err
 		}
@@ -985,7 +1040,7 @@ func (c *Client) ListWorkloads(ctx context.Context, namespace string) (map[strin
 		{Group: "apps", Version: "v1", Resource: "deployments"},
 		{Group: "batch", Version: "v1", Resource: "jobs"},
 	} {
-		list, err := c.api.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+		list, err := c.api.Resource(gvr).Namespace(c.listScope(namespace)).List(ctx, metav1.ListOptions{LabelSelector: selector})
 		if err != nil {
 			return nil, fmt.Errorf("list Kubernetes workloads: %w", err)
 		}
@@ -1225,6 +1280,7 @@ func (c *Client) workloadWithoutPod(ctx context.Context, namespace, name string)
 
 // WorkloadAction applies start, stop, or restart to an owned Deployment or Job.
 func (c *Client) WorkloadAction(ctx context.Context, namespace, name, action string) error {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
 		return fmt.Errorf("invalid workload namespace %q: %s", namespace, strings.Join(errs, ", "))
 	}
@@ -1378,6 +1434,7 @@ func (c *Client) ProbeWorkload(ctx context.Context, namespace, name, network, ki
 
 // WorkloadLogs streams the application container's Kubernetes logs.
 func (c *Client) WorkloadLogs(ctx context.Context, namespace, name, tail, since string, follow bool, out func(node.LogLine)) error {
+	namespace = c.WorkloadNamespace(ctx, namespace, name)
 	pods, err := c.workloadPods(ctx, namespace, name)
 	if err != nil {
 		return err

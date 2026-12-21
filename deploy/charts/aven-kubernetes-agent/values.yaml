@@ -16,11 +16,32 @@ volumeHelperImage: busybox:1.36.1
 # Set false to register the cluster only for manifests, stacks and Helm releases.
 workloads:
   enabled: true
+  # Extended resource that services with gpus set request, for example amd.com/gpu. The nodes need
+  # the vendor's device plugin.
+  gpuResource: nvidia.com/gpu
+  # Put each project's workloads, volumes and network policies in a namespace of its own,
+  # <prefix>-<project id>, created on first deploy. The controller then needs cluster-wide rights
+  # to create namespaces and to bind its workload role in them, and cluster-wide read access to
+  # Pods, Services and other workload objects. Set false to keep all workloads in the release
+  # namespace.
+  projectNamespaces:
+    enabled: true
+    prefix: aven
+    # Pod Security admission level enforced in project namespaces: privileged, baseline,
+    # restricted, or "" for none. Many images do not run under restricted.
+    podSecurity: baseline
+    # Hard limits of a ResourceQuota in each project namespace, for example
+    # {"requests.cpu": "4", "limits.memory": "8Gi", "pods": "50"}. CPU and memory quotas reject
+    # Pods without requests or limits, so set defaultRequests and defaultLimits with them.
+    resourceQuota: {}
+    # LimitRange defaults for containers without their own requests or limits.
+    defaultRequests: {}
+    defaultLimits: {}
 
 # Build source images inside the cluster with a rootless BuildKit Deployment and push them to the
 # project's build registry. BuildKit needs the Unconfined seccomp and AppArmor profiles, so this is
 # off by default and source builds run on the Aven server. Sources are cloned into the controller's
-# data volume, so raise persistence.size for large repositories.
+# scratch volume, so raise controller.workDirSizeLimit for large repositories.
 builds:
   enabled: false
   image: moby/buildkit:v0.35.2-rootless
@@ -41,6 +62,9 @@ builds:
 # needs an address on the nodes' private network, usually an internal LoadBalancer.
 mesh:
   enabled: false
+  # Mesh gateway Pods. They keep cross-node connections working while the controller is down.
+  replicas: 2
+  resources: {}
   # Private IP and port of the mesh Service as the other nodes reach it, for example 10.0.0.40:7443.
   address: ""
   service:
@@ -56,6 +80,14 @@ networkPolicy:
 
 ingress:
   enabled: true
+  # Ingress Pods (Caddy, the edge engine and a sidecar that loads Aven's routes). They keep serving
+  # the last routes while the controller or the Aven server is down. Each Pod gets its own
+  # certificates and passes ACME HTTP-01 requests it did not start to the other Pods, so every
+  # replica orders its own certificate for each domain; keep the count small (Let's Encrypt allows
+  # 5 certificates for the same names per week).
+  replicas: 2
+  # Resources of the ingress Pods' sidecar; ingress.proxy.resources is Caddy's.
+  resources: {}
   tlsMode: auto
   acmeEmail: ""
   # Serve each domain on its own IPv6 address from the node's IPv6 pool, through one LoadBalancer
@@ -74,6 +106,7 @@ ingress:
       externalTrafficPolicy: Cluster
       loadBalancerIP: ""
       loadBalancerClass: ""
+  # Certificate storage of each ingress Pod.
   persistence:
     enabled: true
     accessModes:
@@ -81,10 +114,42 @@ ingress:
     size: 1Gi
     storageClassName: ""
 
+# Private DNS Pods: Aven service names for workloads, other names forwarded to the cluster DNS.
+dns:
+  replicas: 2
+  resources: {}
+
+# Connection (flow) logs of workload Pods. A DaemonSet on every node captures packets on the Pods'
+# host interfaces with host networking and CAP_NET_RAW, so this is off by default and the release
+# namespace's Pod Security level must allow host networking.
+flowLogs:
+  enabled: false
+  # Host-side Pod interface names to capture on; the default covers common CNIs.
+  interfaces: "^(veth|cali|lxc|eni|gke|azv|vnet|tap)"
+  # Status port on the node's network.
+  statusPort: 9097
+  resources: {}
+  nodeSelector: {}
+  tolerations:
+    - operator: Exists
+
+# Scheduling of the data-plane Pods (ingress, DNS, TCP and mesh). Spreading puts each role's
+# replicas on different nodes and zones when the cluster has them, and the PodDisruptionBudget lets
+# a drain stop only one replica of a role at a time.
+dataPlane:
+  topologySpread: true
+  podDisruptionBudget: true
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
 # TCP proxy uses a dedicated LoadBalancer Service so its source IP can be preserved
 # for Aven's client CIDR allowlists. Enable only when cluster TCP exposure is needed.
 tcp:
   enabled: false
+  # TCP forwarder Pods behind the TCP LoadBalancer Service.
+  replicas: 2
+  resources: {}
   service:
     annotations: {}
     loadBalancerIP: ""
@@ -94,6 +159,9 @@ tcp:
 serviceAccount:
   create: true
   name: ""
+  # ServiceAccount of the data-plane Pods when create is false; empty uses name. They only read
+  # Pods, Services and their saved settings.
+  dataPlaneName: ""
 
 rbac:
   create: true
@@ -105,12 +173,12 @@ rbac:
   # The nodes/proxy permission also reaches other kubelet endpoints, so it is off by default.
   kubeletStats: false
 
-persistence:
-  enabled: true
-  accessModes:
-    - ReadWriteOnce
-  size: 1Gi
-  storageClassName: ""
+# Controller replicas. One leads through a Lease and talks to the Aven server; the others take over
+# within about 15 seconds when it stops. The node credentials are kept in a Secret.
+controller:
+  replicas: 2
+  # Scratch space for build sources and uploads (emptyDir).
+  workDirSizeLimit: 10Gi
 
 podAnnotations: {}
 podLabels: {}

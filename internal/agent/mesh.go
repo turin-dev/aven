@@ -11,6 +11,9 @@ import (
 
 // meshReady는 mesh gateway가 켜져 있고 노드 인증서가 있는지다(옛 Bearer 비밀키 agent는 mesh에 참여하지 못한다).
 func (h *Handler) meshReady() bool {
+	if h.Runtime == node.RuntimeKubernetes {
+		return h.KubernetesMeshSecret != "" && h.MeshPort != 0
+	}
 	if h.Mesh == nil || h.MeshPort == 0 || h.Mesh.Cert == nil {
 		return false
 	}

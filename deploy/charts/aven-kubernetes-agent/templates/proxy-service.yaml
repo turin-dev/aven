@@ -22,8 +22,7 @@ spec:
   loadBalancerClass: {{ . | quote }}
   {{- end }}
   selector:
-    app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+    {{- include "aven-kubernetes-agent.dataPlaneSelector" (dict "root" . "role" "ingress") | nindent 4 }}
   ports:
     - name: http
       port: 80

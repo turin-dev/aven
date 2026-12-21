@@ -37,6 +37,8 @@ type TCPProxyRoute struct {
 	PublicPort    int      `json:"public_port"`
 	ContainerPort int      `json:"container_port"`
 	AllowCIDRs    []string `json:"allow_cidrs,omitempty"`
+	// Namespace is where the instance's private Service runs, when projects have namespaces.
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // SetTCPProxyServiceName enables the chart-managed public TCP LoadBalancer Service.
@@ -78,6 +80,10 @@ func (c *Client) TCPProxyPortFree(ctx context.Context, namespace string, port in
 	if port < 1024 || port > 65535 {
 		return false, errors.New("TCP proxy port must be 1024..65535")
 	}
+	if port == DataPlaneStatusPort {
+		// The TCP Pods serve their status on this port.
+		return false, nil
+	}
 	service, err := c.getTCPProxyService(ctx, namespace)
 	if err != nil {
 		return false, err
@@ -90,25 +96,15 @@ func (c *Client) TCPProxyPortFree(ctx context.Context, namespace string, port in
 	return true, nil
 }
 
-func (c *Client) TCPProxyBootstrapPort(ctx context.Context, namespace string) (int, error) {
-	service, err := c.getTCPProxyService(ctx, namespace)
-	if err != nil {
-		return 0, err
-	}
-	for _, port := range service.Spec.Ports {
-		if port.Name == "tcp-bootstrap" && port.Protocol == corev1.ProtocolTCP && port.TargetPort.Type == intstr.Int && port.TargetPort.IntVal == port.Port {
-			return int(port.Port), nil
-		}
-	}
-	return 0, errors.New("Kubernetes TCP proxy Service must expose tcp-bootstrap to the same controller port")
-}
-
 // ValidateTCPProxyTarget confirms the backend is the stable private Service for this instance.
 func (c *Client) ValidateTCPProxyTarget(ctx context.Context, namespace string, route TCPProxyRoute) error {
 	return c.checkTCPProxyTarget(ctx, namespace, route, false)
 }
 
 func (c *Client) checkTCPProxyTarget(ctx context.Context, namespace string, route TCPProxyRoute, allowMissing bool) error {
+	if route.Namespace != "" {
+		namespace = route.Namespace
+	}
 	if len(validation.IsDNS1123Label(namespace)) > 0 {
 		return fmt.Errorf("invalid Kubernetes namespace %q", namespace)
 	}

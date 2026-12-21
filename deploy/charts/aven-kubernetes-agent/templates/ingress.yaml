@@ -1,0 +1,196 @@
+{{- if .Values.ingress.enabled }}
+{{- $ctx := dict "root" . "role" "ingress" }}
+{{- $name := include "aven-kubernetes-agent.dataPlaneName" $ctx }}
+{{- $wakeName := include "aven-kubernetes-agent.wakeName" . }}
+{{- $existingWake := lookup "v1" "Secret" .Release.Namespace $wakeName }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $wakeName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+type: Opaque
+data:
+  {{- /* Ingress Pods send it with wake requests to the controller. Kept across upgrades by the lookup above. */}}
+  secret: {{ if $existingWake }}{{ index $existingWake.data "secret" }}{{ else }}{{ randAlphaNum 40 | b64enc }}{{ end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "aven-kubernetes-agent.controllerServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  # The leading controller replica labels its Pod.
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+    aven.dev/controller-leader: "true"
+  ports:
+    - name: wake
+      port: 5381
+      targetPort: wake
+      protocol: TCP
+---
+# Gives the ingress StatefulSet's Pods stable names; the public traffic goes through the proxy Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.ingress.replicas }}
+  serviceName: {{ $name }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 8 }}
+        aven.role: proxy
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "aven-kubernetes-agent.dataPlanePodSpec" $ctx | nindent 6 }}
+      containers:
+        - name: proxy
+          image: {{ .Values.ingress.proxy.image | quote }}
+          imagePullPolicy: {{ .Values.ingress.proxy.imagePullPolicy }}
+          command: ["caddy"]
+          args: ["run", "--config", "/etc/caddy/bootstrap.json", "--resume"]
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+            - name: https
+              containerPort: 443
+              protocol: TCP
+            - name: https-udp
+              containerPort: 443
+              protocol: UDP
+          env:
+            - name: XDG_DATA_HOME
+              value: /data
+            - name: XDG_CONFIG_HOME
+              value: /config
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_BIND_SERVICE"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.ingress.proxy.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: proxy-data
+              mountPath: /data
+            - name: proxy-config
+              mountPath: /config
+            - name: proxy-bootstrap
+              mountPath: /etc/caddy/bootstrap.json
+              subPath: bootstrap.json
+              readOnly: true
+            - name: proxy-tmp
+              mountPath: /tmp
+        - name: data-plane
+          image: {{ include "aven-kubernetes-agent.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: status
+              containerPort: 9095
+              protocol: TCP
+          env:
+            {{- include "aven-kubernetes-agent.dataPlaneEnv" $ctx | nindent 12 }}
+            - name: AVEN_K8S_INGRESS_ROUTES_SECRET
+              value: {{ include "aven-kubernetes-agent.routesSecretName" . | quote }}
+            - name: AVEN_K8S_WAKE_URL
+              value: {{ printf "http://%s.%s:5381" (include "aven-kubernetes-agent.controllerServiceName" .) .Release.Namespace | quote }}
+            - name: AVEN_K8S_WAKE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $wakeName }}
+                  key: secret
+            - name: AVEN_TLS
+              value: {{ .Values.ingress.tlsMode | quote }}
+            - name: AVEN_ACME_EMAIL
+              value: {{ .Values.ingress.acmeEmail | quote }}
+            - name: AVEN_PROXY_ADMIN_PORT
+              value: "2019"
+          {{- include "aven-kubernetes-agent.dataPlaneProbe" $ctx | nindent 10 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.ingress.resources | nindent 12 }}
+          volumeMounts:
+            - name: proxy-tmp
+              mountPath: /tmp
+      volumes:
+        {{- if not .Values.ingress.persistence.enabled }}
+        - name: proxy-data
+          emptyDir: {}
+        {{- end }}
+        - name: proxy-config
+          emptyDir: {}
+        - name: proxy-bootstrap
+          configMap:
+            name: {{ include "aven-kubernetes-agent.proxyConfigName" . }}
+        - name: proxy-tmp
+          emptyDir: {}
+  {{- if .Values.ingress.persistence.enabled }}
+  # Each ingress Pod keeps its own certificates, so a restarted Pod does not order them again.
+  volumeClaimTemplates:
+    - metadata:
+        name: proxy-data
+        labels:
+          {{- include "aven-kubernetes-agent.labels" . | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.ingress.persistence.accessModes | nindent 10 }}
+        resources:
+          requests:
+            storage: {{ .Values.ingress.persistence.size }}
+        {{- with .Values.ingress.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+  {{- end }}
+---
+{{ include "aven-kubernetes-agent.dataPlanePDB" $ctx }}
+{{- end }}

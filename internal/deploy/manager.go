@@ -1574,6 +1574,10 @@ func (m *Manager) runSpecNamed(t *Target, d *store.Deployment, name string, i in
 	if d.Spec.CPULimit != nil && *d.Spec.CPULimit > 0 {
 		s.CPUs = strconv.FormatFloat(*d.Spec.CPULimit, 'f', -1, 64)
 	}
+	s.GPUs = d.Spec.GPUs
+	if kubernetesRuntime && !d.Spec.Scheduling.Empty() {
+		s.Scheduling = d.Spec.Scheduling
+	}
 	if port := d.Spec.EffectivePort(d.Env); port > 0 {
 		s.Ports = []int{port}
 	}

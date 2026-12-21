@@ -17,7 +17,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -95,9 +94,11 @@ type Handler struct {
 	RailpackFrontend          string
 	// BuildKit builds and pushes images on a Kubernetes controller installed with builds enabled.
 	BuildKit *node.BuildKit
-	// KubernetesPodIP and KubernetesPodSelector locate the controller Pod for mesh import Services.
-	KubernetesPodIP       netip.Addr
-	KubernetesPodSelector map[string]string
+	// KubernetesRelease is the agent chart's Helm release, whose data-plane Pods carry the
+	// cluster's traffic. KubernetesMeshSecret is the Secret the mesh Pods read their settings from;
+	// empty when the cluster is not in the mesh.
+	KubernetesRelease    string
+	KubernetesMeshSecret string
 	// KubernetesDomainIPv6 gives each per-domain IPv6 address its own LoadBalancer Service, of
 	// KubernetesIPv6LoadBalancerClass when set.
 	KubernetesDomainIPv6            bool
@@ -129,8 +130,7 @@ type Handler struct {
 	wakeMu sync.Mutex
 	wakes  map[string]*wakeFlight // host → 진행 중인 wake 요청(같은 host의 동시 요청은 하나로 묶는다)
 
-	hostsMu sync.Mutex
-	hosts   map[string]bool // 마지막으로 적용한 proxy 라우트의 호스트 → on-demand TLS 허가 여부(Route.Unverified면 false)
+	tlsHosts proxy.TLSHosts // 마지막으로 적용한 proxy 라우트의 호스트 → on-demand TLS 허가 여부(Route.Unverified면 false)
 
 	clone func(ctx context.Context, repo, branch, sha, dir, token string, out func(string)) (*node.Commit, error)
 }
@@ -200,6 +200,12 @@ func checkLabels(labels map[string]string) error {
 func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	if !containerRe.MatchString(s.Name) {
 		return fmt.Errorf("container name %q is not allowed", s.Name)
+	}
+	if s.GPUs < 0 || s.GPUs > node.MaxGPUs {
+		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+	}
+	if err := s.Scheduling.Validate(); err != nil {
+		return err
 	}
 	if !imageRe.MatchString(s.Image) {
 		return fmt.Errorf("image %q is not allowed", s.Image)
@@ -992,7 +998,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		routes := r.Routes
 		if h.Runtime == node.RuntimeKubernetes {
 			var err error
-			routes, err = h.kubernetesProxyRoutes(routes)
+			routes, err = h.kubernetesProxyRoutes(ctx, routes)
 			if err != nil {
 				return nil, err
 			}
@@ -1000,7 +1006,7 @@ func (h *Handler) Handle(ctx context.Context, op string, payload []byte, stream 
 		if err := h.Proxy.Apply(ctx, routes); err != nil {
 			return nil, err
 		}
-		h.setRouteHosts(r.Routes)
+		h.tlsHosts.Set(r.Routes)
 		return nil, nil
 
 	case agentprotocol.OpTCPEnsure:
@@ -1337,7 +1343,7 @@ func ValidateRoutesWith(routes []proxy.Route, external []string) error {
 
 // kubernetesProxyRoutes maps Docker-style Aven workload names to their ClusterIP Services.
 // The incoming routes are validated before conversion, so a server cannot choose an arbitrary cluster address.
-func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, error) {
+func (h *Handler) kubernetesProxyRoutes(ctx context.Context, routes []proxy.Route) ([]proxy.Route, error) {
 	if h.Kubernetes == nil || h.KubernetesNamespace == "" {
 		return nil, errors.New("Kubernetes proxy namespace is not configured")
 	}
@@ -1346,7 +1352,10 @@ func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, er
 		route.Upstreams = append([]string(nil), route.Upstreams...)
 		for j, upstream := range route.Upstreams {
 			if upstream == WakeUpstream {
+				// The ingress Pod's sidecar passes wake requests to the controller, which accepts only
+				// those carrying the wake secret; Caddy adds it to wake routes.
 				route.Upstreams[j] = "127.0.0.1:5381"
+				route.Wake = true
 				continue
 			}
 			if slices.Contains(h.ExternalUpstreams, upstream) {
@@ -1361,7 +1370,7 @@ func (h *Handler) kubernetesProxyRoutes(routes []proxy.Route) ([]proxy.Route, er
 				return nil, fmt.Errorf("Kubernetes proxy upstream %q has an invalid port", upstream)
 			}
 			// Use the cluster DNS search path so clusters with a non-default DNS suffix work too.
-			service := kubernetes.WorkloadServiceName(workload) + "." + h.KubernetesNamespace
+			service := kubernetes.WorkloadServiceName(workload) + "." + h.Kubernetes.WorkloadNamespace(ctx, h.KubernetesNamespace, workload)
 			route.Upstreams[j] = net.JoinHostPort(service, port)
 		}
 		out[i] = route
