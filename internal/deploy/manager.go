@@ -93,6 +93,9 @@ type Config struct {
 	SelfEnvFile string
 	// CloudflareAPI는 Cloudflare API 주소다(AVEN_CLOUDFLARE_API_URL, 비우면 https://api.cloudflare.com/client/v4).
 	CloudflareAPI string
+	// NoLocalRuntime is AVEN_LOCAL_RUNTIME=none: the server has no Docker engine or aven-proxy and
+	// runs workloads only on remote nodes, as in the Kubernetes control-plane install.
+	NoLocalRuntime bool
 }
 
 type Manager struct {
@@ -107,7 +110,8 @@ type Manager struct {
 	Log      *slog.Logger
 	HTTPLogs *HTTPLogHub
 	// ghRefresh는 GitHub 토큰 갱신을 한 번에 하나씩 한다(refresh token은 한 번만 쓸 수 있다).
-	ghRefresh sync.Mutex
+	ghRefresh          sync.Mutex
+	kubernetesStacksMu sync.Mutex
 	// NetworkLogs는 노드 수집기의 DNS/flow 기록을 보관하고 로그 화면과 CLI에 보낸다.
 	NetworkLogs *NetworkLogHub
 
@@ -305,6 +309,11 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 	}
 	var n *store.Node
 	var err error
+	if m.Cfg.NoLocalRuntime && isLocal(in.NodeID) {
+		if err := m.moveOffLocalNode(ctx, in); err != nil {
+			return nil, err
+		}
+	}
 	if isLocal(in.NodeID) {
 		n, err = m.Store.LocalNode(ctx)
 	} else {
@@ -316,6 +325,9 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 	if err != nil {
 		return nil, err
 	}
+	if !n.SupportsAvenWorkloads() {
+		return nil, fmt.Errorf("%w: node %s runtime %s does not advertise Aven workload capability (available: %s)", ErrNodeUnavailable, n.Name, n.Runtime, strings.Join(n.RuntimeCapabilities, ", "))
+	}
 	if !n.Schedulable {
 		return nil, fmt.Errorf("%w: node %s is not schedulable", ErrNodeUnavailable, n.Name)
 	}
@@ -323,9 +335,13 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 	if o.Spec != nil {
 		sp = *o.Spec
 	}
+	replicaNodes := []string{in.NodeID}
 	for _, p := range sp.Placement {
 		if nodeKey(p.NodeID) == nodeKey(in.NodeID) {
 			continue
+		}
+		if m.Cfg.NoLocalRuntime && isLocal(p.NodeID) {
+			return nil, fmt.Errorf("%w: %w", ErrNodeUnavailable, ErrNoLocalRuntime)
 		}
 		var pn *store.Node
 		if isLocal(p.NodeID) {
@@ -339,9 +355,18 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 		if err != nil {
 			return nil, err
 		}
+		if !pn.SupportsAvenWorkloads() {
+			return nil, fmt.Errorf("%w: placement node %s runtime %s does not advertise Aven workload capability (available: %s)", ErrNodeUnavailable, pn.Name, pn.Runtime, strings.Join(pn.RuntimeCapabilities, ", "))
+		}
 		if !pn.Schedulable {
 			return nil, fmt.Errorf("%w: placement node %s is not schedulable", ErrNodeUnavailable, pn.Name)
 		}
+		if p.Replicas > 0 {
+			replicaNodes = append(replicaNodes, p.NodeID)
+		}
+	}
+	if err := m.CheckMixedPlacement(ctx, replicaNodes); err != nil {
+		return nil, err
 	}
 	vr := in.Variables
 	if o.VarsRaw != nil {
@@ -916,18 +941,46 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		defer os.Remove(upload)
 	}
 
-	// build_node=local: 원격 노드 배포도 여기서 빌드하고 이미지를 대상 노드로 보낸다.
+	// Kubernetes placements build on the cluster's BuildKit when it has one. Otherwise they build on
+	// the Aven server, then publish to the selected project registry.
+	hasKubernetesPlacement := m.hasKubernetesPlacement(ctx, d)
 	buildHere := buildsLocally(t, d)
+	clusterBuild := d.Image == nil && hasKubernetesPlacement && m.buildsOnCluster(ctx, d)
+	if d.Image == nil && hasKubernetesPlacement && !clusterBuild {
+		buildHere = true
+	}
+	if others := m.crossRuntimeNeighbors(ctx, d); len(others) > 0 {
+		b.Printf("경고: 이 환경의 %s 서비스는 다른 노드/클러스터에 있어 사설 DNS 이름으로 연결할 수 없습니다(두 노드가 모두 mesh에 참여해야 합니다. Kubernetes 클러스터는 agent 차트의 mesh.enabled로 참여합니다). 공개 도메인이나 TCP 프록시로 연결하세요", strings.Join(others, ", "))
+	}
 	if buildHere {
-		b.Printf("build_node=local: 이 노드(aven-server)에서 빌드하고 이미지를 노드 %s로 보냅니다", d.NodeID)
+		if hasKubernetesPlacement {
+			b.Printf("Kubernetes 배치: aven-server에서 빌드하고 이미지를 프로젝트 레지스트리에 게시합니다")
+		} else {
+			b.Printf("build_node=local: 이 노드(aven-server)에서 빌드하고 이미지를 노드 %s로 보냅니다", d.NodeID)
+		}
+	}
+	if clusterBuild {
+		b.Printf("Kubernetes 배치: 클러스터의 BuildKit에서 빌드하고 이미지를 프로젝트 레지스트리에 게시합니다")
+	}
+	buildsSource := t.Service.SourceType == "repo" || strings.HasPrefix(d.Source, "upload:")
+	if buildHere && buildsSource && m.Cfg.NoLocalRuntime && d.Image == nil {
+		return fmt.Errorf("%w; install the cluster's agent chart with builds.enabled=true so it builds source itself", ErrNoLocalRuntime)
 	}
 	shipped := ""
 	if d.Image == nil && remote && !buildHere && strings.HasPrefix(d.Source, "upload:") {
-		if err := m.remoteUploadBuild(ctx, t, d, b, drv.(*remoteDriver), strings.TrimPrefix(d.Source, "upload:")); err != nil {
+		builder, ok := drv.(sourceBuildAgent)
+		if !ok {
+			return fmt.Errorf("node %s runtime does not support remote source builds", d.NodeID)
+		}
+		if err := m.remoteUploadBuild(ctx, t, d, b, builder, strings.TrimPrefix(d.Source, "upload:")); err != nil {
 			return err
 		}
 	} else if d.Image == nil && remote && !buildHere && t.Service.SourceType == "repo" {
-		if err := m.remoteBuild(ctx, t, d, b, drv.(*remoteDriver), pin); err != nil {
+		builder, ok := drv.(sourceBuildAgent)
+		if !ok {
+			return fmt.Errorf("node %s runtime does not support remote source builds", d.NodeID)
+		}
+		if err := m.remoteBuild(ctx, t, d, b, builder, pin); err != nil {
 			return err
 		}
 	} else if d.Image == nil {
@@ -985,16 +1038,23 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 				return err
 			}
 			if buildHere {
-				if err := m.shipImage(ctx, b, *d.Image, d.NodeID); err != nil {
+				if err := m.prepareBuiltImage(ctx, b, t, *d.Image, d.NodeID, hasKubernetesPlacement); err != nil {
 					return err
 				}
 				shipped = *d.Image
 			}
 		}
 	} else if !drv.ImageExists(ctx, *d.Image) {
-		if buildHere && m.driverForNode(store.LocalNodeID).ImageExists(ctx, *d.Image) {
+		if hasKubernetesPlacement && d.BuilderUsed != nil && *d.BuilderUsed != "image" {
+			// Older source builds used node-local image tags. Retag and publish
+			// them once when the image is still available; already-published images
+			// can be pulled using their existing registry credentials.
+			if err := m.restoreKubernetesBuildImage(ctx, b, t, d); err != nil {
+				return err
+			}
+		} else if buildHere && m.driverForNode(store.LocalNodeID).ImageExists(ctx, *d.Image) {
 			// 재배포/롤백: 로컬에 남아 있는 빌드 이미지를 다시 보낸다.
-			if err := m.shipImage(ctx, b, *d.Image, d.NodeID); err != nil {
+			if err := m.prepareBuiltImage(ctx, b, t, *d.Image, d.NodeID, hasKubernetesPlacement); err != nil {
 				return err
 			}
 		} else if d.BuilderUsed != nil && *d.BuilderUsed == "image" {
@@ -1002,11 +1062,23 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 			if err := drv.Pull(ctx, *d.Image, m.registryAuth(ctx, t.Project.ID, *d.Image, b), b.Line); err != nil {
 				return err
 			}
+		} else if m.isKubernetesNode(ctx, d.NodeID) && d.BuilderUsed != nil {
+			if err := m.prepareKubernetesImage(ctx, b, t, d.NodeID, *d.Image); err != nil {
+				return err
+			}
 		} else {
 			return fmt.Errorf("이미지 %s가 더 이상 존재하지 않습니다", *d.Image)
 		}
 	} else {
 		b.Printf("기존 이미지 %s를 사용합니다", *d.Image)
+	}
+	if d.Image != nil && hasKubernetesPlacement && d.BuilderUsed != nil && *d.BuilderUsed != "image" && !m.isPublishedBuildImage(ctx, t, d, *d.Image) {
+		if !m.driverForNode(store.LocalNodeID).ImageExists(ctx, *d.Image) {
+			return fmt.Errorf("source-built image %s is not published and is no longer available on the Aven server; redeploy the source to build and publish it", *d.Image)
+		}
+		if err := m.restoreKubernetesBuildImage(ctx, b, t, d); err != nil {
+			return err
+		}
 	}
 	if len(extraPlacementNodes(d)) > 0 {
 		if err := m.prepareExtraImages(ctx, t, d, b, upload); err != nil {
@@ -1026,7 +1098,11 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	// port를 정하지 않았고 PORT 변수도 없으면 이미지가 EXPOSE한 포트를 쓴다.
 	if d.Spec.Port == nil {
 		if _, ok := d.VarsRaw["PORT"]; !ok {
-			if ports := drv.ExposedPorts(ctx, *d.Image); len(ports) > 0 {
+			ports := drv.ExposedPorts(ctx, *d.Image)
+			if len(ports) == 0 && m.isKubernetesNode(ctx, d.NodeID) {
+				ports = m.registryExposedPorts(ctx, t.Project.ID, *d.Image, b)
+			}
+			if len(ports) > 0 {
 				p := ports[0]
 				d.Spec.Port = &p
 				b.Printf("port가 없어 이미지의 EXPOSE 포트 %d를 씁니다", p)
@@ -1122,7 +1198,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		}
 	}
 	for _, v := range vols {
-		if err := drv.EnsureVolume(ctx, v.DockerName, m.volumeLabels(v)); err != nil {
+		if err := ensureVolume(ctx, drv, v, m.volumeLabels(v)); err != nil {
 			return err
 		}
 	}
@@ -1239,7 +1315,7 @@ func (m *Manager) copyVolumes(ctx context.Context, b *logbook.Book, vols []*stor
 	var done []movedVolume
 	for i, v := range vols {
 		b.Printf("볼륨 %s 데이터를 노드 %s → %s로 복사합니다", v.Name, nodeKey(old.NodeID), nodeKey(d.NodeID))
-		if err := from.EnsureVolume(ctx, v.DockerName, m.volumeLabels(v)); err != nil {
+		if err := ensureVolume(ctx, from, v, m.volumeLabels(v)); err != nil {
 			return nil, fmt.Errorf("이전 노드의 볼륨 %s: %w", v.Name, err)
 		}
 		pr, pw := io.Pipe()
@@ -1294,11 +1370,14 @@ func (m *Manager) build(ctx context.Context, t *Target, d *store.Deployment, b *
 	}
 	m.setStatus(ctx, d, b, store.DepBuilding)
 	key := m.sourceBuildKey(ctx, t, d, root)
-	if m.reuseBuild(ctx, t, d, b, key) {
+	if !m.hasKubernetesPlacement(ctx, d) && m.reuseBuild(ctx, t, d, b, key) {
 		m.Store.UpdateDeployment(context.WithoutCancel(ctx), d)
 		return nil
 	}
-	image := m.imageRepo(t.Service.ID) + ":" + strings.ReplaceAll(d.ID, "_", "-")
+	image, err := m.buildImageReference(ctx, t, d)
+	if err != nil {
+		return err
+	}
 	builder, err := m.buildLocalImage(ctx, t, d, b, srcDir, root, workDir, d.Spec.Builder, image)
 	if err != nil {
 		return err
@@ -1445,6 +1524,9 @@ func restartFlag(sp *store.Spec) string {
 
 func (m *Manager) volumeLabels(v *store.Volume) map[string]string {
 	l := map[string]string{node.LabelProject: v.ProjectID, node.LabelEnv: v.EnvironmentID, node.LabelVolumeID: v.ID}
+	if v.SizeLimitMB != nil {
+		l["aven.volume_size_limit_mb"] = strconv.Itoa(*v.SizeLimitMB)
+	}
 	return l
 }
 
@@ -1470,9 +1552,16 @@ func (m *Manager) runSpecNamed(t *Target, d *store.Deployment, name string, i in
 			node.LabelReplica: fmt.Sprint(i + 1), node.LabelRole: node.RoleApp,
 		},
 	}
+	kubernetesRuntime := false
+	if !isLocal(d.NodeID) {
+		if deployedNode, err := m.Store.GetNode(context.Background(), d.NodeID); err == nil {
+			kubernetesRuntime = deployedNode.Runtime == node.RuntimeKubernetes
+		}
+	}
 	if vols, err := m.Store.ListVolumesByInstance(context.Background(), t.Instance.ID); err == nil {
 		for _, v := range vols {
-			s.Mounts = append(s.Mounts, node.Mount{Volume: v.DockerName, Path: v.MountPath})
+			s.Mounts = append(s.Mounts, node.Mount{Volume: v.DockerName, Path: v.MountPath,
+				ReadOnly: kubernetesRuntime && v.AccessMode == "ReadOnlyMany"})
 		}
 	}
 	if d.Spec.StartCommand != nil && strings.TrimSpace(*d.Spec.StartCommand) != "" {
@@ -1484,6 +1573,13 @@ func (m *Manager) runSpecNamed(t *Target, d *store.Deployment, name string, i in
 	}
 	if d.Spec.CPULimit != nil && *d.Spec.CPULimit > 0 {
 		s.CPUs = strconv.FormatFloat(*d.Spec.CPULimit, 'f', -1, 64)
+	}
+	s.GPUs = d.Spec.GPUs
+	if kubernetesRuntime && !d.Spec.Scheduling.Empty() {
+		s.Scheduling = d.Spec.Scheduling
+	}
+	if port := d.Spec.EffectivePort(d.Env); port > 0 {
+		s.Ports = []int{port}
 	}
 	if runtime.GOOS != "windows" && traced && strings.Contains(env["OTEL_EXPORTER_OTLP_ENDPOINT"], "host.docker.internal") {
 		s.ExtraHosts = []string{"host.docker.internal:host-gateway"} // 호스트의 OTLP 수신기
@@ -1589,10 +1685,13 @@ func (m *Manager) healthcheckNames(ctx context.Context, t *Target, d *store.Depl
 				b.Printf("컨테이너 %s가 재시작했습니다 (%d/%d)", name, st.RestartCount, maxHealthRestarts)
 				restarts[name] = st.RestartCount
 			}
-			if (!st.Running && st.Status != "restarting") || st.RestartCount > maxHealthRestarts {
+			if (!st.Running && !st.Pending()) || st.RestartCount > maxHealthRestarts {
 				b.Printf("컨테이너 %s 로그 (마지막 30줄):", name)
 				for _, l := range drv.TailLogs(context.WithoutCancel(ctx), name, 30) {
 					b.Line("  | " + l)
+				}
+				if st.Reason != "" {
+					return fmt.Errorf("컨테이너 %s가 시작하지 못했습니다 (status=%s, reason=%s, restarts=%d)", name, st.Status, st.Reason, st.RestartCount)
 				}
 				return fmt.Errorf("컨테이너 %s가 시작 직후 종료되었습니다 (status=%s, exit=%d, restarts=%d)", name, st.Status, st.ExitCode, st.RestartCount)
 			}

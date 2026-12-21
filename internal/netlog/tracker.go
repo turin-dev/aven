@@ -13,6 +13,8 @@ type Endpoint struct {
 	ServiceID   string
 	ServiceName string // mesh forwarder처럼 ID 대신 이름만 아는 경우
 	Replica     string
+	// EnvironmentID is the service's environment when one capture sees several environments.
+	EnvironmentID string
 }
 
 // IsService는 기록의 주인이 될 수 있는 서비스 컨테이너인지다.
@@ -78,6 +80,8 @@ type Tracker struct {
 	Env      string
 	Classify func(netip.Addr) Endpoint
 	Emit     func(Event)
+	// NoDNS skips DNS packets, for captures whose DNS queries another source records.
+	NoDNS bool
 
 	flows map[flowKey]*flowState
 	dns   map[dnsKey]*dnsPending
@@ -94,7 +98,9 @@ func (t *Tracker) init() {
 func (t *Tracker) Packet(p Packet, now time.Time) {
 	t.init()
 	if p.Proto == protoUDP && (p.DstPort == 53 || p.SrcPort == 53) {
-		t.dnsPacket(p, now)
+		if !t.NoDNS {
+			t.dnsPacket(p, now)
+		}
 		return
 	}
 	if p.Proto == protoTCP && (p.DstPort == 53 || p.SrcPort == 53) {
@@ -223,6 +229,9 @@ func (t *Tracker) emitFlow(f *flowState, state string) {
 		out.Direction, out.BytesSent, out.BytesReceived = "ingress", f.s2c, f.c2s
 	}
 	out.ServiceID, out.Replica = self.ServiceID, self.Replica
+	if out.Environment == "" {
+		out.Environment = self.EnvironmentID
+	}
 	out.PeerKind, out.PeerServiceID, out.Peer = peer.Kind, peer.ServiceID, peer.Kind
 	if peer.Kind == "mesh" {
 		out.PeerKind = "service"

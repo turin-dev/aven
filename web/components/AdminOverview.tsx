@@ -67,8 +67,10 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
   const update = self.data?.update;
 
   const attention: { key: string; tone: "bad" | "warn"; text: string; link: { href?: string; label: string } }[] = [];
-  if (s && s.docker !== "ok") attention.push({ key: "docker", tone: "bad", text: t("Docker가 응답하지 않습니다 ({status}). 배포와 재시작이 실패합니다.", { status: s.docker }), link: systemLink });
-  if (s && s.proxy !== "ok") attention.push({ key: "proxy", tone: "bad", text: t("프록시(aven-proxy)가 응답하지 않습니다 ({status}). 도메인 접속이 끊길 수 있습니다.", { status: s.proxy }), link: systemLink });
+  // "off": the server runs without a local Docker engine and proxy, so there is nothing to check.
+  const localRuntime = s?.docker !== "off";
+  if (s && localRuntime && s.docker !== "ok") attention.push({ key: "docker", tone: "bad", text: t("Docker가 응답하지 않습니다 ({status}). 배포와 재시작이 실패합니다.", { status: s.docker }), link: systemLink });
+  if (s && localRuntime && s.proxy !== "ok") attention.push({ key: "proxy", tone: "bad", text: t("프록시(aven-proxy)가 응답하지 않습니다 ({status}). 도메인 접속이 끊길 수 있습니다.", { status: s.proxy }), link: systemLink });
   for (const n of offlineNodes) attention.push({ key: `off-${n.id}`, tone: "bad", text: t("노드 {name}의 연결이 끊겼습니다 · 마지막 응답 {time}", { name: n.name, time: fmtRelative(n.last_seen_at) }), link: nodesLink });
   for (const n of lowDisk) attention.push({ key: `disk-${n.id}`, tone: diskLevel(n.disk_free_bytes) === "danger" ? "bad" : "warn", text: t("노드 {name}의 디스크 여유가 {free}뿐입니다.", { name: n.name, free: fmtBytes(n.disk_free_bytes) }), link: nodesLink });
   if (unhealthy > 0) attention.push({ key: "unhealthy", tone: "warn", text: t("배포 실패·실행 오류 상태인 서비스가 {count}개 있습니다.", { count: unhealthy }), link: issuesLink });
@@ -129,8 +131,8 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
       <Card title={t("서버 상태")} description={s ? t("aven-server {version} · {node}", { version: s.version, node: s.node }) : undefined}>
         {sys.error ? <ErrorBox error={sys.error} /> : (
           <ul className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4" aria-label={t("서버 상태")}>
-            <HealthItem label="Docker" state={dockerState} detail={!s ? t("확인 중") : s.docker === "ok" ? t("정상") : t("응답 없음 ({status})", { status: s.docker })} href={systemLink.href} />
-            <HealthItem label={t("프록시")} state={proxyState} detail={!s ? t("확인 중") : s.proxy === "ok" ? t("정상") : t("응답 없음 ({status})", { status: s.proxy })} href={systemLink.href} />
+            {localRuntime && <HealthItem label="Docker" state={dockerState} detail={!s ? t("확인 중") : s.docker === "ok" ? t("정상") : t("응답 없음 ({status})", { status: s.docker })} href={systemLink.href} />}
+            {localRuntime && <HealthItem label={t("프록시")} state={proxyState} detail={!s ? t("확인 중") : s.proxy === "ok" ? t("정상") : t("응답 없음 ({status})", { status: s.proxy })} href={systemLink.href} />}
             <HealthItem
               label={t("노드")}
               state={!nodes.data ? "unknown" : offlineNodes.length ? "bad" : "ok"}

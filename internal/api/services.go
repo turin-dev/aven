@@ -19,6 +19,7 @@ import (
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/guardrails"
 	"github.com/turin-dev/aven/internal/imageupdate"
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/vars"
 )
@@ -383,6 +384,9 @@ func (s *Server) createServiceFromDef(ctx context.Context, p *store.Project, def
 				l := lim
 				v.SizeLimitMB = &l
 			}
+			if options, ok := def.VolumeOptions[mp]; ok {
+				v.StorageClass, v.AccessMode = options.StorageClass, options.AccessMode
+			}
 			if err := s.Store.CreateVolume(ctx, v); err != nil {
 				return nil, err
 			}
@@ -620,6 +624,7 @@ var specKeys = map[string]bool{
 	"memory_limit_mb": true, "cpu_limit": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
 	"private_dns_name": true, // 다음 배포 때 반영된다(pending_changes에 보인다)
+	"gpus":             true, "scheduling": true,
 }
 
 func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
@@ -737,6 +742,10 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.Placement) > 0 && store.NormNode(in.NodeID) != store.NormNode(in.Placement[0].NodeID) {
 		writeErr(w, 400, "placement가 있으면 node_id 대신 placement의 첫 노드가 주 노드입니다")
+		return
+	}
+	if err := s.checkScheduling(ctx, in); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	varsChanged := false
@@ -900,6 +909,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("memory_limit_mb must be 6..4194304 or null")
 	case sp.CPULimit != nil && (*sp.CPULimit < 0.01 || *sp.CPULimit > 256):
 		return errors.New("cpu_limit must be 0.01..256 or null")
+	case sp.GPUs < 0 || sp.GPUs > node.MaxGPUs:
+		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
 	case sp.BuildNode != "" && sp.BuildNode != store.BuildNodeLocal:
 		return errors.New(`build_node must be "local" (build on the aven-server node) or empty (build on the deployment node)`)
 	case !validSecretNames(sp.BuildSecrets):
@@ -1008,6 +1019,7 @@ func (s *Server) validatePlacement(ctx context.Context, in *store.Instance, sp *
 		return "", fmt.Errorf("placement may list at most %d nodes", deploy.MaxReplicas)
 	}
 	seen := map[string]bool{}
+	var ids []string
 	for i := range sp.Placement {
 		p := &sp.Placement[i]
 		id := strings.TrimSpace(p.NodeID)
@@ -1024,10 +1036,14 @@ func (s *Server) validatePlacement(ctx context.Context, in *store.Instance, sp *
 				return "", fmt.Errorf("node %s does not exist", id)
 			}
 		}
+		ids = append(ids, id)
 		if p.Replicas < 1 || p.Replicas > deploy.MaxReplicas {
 			return "", fmt.Errorf("placement[%d].replicas must be 1..%d", i, deploy.MaxReplicas)
 		}
 		p.NodeID = id
+	}
+	if err := s.Deploy.CheckMixedPlacement(ctx, ids); err != nil {
+		return "", err
 	}
 	total := store.PlacementTotal(sp.Placement)
 	if total > deploy.MaxReplicas {
@@ -1167,4 +1183,37 @@ func validSecretNames(names []string) bool {
 		}
 	}
 	return true
+}
+
+// checkScheduling validates an instance's Kubernetes scheduling and refuses it on Docker nodes,
+// which cannot apply it. The local node of a server without a local runtime is allowed: its
+// services move to a cluster when they deploy.
+func (s *Server) checkScheduling(ctx context.Context, in *store.Instance) error {
+	if in.Spec.Scheduling.Empty() {
+		in.Spec.Scheduling = nil
+		return nil
+	}
+	if err := in.Spec.Scheduling.Validate(); err != nil {
+		return err
+	}
+	nodes := []string{in.NodeID}
+	for _, p := range in.Placement {
+		nodes = append(nodes, p.NodeID)
+	}
+	for _, id := range nodes {
+		if store.NormNode(id) == store.LocalNodeID {
+			if s.Deploy.Cfg.NoLocalRuntime {
+				continue
+			}
+			return errors.New("scheduling applies to Kubernetes nodes only; this service runs on the server's Docker engine")
+		}
+		n, err := s.Store.GetNode(ctx, id)
+		if err != nil {
+			return err
+		}
+		if n.Runtime != node.RuntimeKubernetes {
+			return fmt.Errorf("scheduling applies to Kubernetes nodes only; node %s runs Docker", n.Name)
+		}
+	}
+	return nil
 }

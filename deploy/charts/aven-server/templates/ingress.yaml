@@ -1,0 +1,38 @@
+{{- if .Values.ingress.enabled }}
+{{- if not .Values.ingress.trustedProxies }}
+{{- fail "ingress.trustedProxies is required with ingress.enabled: list the Ingress controller Pod addresses or CIDRs so agents can enroll over the TLS the Ingress terminates" }}
+{{- end }}
+{{- $host := include "aven-server.host" . }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "aven-server.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-server.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      {{- with .Values.ingress.tlsSecretName }}
+      secretName: {{ . | quote }}
+      {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "aven-server.fullname" . }}
+                port:
+                  name: http
+{{- end }}

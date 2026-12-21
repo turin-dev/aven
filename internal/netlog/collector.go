@@ -200,15 +200,7 @@ func (c *Collector) Classify(env string, a netip.Addr) Endpoint {
 		}
 		return Endpoint{Kind: "private"}
 	}
-	switch {
-	case a.IsLoopback() || a.IsLinkLocalUnicast():
-		return Endpoint{Kind: "host"}
-	case a.IsPrivate() || cgnat.Contains(a):
-		return Endpoint{Kind: "private"}
-	case a.IsGlobalUnicast():
-		return Endpoint{Kind: "internet"}
-	}
-	return Endpoint{Kind: "unknown"}
+	return addressKind(a)
 }
 
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
@@ -390,6 +382,14 @@ func (c *Collector) setStatus(st Status) {
 	s := st
 	c.publish(Event{Kind: "status", Status: &s})
 }
+
+// Subscribe는 현재 상태, 최근 기록, 새 기록 채널을 돌려준다.
+// RecordDNS records a DNS query seen outside packet capture, such as by the Kubernetes
+// controller's private DNS server.
+func (c *Collector) RecordDNS(q DNSQuery) { c.record(Event{Kind: "dns", DNS: &q}) }
+
+// SetStatus publishes the collector state for a node that records events without Run.
+func (c *Collector) SetStatus(st Status) { c.setStatus(st) }
 
 // Subscribe는 현재 상태, 최근 기록, 새 기록 채널을 돌려준다.
 func (c *Collector) Subscribe() (past []Event, ch chan Event, cancel func()) {

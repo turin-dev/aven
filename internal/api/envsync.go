@@ -31,7 +31,7 @@ var syncFields = []string{
 	"repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy",
 	"start_command", "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s",
 	"restart_policy", "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s",
-	"memory_limit_mb", "cpu_limit", "build_secrets", "skip_builds", "overlap_seconds", "draining_seconds", "wait_for_ci",
+	"memory_limit_mb", "cpu_limit", "gpus", "scheduling", "build_secrets", "skip_builds", "overlap_seconds", "draining_seconds", "wait_for_ci",
 }
 
 // MaskedValue는 미리보기에서 참조가 없는 변수 값 대신 보여 주는 표시다.
@@ -51,8 +51,10 @@ type varChange struct {
 }
 
 type volumeChange struct {
-	MountPath   string `json:"mount_path"`
-	SizeLimitMB *int   `json:"size_limit_mb"`
+	MountPath    string `json:"mount_path"`
+	SizeLimitMB  *int   `json:"size_limit_mb"`
+	StorageClass string `json:"storage_class,omitempty"`
+	AccessMode   string `json:"access_mode,omitempty"`
 }
 
 type serviceSync struct {
@@ -271,7 +273,8 @@ func (s *Server) planSync(ctx context.Context, p *store.Project, src, dst *store
 		}
 		for _, v := range srcVols {
 			if !have[v.MountPath] {
-				ss.Volumes = append(ss.Volumes, volumeChange{MountPath: v.MountPath, SizeLimitMB: v.SizeLimitMB})
+				ss.Volumes = append(ss.Volumes, volumeChange{MountPath: v.MountPath, SizeLimitMB: v.SizeLimitMB,
+					StorageClass: v.StorageClass, AccessMode: v.AccessMode})
 			}
 		}
 		if len(ss.Settings)+len(ss.Variables)+len(ss.Volumes) == 0 {
@@ -526,7 +529,8 @@ func (s *Server) createSyncedVolume(ctx context.Context, p *store.Project, env *
 			suffix := fmt.Sprintf("-%d", i)
 			name = strings.TrimRight(base[:min(len(base), 40-len(suffix))], "-") + suffix
 		}
-		v := &store.Volume{ProjectID: p.ID, EnvironmentID: env.ID, InstanceID: &in.ID, Name: name, MountPath: vc.MountPath, SizeLimitMB: vc.SizeLimitMB}
+		v := &store.Volume{ProjectID: p.ID, EnvironmentID: env.ID, InstanceID: &in.ID, Name: name, MountPath: vc.MountPath,
+			SizeLimitMB: vc.SizeLimitMB, StorageClass: vc.StorageClass, AccessMode: vc.AccessMode}
 		if err = s.Store.CreateVolume(ctx, v); !errors.Is(err, store.ErrConflict) {
 			return err
 		}

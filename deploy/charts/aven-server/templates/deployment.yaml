@@ -1,0 +1,119 @@
+{{- if and (not .Values.ingress.enabled) (not .Values.tls.secretName) }}
+{{- fail "set ingress.enabled=true or tls.secretName: remote agents enroll and connect over TLS only" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aven-server.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-server.labels" . | nindent 4 }}
+spec:
+  # SQLite allows one writer, and the data volume is ReadWriteOnce.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "aven-server.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "aven-server.selector" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: aven-server
+          image: {{ printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["aven-server"]
+          ports:
+            - name: http
+              containerPort: 7070
+              protocol: TCP
+          env:
+            # Workloads run on connected Kubernetes clusters and Docker nodes, never in this Pod.
+            - name: AVEN_LOCAL_RUNTIME
+              value: none
+            - name: AVEN_DATA
+              value: /var/lib/aven
+            - name: AVEN_LISTEN
+              value: "0.0.0.0:7070"
+            - name: AVEN_PUBLIC_URL
+              value: {{ include "aven-server.host" . | printf "https://%s" | quote }}
+            {{- with .Values.baseDomain }}
+            - name: AVEN_BASE_DOMAIN
+              value: {{ . | quote }}
+            {{- end }}
+            - name: AVEN_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "adminPasswordSecretName is required" .Values.adminPasswordSecretName | quote }}
+                  key: {{ .Values.adminPasswordKey | quote }}
+            {{- if .Values.ingress.enabled }}
+            - name: AVEN_TRUSTED_PROXIES
+              value: {{ join "," .Values.ingress.trustedProxies | quote }}
+            {{- end }}
+            {{- if .Values.tls.secretName }}
+            - name: AVEN_TLS_CERT
+              value: /etc/aven/tls/tls.crt
+            - name: AVEN_TLS_KEY
+              value: /etc/aven/tls/tls.key
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            # The dashboard page needs no login. A TCP probe would log a TLS handshake error each time.
+            httpGet:
+              path: /
+              port: http
+              scheme: {{ ternary "HTTPS" "HTTP" (not (empty .Values.tls.secretName)) }}
+            periodSeconds: 10
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/aven
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.tls.secretName }}
+            - name: tls
+              mountPath: /etc/aven/tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "aven-server.fullname" . }}-data
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.tls.secretName }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName | quote }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

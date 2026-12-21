@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -65,7 +66,7 @@ func (m *Manager) instanceNodes(ctx context.Context, in *store.Instance) []strin
 	return out
 }
 
-// remoteNodes는 등록된 원격 노드 목록이다.
+// remoteNodes는 기존 Aven workload 경로가 사용할 수 있는 원격 노드 목록이다.
 func (m *Manager) remoteNodes(ctx context.Context) []*store.Node {
 	if m.Agents == nil {
 		return nil
@@ -76,7 +77,7 @@ func (m *Manager) remoteNodes(ctx context.Context) []*store.Node {
 	}
 	var out []*store.Node
 	for _, n := range nodes {
-		if !isLocal(n.ID) {
+		if !isLocal(n.ID) && n.SupportsAvenWorkloads() {
 			out = append(out, n)
 		}
 	}
@@ -123,8 +124,10 @@ func (m *Manager) removeEnvNetwork(ctx context.Context, envID string) {
 		m.log().Warn("mesh sync before network removal", "err", err)
 	}
 	name := EnvNetwork(envID)
-	if err := m.Docker.RemoveNetwork(ctx, name, proxy.ContainerName); err != nil {
-		m.log().Warn("remove network", "network", name, "err", err)
+	if m.Docker != nil {
+		if err := m.Docker.RemoveNetwork(ctx, name, proxy.ContainerName); err != nil {
+			m.log().Warn("remove network", "network", name, "err", err)
+		}
 	}
 	for _, n := range m.remoteNodes(ctx) {
 		if m.nodeOnline(n.ID) {
@@ -196,7 +199,7 @@ var errMoved = errors.New("moved to another node by deploy.region")
 func RegionNodes(nodes []*store.Node, region string) []*store.Node {
 	var out []*store.Node
 	for _, n := range nodes {
-		if !n.Schedulable {
+		if !n.Deployable() {
 			continue
 		}
 		if strings.EqualFold(n.Name, region) || n.Labels["region"] == region {
@@ -273,8 +276,18 @@ func (m *Manager) applyRegion(ctx context.Context, t *Target, d *store.Deploymen
 	return errMoved
 }
 
+// sourceBuildAgent is the remote build boundary shared by runtimes that can build on a worker.
+type sourceBuildAgent interface {
+	fetchSource(ctx context.Context, req agentprotocol.FetchRequest, out func(string)) (*agentprotocol.FetchResult, error)
+	uploadSource(ctx context.Context, src io.Reader, rootDir string) (*agentprotocol.FetchResult, error)
+	buildImage(ctx context.Context, req agentprotocol.BuildRequest, out func(string)) (string, error)
+	cleanupSource(ctx context.Context, workspace string)
+}
+
+var _ sourceBuildAgent = (*remoteDriver)(nil)
+
 // remoteBuild는 대상 노드에서 소스를 받고 이미지를 만든다(레지스트리 불필요).
-func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, pin string) error {
+func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, pin string) error {
 	if d.Spec.RepoURL == nil || *d.Spec.RepoURL == "" {
 		return errors.New("repo_url이 설정되지 않았습니다")
 	}
@@ -310,7 +323,7 @@ func (m *Manager) remoteBuild(ctx context.Context, t *Target, d *store.Deploymen
 }
 
 // remoteUploadBuild는 CLI 업로드(tar.gz)를 대상 노드로 보내 풀고 그 노드에서 빌드한다.
-func (m *Manager) remoteUploadBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, path string) error {
+func (m *Manager) remoteUploadBuild(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open upload: %w", err)
@@ -337,7 +350,7 @@ func (m *Manager) remoteUploadBuild(ctx context.Context, t *Target, d *store.Dep
 }
 
 // remoteBuildWorkspace는 노드에 풀린 소스(workspace)에서 config-as-code를 적용하고 이미지를 만든다.
-func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, res *agentprotocol.FetchResult) error {
+func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, res *agentprotocol.FetchResult) error {
 	if res.ConfigName != "" {
 		cfg, err := config.Parse(res.ConfigName, res.Config)
 		if err != nil {
@@ -349,12 +362,25 @@ func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.
 	}
 	m.setStatus(ctx, d, b, store.DepBuilding)
 	key := m.sourceBuildKey(ctx, t, d, "")
-	if m.reuseBuild(ctx, t, d, b, key) {
+	// A cluster pushes its build straight to the registry. Its BuildKit cache makes an unchanged
+	// rebuild fast, so it skips the reuse of images kept on a node.
+	clusterBuild := m.isKubernetesNode(ctx, d.NodeID)
+	if !clusterBuild && m.reuseBuild(ctx, t, d, b, key) {
 		m.Store.UpdateDeployment(context.WithoutCancel(ctx), d)
 		return nil
 	}
 	image := m.imageRepo(t.Service.ID) + ":" + strings.ReplaceAll(d.ID, "_", "-")
-	builder, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, d.Spec.Builder, image)
+	var push *node.RegistryAuth
+	if clusterBuild {
+		var err error
+		if image, err = m.buildImageReference(ctx, t, d); err != nil {
+			return err
+		}
+		if push, err = m.buildPushAuth(ctx, t.Project.ID); err != nil {
+			return err
+		}
+	}
+	builder, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, d.Spec.Builder, image, push)
 	if err != nil {
 		return err
 	}
@@ -362,11 +388,15 @@ func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.
 	d.Image = &image
 	d.BuildCacheKey = key
 	m.Store.UpdateDeployment(context.WithoutCancel(ctx), d)
+	if clusterBuild {
+		return m.prepareKubernetesImage(ctx, b, t, d.NodeID, image)
+	}
 	return nil
 }
 
 // remoteBuildImage는 노드에 풀린 workspace를 builder로 빌드해 image를 만든다. d는 읽기만 한다. agent가 실제로 쓴 builder를 돌려준다.
-func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, workspace, builder, image string) (string, error) {
+// push is set for a cluster build, which pushes image to the build registry.
+func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd sourceBuildAgent, workspace, builder, image string, push *node.RegistryAuth) (string, error) {
 	vars, err := m.Resolve(ctx, t.Instance, &Override{InstanceID: t.Instance.ID, Vars: d.VarsRaw, Spec: &d.Spec, Deployment: d})
 	if err != nil {
 		return "", err
@@ -378,7 +408,7 @@ func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Depl
 	line, flush := limitedLog(b.Line)
 	err = stage(ctx, m.Timeouts.Build, "build", func(ctx context.Context) (err error) {
 		used, err = rd.buildImage(ctx, agentprotocol.BuildRequest{Workspace: workspace, RootDir: d.Spec.RootDir, Builder: builder,
-			DockerfilePath: d.Spec.DockerfilePath, Image: image, Labels: labels, Vars: buildVars, Secrets: d.Spec.BuildSecrets}, line)
+			DockerfilePath: d.Spec.DockerfilePath, Image: image, Labels: labels, Vars: buildVars, Secrets: d.Spec.BuildSecrets, Push: push}, line)
 		return err
 	})
 	flush()

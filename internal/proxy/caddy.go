@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -128,14 +129,19 @@ type Config struct {
 	// MetricsHosts가 있으면 :80에서 Host가 이 값(노드의 사설 주소)이고 경로가 /metrics인 요청에 Prometheus 지표를 준다
 	// (사설·tailnet 출발지만). Traefik이 같은 방식으로 지표를 냈으므로 기존 수집 대상(<사설 IP>:80)을 그대로 쓸 수 있다.
 	MetricsHosts    []string
-	AdminPort       int    // 테스트용: 0이 아니면 관리 API를 unix socket 대신 127.0.0.1:AdminPort(TCP)로 부른다
+	AdminPort       int    // 0이면 unix socket, 아니면 관리 API를 127.0.0.1:AdminPort(TCP)로 연다
 	DockerExecAdmin bool   // Windows host: keep the admin API private and reload through docker exec
 	WakeAddr        string // Windows host: Caddy reaches the wake handler through this host TCP address
-	WakeSecret      string // authenticate Caddy requests when WakeAddr is TCP
-	BindIP          string // 비우면 모든 주소(IPv4+IPv6). 테스트 때는 127.0.0.1
-	TLS             TLSMode
-	ACMEEmail       string
-	DockerBin       string
+	// EdgeAddr and EdgeOriginAddr put the edge engine and Caddy's edge origin server on loopback TCP
+	// instead of the shared-volume unix sockets, for a Kubernetes Pod where the controller and the
+	// Caddy sidecar share the network namespace.
+	EdgeAddr       string
+	EdgeOriginAddr string
+	WakeSecret     string // authenticate Caddy requests when WakeAddr is TCP
+	BindIP         string // 비우면 모든 주소(IPv4+IPv6). 테스트 때는 127.0.0.1
+	TLS            TLSMode
+	ACMEEmail      string
+	DockerBin      string
 
 	// OTLPEndpoint/TraceToken이 있으면 Caddy의 trace exporter를 aven-server 수신기로 보낸다(edge span).
 	OTLPEndpoint string
@@ -221,6 +227,9 @@ type Caddy struct {
 	adminMu   sync.Mutex
 	adminPath string // AdminSocket의 호스트 경로(WakeVolume의 mountpoint 아래)
 	client    *http.Client
+
+	peersMu sync.Mutex
+	peers   acmePeers // other replicas of this proxy (SetACMEPeers)
 
 	applyMu       sync.Mutex
 	lastApplied   []byte // 마지막으로 Caddy가 받아들인 설정(Build 결과)
@@ -333,7 +342,7 @@ func (c *Caddy) EnsureRunning(ctx context.Context, network string) error {
 // runProxy creates and starts the proxy container. The caller waits for the admin API.
 func (c *Caddy) runProxy(ctx context.Context, network, logDriver string) error {
 	// admin은 공유 볼륨 안의 unix socket에서만 연다(네트워크로는 닿지 않는다).
-	bootstrap := `{"admin":{"listen":"` + adminListen + `"}}`
+	bootstrap := `{"admin":{"listen":"` + c.adminListenPath() + `"}}`
 	args := []string{"run", "-d", "--name", ContainerName, "--network", network, "--restart", "unless-stopped",
 		"--label", "aven.managed=true", "--label", "aven.role=proxy"}
 	args = append(args, proxyLogArgs(logDriver)...)
@@ -441,6 +450,15 @@ func (c *Caddy) publish(hostPort int, ctr string) string {
 	return fmt.Sprintf("%s:%d:%s", c.cfg.BindIP, hostPort, ctr)
 }
 
+// adminListenPath is where Caddy opens its admin API: the shared unix socket, or 127.0.0.1:AdminPort
+// when AdminPort is set (the Kubernetes chart sidecar and tests).
+func (c *Caddy) adminListenPath() string {
+	if c.cfg.AdminPort != 0 {
+		return "127.0.0.1:" + strconv.Itoa(c.cfg.AdminPort)
+	}
+	return adminListen
+}
+
 func (c *Caddy) waitAdmin(ctx context.Context) error {
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -526,6 +544,7 @@ type pathRule struct {
 }
 
 type hostCfg struct {
+	edgeDial   string // Caddy dial address of the edge engine
 	host       string
 	tls        TLSMode
 	trustProto bool
@@ -743,7 +762,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		for _, host := range r.Hosts {
 			h := byHost[host]
 			if h == nil {
-				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret}
+				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret, edgeDial: c.edgeDial()}
 				byHost[host] = h
 			}
 			if h.edge == nil && r.Edge != nil && r.Edge.Enabled() {
@@ -800,6 +819,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 	var tlsRoutes, plainRoutes []map[string]any
 	var acmeHosts, internalHosts, onDemandHosts []string
 	var relayRoutes []map[string]any
+	peers := c.acmePeers()
 	relayHost := map[string]bool{} // ACME relay가 있는 호스트: 정책에서 TLS-ALPN-01을 끈다
 	var originRoutes []map[string]any
 	// 와일드카드와 TLS 모드가 다른 구체 호스트: 구체 호스트의 라우트가 없는 쪽 서버에서는 와일드카드가 그 이름을 잡아
@@ -845,7 +865,10 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 			internalHosts = append(internalHosts, n)
 		default:
 			tlsRoutes = append(tlsRoutes, rt)
-			if h.acmeRelay != nil {
+			if len(peers.peers) > 0 {
+				relayHost[n] = true
+				relayRoutes = append(relayRoutes, acmePeerRoutes(n, peers, h.acmeRelay)...)
+			} else if h.acmeRelay != nil {
 				relayHost[n] = true
 				relayRoutes = append(relayRoutes, acmeRelayRoutes(n, h.acmeRelay)...)
 			}
@@ -907,7 +930,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		}
 	}
 	if len(originRoutes) > 0 {
-		servers[EdgeOriginServer] = originServer(originRoutes)
+		servers[EdgeOriginServer] = originServer(c.edgeOriginListen(), originRoutes)
 	}
 	apps := map[string]any{}
 	var policies []map[string]any
@@ -990,7 +1013,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 	}
 	apps["http"] = httpApp
 	cfg := map[string]any{
-		"admin": map[string]any{"listen": adminListen},
+		"admin": map[string]any{"listen": c.adminListenPath()},
 		"logging": map[string]any{"logs": map[string]any{
 			"default": map[string]any{"exclude": []string{AccessLogger}},
 			"access": map[string]any{

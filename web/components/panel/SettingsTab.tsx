@@ -34,6 +34,7 @@ import { ImageUpdateSettings } from "./ImageUpdateSettings";
 import { AddButton, CARD, Changed, FIELD, Hint, PrimaryNotice, SettingItem as Item } from "./settings/primitives";
 import { ServerConfigSettings } from "./settings/ServerConfig";
 import { ReplicaLimits } from "./settings/ReplicaLimits";
+import { SchedulingFields } from "./settings/Scheduling";
 import { ImageSourceCard, RepoSourceCard, BranchCard, SourceRow } from "./settings/SourceCard";
 import { DangerZone } from "./settings/DangerZone";
 import { CronHint } from "./settings/CronHint";
@@ -207,6 +208,9 @@ function VolumeCard({ vol, env }: { vol: Volume; env: Environment }) {
           <div className="text-xs tabular-nums text-gray-500">
             {vol.size_bytes !== null ? t("{size} 사용", { size: fmtBytes(vol.size_bytes) }) : t("크기 측정 전 (5분마다 갱신)")} · {t("{time} 생성", { time: fmtRelative(vol.created_at) })}
           </div>
+          <div className="truncate text-xs text-gray-500">
+            {vol.storage_class || t("기본 StorageClass")} · {vol.access_mode}
+          </div>
         </div>
         <Button
           size="sm"
@@ -257,7 +261,7 @@ function VolumeCard({ vol, env }: { vol: Volume; env: Environment }) {
         <Button type="submit" disabled={!limitChanged} loading={busy === "limit"}>
           {t("저장")}
         </Button>
-        <Hint className="!mt-0 basis-full">{t("넘어도 쓰기를 막지 않고 알림만 보냅니다.")}</Hint>
+        <Hint className="!mt-0 basis-full">{t("넘어도 쓰기를 막지 않고 알림만 보냅니다. Kubernetes에서는 이 값이 PVC 요청 용량에도 쓰이므로 실제 용량이 차면 스토리지가 쓰기를 거부할 수 있습니다.")}</Hint>
       </form>
       {error ? <ErrorBox className="mx-4 mb-3" error={error} /> : null}
       {node}
@@ -327,6 +331,8 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
   const qc = useQueryClient();
   const [path, setPath] = useState("/data");
   const [name, setName] = useState("");
+  const [storageClass, setStorageClass] = useState("");
+  const [accessMode, setAccessMode] = useState<Volume["access_mode"]>("ReadWriteOnce");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   return (
@@ -347,7 +353,13 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
               setBusy(true);
               setError(null);
               try {
-                await api.createVolume(env.id, { service_id: svc.id, mount_path: path, name: name.trim() || undefined });
+                await api.createVolume(env.id, {
+                  service_id: svc.id,
+                  mount_path: path,
+                  name: name.trim() || undefined,
+                  storage_class: storageClass.trim() || undefined,
+                  access_mode: accessMode,
+                });
                 await qc.invalidateQueries({ queryKey: qk.canvas(env.id) });
               } catch (err) {
                 setError(err);
@@ -364,10 +376,24 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
               <span className={LABEL_CLS}>{t("이름 (선택)")}</span>
               <Input size="sm" className={FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder={`${svc.name}-volume`} />
             </label>
+            <label className="min-w-[180px] flex-1">
+              <span className={LABEL_CLS}>{t("StorageClass (선택)")}</span>
+              <Input size="sm" className={FIELD} value={storageClass} onChange={(e) => setStorageClass(e.target.value)} placeholder={t("클러스터 기본값 사용")} />
+            </label>
+            <label className="min-w-[180px]">
+              <span className={LABEL_CLS}>{t("PVC 접근 모드")}</span>
+              <select className={FIELD} value={accessMode} onChange={(e) => setAccessMode(e.target.value as Volume["access_mode"])}>
+                <option value="ReadWriteOnce">ReadWriteOnce</option>
+                <option value="ReadOnlyMany">ReadOnlyMany</option>
+                <option value="ReadWriteMany">ReadWriteMany</option>
+                <option value="ReadWriteOncePod">ReadWriteOncePod</option>
+              </select>
+            </label>
             <Button type="submit" variant="primary" loading={busy} disabled={!path.trim()}>
               <Plus /> {t("볼륨 추가")}
             </Button>
           </form>
+          <Hint className="mt-2">{t("선택한 StorageClass가 접근 모드를 지원해야 합니다. 이 설정은 Kubernetes PVC에만 적용되며, 볼륨 생성 후에는 바꿀 수 없습니다.")}</Hint>
           {error ? <ErrorBox className="mt-2" error={error} /> : null}
         </Item>
       )}
@@ -663,6 +689,34 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
       >
         <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} />
       </Item>
+
+      <Item
+        label={t("GPU")}
+        keywords="gpu nvidia cuda accelerator 그래픽"
+        badge={<Changed on={stage.changed("gpus")} />}
+        description={t("레플리카마다 쓸 GPU 수입니다. 노드에 GPU 드라이버가 있어야 하고, 클러스터에는 GPU device plugin이 있어야 합니다.")}
+      >
+        <Input
+          size="sm"
+          mono
+          inputMode="numeric"
+          value={String(draft.gpus ?? 0)}
+          onChange={(e) => stage.set("gpus", Math.min(16, Number(e.target.value.replace(/[^0-9]/g, "").slice(0, 2)) || 0))}
+          aria-label={t("GPU 수")}
+          className={cx(FIELD, "w-[72px] tabular-nums")}
+        />
+      </Item>
+
+      {nodes.data?.some((n) => n.runtime === "kubernetes" && (n.id === draft.node_id || draft.placement?.some((p) => p.node_id === n.id))) && (
+        <Item
+          label={t("Kubernetes 노드 선택")}
+          keywords="kubernetes node selector toleration taint 노드 레이블"
+          badge={<Changed on={stage.changed("scheduling")} />}
+          description={t("레플리카를 놓을 클러스터 노드의 레이블과 허용할 taint입니다. 한 줄에 하나씩 씁니다.")}
+        >
+          <SchedulingFields value={draft.scheduling} onChange={(v) => stage.set("scheduling", v)} />
+        </Item>
+      )}
 
       <Item
         label={t("자동 확장")}

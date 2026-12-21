@@ -382,6 +382,10 @@ export type ServiceInstance = {
   /** v1.3: resource limits (null/absent = unlimited) and variable names passed to builds as BuildKit secrets. */
   memory_limit_mb?: number | null;
   cpu_limit?: number | null;
+  /** GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes); absent = none. */
+  gpus?: number;
+  /** Kubernetes node labels and tolerations; only for services on clusters. */
+  scheduling?: Scheduling | null;
   build_secrets?: string[];
   /** v1.6: reuse a retained image when source and build inputs match. */
   skip_builds?: boolean;
@@ -527,6 +531,8 @@ export type InstancePatch = Partial<
     | "sleep_after_s"
     | "memory_limit_mb"
     | "cpu_limit"
+    | "gpus"
+    | "scheduling"
     | "build_secrets"
     | "skip_builds"
     | "build_node"
@@ -613,6 +619,9 @@ export type Volume = {
   size_bytes: number | null;
   /** v1.5: soft size limit in MiB (null = none). Exceeding it only emits events; writes are not blocked. */
   size_limit_mb?: number | null;
+  /** Kubernetes PVC provisioning options; empty storage_class uses the cluster default. */
+  storage_class?: string;
+  access_mode: "ReadWriteOnce" | "ReadOnlyMany" | "ReadWriteMany" | "ReadWriteOncePod";
   created_at: string;
 };
 
@@ -623,6 +632,7 @@ export type Backup = {
   created_at: string;
   status: "running" | "done" | "failed";
   error: string | null;
+  kind?: BackupMethod;
 };
 
 export type DeploymentStatus =
@@ -1254,6 +1264,7 @@ export type ComposePreview = { plan: ComposePlan; exists: boolean; diff: Compose
 export type SystemStatus = {
   version: string;
   node: string;
+  /** "ok", an error, or "off" when the server runs without a local Docker engine and proxy. */
   docker: string;
   proxy: string;
   base_domain: string | null;
@@ -1297,6 +1308,15 @@ export type MeshStatus = {
   reason?: string;
 };
 
+export type KubernetesStorageClass = {
+  name: string;
+  provisioner: string;
+  default?: boolean;
+  allow_volume_expansion: boolean;
+  snapshots: boolean;
+  read_write_many?: "supported" | "unsupported" | "unknown";
+};
+
 export type AvenNode = {
   id: ID;
   name: string;
@@ -1305,6 +1325,12 @@ export type AvenNode = {
   schedulable: boolean;
   address: { ipv4: string | null; ipv6: string | null; private: string | null };
   version: string;
+  runtime: "docker" | "kubernetes";
+  runtime_version: string;
+  runtime_namespace?: string;
+  runtime_capabilities?: string[];
+  /** Kubernetes 노드가 보고한 StorageClass와 볼륨 확장·스냅샷 지원 여부. */
+  storage_classes?: KubernetesStorageClass[];
   docker_version: string;
   cpu_cores: number;
   memory_bytes: number;
@@ -1428,10 +1454,36 @@ export type NodeIPv6Status = {
   checked_at?: string | null;
 };
 export type NodeMetricPoint = { t: string; cpu_percent: number; memory_bytes: number; disk_free_bytes: number };
-export type JoinToken = { token: string; expires_at: string; command: string };
-export type Registry = { host: string; username: string; has_password: boolean };
-export type RegistryInput = { host: string; username: string; password: string | null };
-export type BackupSchedule = { cron: string | null; keep: number };
+export type Toleration = { key?: string; operator?: "Equal" | "Exists"; value?: string; effect?: string };
+export type Scheduling = { node_selector?: Record<string, string>; tolerations?: Toleration[] };
+export type JoinToken = { token: string; expires_at: string; command: string; runtime?: "docker" | "kubernetes"; server_url?: string; chart_url?: string };
+export type KubernetesObjectRef = { api_version: string; kind: string; namespace?: string; name: string };
+export type KubernetesStackPreview = {
+  objects: { ref: KubernetesObjectRef; uid?: string; generation?: number; created: boolean; dry_run?: boolean }[];
+  pruned?: KubernetesObjectRef[];
+  dry_run: boolean;
+};
+export type KubernetesStack = {
+  id: ID;
+  node_id: ID;
+  name: string;
+  namespace?: string;
+  manifest?: string;
+  allow_cluster_scoped: boolean;
+  managed_refs: { api_version: string; kind: string; namespace?: string; name: string }[];
+  status: "pending" | "ready" | "error" | "deleting";
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+  last_applied_at?: string;
+};
+export type KubernetesHelmRelease = { namespace: string; release: string; status: string; revision?: number; dry_run?: boolean };
+export type KubernetesHelmRevision = { revision: number; status: string };
+export type Registry = { host: string; username: string; has_password: boolean; for_build: boolean; build_repository?: string };
+export type RegistryInput = { host: string; username: string; password: string | null; for_build: boolean; build_repository: string };
+/** archive: a tar.zst file on the Aven server. snapshot: a Kubernetes VolumeSnapshot kept in the volume's cluster. */
+export type BackupMethod = "archive" | "snapshot";
+export type BackupSchedule = { cron: string | null; keep: number; method?: BackupMethod };
 export type DeployKey = { service_id: ID; public_key: string; fingerprint: string; created_at: string };
 export type DbBackup = {
   id: ID;
@@ -1744,7 +1796,7 @@ export type SyncServiceDiff = {
   action: "create" | "update";
   settings: SyncFieldChange[];
   variables: SyncVarChange[];
-  volumes: { mount_path: string; size_limit_mb: number | null }[];
+  volumes: { mount_path: string; size_limit_mb: number | null; storage_class?: string; access_mode?: Volume["access_mode"] }[];
   /** Generated database passwords that are never synced. */
   protected_variables: string[];
 };
@@ -2141,7 +2193,7 @@ export const api = {
   envMetrics: (eid: ID, range: MetricRange) => request<EnvMetrics>("GET", `/environments/${enc(eid)}/metrics?range=${range}`),
 
   // volumes / backups
-  createVolume: (eid: ID, input: { service_id: ID; mount_path: string; name?: string; size_limit_mb?: number | null }) =>
+  createVolume: (eid: ID, input: { service_id: ID; mount_path: string; name?: string; size_limit_mb?: number | null; storage_class?: string; access_mode?: Volume["access_mode"] }) =>
     request<Volume>("POST", `/environments/${enc(eid)}/volumes`, input),
   updateVolume: (vid: ID, input: { name?: string; mount_path?: string; service_instance_id?: ID | null; size_limit_mb?: number | null }) =>
     request<Volume>("PATCH", `/volumes/${enc(vid)}`, input),
@@ -2152,7 +2204,7 @@ export const api = {
   createBackup: (vid: ID) => request<Backup>("POST", `/volumes/${enc(vid)}/backups`),
   restoreBackup: (bid: ID) => request<void>("POST", `/backups/${enc(bid)}/restore`),
   deleteBackup: (bid: ID) => request<void>("DELETE", `/backups/${enc(bid)}`),
-  setBackupSchedule: (vid: ID, input: { cron: string | null; keep: number }) =>
+  setBackupSchedule: (vid: ID, input: { cron: string | null; keep: number; method?: BackupMethod }) =>
     request<void>("PUT", `/volumes/${enc(vid)}/backup-schedule`, input),
 
   // SSH deploy key (private key never leaves the server)
@@ -2219,7 +2271,25 @@ export const api = {
 
   // nodes (v1.2)
   nodes: () => request<AvenNode[]>("GET", "/nodes"),
-  createJoinToken: (input: { name?: string; ttl_s?: number; traits?: NodeTraits }) => request<JoinToken>("POST", "/nodes/join-tokens", input),
+  kubernetesStacks: (nid: ID) => request<KubernetesStack[]>("GET", `/nodes/${enc(nid)}/kubernetes/stacks`),
+  kubernetesStack: (nid: ID, sid: ID) => request<KubernetesStack>("GET", `/nodes/${enc(nid)}/kubernetes/stacks/${enc(sid)}`),
+  previewKubernetesManifest: (nid: ID, input: { stack_id?: ID; namespace?: string; manifest: string; allow_cluster_scoped: boolean }) =>
+    request<KubernetesStackPreview>("POST", `/nodes/${enc(nid)}/kubernetes/preview`, input),
+  createKubernetesStack: (nid: ID, input: { name: string; namespace?: string; manifest: string; allow_cluster_scoped: boolean }) =>
+    request<KubernetesStack>("POST", `/nodes/${enc(nid)}/kubernetes/stacks`, input),
+  updateKubernetesStack: (nid: ID, sid: ID, input: { namespace?: string; manifest: string; allow_cluster_scoped: boolean }) =>
+    request<KubernetesStack>("PUT", `/nodes/${enc(nid)}/kubernetes/stacks/${enc(sid)}`, input),
+  deleteKubernetesStack: (nid: ID, sid: ID) => request<KubernetesStack | void>("DELETE", `/nodes/${enc(nid)}/kubernetes/stacks/${enc(sid)}`),
+  kubernetesHelmReleases: (nid: ID, namespace: string) => request<KubernetesHelmRelease[]>("GET", `/nodes/${enc(nid)}/kubernetes/helm/releases?namespace=${enc(namespace)}`),
+  upgradeKubernetesHelmRelease: (nid: ID, release: string, input: { namespace: string; chart: string; repository?: string; repository_username?: string; repository_password?: string; version?: string; values?: string; timeout_s?: number; dry_run?: boolean }) =>
+    request<KubernetesHelmRelease>("PUT", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}`, input),
+  kubernetesHelmHistory: (nid: ID, namespace: string, release: string) =>
+    request<KubernetesHelmRevision[]>("GET", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}/history?namespace=${enc(namespace)}`),
+  rollbackKubernetesHelmRelease: (nid: ID, release: string, input: { namespace: string; revision: number; timeout_s?: number }) =>
+    request<KubernetesHelmRelease>("POST", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}/rollback`, input),
+  uninstallKubernetesHelmRelease: (nid: ID, release: string, input: { namespace: string; timeout_s?: number }) =>
+    request<KubernetesHelmRelease>("DELETE", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}`, input),
+  createJoinToken: (input: { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes"; traits?: NodeTraits }) => request<JoinToken>("POST", "/nodes/join-tokens", input),
   createHyperVNodePairToken: (nid: ID, vm_name: string) => request<JoinToken>("POST", `/nodes/${enc(nid)}/hyperv/pair-token`, { vm_name }),
   requestHyperVNodePower: (nid: ID, action: "start" | "stop") => request<{ id: ID; node_id: ID; action: "start" | "stop"; status: string }>("POST", `/nodes/${enc(nid)}/hyperv/power`, { action }),
   disconnectHyperVHost: (nid: ID) => request<void>("DELETE", `/nodes/${enc(nid)}/hyperv`),

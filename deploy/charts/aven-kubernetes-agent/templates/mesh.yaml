@@ -1,0 +1,57 @@
+{{- if .Values.mesh.enabled }}
+{{- $ctx := dict "root" . "role" "mesh" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aven-kubernetes-agent.dataPlaneName" $ctx }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.mesh.replicas }}
+  selector:
+    matchLabels:
+      {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "aven-kubernetes-agent.dataPlaneSelector" $ctx | nindent 8 }}
+        aven.role: proxy
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "aven-kubernetes-agent.dataPlanePodSpec" $ctx | nindent 6 }}
+      containers:
+        - name: mesh
+          image: {{ include "aven-kubernetes-agent.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: mesh
+              containerPort: 7443
+              protocol: TCP
+            - name: status
+              containerPort: 9095
+              protocol: TCP
+          env:
+            {{- include "aven-kubernetes-agent.dataPlaneEnv" $ctx | nindent 12 }}
+            - name: AVEN_K8S_MESH_SECRET
+              value: {{ include "aven-kubernetes-agent.meshSettingsName" . | quote }}
+            - name: AVEN_K8S_MESH_IDENTITY_SECRET
+              value: {{ include "aven-kubernetes-agent.meshIdentityName" . | quote }}
+            - name: AVEN_AGENT_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          {{- include "aven-kubernetes-agent.dataPlaneProbe" $ctx | nindent 10 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.mesh.resources | nindent 12 }}
+---
+{{ include "aven-kubernetes-agent.dataPlanePDB" $ctx }}
+{{- end }}
