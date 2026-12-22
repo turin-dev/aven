@@ -116,6 +116,8 @@ function createAvenMock(opts) {
             created_at: iso(at), started_at: iso(at), finished_at: live ? iso(at + (image ? 5200 : 10400)) : null,
             _start: at, _plan: image ? PLAN_IMAGE : PLAN_BUILD,
         };
+        // A build leaves an image behind, which is what redeploy and rollback start from.
+        if (!image) d.image = `aven/${sv.id}:${d.id}`.replaceAll('_', '-');
         deployments.get(sv.id).unshift(d);
         return d;
     };
@@ -310,6 +312,11 @@ function createAvenMock(opts) {
         return ok({ points: series(60, (i) => ({ t: ago((59 - i) * 60e3), cpu_percent: 18 + 10 * Math.sin((i + m[1].length) / 6) + (i % 7), memory_bytes: mem * 1073741824 * (0.38 + 0.04 * Math.sin(i / 9)), disk_free_bytes: 180e9 })) });
     });
 
+    on('POST', /^\/api\/nodes\/join-tokens$/, () => ok({
+        token: 'example-join-token', expires_at: ago(-3600e3), server_url: 'https://aven.example.com',
+        command: 'curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token example-join-token',
+    }));
+
     // Services
     on('POST', /^\/api\/projects\/[^/]+\/services$/, (m, b) => {
         const kind = b.database_kind;
@@ -339,13 +346,14 @@ function createAvenMock(opts) {
     on('PUT', /^\/api\/services\/([^/]+)\/instances\/[^/]+\/canvas$/, (m, b) => { const sv = findSvc(m[1]); if (sv) sv.instance.canvas = { x: b.x, y: b.y }; return none(); });
     on('PATCH', /^\/api\/services\/([^/]+)$/, (m, b) => { const sv = findSvc(m[1]); if (!sv) return missing(); if (b && b.name) sv.name = b.name; pushEvent('service.updated', sv, `${sv.name} renamed`); return ok(plainSvc(sv)); });
     // Settings and variables are staged until the next deploy, like the real server.
-    on('PATCH', new RegExp(inst.source + '$'), (m, b) => {
+    // ?deploy=1 also deploys, which is what the dashboard's change bar sends.
+    on('PATCH', new RegExp(inst.source + '$'), (m, b, url) => {
         const sv = findSvc(m[1]);
         if (!sv) return missing();
         const i = sv.instance;
         const changed = [];
         for (const [k, v] of Object.entries(b || {})) {
-            if (k === 'variables') {
+            if (k === 'variables' || k === 'variables_patch') {
                 const next = { ...i.variables };
                 for (const [vk, vv] of Object.entries(v || {})) {
                     if (vv === null) delete next[vk]; else next[vk] = vv;
@@ -357,6 +365,7 @@ function createAvenMock(opts) {
         i.pending_changes = [...new Set([...i.pending_changes, ...changed])];
         i.updated_at = iso(Date.now());
         pushEvent('service.updated', sv, `${sv.name} settings changed`);
+        if (url.searchParams.get('deploy') === '1') deploy(sv, 'manual');
         return ok(i);
     });
     on('PUT', new RegExp(inst.source + '/variables/raw$'), (m, b) => {
