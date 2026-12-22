@@ -9,6 +9,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 ### Added
 
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
+- Services can use NVIDIA GPUs. Click **Add GPU** under **Settings → Replica limits** and choose the number per replica, with `gpu_count` in the API or `gpuCount` in `aven.ts`. The node page lists each node's GPUs, and Compose GPU requests are imported. VRAM and GPU usage (%) can be limited per service on nodes that run NVIDIA MPS (`gpu_memory_mb`, `gpu_percent`). GPU servers need the NVIDIA Container Toolkit; see [GPU nodes](docs/self-hosting.md#gpu-nodes).
 
 ### Changed
 
@@ -16,6 +17,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
 - Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.
 - `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
+
+### Fixed
+
+- Setting a CPU or memory limit and then taking it back no longer leaves an empty unsaved change on the service.
 
 ## [0.5.1] - 2026-12-13
 

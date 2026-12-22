@@ -1,12 +1,14 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import type { ServiceInstance } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { useNodes } from "@/lib/queries";
-import { Hint } from "./primitives";
+import { IconButton, Select } from "../../ui";
+import { AddButton, Hint } from "./primitives";
 
 /**
- * Replica limits, modeled on Railway's dashboard: one bordered card with a CPU and a Memory slider (`border border-gray-200 rounded-md`,
+ * Replica limits, modeled on Railway's dashboard: one bordered card with a CPU and a Memory slider, then an "add GPU" button that turns into the GPU card, (`border border-gray-200 rounded-md`,
  * rows `p-4 space-y-2`, header `h-5` with value and plan limit). Aven's "plan limit" is the node capacity; the slider at
  * its maximum means no limit (the container may use the whole node).
  */
@@ -62,10 +64,12 @@ export function ReplicaLimits({
   draft,
   setMemory,
   setCpu,
+  setGpu,
 }: {
   draft: ServiceInstance;
   setMemory: (v: number | null) => void;
   setCpu: (v: number | null) => void;
+  setGpu: (key: "gpu_count" | "gpu_memory_mb" | "gpu_percent", v: number | null) => void;
 }) {
   const nodes = useNodes();
   const ids = draft.placement?.length ? draft.placement.map((p) => p.node_id) : [draft.node_id];
@@ -77,6 +81,24 @@ export function ReplicaLimits({
   const cpu = draft.cpu_limit ?? cpuMax;
   const mem = draft.memory_limit_mb ?? memMax;
   const memLow = draft.memory_limit_mb != null && draft.memory_limit_mb < 6;
+  // GPUs: every node of the placement needs them, so the smallest node decides. The saved value stays selectable.
+  const gpus = used.length ? Math.min(...used.map((n) => n.gpus?.length ?? 0)) : 0;
+  const gpu = draft.gpu_count ?? null;
+  const gpuMax = Math.min(16, Math.max(1, gpus, gpu ?? 0));
+  const gpuName = used.find((n) => n.gpus?.length)?.gpus?.[0].name;
+  const gpuShort = !!nodes.data && gpu !== null && gpus < Math.max(1, gpu);
+  // VRAM of the smallest GPU involved; 0 when a node does not report it.
+  const vrams = used.flatMap((n) => (n.gpus ?? []).map((g) => g.memory_mb));
+  const vramNode = vrams.length && vrams.every((m) => m > 0) ? Math.min(...vrams) : 0;
+  const vramMax = Math.max(1024, Math.ceil((vramNode || Math.max(24576, draft.gpu_memory_mb ?? 0)) / 256) * 256);
+  const vram = draft.gpu_memory_mb ?? null;
+  const pct = draft.gpu_percent ?? null;
+  const setGpuCount = (v: number | null) => {
+    // A VRAM limit needs a fixed number of GPUs, and no limit makes sense without a GPU.
+    if (v === null || v === -1) if (vram !== null) setGpu("gpu_memory_mb", null);
+    if (v === null && pct !== null) setGpu("gpu_percent", null);
+    setGpu("gpu_count", v);
+  };
   return (
     <div className="flex flex-col space-y-4">
       <div className="rounded-md border border-gray-200">
@@ -116,6 +138,67 @@ export function ReplicaLimits({
           />
         </div>
       </div>
+      {gpu === null ? (
+        <AddButton onClick={() => setGpuCount(1)}>{t("GPU 추가")}</AddButton>
+      ) : (
+        <div className="rounded-md border border-gray-200">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
+          <div className="min-w-0 text-sm text-gray-600">
+            <p>GPU</p>
+            <p className="truncate text-xs text-gray-500">{gpus > 0 ? t("노드에 {count}개: {name}", { count: gpus, name: gpuName ?? "NVIDIA GPU" }) : t("노드에서 찾은 GPU가 없습니다")}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Select size="sm" className="w-36" aria-label={t("GPU 수")} value={String(gpu)} onChange={(e) => setGpuCount(Number(e.target.value))}>
+              {Array.from({ length: gpuMax }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={String(n)}>
+                  {t("{count}개", { count: n })}
+                </option>
+              ))}
+              <option value="-1">{t("모든 GPU")}</option>
+            </Select>
+            <IconButton label={t("GPU 제거")} onClick={() => setGpuCount(null)}>
+              <Trash2 className="size-4" />
+            </IconButton>
+          </div>
+        </div>
+          {gpu !== -1 && (
+            <div className="flex flex-col space-y-2 border-t border-gray-100 p-4">
+              <div className="flex h-5 items-center justify-between">
+                <p className="text-sm text-gray-600">
+                  VRAM: <span className="font-semibold text-foreground">{vram === null ? t("제한 없음") : fmtMem(vram)}</span>
+                </p>
+                {vramNode > 0 && <p className="text-sm text-gray-600">{t("노드 한도: {limit}", { limit: fmtMem(vramNode) })}</p>}
+              </div>
+              <Slider
+                label={t("VRAM 제한")}
+                min={256}
+                max={vramMax}
+                step={256}
+                value={Math.min(vram ?? vramMax, vramMax)}
+                valueText={vram === null ? t("제한 없음") : fmtMem(vram)}
+                onChange={(v) => setGpu("gpu_memory_mb", v >= vramMax ? null : v)}
+              />
+            </div>
+          )}
+          <div className="flex flex-col space-y-2 border-t border-gray-100 p-4">
+            <div className="flex h-5 items-center justify-between">
+              <p className="text-sm text-gray-600">
+                {t("GPU 사용률")}: <span className="font-semibold text-foreground">{pct ?? 100}%</span>
+              </p>
+            </div>
+            <Slider
+              label={t("GPU 사용률 제한")}
+              min={5}
+              max={100}
+              step={5}
+              value={pct ?? 100}
+              valueText={pct === null ? t("제한 없음") : `${pct}%`}
+              onChange={(v) => setGpu("gpu_percent", v >= 100 ? null : v)}
+            />
+          </div>
+        </div>
+      )}
+      {gpuShort && <Hint tone="danger" className="!mt-0">{t("노드의 GPU가 부족해 배포가 실패할 수 있습니다.")}</Hint>}
       {memLow && <Hint tone="danger" className="!mt-0">{t("메모리는 6MiB 이상이어야 컨테이너가 시작됩니다.")}</Hint>}
     </div>
   );

@@ -31,7 +31,7 @@ var syncFields = []string{
 	"repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy",
 	"start_command", "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s",
 	"restart_policy", "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s",
-	"memory_limit_mb", "cpu_limit", "build_secrets", "skip_builds", "overlap_seconds", "draining_seconds", "wait_for_ci",
+	"memory_limit_mb", "cpu_limit", "gpu_count", "gpu_memory_mb", "gpu_percent", "build_secrets", "skip_builds", "overlap_seconds", "draining_seconds", "wait_for_ci",
 }
 
 // MaskedValue는 미리보기에서 참조가 없는 변수 값 대신 보여 주는 표시다.

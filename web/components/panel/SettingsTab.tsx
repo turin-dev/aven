@@ -657,11 +657,11 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
 
       <Item
         label={t("레플리카 제한")}
-        keywords="replica limits resource limits memory cpu vcpu 자원 제한 메모리 코어"
-        badge={<Changed on={stage.changed("memory_limit_mb") || stage.changed("cpu_limit")} />}
-        description={t("레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리입니다.")}
+        keywords="replica limits resource limits memory cpu vcpu gpu vram nvidia cuda mps 자원 제한 메모리 코어"
+        badge={<Changed on={stage.changed("memory_limit_mb") || stage.changed("cpu_limit") || stage.changed("gpu_count") || stage.changed("gpu_memory_mb") || stage.changed("gpu_percent")} />}
+        description={t("레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리, 그리고 사용할 GPU입니다.")}
       >
-        <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} />
+        <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} setGpu={stage.set} />
       </Item>
 
       <Item

@@ -14,6 +14,7 @@ import { diskLevel, fmtPct, nodeUsage } from "@/lib/metrics";
 import { t, tr } from "@/lib/i18n";
 import { Button, CopyButton, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, RowList, Select, Spinner, Textarea, Toggle, cx, errorMessage } from "../ui";
 import { Gauge } from "./Gauge";
+import { NodeGpus } from "./NodeGpus";
 import { drainNode, invalidatePlacements, useNodePlacements, type DrainResult, type Placement } from "./nodeApi";
 import { draftToTraits, NodeTraitsBadges, NodeTraitsDialog, NodeTraitsFields, NodeUsageLine, traitsToDraft } from "./NodeTraits";
 
@@ -240,7 +241,8 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
                           addr: <span className="font-mono text-xs">{addr(joined)}</span>,
                         })}
                       </div>
-                      <div className="mt-1.5">
+                      <div className="mt-1.5 space-y-1.5">
+                        <NodeGpus n={joined} />
                         <NodeTraitsBadges n={joined} />
                       </div>
                     </div>
@@ -1077,6 +1079,7 @@ function NodeRow({
       )}
 
       <div className="mt-4 space-y-2 sm:ml-12">
+        <NodeGpus n={n} />
         <NodeTraitsBadges n={n} />
         <NodeUsageLine n={n} />
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
