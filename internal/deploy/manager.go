@@ -901,6 +901,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		b.Printf("원격 노드 %s(%s)에 배포합니다", n.Name, n.ID)
 	}
 	m.warnPublicNode(ctx, t.Instance, d.NodeID, b)
+	m.warnGPU(ctx, d, b)
 	// function 소스는 배포 스냅샷 코드로 빌드 컨텍스트(tar.gz)를 만들어 업로드 빌드 경로를 그대로 쓴다(DB의 source는 그대로 "").
 	if d.Image == nil && t.Service.SourceType == "function" && d.Source == "" {
 		p, err := m.functionUpload(ctx, d, b)
@@ -1484,6 +1485,15 @@ func (m *Manager) runSpecNamed(t *Target, d *store.Deployment, name string, i in
 	}
 	if d.Spec.CPULimit != nil && *d.Spec.CPULimit > 0 {
 		s.CPUs = strconv.FormatFloat(*d.Spec.CPULimit, 'f', -1, 64)
+	}
+	if d.Spec.GPUCount != nil {
+		s.GPUs = *d.Spec.GPUCount
+		if d.Spec.GPUMemoryMB != nil {
+			s.GPUMemoryMB = *d.Spec.GPUMemoryMB
+		}
+		if d.Spec.GPUPercent != nil {
+			s.GPUPercent = *d.Spec.GPUPercent
+		}
 	}
 	if runtime.GOOS != "windows" && traced && strings.Contains(env["OTEL_EXPORTER_OTLP_ENDPOINT"], "host.docker.internal") {
 		s.ExtraHosts = []string{"host.docker.internal:host-gateway"} // 호스트의 OTLP 수신기

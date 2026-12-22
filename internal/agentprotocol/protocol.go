@@ -20,6 +20,7 @@ import (
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
+	"github.com/turin-dev/aven/internal/sysstat"
 )
 
 const MaxMessageBytes = 4 << 20
@@ -198,6 +199,8 @@ type PingResult struct {
 	IPv6          string `json:"ipv6,omitempty"`
 	Private       string `json:"private,omitempty"`
 	Railpack      bool   `json:"railpack"`
+	// GPUs는 노드의 NVIDIA GPU 목록이다(없거나 옛 agent면 비어 있다).
+	GPUs []sysstat.GPU `json:"gpus,omitempty"`
 	// MeshPort는 mesh gateway가 켜져 있으면 그 포트다(사설 주소에서 listen). 0이면 mesh를 쓸 수 없다(옛 agent 포함).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 이 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 AVEN_EXTERNAL_UPSTREAMS).

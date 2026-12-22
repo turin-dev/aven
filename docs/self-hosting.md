@@ -295,6 +295,53 @@ The token is single-use. The default lifetime is 1 hour. The API accepts `ttl_s`
 
 If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE_ADDRESS` to that address on each one, including the main server's `/etc/aven/aven.env`. The region installer writes `AVEN_PRIVATE_ADDRESS` into `/etc/aven-agent/agent.env` when you give it one. The mesh gateway then listens on that address only, port 7443 (`AVEN_MESH_PORT`).
 
+<a id="gpu-nodes"></a>
+
+### GPU nodes
+
+Services can use NVIDIA GPUs on the main server and on region servers. On each GPU server:
+
+1. Install the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then run `sudo nvidia-ctk runtime configure --runtime=docker` and restart Docker. Restarting Docker interrupts the containers on that server.
+2. Check Docker itself: `docker run --rm --gpus all ubuntu nvidia-smi`.
+3. On a region server, run `sudo systemctl restart aven-agent`. The agent reports GPUs when it connects, so do this after every driver or GPU change.
+
+The node page then lists the GPUs. Click **Add GPU** under *Settings → Replica limits* and choose how many the service gets, or set `gpu_count` through the API.
+
+- Docker does not reserve GPUs. Containers on one node share them, and two services with one GPU each usually get the same one.
+- A rolling deployment starts the new container while the old one still holds GPU memory. If the model does not fit twice, stop the service before you deploy.
+- AMD and Intel GPUs, choosing a GPU by ID, and GPU usage metrics are not supported.
+
+#### VRAM and usage limits
+
+The **VRAM** and **GPU usage** sliders divide one GPU between services. They use [NVIDIA MPS](https://docs.nvidia.com/deploy/mps/index.html), which needs a Volta or newer GPU. Create this unit on the GPU server and run `sudo systemctl enable --now aven-nvidia-mps`:
+
+```ini
+# /etc/systemd/system/aven-nvidia-mps.service
+[Unit]
+Description=NVIDIA MPS for Aven GPU limits
+Before=docker.service
+
+[Service]
+Type=forking
+RuntimeDirectory=nvidia-mps nvidia-mps/pipe nvidia-mps/shm
+LogsDirectory=nvidia-mps
+Environment=CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe
+Environment=CUDA_MPS_LOG_DIRECTORY=/var/log/nvidia-mps
+BindPaths=/run/nvidia-mps/shm:/dev/shm
+ExecStart=/usr/bin/nvidia-cuda-mps-control -d
+ExecStop=/bin/sh -c 'echo quit | /usr/bin/nvidia-cuda-mps-control'
+
+[Install]
+WantedBy=multi-user.target
+```
+
+This setup has not been tested on a real GPU yet. After the first deployment, run `echo get_server_list | sudo env CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe nvidia-cuda-mps-control` while the app uses the GPU. It should print a server PID; if it prints nothing, the limits are not in effect.
+
+- Aven does not start a limited container while the unit is stopped, because CUDA would otherwise run without limits. If the unit restarts, redeploy the limited services so they connect again.
+- Limited containers have to run as root, because the MPS server accepts only its own user.
+- Limited containers share one `/dev/shm`, and a fatal GPU fault in one can stop the others on that GPU. Use separate GPUs for services that do not trust each other.
+- Services without limits do not use MPS and can still fill the GPU.
+
 <a id="uninstall-and-roll-back"></a>
 
 ## Uninstall and roll back

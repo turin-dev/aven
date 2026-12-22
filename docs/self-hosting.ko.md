@@ -305,6 +305,53 @@ Windows Server에서는 [Hyper-V 리전 안내](windows-hyperv-region.ko.md)에 
 
 서버들이 사설망(WireGuard, Tailscale)으로 이어져 있으면 각 서버의 그 주소를 `AVEN_PRIVATE_ADDRESS`로 두세요. 메인 서버는 `/etc/aven/aven.env`입니다. 리전 설치 스크립트는 주소를 받으면 `/etc/aven-agent/agent.env`에 `AVEN_PRIVATE_ADDRESS`를 씁니다. mesh 게이트웨이는 그 주소만 듣고, 포트는 7443입니다(`AVEN_MESH_PORT`).
 
+<a id="gpu-nodes"></a>
+
+### GPU 노드
+
+서비스는 메인 서버와 리전 서버의 NVIDIA GPU를 쓸 수 있습니다. GPU 서버마다 다음을 하세요.
+
+1. NVIDIA 드라이버와 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)을 설치하고, `sudo nvidia-ctk runtime configure --runtime=docker`를 실행한 뒤 Docker를 다시 시작합니다. Docker를 다시 시작하면 그 서버의 컨테이너가 잠시 멈춥니다.
+2. Docker만으로 확인합니다: `docker run --rm --gpus all ubuntu nvidia-smi`.
+3. 리전 서버면 `sudo systemctl restart aven-agent`를 실행합니다. agent는 연결할 때 GPU를 보고하므로 드라이버나 GPU를 바꿀 때마다 필요합니다.
+
+그러면 노드 화면에 GPU가 나옵니다. *설정 → 레플리카 제한*에서 **GPU 추가**를 누르고 개수를 고르거나 API의 `gpu_count`로 정합니다.
+
+- Docker는 GPU를 독점 배정하지 않습니다. 같은 노드의 컨테이너는 GPU를 나눠 쓰고, GPU를 하나씩 쓰는 두 서비스는 대개 같은 GPU를 받습니다.
+- 롤링 배포는 이전 컨테이너가 GPU 메모리를 쓰는 동안 새 컨테이너를 띄웁니다. 모델이 두 번 올라갈 만큼 메모리가 없으면 배포하기 전에 서비스를 멈추세요.
+- AMD·Intel GPU, ID로 GPU 고르기, GPU 사용량 지표는 지원하지 않습니다.
+
+#### VRAM과 사용률 제한
+
+**VRAM**과 **GPU 사용률** 슬라이더는 GPU 하나를 여러 서비스가 나눠 쓰게 합니다. [NVIDIA MPS](https://docs.nvidia.com/deploy/mps/index.html)로 제한하며 Volta 이후 GPU가 필요합니다. GPU 서버에 아래 유닛을 만들고 `sudo systemctl enable --now aven-nvidia-mps`를 실행하세요.
+
+```ini
+# /etc/systemd/system/aven-nvidia-mps.service
+[Unit]
+Description=NVIDIA MPS for Aven GPU limits
+Before=docker.service
+
+[Service]
+Type=forking
+RuntimeDirectory=nvidia-mps nvidia-mps/pipe nvidia-mps/shm
+LogsDirectory=nvidia-mps
+Environment=CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe
+Environment=CUDA_MPS_LOG_DIRECTORY=/var/log/nvidia-mps
+BindPaths=/run/nvidia-mps/shm:/dev/shm
+ExecStart=/usr/bin/nvidia-cuda-mps-control -d
+ExecStop=/bin/sh -c 'echo quit | /usr/bin/nvidia-cuda-mps-control'
+
+[Install]
+WantedBy=multi-user.target
+```
+
+이 구성은 아직 실제 GPU에서 시험하지 않았습니다. 처음 배포한 뒤 앱이 GPU를 쓰는 동안 `echo get_server_list | sudo env CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe nvidia-cuda-mps-control`을 실행하세요. 서버 PID가 나와야 하고, 아무것도 나오지 않으면 제한이 걸리지 않은 것입니다.
+
+- 유닛이 멈춰 있으면 CUDA가 제한 없이 실행되므로, Aven은 제한이 있는 컨테이너를 시작하지 않습니다. 유닛을 다시 시작했으면 제한이 있는 서비스를 다시 배포해 연결하세요.
+- MPS 서버는 같은 사용자만 받으므로 제한이 있는 컨테이너는 root로 실행해야 합니다.
+- 제한이 있는 컨테이너는 `/dev/shm`을 함께 쓰고, 한 컨테이너의 치명적인 GPU 오류가 같은 GPU의 다른 컨테이너를 멈출 수 있습니다. 서로 믿지 못하는 서비스는 GPU를 따로 쓰세요.
+- 제한이 없는 서비스는 MPS를 쓰지 않으며 여전히 GPU를 가득 채울 수 있습니다.
+
 <a id="uninstall-and-roll-back"></a>
 
 ## 제거와 되돌리기

@@ -162,6 +162,7 @@ const NODES: AvenNode[] = [
     cpu_cores: 4,
     memory_bytes: 16e9,
     disk_free_bytes: 71.2e9,
+    gpus: [{ name: "NVIDIA GeForce RTX 4090", memory_mb: 24564 }, { name: "NVIDIA GeForce RTX 4090", memory_mb: 24564 }],
     labels: { region: "region-a", disk: "nvme" },
     last_seen_at: new Date().toISOString(),
     created_at: new Date(Date.now() - 9 * 864e5).toISOString(),
@@ -2299,7 +2300,7 @@ route("PUT", "/services/{sid}/instances/{eid}/variables/raw", ([sid, eid], r) =>
 const SYNC_FIELDS = [
   "repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy", "start_command",
   "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s", "restart_policy",
-  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit",
+  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit", "gpu_count", "gpu_memory_mb", "gpu_percent",
   "build_secrets", "overlap_seconds", "draining_seconds", "wait_for_ci",
 ] as const;
 const DB_CREDENTIALS = new Set([

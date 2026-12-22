@@ -213,6 +213,12 @@ func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	if s.CPUs != "" && !cpusRe.MatchString(s.CPUs) {
 		return fmt.Errorf("cpu limit %q is not allowed", s.CPUs)
 	}
+	if s.GPUs < sysstat.GPUAll || s.GPUs > sysstat.MaxGPUs {
+		return fmt.Errorf("gpu count %d is not allowed", s.GPUs)
+	}
+	if s.GPUMemoryMB < 0 || s.GPUMemoryMB > sysstat.MaxGPUMemoryMB || s.GPUPercent < 0 || s.GPUPercent > 100 {
+		return errors.New("gpu limit is not allowed")
+	}
 	if len(s.Publish) > 0 {
 		return errors.New("publishing host ports is not allowed on remote nodes")
 	}
@@ -890,6 +896,7 @@ func (h *Handler) ping(ctx context.Context) agentprotocol.PingResult {
 	s := h.sampler.Sample(h.DataDir)
 	r.DiskFreeBytes = s.DiskFreeBytes
 	r.MemoryBytes = s.MemoryTotal
+	r.GPUs = sysstat.GPUs(ctx)
 	return r
 }
 

@@ -617,7 +617,7 @@ var specKeys = map[string]bool{
 	"watch_paths": true, "auto_deploy": true, "start_command": true, "pre_deploy_command": true, "port": true,
 	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "restart_policy": true,
 	"restart_max_retries": true, "replicas": true, "cron_schedule": true, "sleep_when_idle": true, "sleep_after_s": true, "domains": true,
-	"memory_limit_mb": true, "cpu_limit": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
+	"memory_limit_mb": true, "cpu_limit": true, "gpu_count": true, "gpu_memory_mb": true, "gpu_percent": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
 	"private_dns_name": true, // 다음 배포 때 반영된다(pending_changes에 보인다)
 }
@@ -900,6 +900,10 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("memory_limit_mb must be 6..4194304 or null")
 	case sp.CPULimit != nil && (*sp.CPULimit < 0.01 || *sp.CPULimit > 256):
 		return errors.New("cpu_limit must be 0.01..256 or null")
+	case !store.ValidGPUCount(sp.GPUCount):
+		return fmt.Errorf("gpu_count must be 1..%d, -1 (all GPUs of the node) or null", store.MaxGPUs)
+	case sp.GPUCount == nil && (sp.GPUMemoryMB != nil || sp.GPUPercent != nil):
+		return errors.New("gpu_memory_mb and gpu_percent need gpu_count")
 	case sp.BuildNode != "" && sp.BuildNode != store.BuildNodeLocal:
 		return errors.New(`build_node must be "local" (build on the aven-server node) or empty (build on the deployment node)`)
 	case !validSecretNames(sp.BuildSecrets):
@@ -914,6 +918,9 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("private_ports must be a list of up to 16 distinct ports (1..65535)")
 	}
 	if err := validHealthcheckPath(sp.HealthcheckPath); err != nil {
+		return err
+	}
+	if err := store.CheckGPULimits(sp.GPUCount, sp.GPUMemoryMB, sp.GPUPercent); err != nil {
 		return err
 	}
 	if err := validateAutoscale(sp.Autoscale); err != nil {

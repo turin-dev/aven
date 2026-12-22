@@ -382,6 +382,11 @@ export type ServiceInstance = {
   /** v1.3: resource limits (null/absent = unlimited) and variable names passed to builds as BuildKit secrets. */
   memory_limit_mb?: number | null;
   cpu_limit?: number | null;
+  /** NVIDIA GPUs per replica (docker --gpus): 1..16, -1 = every GPU of the node, null/absent = none. */
+  gpu_count?: number | null;
+  /** Limits per GPU: VRAM in MiB and share of the compute units (1..100). null/absent = unlimited. Enforced by NVIDIA MPS on the node. */
+  gpu_memory_mb?: number | null;
+  gpu_percent?: number | null;
   build_secrets?: string[];
   /** v1.6: reuse a retained image when source and build inputs match. */
   skip_builds?: boolean;
@@ -527,6 +532,9 @@ export type InstancePatch = Partial<
     | "sleep_after_s"
     | "memory_limit_mb"
     | "cpu_limit"
+    | "gpu_count"
+    | "gpu_memory_mb"
+    | "gpu_percent"
     | "build_secrets"
     | "skip_builds"
     | "build_node"
@@ -1309,6 +1317,8 @@ export type AvenNode = {
   cpu_cores: number;
   memory_bytes: number;
   disk_free_bytes: number;
+  /** NVIDIA GPUs found on the node (absent: none, or an agent that does not report them). memory_mb 0 = unknown. */
+  gpus?: { name: string; memory_mb: number }[];
   labels: Record<string, string>;
   /** 공개 진입 방식: direct(공인 주소) | cloudflare_tunnel(공인 주소 없이 Cloudflare 터널). 로컬 노드는 AVEN_INGRESS_MODE가 우선. */
   ingress_mode?: NodeIngressMode;
