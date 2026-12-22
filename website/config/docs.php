@@ -4,7 +4,8 @@
 return [
     'groups' => [
         'start' => ['overview', 'install', 'first-service'],
-        'build' => ['deployments', 'variables', 'databases', 'domains', 'templates', 'cli'],
-        'operate' => ['logs', 'scaling', 'servers', 'backups', 'upgrade'],
+        'build' => ['deployments', 'github', 'environments', 'healthchecks', 'variables', 'databases', 'volumes', 'domains', 'networking', 'cron', 'templates', 'cli'],
+        'operate' => ['logs', 'traces', 'alerts', 'debugging', 'scaling', 'servers', 'backups', 'upgrade'],
+        'team' => ['members', 'api-tokens', 'agent'],
     ],
 ];

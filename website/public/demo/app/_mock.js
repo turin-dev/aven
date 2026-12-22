@@ -487,6 +487,13 @@ function createAvenMock(opts) {
     on('POST', /^\/api\/volumes\/([^/]+)\/backups$/, (m) => ok({ id: id('bk'), volume_id: m[1], size_bytes: 3.12e8, created_at: iso(Date.now()), status: 'done', error: null }));
     on('GET', /^\/api\/volumes\/[^/]+\/backup-schedule$/, () => ok({ cron: '0 3 * * *', keep: 7 }));
     on('GET', /^\/api\/backup-destinations$/, () => ok([{ id: 'dest_s3', name: 'Backups (S3)', type: 's3', endpoint: 'https://s3.eu-central-1.amazonaws.com', region: 'eu-central-1', bucket: 'acme-backups', prefix: 'aven/', has_secret: true, created_at: created }]));
+    on('POST', /^\/api\/environments\/[^/]+\/volumes$/, (m, b) => {
+        const sv = findSvc(b.service_id);
+        const volume = { id: id('vol'), project_id: P, environment_id: E, service_instance_id: sv.instance.id, name: b.name || `${sv.name}-data`, mount_path: b.mount_path, size_bytes: null, size_limit_mb: b.size_limit_mb ?? null, access_mode: 'ReadWriteOnce', created_at: iso(Date.now()) };
+        sv.volumes.push(volume);
+        sv.instance.pending_changes = [...new Set([...sv.instance.pending_changes, 'volumes'])];
+        return ok(volume);
+    });
     on('GET', /^\/api\/environments\/[^/]+\/volumes$/, () => ok(services.flatMap((x) => x.volumes)));
 
     // Events, notifications, observability
@@ -508,7 +515,15 @@ function createAvenMock(opts) {
     });
     on('GET', /^\/api\/environments\/[^/]+\/traces\/([^/]+)$/, (m) => ok(spans(m[1])));
     on('GET', /^\/api\/environments\/[^/]+\/(sandboxes|sandbox-checkpoints)$/, () => ok([]));
-    on('GET', /^\/api\/projects\/[^/]+\/(dashboards|alert-rules)$/, () => ok([]));
+    on('GET', /^\/api\/projects\/[^/]+\/dashboards$/, () => ok([]));
+    const alertRules = [];
+    on('GET', /^\/api\/projects\/[^/]+\/alert-rules$/, () => ok(alertRules));
+    on('POST', /^\/api\/projects\/[^/]+\/alert-rules$/, (m, b) => {
+        const rule = { ...b, id: id('alr'), project_id: P, name: b.name || `{b.metric} ${b.comparator} ${b.threshold}`, last_state: 'ok', last_value: null, pending_since: null, last_fired_at: null, last_evaluated_at: null, created_at: iso(Date.now()) };
+        alertRules.push(rule);
+        return ok(rule);
+    });
+    on('DELETE', /^\/api\/projects\/[^/]+\/alert-rules\/([^/]+)$/, (m) => { alertRules.splice(alertRules.findIndex((x) => x.id === m[1]), 1); return none(); });
     on('GET', /^\/api\/projects\/[^/]+\/usage$/, () => ok(usage(true)));
     on('GET', /^\/api\/usage$/, () => ok(usage(false)));
     on('GET', /^\/api\/projects\/[^/]+\/usage\/limit$/, () => ok(null));
@@ -576,6 +591,20 @@ function createAvenMock(opts) {
     on('GET', /^\/api\/auth\/sessions$/, () => ok(sessions));
     on('GET', /^\/api\/auth\/passkeys$/, () => ok([{ id: 'pk_mac', rp_id: 'aven.example.com', name: 'MacBook Touch ID', created_at: ago(20 * 86400e3), last_used_at: ago(2 * 3600e3) }]));
     on('GET', /^\/api\/tokens$/, () => ok(tokens));
+    on('POST', /^\/api\/tokens$/, (m, b) => {
+        const info = { id: id('tok'), user_id: 'usr_admin', name: b.name, prefix: 'aven_demo', scope: b.scope, workspace_id: 'ws_default', project_id: b.project_id ?? null, environment_id: b.environment_id ?? null, role: b.role, expires_at: b.expires_in_days ? ago(-b.expires_in_days * 86400e3) : null, last_used_at: null, created_at: iso(Date.now()) };
+        tokens.unshift(info);
+        return ok({ ...info, token: 'aven_demo_example_token' });
+    });
+    on('DELETE', /^\/api\/tokens\/([^/]+)$/, (m) => { tokens.splice(tokens.findIndex((x) => x.id === m[1]), 1); return none(); });
+    const invites = [];
+    on('GET', /^\/api\/invites$/, () => ok(invites));
+    on('POST', /^\/api\/invites$/, (m, b) => {
+        const invite = { id: id('inv'), email: b.email, role: b.role ?? 'member', project_id: b.project_id ?? null, project_role: b.project_role ?? null, created_by: 'usr_admin', created_at: iso(Date.now()), expires_at: ago(-7 * 86400e3) };
+        invites.push(invite);
+        return ok({ invite, token: 'example-invite', url: 'https://aven.example.com/invite?token=example-invite' });
+    });
+    on('DELETE', /^\/api\/invites\/([^/]+)$/, (m) => { invites.splice(invites.findIndex((x) => x.id === m[1]), 1); return none(); });
     on('GET', /^\/api\/users$/, () => ok(people.map(([uid, email, name], i) => ({ id: uid, email, name, role: i === 0 ? 'owner' : 'member', totp_enabled: i < 2, passkey_count: i === 0 ? 1 : 0, builtin: false, disabled: false, created_at: ago((40 - i * 9) * 86400e3), last_login_at: ago((i * 30 + 2) * 3600e3) }))));
     on('GET', /^\/api\/auth\/notification-preferences$/, () => ok(notifyPrefs()));
     on('PUT', /^\/api\/auth\/notification-preferences$/, (m, b) => { notifyEvents = b.events || []; return ok(notifyPrefs()); });

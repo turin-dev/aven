@@ -5,6 +5,8 @@ description: Read deployment logs and return to an earlier version when somethin
 
 A deployment is built, started and health-checked before it becomes active. Traffic moves only after the new containers pass the check, so a failed deployment does not replace the version that is running.
 
+Services with a volume are the exception. Their old container stops first, so they are briefly unavailable, and it starts again if the new deployment fails. See [Health checks and zero downtime](healthchecks.md).
+
 ```try /?project=prj_demo&env=env_prod&svc=svc_api
 # Return to an earlier version
 - Select **View logs** on the active deployment. The build log opens. => call GET /build-logs

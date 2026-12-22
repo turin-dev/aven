@@ -21,7 +21,11 @@ for (const lang of ['ko', 'en']) {
     const settings = tab('설정', 'Settings');
     const domain = [button(L('도메인 생성', 'Generate domain')), wait(600), button(L('도메인 생성', 'Generate domain'), 'last')];
 
-    // One list of actions per step; an empty list waits for the step to complete by itself.
+    // The button in the change bar, which also shows its keyboard shortcut.
+    const deploy = [wait(800), (f) => f.locator('button').filter({ hasText: '⇧' }).first().click()];
+
+    // One list of actions per step; an empty list waits for the step to complete by itself. null is a step without a
+    // rule that the next one ticks off too.
     const exercises = {
         overview: [[text('api')], [tab('변수', 'Variables')], [tab('지표', 'Metrics')], [(f) => f.locator('a[href*="/nodes"]').first().click()]],
         'first-service': [[add], [option(L('Docker 이미지', 'Docker image'))], [option('nginx:alpine')], [], [settings], domain],
@@ -48,6 +52,18 @@ for (const lang of ['ko', 'en']) {
         logs: [[(f) => f.locator('input').first().click(), type('checkout')], [(f) => f.locator('nav a, aside a, a').filter({ has: f.locator('svg.lucide-network, svg.lucide-workflow') }).first().click(), wait(1200), text('api')], [tab('지표', 'Metrics')]],
         scaling: [[settings], [wait(800), (f) => f.locator('aside input[type=number], aside input[inputmode=numeric]').first().fill('2'), wait(300), button(L('재배포 없이 지금 적용', 'Apply now without redeploying'))]],
         servers: [[button(L('노드 추가', 'Add node')), wait(400), button(L('설치 명령 만들기', 'Create install command'))]],
+        github: [null, [(f) => f.getByRole('switch', { name: L('CI 대기', 'Wait for CI') }).click(), ...deploy], []],
+        environments: [null, [button(L('PR 환경 켜기', 'Turn on PR environments')), wait(800), (f) => f.getByRole('switch').and(f.getByLabel(L('PR 환경 사용', 'Use PR environments'))).click(), wait(300), button(L('저장', 'Save'), 'last')]],
+        healthchecks: [null, [(f) => f.getByLabel(L('헬스체크 경로', 'Healthcheck path'), { exact: true }).fill('/health'), press('Tab'), ...deploy], []],
+        volumes: [[add, wait(300), (f) => f.locator('.palette-root').getByText(L('볼륨', 'Volume'), { exact: false }).last().click()], [wait(500), option('storefront'), wait(500), press('Enter')]],
+        networking: [[tab('변수', 'Variables')], [button(L('패널 닫기', 'Close panel')), wait(600), text('api')], [settings]],
+        cron: [null, [wait(500), button('0 3 * * *'), ...deploy], []],
+        traces: [null, [text(L('오류만', 'Errors only')), wait(800), text('POST /api/checkout')]],
+        alerts: [[button(L('규칙 추가', 'Add rule')), wait(500), button(L('저장', 'Save'), 'last')], [wait(800), (f) => f.locator('a[href*="/settings"]').first().click(), wait(1500), text(L('알림 채널', 'Notification channels'))]],
+        debugging: [null, null, [button(L('연결', 'Connect'), 'last'), wait(1200), type('env'), press('Enter'), wait(500), tab('배포', 'Deploy'), wait(500), button(L('로그 보기', 'View logs'))]],
+        members: [[button(L('초대', 'Invite')), wait(500), (f) => f.getByPlaceholder('teammate@example.com').fill('teammate@example.com'), button(L('초대 링크 만들기', 'Create invite link'))]],
+        'api-tokens': [null, [(f) => f.getByPlaceholder('github-actions').fill('ci'), button(L('토큰 만들기', 'Create token'))]],
+        agent: [[(f) => f.getByRole('button', { name: L('에이전트', 'Agent') }).first().click(), wait(600), text(L('서비스 상태를 요약해 줘', 'Summarize the service status'))], [wait(4000), (f) => f.locator('textarea').last().fill(L('최근 오류 로그를 찾아 줘', 'Find recent error logs')), press('Enter'), wait(3000)]],
         backups: [[tab('백업', 'Backup')], [wait(500), button(L('백업', 'Backup'))], [(f, p) => p.locator('.try li').nth(2).locator('button').click()]],
     };
 

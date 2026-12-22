@@ -10,6 +10,7 @@ return [
         'start' => 'Get started',
         'build' => 'Deploy',
         'operate' => 'Operate',
+        'team' => 'Team and automation',
     ],
     'previous' => 'Previous',
     'next' => 'Next',

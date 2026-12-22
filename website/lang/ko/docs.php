@@ -10,6 +10,7 @@ return [
         'start' => '시작하기',
         'build' => '배포하기',
         'operate' => '운영하기',
+        'team' => '팀과 자동화',
     ],
     'previous' => '이전',
     'next' => '다음',
