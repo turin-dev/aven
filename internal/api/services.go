@@ -10,6 +10,7 @@ import (
 	"path"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/turin-dev/aven/internal/imageupdate"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/sysstat"
 	"github.com/turin-dev/aven/internal/vars"
 )
 
@@ -624,7 +626,7 @@ var specKeys = map[string]bool{
 	"memory_limit_mb": true, "cpu_limit": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
 	"private_dns_name": true, // 다음 배포 때 반영된다(pending_changes에 보인다)
-	"gpus":             true, "scheduling": true,
+	"gpus":             true, "scheduling": true, "cpu_socket": true,
 }
 
 func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
@@ -747,6 +749,12 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	if err := s.checkScheduling(ctx, in); err != nil {
 		writeErr(w, 400, err.Error())
 		return
+	}
+	if specChanged || nodeChanged {
+		if err := s.checkCPUSocket(ctx, in); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
 	}
 	varsChanged := false
 	// 봉인: 지금 봉인된 키(가린 값 SealedValue를 그대로 보내면 원래 값 유지)와 새로 봉인할 키(sealed_variables).
@@ -909,6 +917,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("memory_limit_mb must be 6..4194304 or null")
 	case sp.CPULimit != nil && (*sp.CPULimit < 0.01 || *sp.CPULimit > 256):
 		return errors.New("cpu_limit must be 0.01..256 or null")
+	case sp.CPUSocket != nil && *sp.CPUSocket < 0:
+		return errors.New("cpu_socket must be a socket ID (0 or greater) or null")
 	case sp.GPUs < 0 || sp.GPUs > node.MaxGPUs:
 		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
 	case sp.BuildNode != "" && sp.BuildNode != store.BuildNodeLocal:
@@ -1183,6 +1193,42 @@ func validSecretNames(names []string) bool {
 		}
 	}
 	return true
+}
+
+// checkCPUSocket refuses a CPU socket that one of the instance's nodes does not have. Agents that
+// predate cpu_socket report no sockets, so they are refused here instead of failing the deploy.
+func (s *Server) checkCPUSocket(ctx context.Context, in *store.Instance) error {
+	if in.Spec.CPUSocket == nil {
+		return nil
+	}
+	nodes := []string{in.NodeID}
+	for _, p := range in.Placement {
+		nodes = append(nodes, p.NodeID)
+	}
+	for _, id := range nodes {
+		var n *store.Node
+		if store.NormNode(id) == store.LocalNodeID {
+			if s.Deploy.Cfg.NoLocalRuntime {
+				return errors.New("cpu_socket needs a Docker node; choose the node this service runs on first")
+			}
+			n = &store.Node{Name: "local", CPUSockets: sysstat.CPUSockets()}
+		} else {
+			var err error
+			if n, err = s.Store.GetNode(ctx, id); err != nil {
+				return err
+			}
+		}
+		if n.Runtime == node.RuntimeKubernetes {
+			return fmt.Errorf("cpu_socket applies to Docker nodes only; node %s runs Kubernetes", n.Name)
+		}
+		if len(n.CPUSockets) == 0 {
+			return fmt.Errorf("node %s does not report its CPU sockets; update its agent to use cpu_socket", n.Name)
+		}
+		if !slices.ContainsFunc(n.CPUSockets, func(c sysstat.CPUSocket) bool { return c.ID == *in.Spec.CPUSocket }) {
+			return fmt.Errorf("node %s has no CPU socket %d", n.Name, *in.Spec.CPUSocket)
+		}
+	}
+	return nil
 }
 
 // checkScheduling validates an instance's Kubernetes scheduling and refuses it on Docker nodes,

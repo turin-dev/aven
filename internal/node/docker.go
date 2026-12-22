@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/turin-dev/aven/internal/sysstat"
 )
 
 const (
@@ -327,6 +329,35 @@ func cloneEnv(ctx context.Context, env []string, repo, branch, sha, dir string, 
 
 // ---------------- images / build ----------------
 
+type buildCPUsKey struct{}
+
+// WithBuildCPUs는 ctx로 실행하는 이미지 빌드를 CPU 목록(예: "0-5")에 묶는다. 비면 묶지 않는다.
+func WithBuildCPUs(ctx context.Context, cpus string) context.Context {
+	if cpus == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, buildCPUsKey{}, cpus)
+}
+
+// buildCPUArgs는 빌드 단계(RUN)를 WithBuildCPUs의 CPU에 묶는 인자다. BuildKit은 --cpuset-cpus를 무시하므로 --resource를 쓴다.
+// 이를 모르는 옛 buildx에서는 빌드를 실패시키지 않고 경고만 남긴다.
+func (d *Docker) buildCPUArgs(ctx context.Context, out func(string)) []string {
+	cpus, _ := ctx.Value(buildCPUsKey{}).(string)
+	if cpus == "" {
+		return nil
+	}
+	if out == nil {
+		out = func(string) {}
+	}
+	help, err := run(ctx, nil, nil, d.bin(), "buildx", "build", "--help")
+	if err != nil || !strings.Contains(help, "--resource") {
+		out("WARN: this docker buildx has no --resource option; building without the node's build CPUs (" + cpus + ")")
+		return nil
+	}
+	out("build CPUs: " + cpus)
+	return []string{"--resource", "cpuset-cpus=" + cpus}
+}
+
 // Build는 Dockerfile로 이미지를 만든다. buildArgs 값은 argv가 아니라 env로 넘긴다(`--build-arg KEY`).
 func (d *Docker) Build(ctx context.Context, contextDir, dockerfile, tag string, labels, buildArgs map[string]string, out func(string)) error {
 	return d.BuildTarget(ctx, contextDir, dockerfile, tag, "", labels, buildArgs, out)
@@ -359,6 +390,7 @@ func (d *Docker) BuildSecrets(ctx context.Context, contextDir, dockerfile, tag, 
 		args = append(args, "--secret", "id="+k+",env=AVEN_SECRET_"+k)
 		env = append(env, "AVEN_SECRET_"+k+"="+secrets[k])
 	}
+	args = append(args, d.buildCPUArgs(ctx, out)...)
 	args = append(args, contextDir)
 	_, err := run(ctx, env, out, d.bin(), args...)
 	return err
@@ -381,6 +413,7 @@ func (d *Docker) RailpackBuild(ctx context.Context, railpack, frontend, srcDir, 
 		bargs = append(bargs, "--secret", "id="+k+",env=AVEN_SECRET_"+k)
 		env = append(env, "AVEN_SECRET_"+k+"="+vars[k])
 	}
+	bargs = append(bargs, d.buildCPUArgs(ctx, out)...)
 	bargs = append(bargs, srcDir)
 	build := func(builder string) error {
 		_, err := run(ctx, env, out, d.bin(), append([]string{"buildx", "build", "--builder", builder}, bargs...)...)
@@ -693,6 +726,13 @@ type RunSpec struct {
 	GPUs int `json:",omitempty"`
 	// Scheduling places the Pod on Kubernetes nodes; Docker does not use it.
 	Scheduling *Scheduling `json:",omitempty"`
+	// CPUSocket은 컨테이너를 묶을 물리 CPU(소켓) 번호다. 실행하는 호스트가 docker --cpuset-cpus로 바꾼다. nil이면 모든 CPU를 쓴다.
+	CPUSocket *int `json:",omitempty"`
+
+	// CPUSet은 CPUSocket이 없을 때 쓸 CPU 목록이다(노드의 서비스용 CPU). 비면 모든 CPU를 쓴다.
+	CPUSet string `json:",omitempty"`
+
+	cpuset string // CPUSocket을 이 호스트의 CPU 목록으로 푼 값(resolveCPUSocket)
 }
 
 func (s RunSpec) args(detach bool) ([]string, []string) {
@@ -739,6 +779,9 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	if s.GPUs > 0 {
 		args = append(args, "--gpus", fmt.Sprint(s.GPUs))
 	}
+	if s.cpuset != "" {
+		args = append(args, "--cpuset-cpus", s.cpuset)
+	}
 	if s.User != "" {
 		args = append(args, "--user", s.User)
 	}
@@ -762,8 +805,23 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	return args, env
 }
 
+// resolveCPUSocket은 CPUSocket을 이 호스트의 CPU 목록으로 푼다. 메모리는 묶지 않는다: 커널이 실행 중인 소켓의 메모리를
+// 먼저 쓰고, 모자라면 다른 소켓 메모리로 넘어간다(--cpuset-mems로 묶으면 그때 OOM이 난다).
+func (s *RunSpec) resolveCPUSocket() error {
+	if s.CPUSocket == nil {
+		s.cpuset = s.CPUSet
+		return nil
+	}
+	set, err := sysstat.CPUSetForSocket(*s.CPUSocket)
+	s.cpuset = set
+	return err
+}
+
 // Run은 컨테이너를 백그라운드로 띄운다.
 func (d *Docker) Run(ctx context.Context, s RunSpec) error {
+	if err := s.resolveCPUSocket(); err != nil {
+		return err
+	}
 	args, env := s.args(true)
 	_, err := run(ctx, env, nil, d.bin(), args...)
 	return err
@@ -771,6 +829,9 @@ func (d *Docker) Run(ctx context.Context, s RunSpec) error {
 
 // Create는 컨테이너를 만들기만 한다(시작하지 않음).
 func (d *Docker) Create(ctx context.Context, s RunSpec) error {
+	if err := s.resolveCPUSocket(); err != nil {
+		return err
+	}
 	args, env := s.args(false)
 	args[0] = "create"
 	_, err := run(ctx, env, nil, d.bin(), args...)

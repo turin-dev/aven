@@ -637,6 +637,8 @@ type Spec struct {
 	// 자원 제한(docker --memory / --cpus). nil이면 제한 없음.
 	MemoryLimitMB *int     `json:"memory_limit_mb,omitempty"`
 	CPULimit      *float64 `json:"cpu_limit,omitempty"`
+	// CPUSocket은 replica를 묶을 물리 CPU(소켓) 번호다(docker --cpuset-cpus). nil이면 모든 CPU를 쓴다. Docker 노드에서만 쓴다.
+	CPUSocket *int `json:"cpu_socket,omitempty"`
 	// GPUs는 replica마다 줄 GPU 수다(docker --gpus, Kubernetes GPU 자원 limit). 0이면 없음.
 	GPUs int `json:"gpus,omitempty"`
 	// Scheduling은 Kubernetes 노드 선택(node selector, toleration)이다. Docker 노드에는 둘 수 없다.

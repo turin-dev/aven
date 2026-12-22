@@ -37,7 +37,7 @@ export function NodeHealthRow({ n }: { n: AvenNode }) {
           </div>
         </div>
       </div>
-      <Gauge icon={<Cpu className="size-3.5" />} label="CPU" pct={usage?.cpu ?? null} value={usage?.cpu != null ? fmtPct(usage.cpu) : "—"} sub={t("{cores}코어", { cores: n.cpu_cores })} />
+      <Gauge icon={<Cpu className="size-3.5" />} label="CPU" pct={usage?.cpu ?? null} value={usage?.cpu != null ? fmtPct(usage.cpu) : "—"} sub={(n.cpu_sockets?.length ?? 0) > 1 ? t("CPU {sockets}개 · {cores}코어", { sockets: n.cpu_sockets!.length, cores: n.cpu_cores }) : t("{cores}코어", { cores: n.cpu_cores })} />
       <Gauge
         icon={<MemoryStick className="size-3.5" />}
         label={t("메모리")}

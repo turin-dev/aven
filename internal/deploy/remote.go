@@ -408,7 +408,8 @@ func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Depl
 	line, flush := limitedLog(b.Line)
 	err = stage(ctx, m.Timeouts.Build, "build", func(ctx context.Context) (err error) {
 		used, err = rd.buildImage(ctx, agentprotocol.BuildRequest{Workspace: workspace, RootDir: d.Spec.RootDir, Builder: builder,
-			DockerfilePath: d.Spec.DockerfilePath, Image: image, Labels: labels, Vars: buildVars, Secrets: d.Spec.BuildSecrets, Push: push}, line)
+			DockerfilePath: d.Spec.DockerfilePath, Image: image, Labels: labels, Vars: buildVars, Secrets: d.Spec.BuildSecrets, Push: push,
+			CPUs: m.CPUPlan(ctx, d.NodeID).Build}, line)
 		return err
 	})
 	flush()

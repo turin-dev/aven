@@ -35,6 +35,7 @@ import { AddButton, CARD, Changed, FIELD, Hint, PrimaryNotice, SettingItem as It
 import { ServerConfigSettings } from "./settings/ServerConfig";
 import { ReplicaLimits } from "./settings/ReplicaLimits";
 import { SchedulingFields } from "./settings/Scheduling";
+import { CpuSocketField, showCpuSocket } from "./settings/CpuSocket";
 import { ImageSourceCard, RepoSourceCard, BranchCard, SourceRow } from "./settings/SourceCard";
 import { DangerZone } from "./settings/DangerZone";
 import { CronHint } from "./settings/CronHint";
@@ -689,6 +690,17 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
       >
         <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} />
       </Item>
+
+      {showCpuSocket(draft, nodes.data ?? []) && (
+        <Item
+          label={t("CPU 소켓")}
+          keywords="cpu socket numa dual affinity cpuset 듀얼 멀티 소켓"
+          badge={<Changed on={stage.changed("cpu_socket")} />}
+          description={t("레플리카를 물리 CPU 하나에 묶어 CPU 사이를 오가는 메모리 접근을 줄입니다. 다음 배포부터 적용됩니다.")}
+        >
+          <CpuSocketField draft={draft} nodes={nodes.data ?? []} onChange={(v) => stage.set("cpu_socket", v)} />
+        </Item>
+      )}
 
       <Item
         label={t("GPU")}

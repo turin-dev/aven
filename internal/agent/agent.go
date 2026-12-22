@@ -204,6 +204,14 @@ func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	if s.GPUs < 0 || s.GPUs > node.MaxGPUs {
 		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
 	}
+	if s.CPUSet != "" {
+		if _, err := sysstat.ParseCPUList(s.CPUSet); err != nil {
+			return err
+		}
+	}
+	if s.CPUSocket != nil && *s.CPUSocket < 0 {
+		return errors.New("cpu_socket must be 0 or greater")
+	}
 	if err := s.Scheduling.Validate(); err != nil {
 		return err
 	}
@@ -1426,6 +1434,7 @@ func (h *Handler) ping(ctx context.Context) agentprotocol.PingResult {
 		}
 	} else {
 		r.CPUCores = runtime.NumCPU()
+		r.CPUSockets = sysstat.CPUSockets()
 		s := h.sampler.Sample(h.DataDir)
 		r.DiskFreeBytes = s.DiskFreeBytes
 		r.MemoryBytes = s.MemoryTotal
@@ -1507,6 +1516,12 @@ func (h *Handler) build(ctx context.Context, r agentprotocol.BuildRequest, out f
 	}
 	if err := checkLabels(r.Labels); err != nil {
 		return nil, err
+	}
+	if r.CPUs != "" {
+		if _, err := sysstat.ParseCPUList(r.CPUs); err != nil {
+			return nil, err
+		}
+		ctx = node.WithBuildCPUs(ctx, r.CPUs)
 	}
 	src := filepath.Join(dir, "src")
 	// 저장소에 커밋된 심볼릭 링크로 root_dir나 Dockerfile이 이 노드의 호스트 파일(예: credentials.json)을 가리키지 못하게

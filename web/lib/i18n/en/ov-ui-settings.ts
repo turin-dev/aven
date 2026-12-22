@@ -123,6 +123,12 @@ const en: Record<string, string> = {
   // permission notes
   "알림 채널은 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change notification channels.",
   "사용량 알림 기준과 한도는 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change usage alerts and limits.",
+  "CPU 소켓": "CPU socket",
+  "모든 CPU": "All CPUs",
+  "CPU {id}": "CPU {id}",
+  "CPU {id} · {cores}코어 {threads}스레드": "CPU {id} · {cores} cores, {threads} threads",
+  "CPU {id} (노드에 없음)": "CPU {id} (not on this node)",
+  "레플리카를 물리 CPU 하나에 묶어 CPU 사이를 오가는 메모리 접근을 줄입니다. 다음 배포부터 적용됩니다.": "Pins replicas to one physical CPU to reduce memory access across CPUs. Applies on the next deploy.",
   "GPU": "GPU",
   "GPU 수": "Number of GPUs",
   "Kubernetes 노드 선택": "Kubernetes node selection",

@@ -20,6 +20,7 @@ import (
 	"github.com/turin-dev/aven/internal/mesh"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
+	"github.com/turin-dev/aven/internal/sysstat"
 )
 
 const MaxMessageBytes = 4 << 20
@@ -219,13 +220,15 @@ type PingResult struct {
 	DockerVersion    string           `json:"docker_version"`
 	CPUCores         int              `json:"cpu_cores"`
 	MemoryBytes      uint64           `json:"memory_bytes"`
-	DiskFreeBytes    uint64           `json:"disk_free_bytes"`
-	IPv4             string           `json:"ipv4,omitempty"`
-	IPv6             string           `json:"ipv6,omitempty"`
-	IngressHostname  string           `json:"ingress_hostname,omitempty"`
-	TCPProxyHostname string           `json:"tcp_proxy_hostname,omitempty"`
-	Private          string           `json:"private,omitempty"`
-	Railpack         bool             `json:"railpack"`
+	// CPUSockets는 Docker 노드의 물리 CPU 목록이다(옛 agent와 토폴로지를 모르는 노드는 비어 있다).
+	CPUSockets       []sysstat.CPUSocket `json:"cpu_sockets,omitempty"`
+	DiskFreeBytes    uint64              `json:"disk_free_bytes"`
+	IPv4             string              `json:"ipv4,omitempty"`
+	IPv6             string              `json:"ipv6,omitempty"`
+	IngressHostname  string              `json:"ingress_hostname,omitempty"`
+	TCPProxyHostname string              `json:"tcp_proxy_hostname,omitempty"`
+	Private          string              `json:"private,omitempty"`
+	Railpack         bool                `json:"railpack"`
 	// MeshPort는 mesh gateway가 켜져 있으면 그 포트다(사설 주소에서 listen). 0이면 mesh를 쓸 수 없다(옛 agent 포함).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 이 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 AVEN_EXTERNAL_UPSTREAMS).
@@ -500,6 +503,8 @@ type BuildRequest struct {
 	// Push holds the registry credentials a Kubernetes controller uses to push Image, a registry
 	// reference, from its BuildKit builder. Docker nodes keep the image locally and ignore it.
 	Push *node.RegistryAuth `json:"push,omitempty"`
+	// CPUs는 이 노드의 빌드용 CPU 목록이다. 비면 모든 CPU를 쓴다.
+	CPUs string `json:"cpus,omitempty"`
 }
 
 type BuildResult struct {
