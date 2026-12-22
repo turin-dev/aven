@@ -15,6 +15,7 @@ import { t, tr } from "@/lib/i18n";
 import { Button, CopyButton, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, RowList, Select, Spinner, Textarea, Toggle, cx, errorMessage } from "../ui";
 import { Gauge } from "./Gauge";
 import { drainNode, invalidatePlacements, useNodePlacements, type DrainResult, type Placement } from "./nodeApi";
+import { NodeCpuPlanDialog } from "./NodeCpuPlan";
 import { draftToTraits, NodeTraitsBadges, NodeTraitsDialog, NodeTraitsFields, NodeUsageLine, traitsToDraft } from "./NodeTraits";
 import { KubernetesStacksDialog } from "./KubernetesStacksDialog";
 import { KubernetesHelmDialog } from "./KubernetesHelmDialog";
@@ -896,6 +897,7 @@ function NodeRow({
   onRename,
   onLabels,
   onTraits,
+  onCpuPlan,
   onIngress,
   onKubernetesStacks,
   onKubernetesHelm,
@@ -912,6 +914,7 @@ function NodeRow({
   onRename: () => void;
   onLabels: () => void;
   onTraits: () => void;
+  onCpuPlan: () => void;
   onIngress: () => void;
   onKubernetesStacks: () => void;
   onKubernetesHelm: () => void;
@@ -1049,6 +1052,11 @@ function NodeRow({
                 <MenuItem icon={<House className="size-3.5" />} disabled={!admin} reason={NO_PERM} onSelect={() => (close(), onTraits())}>
                   {t("기계 정보")}
                 </MenuItem>
+                {(n.cpu_sockets?.length ?? 0) > 0 && (
+                  <MenuItem icon={<Cpu className="size-3.5" />} disabled={!admin} reason={NO_PERM} onSelect={() => (close(), onCpuPlan())}>
+                    {t("CPU 나누기")}
+                  </MenuItem>
+                )}
                 <MenuItem icon={<Globe className="size-3.5" />} disabled={!admin} reason={NO_PERM} onSelect={() => (close(), onIngress())}>
                   {t("공개 진입 설정")}
                 </MenuItem>
@@ -1119,7 +1127,7 @@ function NodeRow({
             label="CPU"
             pct={usage?.cpu ?? null}
             value={usage?.cpu != null ? fmtPct(usage.cpu) : "—"}
-            sub={t("{cores}코어", { cores: n.cpu_cores })}
+            sub={(n.cpu_sockets?.length ?? 0) > 1 ? t("CPU {sockets}개 · {cores}코어", { sockets: n.cpu_sockets!.length, cores: n.cpu_cores }) : t("{cores}코어", { cores: n.cpu_cores })}
           />
           {usage && pts.length > 1 && <div className="mt-1"><Sparkline values={pts.map((p) => p.cpu_percent)} max={25} label={t("{name} CPU 1시간", { name: n.name })} /></div>}
         </div>
@@ -1232,6 +1240,7 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
   const [renaming, setRenaming] = useState<AvenNode | null>(null);
   const [labeling, setLabeling] = useState<AvenNode | null>(null);
   const [traiting, setTraiting] = useState<AvenNode | null>(null);
+  const [cpuPlanning, setCpuPlanning] = useState<AvenNode | null>(null);
   const [ingressing, setIngressing] = useState<AvenNode | null>(null);
   const [kubernetesNode, setKubernetesNode] = useState<AvenNode | null>(null);
   const [helmNode, setHelmNode] = useState<AvenNode | null>(null);
@@ -1279,6 +1288,7 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
               onRename={() => setRenaming(n)}
               onLabels={() => setLabeling(n)}
               onTraits={() => setTraiting(n)}
+              onCpuPlan={() => setCpuPlanning(n)}
               onIngress={() => setIngressing(n)}
               onKubernetesStacks={() => setKubernetesNode(n)}
               onKubernetesHelm={() => setHelmNode(n)}
@@ -1295,6 +1305,7 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
       <RenameNode node={renaming} onClose={() => setRenaming(null)} />
       <LabelsNode node={labeling} onClose={() => setLabeling(null)} />
       <NodeTraitsDialog node={traiting} onClose={() => setTraiting(null)} />
+      <NodeCpuPlanDialog node={cpuPlanning} onClose={() => setCpuPlanning(null)} />
       <IngressNode node={ingressing} onClose={() => setIngressing(null)} />
       <KubernetesStacksDialog node={kubernetesNode} onClose={() => setKubernetesNode(null)} />
       <KubernetesHelmDialog node={helmNode} onClose={() => setHelmNode(null)} />

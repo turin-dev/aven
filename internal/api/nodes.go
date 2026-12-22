@@ -49,6 +49,7 @@ func (s *Server) localNode(w http.ResponseWriter, r *http.Request) (*store.Node,
 		n.RuntimeCapabilities = []string{node.RuntimeCapabilityAvenWorkloads}
 	}
 	n.CPUCores = runtime.NumCPU()
+	n.CPUSockets = sysstat.CPUSockets()
 	applyLocalIngressEnv(&n.NodeIngress, s.localTCPProxyDomain()) // AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN
 	if s.Deploy.LocalIPv6PoolFromEnv() {
 		n.IPv6Pool = strings.TrimSpace(s.Deploy.Cfg.IPv6Pool) // AVEN_IPV6_POOL
@@ -188,9 +189,21 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 		IPv6Pool *string `json:"ipv6_pool"`
 		// Traits는 기계의 사정을 통째로 바꾼다(빠진 필드는 지워진다). null이면 그대로 둔다.
 		Traits *store.NodeTraits `json:"traits"`
+		// CPUPlan은 빌드용·서비스용 CPU를 통째로 바꾼다. null이면 그대로 둔다.
+		CPUPlan *store.NodeCPUPlan `json:"cpu_plan"`
 	}
 	if !decode(w, r, &patch) {
 		return
+	}
+	if p := patch.CPUPlan; p != nil && *p != (store.NodeCPUPlan{}) {
+		if len(n.CPUSockets) == 0 {
+			writeErr(w, 400, "this node does not report its CPUs; cpu_plan needs a Docker node with an up-to-date agent")
+			return
+		}
+		if err := p.Normalize(n.CPUSockets); err != nil {
+			writeErr(w, 400, "cpu_plan: "+err.Error())
+			return
+		}
 	}
 	if patch.Traits != nil {
 		if err := patch.Traits.Normalize(); err != nil {
@@ -340,6 +353,13 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 		}
 		n.Traits = *patch.Traits
 	}
+	if patch.CPUPlan != nil {
+		if err := s.Store.SetNodeCPUPlan(r.Context(), n.ID, *patch.CPUPlan); err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		n.CPUPlan = *patch.CPUPlan
+	}
 	if patch.Schedulable != nil && *patch.Schedulable && n.Draining {
 		if err := s.Store.SetNodeDraining(r.Context(), n.ID, false); err != nil {
 			s.storeErr(w, err)
@@ -487,7 +507,7 @@ func (s *Server) refreshNodeInfo(ctx context.Context, nodeID string) {
 	if p.RuntimeVersion == "" && p.Runtime == node.RuntimeDocker {
 		p.RuntimeVersion = p.DockerVersion
 	}
-	info := store.NodeInfo{Version: p.AgentVersion, Runtime: p.Runtime, RuntimeVersion: p.RuntimeVersion, RuntimeNamespace: p.RuntimeNamespace, RuntimeCapabilities: p.Capabilities, StorageClasses: p.StorageClasses, IngressHostname: p.IngressHostname, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
+	info := store.NodeInfo{Version: p.AgentVersion, Runtime: p.Runtime, RuntimeVersion: p.RuntimeVersion, RuntimeNamespace: p.RuntimeNamespace, RuntimeCapabilities: p.Capabilities, StorageClasses: p.StorageClasses, IngressHostname: p.IngressHostname, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, CPUSockets: p.CPUSockets, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
 		MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams}
 	if err := s.Store.SetNodeInfo(ctx, nodeID, addr, info); err != nil {
 		s.Log.Warn("node info", "node", nodeID, "err", err)

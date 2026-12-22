@@ -148,7 +148,11 @@ const NODES: AvenNode[] = [
     runtime: "docker",
     runtime_version: "28.4.0",
     docker_version: "28.4.0",
-    cpu_cores: 12,
+    cpu_cores: 24,
+    cpu_sockets: [
+      { id: 0, cpus: "0-5,12-17", cores: 6, threads: 12 },
+      { id: 1, cpus: "6-11,18-23", cores: 6, threads: 12 },
+    ],
     memory_bytes: 64e9,
     disk_free_bytes: 182.4e9,
     labels: { region: "region-a", role: "main" },
@@ -2314,7 +2318,7 @@ route("PUT", "/services/{sid}/instances/{eid}/variables/raw", ([sid, eid], r) =>
 const SYNC_FIELDS = [
   "repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy", "start_command",
   "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s", "restart_policy",
-  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit",
+  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit", "cpu_socket",
   "build_secrets", "overlap_seconds", "draining_seconds", "wait_for_ci",
 ] as const;
 const DB_CREDENTIALS = new Set([

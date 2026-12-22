@@ -426,6 +426,8 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
     allow_volume_expansion: boolean; snapshots: boolean }[];   // snapshots: a VolumeSnapshotClass exists for the provisioner
   docker_version: string;
   cpu_cores: number; memory_bytes: number; disk_free_bytes: number;
+  cpu_plan: { build: string; services: string };                // CPUs for builds and for services ("" = all), see "Node CPUs"
+  cpu_sockets?: { id: number; cpus: string; cores: number; threads: number }[];   // physical CPUs of a Docker node; cpus is a list such as "0-5,12-17"
   labels: Record<string, string>;
   ingress_mode: "direct" | "cloudflare_tunnel";                 // how public traffic reaches this node
   ingress_hostname: string;                                     // CNAME target for custom domains ("" = A/AAAA records)
@@ -438,6 +440,11 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
              last_seen_at: string | null; last_command?: { id: ID; action: "start"|"stop"; status: "queued"|"running"|"done"|"failed"; error?: string } }; // non-admins: host_name is "" and last_command.error is omitted
   last_seen_at: string; created_at: string };
 ```
+
+**Node CPUs.** `cpu_plan` divides a Docker node's CPUs between image builds and services. Each value is a CPU list such as `"0-5,12-17"`; `""` means all CPUs. The CPUs must exist on the node (`cpu_sockets`) and the two lists must not overlap (`400`).
+- `build`: the `RUN` steps of builds on this node run on these CPUs, from the next build. It uses `docker buildx build --resource cpuset-cpus=`; with a buildx that lacks the option the build log gets a warning and the build runs on all CPUs. BuildKit's own work (pulling, compressing and exporting layers) and `railpack prepare` are not limited.
+- `services`: replicas, cron jobs, pre-deploy commands and sandboxes started on this node run on these CPUs. Running containers keep their CPUs until their next deploy. A service's own `cpu_socket` takes precedence.
+
 - `GET    /nodes` → `Node[]`
 - `POST   /nodes/join-tokens` `{name?, ttl_s?: number, runtime?: "docker"|"kubernetes", traits?: NodeTraits}` → `{ token, expires_at, command, runtime, server_url, chart_url }`. `runtime` defaults to Docker; `traits` is stored with the token and copied onto the node when it joins. `chart_url` is the matching release asset for Kubernetes runtime and is empty on development builds. `command` is the one-line installer for Docker and is empty for Kubernetes.
   For Docker, the command is one line to run on the new server. Example: `curl -fsSL <AVEN_PUBLIC_URL>/install-agent.sh | sudo sh -s -- --server <url> --token <token>`.
@@ -464,7 +471,7 @@ type Node = { id: ID; name: string; is_local: boolean;          // the node wher
 - `POST   /hyperv/commands/{id}/result` `{ok, error?, power_state?}` (host credential) → `204`.
 - `GET    /downloads/aven-hyperv-host.ps1` and `GET /downloads/aven-hyperv-host.ps1.sha256` (no auth) → the host controller script bundled with this server, and its SHA-256.
 - `GET    /install-agent.sh` (no auth) → install script. It downloads the `aven-agent` binary from `GET /downloads/aven-agent-v2-linux-{amd64,arm64}`, writes the `aven-agent.service` unit and starts the agent.
-- `PATCH  /nodes/{nid}` `{name?, schedulable?, labels?, ingress_mode?, ingress_hostname?, tcp_hostname?, ipv6_pool?, traits?}` → `Node` (ingress fields: see "Networking" > "Node ingress"; `ipv6_pool`: "Per-domain IPv6"; `traits` replaces the whole object, `null` or absent leaves it alone)
+- `PATCH  /nodes/{nid}` `{name?, schedulable?, labels?, ingress_mode?, ingress_hostname?, tcp_hostname?, ipv6_pool?, traits?, cpu_plan?}` → `Node` (`cpu_plan` `{build, services}` replaces both CPU lists, see "Node CPUs"; ingress fields: see "Networking" > "Node ingress"; `ipv6_pool`: "Per-domain IPv6"; `traits` replaces the whole object, `null` or absent leaves it alone)
 - **Node traits.** Facts about the machine that no cloud API reports, entered by the operator when adding a server (or later, including for the local node). Every field is optional; `0`, `false` and absent mean "unknown". They are informational today and do not change scheduling.
   ```ts
   type NodeTraits = {
@@ -1104,6 +1111,7 @@ Horizontal scaling (replica changes apply live) plus "multi-region" replicas acr
 **Instance settings** (`PATCH /services/{sid}/instances/{eid}`)
 - **`autoscale`**: `{enabled, min_replicas (1..10, default 1), max_replicas (min_replicas..10), target_cpu_percent?: number|null (0 < x ≤ 1000), target_memory_percent?: number|null (0 < x ≤ 100), target_rps_per_replica?: number|null (> 0), scale_up_cooldown_s (default 60), scale_down_cooldown_s (default 300)}` or `null`. Enabled needs at least one target. It applies immediately and is never listed in `pending_changes`. The object is replaced as a whole (send every field you want to keep).
 - **`placement`**: `[{node_id, replicas (1..10)}]` or `null`/`[]`. It spreads replicas over several nodes. The first entry is the primary node, and `node_id` is set to it. `replicas` becomes the sum (at most 10). Node IDs must exist and be distinct. Sending `replicas` alone while a placement is set, or a `node_id` other than the first entry, returns `400`. With more than one node, these are refused with `400`: attached volumes (and attaching a volume to such an instance returns `409`), `cron_schedule`, `sleep_when_idle`, and `autoscale.min_replicas` below the number of nodes. `placement` is a pending change: it applies on the next deploy. A single-entry placement is the same as `node_id` + `replicas`.
+- **`cpu_socket`** (a socket `id` from the node's `cpu_sockets`, or `null`, default `null`): pins every replica to one physical CPU of a multi-socket Docker node (`docker run --cpuset-cpus`). `null` uses all CPUs. Memory is not bound: the kernel prefers the socket's own memory and falls back to the other's. Every node in `placement` must have the socket; a node that does not report sockets (an older agent) and Kubernetes nodes are refused with `400`. It applies on the next deploy, combines with `cpu_limit`, and is left out of environment sync and templates because it depends on the machine.
 - **`gpus`** (0..16, default 0): GPUs for each replica. Docker nodes run the container with `--gpus <n>` (the node needs the NVIDIA Container Toolkit); Kubernetes nodes request the agent chart's `workloads.gpuResource` (`nvidia.com/gpu` by default), which needs the vendor's device plugin.
 - **`scheduling`**: `{node_selector?: Record<string,string>, tolerations?: [{key?, operator?: "Equal"|"Exists", value?, effect?: "NoSchedule"|"PreferNoSchedule"|"NoExecute"}]}` or `null`. Places the replicas on matching Kubernetes nodes (at most 20 labels and 20 tolerations, Kubernetes label formats). Refused with `400` while the instance or any placement node is a Docker node. Both settings apply on the next deploy. Replicas on a cluster also spread over nodes by default.
 - `autoscale` and `placement` are omitted from instance responses (and deployment snapshots) while unset, so existing clients and templates see the same shapes as before. Treat a missing key as `null`.
