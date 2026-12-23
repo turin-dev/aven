@@ -39,17 +39,13 @@ To start without a domain, skip this step. You can add one later.
 
 ## 2. Run the installer
 
-Connect to the server, ==open a root shell and run the installer==.
-
-```sh
-sudo -i
-```
+Connect to the server and ==run the installer== as root or as a user with sudo rights.
 
 ```sh
 curl -fsSL https://install.aven.turin.my | sh
 ```
 
-> Use a root shell. When a regular user runs the script on Ubuntu 24.04, it can stop with the error "the installer runs in the background".
+> As a regular user, keep the command as it is. The script runs `sudo` itself.
 
 The script asks for a language, the role of the server, the dashboard address and an admin password. Choose **Main server** for your first server. ==Nothing on the server changes until you accept the summary== at the end.
 
