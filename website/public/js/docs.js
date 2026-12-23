@@ -41,6 +41,7 @@ document.querySelectorAll('[data-try]').forEach((block) => {
             const handle = demo.handle;
             demo.handle = async (method, url, ...rest) => {
                 const answer = await handle.call(demo, method, url, ...rest);
+                if (answer.status >= 400) return answer; // the dashboard shows the error and the step stays open
                 const { pathname, search } = new URL(url, location.href);
                 const request = { method, path: pathname.replace(/\/$/, ''), query: search };
                 const hit = steps.find((li) => !done(li) && rule(li)[0] === 'call' && isCall(rule(li).slice(1), request));

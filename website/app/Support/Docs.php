@@ -71,8 +71,11 @@ class Docs
         return array_map(function (string $slug) use ($locale, $markdown, $text) {
             $page = self::page($locale, $slug);
             [$intro, , $rest] = self::parts($page['body']);
-            $sections = [['id' => '', 'heading' => '', 'text' => $text($markdown->html($intro))]];
-            foreach (preg_split('/(?=<h[23] id=)/', $markdown->html($rest)) as $part) {
+            $parts = preg_split('/(?=<h[23] id=)/', $markdown->html($rest));
+            // Text between the exercise and the first heading has no anchor of its own, like the introduction.
+            $lead = str_starts_with($parts[0], '<h') ? '' : array_shift($parts);
+            $sections = [['id' => '', 'heading' => '', 'text' => $text($markdown->html($intro).$lead)]];
+            foreach ($parts as $part) {
                 if (preg_match('/^<h[23] id="([^"]+)">(.*?)<a /s', $part, $m)) {
                     $sections[] = ['id' => $m[1], 'heading' => $text($m[2]), 'text' => $text(preg_replace('/^.*?<\/h[23]>/s', '', $part))];
                 }

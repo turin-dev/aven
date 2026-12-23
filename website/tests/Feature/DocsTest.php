@@ -93,6 +93,10 @@ class DocsTest extends TestCase
         $this->assertSame(Docs::url('ko', 'install'), $install['url']);
         $this->assertContains('준비물', array_column($install['sections'], 'heading'));
 
+        // A paragraph between the exercise and the first heading.
+        $debugging = $this->get('/docs/search.json')->json()[array_search('debugging', Docs::slugs(), true)];
+        $this->assertStringContainsString('imitates a few commands', $debugging['sections'][0]['text']);
+
         // Every heading in the index is an anchor on the page.
         $html = $this->get($install['url'])->getContent();
         foreach (array_filter(array_column($install['sections'], 'id')) as $id) {

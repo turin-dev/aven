@@ -100,5 +100,29 @@ for (const lang of ['ko', 'en']) {
         await context.close();
     }
 }
+// A request the example server rejects must leave its step open.
+if (!only.length || only.includes('members')) {
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+    await page.goto(SITE + '/docs/members');
+    await page.waitForFunction(() => document.querySelector('.try-frame iframe')?.contentWindow.__avenDemo);
+    await page.waitForTimeout(2500);
+    const rejected = await page.evaluate(async () => {
+        const demo = document.querySelector('.try-frame iframe').contentWindow.__avenDemo;
+        const handle = demo.handle;
+        let status = 403;
+        demo.handle = (method, ...rest) => (method === 'POST' ? Promise.resolve({ status, json: { error: 'no' } }) : handle.call(demo, method, ...rest));
+        document.querySelector('[data-try-start]').click();
+        await new Promise((done) => setTimeout(done, 600));
+        const isDone = () => document.querySelector('.try li').classList.contains('done');
+        await demo.handle('POST', '/api/invites', {});
+        const afterError = isDone();
+        status = 200;
+        await demo.handle('POST', '/api/invites', {});
+        return !afterError && isDone();
+    });
+    if (!rejected) failed++;
+    console.log((rejected ? 'ok  ' : 'FAIL') + ' a rejected request leaves its step open');
+    await page.close();
+}
 await browser.close();
 process.exit(failed ? 1 : 0);
