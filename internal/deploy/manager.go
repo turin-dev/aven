@@ -1397,6 +1397,7 @@ func errRailpackMissing() error {
 }
 
 func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, srcDir, root, workDir, builder, image string) (string, error) {
+	ctx = node.WithBuildCPUs(ctx, m.CPUPlan(ctx, store.LocalNodeID).Build)
 	// 빌드에도 변수를 넘긴다(Dockerfile ARG / railpack secret).
 	res, err := m.Resolve(ctx, t.Instance, &Override{InstanceID: t.Instance.ID, Vars: d.VarsRaw, Spec: &d.Spec, Deployment: d})
 	if err != nil {
@@ -1530,6 +1531,16 @@ func (m *Manager) volumeLabels(v *store.Volume) map[string]string {
 	return l
 }
 
+// CPUPlan은 노드의 빌드용·서비스용 CPU다(나누지 않았으면 빈 값).
+func (m *Manager) CPUPlan(ctx context.Context, nodeID string) store.NodeCPUPlan {
+	n, err := m.Store.GetNode(ctx, store.NormNode(nodeID))
+	if err != nil {
+		m.log().Warn("node cpu plan", "node", nodeID, "err", err)
+		return store.NodeCPUPlan{}
+	}
+	return n.CPUPlan
+}
+
 // runSpec은 배포 d의 i번째 replica 컨테이너 설정이다.
 func (m *Manager) runSpec(t *Target, d *store.Deployment, i int) node.RunSpec {
 	name := containerName(t.Service.Name, d.ID, i)
@@ -1575,6 +1586,10 @@ func (m *Manager) runSpecNamed(t *Target, d *store.Deployment, name string, i in
 		s.CPUs = strconv.FormatFloat(*d.Spec.CPULimit, 'f', -1, 64)
 	}
 	s.GPUs = d.Spec.GPUs
+	if !kubernetesRuntime {
+		s.CPUSocket = d.Spec.CPUSocket
+		s.CPUSet = m.CPUPlan(context.Background(), d.NodeID).Services
+	}
 	if kubernetesRuntime && !d.Spec.Scheduling.Empty() {
 		s.Scheduling = d.Spec.Scheduling
 	}

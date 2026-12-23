@@ -73,6 +73,7 @@ var migrations = []func(ctx context.Context, tx *Store) error{
 	migrateKubernetesStacks,
 	migrateKubernetesVolumeProvisioning,
 	migrateVolumeBackupMethod,
+	migrateNodeCPUPlan,
 }
 
 // migrateVolumeBackupMethod records how a volume is backed up: an archive on the Aven server, or a

@@ -382,6 +382,8 @@ export type ServiceInstance = {
   /** v1.3: resource limits (null/absent = unlimited) and variable names passed to builds as BuildKit secrets. */
   memory_limit_mb?: number | null;
   cpu_limit?: number | null;
+  /** Physical CPU (socket) replicas are pinned to on Docker nodes; absent = all CPUs. */
+  cpu_socket?: number | null;
   /** GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes); absent = none. */
   gpus?: number;
   /** Kubernetes node labels and tolerations; only for services on clusters. */
@@ -531,6 +533,7 @@ export type InstancePatch = Partial<
     | "sleep_after_s"
     | "memory_limit_mb"
     | "cpu_limit"
+    | "cpu_socket"
     | "gpus"
     | "scheduling"
     | "build_secrets"
@@ -1317,6 +1320,11 @@ export type KubernetesStorageClass = {
   read_write_many?: "supported" | "unsupported" | "unknown";
 };
 
+export type NodeCPUPlan = { build: string; services: string };
+
+/** `cpus` is a CPU list such as "0-5,12-17"; `threads` counts logical CPUs. */
+export type CPUSocket = { id: number; cpus: string; cores: number; threads: number };
+
 export type AvenNode = {
   id: ID;
   name: string;
@@ -1333,6 +1341,10 @@ export type AvenNode = {
   storage_classes?: KubernetesStorageClass[];
   docker_version: string;
   cpu_cores: number;
+  /** Physical CPUs of a Docker node; absent when the node does not report them. */
+  cpu_sockets?: CPUSocket[];
+  /** CPUs set aside for image builds and for services, as CPU lists; "" = all CPUs. */
+  cpu_plan?: NodeCPUPlan;
   memory_bytes: number;
   disk_free_bytes: number;
   labels: Record<string, string>;
@@ -2293,7 +2305,7 @@ export const api = {
   createHyperVNodePairToken: (nid: ID, vm_name: string) => request<JoinToken>("POST", `/nodes/${enc(nid)}/hyperv/pair-token`, { vm_name }),
   requestHyperVNodePower: (nid: ID, action: "start" | "stop") => request<{ id: ID; node_id: ID; action: "start" | "stop"; status: string }>("POST", `/nodes/${enc(nid)}/hyperv/power`, { action }),
   disconnectHyperVHost: (nid: ID) => request<void>("DELETE", `/nodes/${enc(nid)}/hyperv`),
-  updateNode: (nid: ID, input: { name?: string; schedulable?: boolean; labels?: Record<string, string>; traits?: NodeTraits } & NodeIngressInput) =>
+  updateNode: (nid: ID, input: { name?: string; schedulable?: boolean; labels?: Record<string, string>; traits?: NodeTraits; cpu_plan?: NodeCPUPlan } & NodeIngressInput) =>
     request<AvenNode>("PATCH", `/nodes/${enc(nid)}`, input),
   deleteNode: (nid: ID, force = false) => request<void>("DELETE", `/nodes/${enc(nid)}${force ? "?force=1" : ""}`),
   nodeMetrics: (nid: ID, range: MetricRange) => request<{ points: NodeMetricPoint[] }>("GET", `/nodes/${enc(nid)}/metrics?range=${range}`),

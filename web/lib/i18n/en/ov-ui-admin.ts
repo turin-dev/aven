@@ -52,6 +52,7 @@ const en: Record<string, string> = {
   "현재 이 노드는 Kubernetes 리소스 관리는 지원하지만 Aven 서비스 배포 기능은 지원하지 않습니다.": "This node supports Kubernetes resource management, but Aven service deployments are not available yet.",
   "이 노드에 배치된 서비스가 없습니다.": "No services are placed on this node.",
   "{cores}코어": "{cores} cores",
+  "CPU {sockets}개 · {cores}코어": "{sockets} CPUs · {cores} cores",
   "{name} CPU 1시간": "{name} CPU, last hour",
   "{used} / {total} 사용": "{used} of {total} used",
   "전체 {total}": "{total} total",

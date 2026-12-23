@@ -226,6 +226,9 @@ func (s *Server) startSandbox(ctx context.Context, env *store.Environment, b *st
 			node.LabelProject: b.ProjectID, node.LabelEnv: b.EnvironmentID,
 		},
 	}
+	if s.Deploy != nil {
+		spec.CPUSet = s.Deploy.CPUPlan(ctx, b.NodeID).Services
+	}
 	if b.NetworkMode == store.SandboxPrivate {
 		spec.Aliases = []string{slug} // 같은 환경의 서비스가 sbx-<id>로 찾는다
 	}
