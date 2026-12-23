@@ -21,6 +21,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 ### Fixed
 
 - Setting a CPU or memory limit and then taking it back no longer leaves an empty unsaved change on the service.
+- The install command works again for a regular user on Ubuntu 24.04. The installer stopped before its first question with "the installer runs in the background of this terminal", also when it was piped into `sudo sh`. (#107)
 
 ## [0.5.1] - 2026-12-13
 

@@ -86,6 +86,20 @@ jobs:
       - run: php artisan test
       - run: docker build -t aven-website:ci .
 
+  installer-sudo:
+    strategy:
+      fail-fast: false
+      matrix:
+        # classic sudo on 24.04, sudo-rs on newer images
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          echo 'Defaults use_pty' | sudo tee /etc/sudoers.d/use-pty >/dev/null
+          sudo chmod 440 /etc/sudoers.d/use-pty
+      - run: scripts/test-install-sudo.py
+
   image:
     runs-on: ubuntu-latest
     steps:
