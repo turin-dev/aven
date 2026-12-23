@@ -84,6 +84,27 @@ class DocsTest extends TestCase
         $this->get('/llms.txt')->assertOk()->assertSee(Docs::url('en', 'install').'.md', false);
     }
 
+    public function test_search_index_covers_titles_headings_and_text(): void
+    {
+        $index = $this->get('/ko/docs/search.json')->assertOk()->json();
+        $this->assertSame(count(Docs::slugs()), count($index));
+
+        $install = $index[array_search('install', Docs::slugs(), true)];
+        $this->assertSame(Docs::url('ko', 'install'), $install['url']);
+        $this->assertContains('준비물', array_column($install['sections'], 'heading'));
+
+        // Every heading in the index is an anchor on the page.
+        $html = $this->get($install['url'])->getContent();
+        foreach (array_filter(array_column($install['sections'], 'id')) as $id) {
+            $this->assertStringContainsString('id="'.$id.'"', $html);
+        }
+    }
+
+    public function test_page_shows_the_exercise_before_the_rest(): void
+    {
+        $this->get('/docs/variables')->assertSeeInOrder(['<h1>', 'data-try-start', 'data-toc'], false);
+    }
+
     public function test_unknown_pages_are_not_found(): void
     {
         $this->get('/docs/nope')->assertNotFound();

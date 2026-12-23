@@ -81,7 +81,7 @@ for (const lang of ['ko', 'en']) {
             if (await items.count() !== steps.length) throw new Error('the page has ' + await items.count() + ' steps, this script ' + steps.length);
             await page.locator('[data-try-start]').click();
             // Full window, so the dashboard is not scaled down: Playwright misses its targets inside a scaled frame.
-            await page.addStyleTag({ content: '.nav{display:none}.try{position:fixed!important;inset:0;z-index:99;margin:0!important;display:flex;flex-direction:column}.try-frame.on{flex:1;height:auto!important}' });
+            await page.addStyleTag({ content: '.nav{display:none!important}.try{position:fixed!important;inset:0;z-index:99;margin:0!important;height:auto!important;grid-template:auto minmax(0,1fr)/minmax(0,1fr)!important}.try-frame{height:auto!important}' });
             const frame = page.frameLocator('.try-frame iframe');
             await frame.locator('body').waitFor();
             await page.waitForTimeout(2500);

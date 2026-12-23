@@ -23,7 +23,7 @@ Link to other pages by file name, as in `[Variables](variables.md)`.
 
 ## Exercises
 
-A `try` block shows steps above the example dashboard from [`tools/canvas-demo`](../tools/canvas-demo/README.md). The first line gives the dashboard page to open.
+A `try` block shows steps next to the example dashboard from [`tools/canvas-demo`](../tools/canvas-demo/README.md). The page shows its first exercise or video full width below the title, and the text before it as the introduction, so keep that to a few sentences. The first line gives the dashboard page to open.
 
 ````markdown
 ```try /?project=prj_demo&env=env_prod&svc=svc_api

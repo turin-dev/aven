@@ -35,34 +35,28 @@
 </head>
 <body class="lang-{{ $locale }} docs">
 
-<header class="nav">
+<header class="nav docs-top">
     <div class="wrap nav-in">
         <a class="logo" href="{{ $home }}"><img src="{{ asset('img/logo.svg') }}" alt="Aven" width="245" height="52"></a>
+        <a class="docs-name" href="{{ App\Support\Docs::url($locale) }}">{{ __('docs.nav') }}</a>
+        <button type="button" class="search-open{{ $slug ? '' : ' search-home' }}" data-search-open aria-label="{{ __('docs.search.label') }}" hidden>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+            <span>{{ __('docs.search.label') }}</span><kbd>/</kbd>
+        </button>
         <nav aria-label="Primary">
-            <a class="hide-sm" href="{{ App\Support\Docs::url($locale) }}">{{ __('docs.nav') }}</a>
             <a href="{{ App\Support\Docs::url($other, $slug) }}" hreflang="{{ $other }}" lang="{{ $other }}">{{ __('site.nav.switch') }}</a>
-            <a class="btn btn-ink btn-sm" href="{{ $repo }}">{{ __('site.nav.github') }}</a>
+            <a class="btn btn-ink btn-sm hide-sm" href="{{ $repo }}">{{ __('site.nav.github') }}</a>
         </nav>
     </div>
 </header>
 
-<div class="wrap docs-grid">
-    <details class="docs-nav" data-docs-nav open>
-        <summary>{{ __('docs.menu') }}</summary>
-        <nav aria-label="{{ __('docs.menu') }}">
-            <a href="{{ App\Support\Docs::url($locale) }}" @if (! $slug) aria-current="page" @endif>{{ __('docs.home') }}</a>
-            @foreach ($nav as $group)
-                <h2>{{ $group['label'] }}</h2>
-                @foreach ($group['pages'] as $page)
-                    <a href="{{ App\Support\Docs::url($locale, $page['slug']) }}" @if ($slug === $page['slug']) aria-current="page" @endif>{{ $page['title'] }}</a>
-                @endforeach
-            @endforeach
-        </nav>
-    </details>
-    <main class="docs-main">
-        @yield('content')
-    </main>
-</div>
+@yield('page')
+
+<dialog class="search" data-search data-src="{{ route($locale === 'ko' ? 'docs.ko.search' : 'docs.search') }}" aria-label="{{ __('docs.search.label') }}">
+    <input type="search" placeholder="{{ __('docs.search.placeholder') }}" aria-label="{{ __('docs.search.label') }}" autocomplete="off" spellcheck="false">
+    <ul></ul>
+    <p data-none="{{ __('docs.search.none') }}" data-hint="{{ __('docs.search.hint') }}" role="status"></p>
+</dialog>
 
 @include('partials.footer')
 

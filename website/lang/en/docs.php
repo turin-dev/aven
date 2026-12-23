@@ -5,7 +5,14 @@ return [
     'description' => 'Install Aven, deploy to it and keep it running. Every page has a hands-on exercise or a video.',
     'nav' => 'Docs',
     'menu' => 'All pages',
-    'home' => 'Docs home',
+    'hero' => 'Learn Aven by using it',
+    'toc' => 'On this page',
+    'search' => [
+        'label' => 'Search docs',
+        'placeholder' => 'What are you looking for?',
+        'hint' => 'Searches titles and text. Choose with ↑↓ and open with Enter.',
+        'none' => 'No pages found. Try another word.',
+    ],
     'groups' => [
         'start' => 'Get started',
         'build' => 'Deploy',

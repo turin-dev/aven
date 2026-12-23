@@ -24,6 +24,10 @@ Record on a throwaway virtual machine, because the scenarios install Docker and 
 | `upgrade-*` | The previous Aven release with one running service |
 | `cli` | Aven with a project `hello` and an empty service `web`, a small Node.js app in `~/hello` that prints `Hello from $GREETING`, and `AVEN_PASSWORD` set in the shell |
 
+## Pictures on the docs home page
+
+`start-images.mjs` takes them from the example dashboard and the installer recording. Run it with the same variables as the check below after either one changes.
+
 ## Check the exercises
 
 `check-try.mjs` does every exercise in both languages the way a reader would, and fails unless each step ticks itself off. Start the website from its Docker image first (see the [website README](../../README.md)), since `php artisan serve` does not serve the example dashboard's directories.

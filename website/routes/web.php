@@ -44,9 +44,11 @@ Route::withoutMiddleware([
     Route::get('/ko', fn (SiteController $site) => $site->home('ko'))->name('home.ko');
     // docs/<locale>/<slug>.md, as a page and as the Markdown source.
     Route::get('/docs', fn (DocsController $docs) => $docs->index())->name('docs');
+    Route::get('/docs/search.json', fn (DocsController $docs) => $docs->search())->name('docs.search');
     Route::get('/docs/{slug}.md', fn (DocsController $docs, string $slug) => $docs->markdown($slug))->name('docs.markdown');
     Route::get('/docs/{slug}', fn (DocsController $docs, string $slug) => $docs->show($slug))->name('docs.show');
     Route::get('/ko/docs', fn (DocsController $docs) => $docs->index('ko'))->name('docs.ko');
+    Route::get('/ko/docs/search.json', fn (DocsController $docs) => $docs->search('ko'))->name('docs.ko.search');
     Route::get('/ko/docs/{slug}.md', fn (DocsController $docs, string $slug) => $docs->markdown($slug, 'ko'))->name('docs.ko.markdown');
     Route::get('/ko/docs/{slug}', fn (DocsController $docs, string $slug) => $docs->show($slug, 'ko'))->name('docs.ko.show');
 
