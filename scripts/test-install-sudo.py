@@ -50,7 +50,10 @@ def shows(expected, command):
 
 if os.getuid() == 0:
     sys.exit("run as a regular user with passwordless sudo")
-version = subprocess.run(["sudo", "-V"], capture_output=True, text=True).stdout.split("\n")[0]
+# sudo-rs prints its version to stderr
+version = subprocess.run(
+    ["sudo", "-V"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+).stdout.split("\n")[0]
 print(version)
 cases = [
     ("regular user", 'sh "$1"; exit $?', QUESTION),
