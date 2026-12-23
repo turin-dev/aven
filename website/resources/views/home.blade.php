@@ -1,7 +1,7 @@
 @php
     $ko = $locale === 'ko';
     $home = $ko ? route('home.ko') : route('home');
-    $docs = $repo.'/blob/main/docs/self-hosting'.($ko ? '.ko' : '').'.md';
+    $docs = App\Support\Docs::url($locale);
     $col = $ko ? 2 : 1; // index of the localized text in config/compare.php cells
     $compare = config('compare');
     $marks = ['yes' => '✓', 'no' => '✕', 'partial' => '◐', 'unknown' => '?'];
@@ -178,7 +178,7 @@
             <pre class="term" data-term><code>@foreach (config('site.transcript') as [$kind, $line])<span class="t-{{ $kind }}">@if ($kind === 'cmd')<span class="t-ps">~/aven-site $ </span>@endif{{ $line }}
 </span>@endforeach</code></pre>
         </div>
-        <p class="guide"><a href="{{ $docs }}">{{ __('site.install.guide') }}</a></p>
+        <p class="guide"><a href="{{ App\Support\Docs::url($locale, 'install') }}">{{ __('site.install.guide') }}</a></p>
     </section>
 
     {{-- FAQ --}}
@@ -209,20 +209,7 @@
     </section>
 </main>
 
-<footer class="foot">
-    <div class="wrap foot-in">
-        <div>
-            <img class="foot-logo" src="{{ asset('img/logo-dark.svg') }}" alt="Aven" width="208" height="44" loading="lazy">
-            <p>{{ __('site.footer.line') }}</p>
-        </div>
-        <nav aria-label="Footer">
-            <a href="{{ $repo }}">{{ __('site.footer.source') }}</a>
-            <a href="{{ $repo }}/releases">{{ __('site.footer.releases') }}</a>
-            <a href="{{ $docs }}">{{ __('site.nav.docs') }}</a>
-            <a href="{{ $repo }}/blob/main/SECURITY.md">{{ __('site.footer.security') }}</a>
-        </nav>
-    </div>
-</footer>
+@include('partials.footer')
 
 <script src="{{ asset('js/site.js') }}?v={{ filemtime(public_path('js/site.js')) }}" defer></script>
 </body>

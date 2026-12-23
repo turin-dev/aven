@@ -12,12 +12,14 @@ It is a small Laravel 13 app with no database, sessions or build step: Blade vie
 | `config/compare.php` | The Aven vs Railway / Coolify / Dokploy table, with a source link per cell |
 | `config/site.php` | Install host, fallback release and the `aven up` transcript shown on the page |
 | `resources/views/home.blade.php` | The landing page |
+| `docs/`, `config/docs.php` | The documentation at `/docs` and `/ko/docs`, one Markdown file per page. [How to write a page](docs/README.md) |
+| `app/Support/DocsMarkdown.php`, `resources/views/docs/`, `public/js/docs.js` | Markdown rendering, with `try` and `video` blocks |
 | `app/Http/Controllers/InstallController.php` | `install.aven.turin.my`: serves `install-server.sh` from Aven's `main` (cached for 5 minutes, last good copy kept as a fallback) and an HTML preview for link crawlers |
 | `app/Http/Controllers/ReportController.php` | `report.aven.turin.my`: receives failed-install reports into `storage/app/private/install-reports` |
 | `app/Http/Controllers/AdminController.php`, `resources/views/admin/` | `admin.aven.turin.my`: lists those reports with counts by cause, step, version and distribution, behind HTTP Basic sign-in (`app/Http/Middleware/AdminBasicAuth.php`) |
 | `app/Support/DiscordEmbed.php`, `app/Support/StructuredData.php` | Discord link embeds and JSON-LD |
 | `resources/views/llms*.blade.php`, `sitemap.blade.php` | `/llms.txt`, `/llms-full.txt`, `/sitemap.xml` |
-| `public/` | CSS, JS, fonts, images and the demo videos |
+| `public/` | CSS, JS, fonts, images, the live dashboard demo and videos |
 | `Dockerfile`, `docker/Caddyfile` | FrankenPHP image listening on `:8080` |
 
 ## Run it locally
