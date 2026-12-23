@@ -396,6 +396,17 @@ bg_tty() { # stat after "comm) ": state ppid pgrp session tty_nr tpgid
 	[ "${5:-0}" != 0 ] && [ "${6:--1}" != -1 ] && [ "$6" != "$3" ]
 }
 
+# take_tty: classic sudo with use_pty (the default on Ubuntu 24.04) also starts the script in the
+# background when sudo itself runs from a script or a pipe, but moves it to the foreground when it first
+# changes the terminal. Do that now by setting the current modes again. Not done under sudo-rs, where
+# the script can stay stopped.
+take_tty() {
+	[ -n "${SUDO_COMMAND:-}" ] || return 0
+	case "$(sudo -V 2>/dev/null | head -n1)" in "Sudo version "*) ;; *) return 0 ;; esac
+	_tm=$(stty -g </dev/tty 2>/dev/null) || return 0
+	stty "$_tm" </dev/tty 2>/dev/null || true
+}
+
 SECRET_VARS="AVEN_ADMIN_PASSWORD AVEN_JOIN_TOKEN GITHUB_TOKEN"
 # Run again by sudo (below): read the secrets the unprivileged run left in its private directory.
 if [ -n "${AVEN_INSTALLER_SECRETS:-}" ] && [ "$(id -u)" -eq 0 ] && [ -d "$AVEN_INSTALLER_SECRETS" ]; then
@@ -564,6 +575,10 @@ check_docker_ownership() {
 }
 
 bg_tty && BG=1
+if [ "$BG" -eq 1 ] && [ "$YES" -eq 0 ]; then
+	take_tty
+	bg_tty || BG=0
+fi
 if [ "$BG" -eq 1 ] && [ "$YES" -eq 0 ] && (exec </dev/tty) 2>/dev/null; then
 	die "$(m "the installer runs in the background of this terminal and cannot ask its questions. sudo-rs (the default sudo since Ubuntu 25.10) does this when a script is piped into 'sudo sh'. Pipe it into plain 'sh' instead; it runs sudo itself:
   curl -fsSL https://install.aven.turin.my | sh
