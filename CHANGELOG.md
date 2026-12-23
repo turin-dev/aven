@@ -43,6 +43,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
 - The installer's failure report also has first install or upgrade, Linux distribution, server check results, codes for the causes found in the logs, the error and the last lines of the logs. Passwords, tokens, keys, e-mail and IP addresses and host names are removed before it is saved, and *Show the report first* prints it before you decide to send it. `report.aven.turin.my` still accepts reports from earlier installers.
 
+### Fixed
+
+- The install command works again for a regular user on Ubuntu 24.04. The installer stopped before its first question with "the installer runs in the background of this terminal", also when it was piped into `sudo sh`. (#107)
+
 ## [0.5.1] - 2026-12-13
 
 ### Added
