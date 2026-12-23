@@ -3,30 +3,29 @@
 
 Run as a regular user with passwordless sudo. Nothing is installed: the installer asks before it
 changes anything, and this test presses Ctrl-C at the first question. sudo needs "Defaults use_pty"
-(the default on Ubuntu 24.04) to cover the background case.
+(the default on Ubuntu 24.04) to cover the background case. Under sudo-rs, piping into "sudo sh" has to
+stop with the advice to use plain "sh" instead.
 """
 import os
 import pty
 import select
+import subprocess
 import sys
 import time
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "install-server.sh")
 QUESTION = b"Language"
-CASES = {
-    "regular user": 'sh "$1"; exit $?',
-    "piped into sudo sh": 'cat "$1" | sudo sh; exit $?',
-}
+ADVICE = b"Pipe it into plain 'sh' instead"
 
 
-def reaches_question(command):
+def shows(expected, command):
     pid, fd = pty.fork()
     if pid == 0:
         os.environ.update(TERM="xterm", LC_ALL="C")
         os.execvp("sh", ["sh", "-c", command, "sh", SCRIPT])
     output = b""
     deadline = time.monotonic() + 30
-    while QUESTION not in output and time.monotonic() < deadline:
+    while expected not in output and time.monotonic() < deadline:
         if not select.select([fd], [], [], 1)[0]:
             continue
         try:
@@ -36,7 +35,7 @@ def reaches_question(command):
         if not data:
             break
         output += data
-    found = QUESTION in output
+    found = expected in output
     if found:
         time.sleep(1)
         try:
@@ -51,9 +50,15 @@ def reaches_question(command):
 
 if os.getuid() == 0:
     sys.exit("run as a regular user with passwordless sudo")
+version = subprocess.run(["sudo", "-V"], capture_output=True, text=True).stdout.split("\n")[0]
+print(version)
+cases = [
+    ("regular user", 'sh "$1"; exit $?', QUESTION),
+    ("piped into sudo sh", 'cat "$1" | sudo sh; exit $?', ADVICE if "sudo-rs" in version else QUESTION),
+]
 failed = False
-for name, command in CASES.items():
-    ok, output = reaches_question(command)
+for name, command, expected in cases:
+    ok, output = shows(expected, command)
     print(f"{'ok' if ok else 'FAILED'}: {name}")
     if not ok:
         failed = True
