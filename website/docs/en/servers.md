@@ -20,13 +20,13 @@ No node really joins in the example. On your own server, the new node appears in
 
 ## The join token
 
-The command contains a token that works once. It is valid for one hour by default. Do not share it.
+The command contains ==a token that works once==. It is valid for one hour by default. Do not share it.
 
 ## Place a service on the new node
 
 Choose the node in the **Scaling** section of the service settings and deploy.
 
-> Back up your data before you move a service that has a volume. The Add node window lists what does not work on remote nodes yet.
+> ==Back up your data before you move a service== that has a volume. The Add node window lists what does not work on remote nodes yet.
 
 ## If the node does not appear
 

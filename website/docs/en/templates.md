@@ -3,7 +3,7 @@ title: Deploy a template
 description: Start a popular app together with its database.
 ---
 
-A template is a set of services that are already connected. Passwords are generated anew for every deployment.
+A template is a set of services that are already connected. ==Passwords are generated anew for every deployment==.
 
 ```try /templates/
 # Start a status monitor
@@ -28,4 +28,4 @@ aven templates export-env > my-stack.json
 aven templates publish my-stack.json
 ```
 
-Values that look like secrets are replaced with ones generated at deploy time. Open the file before publishing and make sure no secret is left in it.
+Values that look like secrets are replaced with ones generated at deploy time. Open the file before publishing and ==make sure no secret is left in it==.

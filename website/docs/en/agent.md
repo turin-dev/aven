@@ -3,7 +3,7 @@ title: AI agent
 description: Ask about your services and hand over tasks you confirm.
 ---
 
-The agent reads services, deployments, logs and metrics with your permissions and answers your questions. It always asks before it changes anything.
+The agent reads services, deployments, logs and metrics with your permissions and answers your questions. ==It always asks before it changes anything==.
 
 ```try /?project=prj_demo&env=env_prod
 # Ask the agent
@@ -17,7 +17,7 @@ The answers in this example are prepared. On your server, the model you connect 
 
 Aven does not include a model. A server admin enters the address, model name and key of an OpenAI-compatible API. The model has to support tool calls. You pay the model provider.
 
-> Logs are sent to the model without redaction. If they contain personal data or secrets, clean them up before you connect one. You can also connect a model you run yourself.
+> ==Logs are sent to the model without redaction==. If they contain personal data or secrets, clean them up before you connect one. You can also connect a model you run yourself.
 
 ## What it can do
 

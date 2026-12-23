@@ -21,6 +21,8 @@ Link to other pages by file name, as in `[Variables](variables.md)`.
 
 **Every page needs an exercise or a video.** The tests fail for a page that has neither. They also check that both languages exist, that the exercise steps match and that links work.
 
+Mark the one or two sentences a reader must not miss with `==two equals signs==`, which draws a highlighter behind them. With more than that, nothing stands out.
+
 ## Exercises
 
 A `try` block shows steps next to the example dashboard from [`tools/canvas-demo`](../tools/canvas-demo/README.md). The page shows its first exercise or video full width below the title, and the text before it as the introduction, so keep that to a few sentences. The first line gives the dashboard page to open.

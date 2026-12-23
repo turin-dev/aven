@@ -24,9 +24,9 @@ Owners and admins of a workspace manage every project in it.
 
 ## Give out access
 
-- Start people as Viewer and raise the role when they need it.
+- ==Start people as Viewer and raise the role when they need it==.
 - [Restrict the production environment](environments.md) so only project admins can work with it.
-- Do not share accounts. The activity log could no longer tell who changed something.
+- ==Do not share accounts==. The activity log could no longer tell who changed something.
 
 ## Protect accounts
 

@@ -13,7 +13,7 @@ Replicas are the number of containers that run the same service. With more than 
 
 ## Check before you scale
 
-- Sessions and uploads stored inside a container differ between replicas. Keep sessions in Redis and files in a bucket or another external store.
+- Sessions and uploads stored inside a container differ between replicas. ==Keep sessions in Redis and files in a bucket or another external store==.
 - A scheduled job inside the app runs once per replica. Move it to its own service.
 - Every replica opens its own database connections. Check the connection limit.
 

@@ -34,7 +34,7 @@ aven login --email you@example.com https://aven.example.com
 aven link -p hello -s web
 ```
 
-> 이미지로 만든 서비스 대신 빈 서비스를 쓰세요. 이미지 서비스에 `aven up`을 하면, 나중에 `aven variables --deploy`가 올린 코드 대신 원래 이미지를 다시 배포합니다.
+> ==이미지로 만든 서비스 대신 빈 서비스를 쓰세요==. 이미지 서비스에 `aven up`을 하면, 나중에 `aven variables --deploy`가 올린 코드 대신 원래 이미지를 다시 배포합니다.
 
 ## 3. 배포하기
 

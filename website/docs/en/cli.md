@@ -34,7 +34,7 @@ Open a project in the dashboard and create a service with **Add → Empty servic
 aven link -p hello -s web
 ```
 
-> Use an empty service for this. If you run `aven up` on a service created from an image, a later `aven variables --deploy` deploys the original image again and your uploaded code is gone.
+> ==Use an empty service for this==. If you run `aven up` on a service created from an image, a later `aven variables --deploy` deploys the original image again and your uploaded code is gone.
 
 ## 3. Deploy
 

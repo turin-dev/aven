@@ -23,7 +23,7 @@ DATABASE_URL=${{postgres.DATABASE_URL}}
 REDIS_URL=${{redis.REDIS_URL}}
 ```
 
-Here postgres and redis are service names. The services talk over a private network, so the database does not have to be open to the internet.
+Here postgres and redis are service names. The services talk over a private network, so ==the database does not have to be open to the internet==.
 
 ## Connect from your computer
 
@@ -35,5 +35,5 @@ aven connect postgres
 
 ## Take care
 
-- Queries in the dashboard run immediately with admin rights and are recorded in the activity log. Before an UPDATE or DELETE, check the affected rows with a SELECT.
+- Queries in the dashboard run immediately with admin rights and are recorded in the activity log. Before an UPDATE or DELETE, ==check the affected rows with a SELECT==.
 - Turn on [backups](backups.md) before you store real data.

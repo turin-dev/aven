@@ -3,7 +3,7 @@ title: 업그레이드하기
 description: 실행 중인 앱을 유지하면서 Aven을 새 버전으로 올립니다.
 ---
 
-v0.5.0 서버를 v0.5.1로 올린 실제 녹화입니다. 업그레이드하는 동안 대시보드는 잠시 끊기지만 앱 컨테이너는 계속 돕니다.
+v0.5.0 서버를 v0.5.1로 올린 실제 녹화입니다. 업그레이드하는 동안 대시보드는 잠시 끊기지만 ==앱 컨테이너는 계속 돕니다==.
 
 ```video upgrade
 # v0.5.0에서 v0.5.1로 올리기
@@ -48,6 +48,6 @@ docker ps
 
 ## 되돌리기
 
-서버 파일과 데이터베이스를 함께 되돌려야 합니다. 새 버전이 데이터베이스를 바꿨다면 이전 서버 파일만으로는 시작되지 않을 수 있습니다. 순서는 [백업과 업그레이드](https://github.com/turin-dev/aven/blob/main/docs/self-hosting.ko.md#8-backups-and-upgrades)를 따르세요.
+==서버 파일과 데이터베이스를 함께 되돌려야 합니다==. 새 버전이 데이터베이스를 바꿨다면 이전 서버 파일만으로는 시작되지 않을 수 있습니다. 순서는 [백업과 업그레이드](https://github.com/turin-dev/aven/blob/main/docs/self-hosting.ko.md#8-backups-and-upgrades)를 따르세요.
 
 Aven을 캔버스의 서비스로 관리한다면 스크립트 대신 [aven-server 서비스를 배포](https://github.com/turin-dev/aven/blob/main/docs/aven-on-aven.ko.md)합니다.

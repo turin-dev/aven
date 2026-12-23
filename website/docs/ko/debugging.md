@@ -3,7 +3,7 @@ title: 문제 해결하기
 description: 로그, 셸, 네트워크 검사로 원인을 좁혀 갑니다.
 ---
 
-서비스에 문제가 생기면 바꾸기 전에 먼저 살펴보세요. 실행 중인 컨테이너 안에서 셸을 열어 앱이 실제로 받는 값을 확인할 수 있습니다.
+서비스에 문제가 생기면 ==바꾸기 전에 먼저 살펴보세요==. 실행 중인 컨테이너 안에서 셸을 열어 앱이 실제로 받는 값을 확인할 수 있습니다.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_api&tab=shell
 # 컨테이너 안을 살펴보기
@@ -48,6 +48,6 @@ aven ssh -- env
 aven logs --errors
 ```
 
-> 셸에서 고친 파일은 다음 배포에서 사라집니다. 원인을 찾았다면 코드나 설정을 고쳐 다시 배포하세요.
+> ==셸에서 고친 파일은 다음 배포에서 사라집니다==. 원인을 찾았다면 코드나 설정을 고쳐 다시 배포하세요.
 
 Aven 자체에 문제가 있다면 [셀프 호스팅 가이드의 문제 해결](https://github.com/turin-dev/aven/blob/main/docs/self-hosting.ko.md#troubleshooting)을 보세요.

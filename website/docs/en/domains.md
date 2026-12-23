@@ -3,7 +3,7 @@ title: Domains and HTTPS
 description: Give a service a generated address or your own domain.
 ---
 
-When you add a domain, Aven's proxy obtains and renews the certificate. There is no web server to configure.
+When you add a domain, Aven's proxy ==obtains and renews the certificate==. There is no web server to configure.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_store
 # Add both kinds of domain
@@ -40,6 +40,6 @@ aven domain status shop.example.com
 
 ## If it does not connect
 
-- Ports 80 and 443 of the server have to be reachable from the internet to get a certificate.
+- Ports 80 and 443 of the server ==have to be reachable from the internet== to get a certificate.
 - Do not create an AAAA record if the server does not answer over IPv6. Visitors who prefer IPv6 would fail to connect.
 - For a 502, check that the port of the domain matches the port your app uses.

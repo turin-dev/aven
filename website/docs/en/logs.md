@@ -3,7 +3,7 @@ title: Logs and metrics
 description: Find the request that went wrong and see what a service uses.
 ---
 
-Everything your app writes to standard output and standard error ends up in the logs. You can search all services of an environment on one page.
+Everything your app writes to standard output and standard error ends up in the logs. ==You can search all services of an environment on one page==.
 
 ```try /logs/
 # Find the checkout requests

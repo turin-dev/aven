@@ -9,6 +9,7 @@ use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Extension\GithubFlavoredMarkdownExtension;
 use League\CommonMark\Extension\HeadingPermalink\HeadingPermalinkExtension;
+use League\CommonMark\Extension\Highlight\HighlightExtension;
 use League\CommonMark\MarkdownConverter;
 use League\CommonMark\Node\Node;
 use League\CommonMark\Renderer\ChildNodeRendererInterface;
@@ -47,6 +48,7 @@ class DocsMarkdown implements NodeRendererInterface
         $page->addExtension(new CommonMarkCoreExtension);
         $page->addExtension(new GithubFlavoredMarkdownExtension);
         $page->addExtension(new HeadingPermalinkExtension);
+        $page->addExtension(new HighlightExtension); // ==text==
         $page->addRenderer(FencedCode::class, $this, 10);
         $page->addEventListener(DocumentParsedEvent::class, $links);
         $this->page = new MarkdownConverter($page);

@@ -22,11 +22,11 @@ The fields are minute, hour, day, month and weekday.
 | `0 3 * * *` | Every day at 03:00 |
 | `0 9 * * 1-5` | On weekdays at 09:00 |
 
-> Times are in UTC. Convert them from your local time.
+> ==Times are in UTC==. Convert them from your local time.
 
 ## Write a job
 
-- The process has to exit when it is done. Do not put a schedule on a web server that keeps running.
+- ==The process has to exit when it is done==. Do not put a schedule on a web server that keeps running.
 - Exit with code 0 on success and another code on failure.
 - A run is skipped while the previous one is still going. One run can take up to 24 hours.
 - Make the job safe to run twice, so a retry does no harm.

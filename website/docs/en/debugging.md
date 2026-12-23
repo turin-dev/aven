@@ -3,7 +3,7 @@ title: Troubleshooting
 description: Narrow down a problem with logs, a shell and network checks.
 ---
 
-When a service misbehaves, look before you change anything. You can open a shell in a running container and see the values your app really receives.
+When a service misbehaves, ==look before you change anything==. You can open a shell in a running container and see the values your app really receives.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_api&tab=shell
 # Look inside a container
@@ -48,6 +48,6 @@ aven ssh -- env
 aven logs --errors
 ```
 
-> Files you change in the shell are gone after the next deployment. Once you know the cause, fix the code or the settings and deploy again.
+> ==Files you change in the shell are gone after the next deployment==. Once you know the cause, fix the code or the settings and deploy again.
 
 For problems with Aven itself, see [Troubleshooting in the self-hosting guide](https://github.com/turin-dev/aven/blob/main/docs/self-hosting.md#troubleshooting).

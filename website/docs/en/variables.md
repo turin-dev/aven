@@ -3,7 +3,7 @@ title: Variables and secrets
 description: Add environment variables and refer to values from other services.
 ---
 
-A changed variable is staged first. You can edit several and deploy them together.
+==A changed variable is staged first==. You can edit several and deploy them together.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_api
 # Add a variable and deploy it
@@ -35,7 +35,7 @@ aven redeploy
 
 ## Seal a secret
 
-A sealed variable is used at deploy time and never shown again in the dashboard, API or CLI. Sealing cannot be undone. To see a value again you have to delete the variable and create it anew.
+A sealed variable is used at deploy time and never shown again in the dashboard, API or CLI. ==Sealing cannot be undone==. To see a value again you have to delete the variable and create it anew.
 
 ```sh
 aven variables --seal SESSION_SECRET

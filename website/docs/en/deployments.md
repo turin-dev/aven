@@ -3,7 +3,7 @@ title: Deployments and rollback
 description: Read deployment logs and return to an earlier version when something breaks.
 ---
 
-A deployment is built, started and health-checked before it becomes active. Traffic moves only after the new containers pass the check, so a failed deployment does not replace the version that is running.
+A deployment is built, started and health-checked before it becomes active. Traffic moves only after the new containers pass the check, so ==a failed deployment does not replace the version that is running==.
 
 Services with a volume are the exception. Their old container stops first, so they are briefly unavailable, and it starts again if the new deployment fails. See [Health checks and zero downtime](healthchecks.md).
 
@@ -28,7 +28,7 @@ Services with a volume are the exception. Their old container stops first, so th
 | Rollback | An earlier deployment's image, no build | Undo a bad release |
 | Deploy latest commit | A new build | Deploy the newest code without a push |
 
-A rollback returns the container image. The contents of your database stay as they are, so check your [backups](backups.md) too if the release changed the schema.
+A rollback returns the container image. ==The contents of your database stay as they are==, so check your [backups](backups.md) too if the release changed the schema.
 
 ## When a deployment fails
 

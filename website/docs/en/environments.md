@@ -3,7 +3,7 @@ title: Environments and PR previews
 description: Create a staging environment and preview every pull request.
 ---
 
-An environment runs the same project in a separate space. Each has its own variables, domains and volumes, so a change you are testing does not affect production.
+An environment runs the same project in a separate space. Each has its own variables, domains and volumes, so ==a change you are testing does not affect production==.
 
 ```try /settings/?section=environments
 # Turn on PR previews
@@ -41,7 +41,7 @@ The staged changes take effect when you select **Deploy** in the change bar of t
 
 This needs a [GitHub connection](github.md), and the repository webhook has to receive Pull requests events.
 
-> A PR environment copies the variables of its base environment. Choose staging as the base so code in a pull request never sees production secrets. Pull requests from forks are off by default.
+> A PR environment copies the variables of its base environment. ==Choose staging as the base== so code in a pull request never sees production secrets. Pull requests from forks are off by default.
 
 ## Protect production
 

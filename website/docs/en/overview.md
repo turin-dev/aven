@@ -3,7 +3,7 @@ title: A tour of Aven
 description: What Aven does and how the dashboard is laid out, in five minutes.
 ---
 
-Aven is a deployment platform you install on your own server. It runs apps and databases as Docker containers and puts domains, HTTPS certificates, logs and backups in one dashboard. You pay for the server and nothing else.
+Aven is a deployment platform you install on your own server. It runs apps and databases as Docker containers and puts domains, HTTPS certificates, logs and backups in one dashboard. ==You pay for the server and nothing else==.
 
 ```try /?project=prj_demo&env=env_prod
 # Look around an example project

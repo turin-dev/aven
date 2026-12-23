@@ -3,7 +3,7 @@ title: Backup and restore
 description: Back up a database and return it to a chosen moment.
 ---
 
-The data of your services and the data of Aven itself need separate backups. Start with a database.
+==The data of your services and the data of Aven itself need separate backups==. Start with a database.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_pg
 # Back up a database
@@ -34,7 +34,7 @@ This restores the state of 30 minutes ago into a new service.
 
 Users, projects and variables are in `/var/lib/aven` on the main server. You can download a copy from **Admin → Owner · DB backups**.
 
-Copy the encryption key, `master.key`, separately and keep it somewhere safe. Without it, the secrets in a backup cannot be decrypted.
+Copy the encryption key, `master.key`, separately and keep it somewhere safe. ==Without it, the secrets in a backup cannot be decrypted==.
 
 ```sh
 sudo cp -p /var/lib/aven/master.key /safe/place/master.key

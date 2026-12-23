@@ -120,10 +120,11 @@ class DocsTest extends TestCase
 
     public function test_escapes_html_and_rewrites_page_links(): void
     {
-        $html = (new DocsMarkdown('ko'))->html("<script>x</script>\n\n[a](install.md#top)\n\n```try /\n# T\n- go **now** => live\n```");
+        $html = (new DocsMarkdown('ko'))->html("<script>x</script>\n\n[a](install.md#top) ==key==\n\n```try /\n# T\n- go **now** => live\n```");
 
         $this->assertStringNotContainsString('<script>', $html);
         $this->assertStringContainsString('href="'.Docs::url('ko', 'install').'#top"', $html);
+        $this->assertStringContainsString('<mark>key</mark>', $html);
         $this->assertStringContainsString('data-done="live"', $html);
         $this->assertStringContainsString('go <strong>now</strong>', $html);
     }

@@ -23,7 +23,7 @@ DATABASE_URL=${{postgres.DATABASE_URL}}
 REDIS_URL=${{redis.REDIS_URL}}
 ```
 
-postgres와 redis는 서비스 이름입니다. 두 서비스는 비공개 네트워크로 통신하므로 데이터베이스를 인터넷에 열 필요가 없습니다.
+postgres와 redis는 서비스 이름입니다. 두 서비스는 비공개 네트워크로 통신하므로 ==데이터베이스를 인터넷에 열 필요가 없습니다==.
 
 ## 내 컴퓨터에서 접속하기
 
@@ -35,5 +35,5 @@ aven connect postgres
 
 ## 조심할 점
 
-- 대시보드의 쿼리는 관리자 권한으로 바로 실행되고 활동 기록에 남습니다. UPDATE와 DELETE는 먼저 SELECT로 대상을 확인하세요.
+- 대시보드의 쿼리는 관리자 권한으로 바로 실행되고 활동 기록에 남습니다. UPDATE와 DELETE는 ==먼저 SELECT로 대상을 확인하세요==.
 - 실제 데이터를 넣기 전에 [백업](backups.md)을 켜세요.

@@ -44,7 +44,7 @@ If you only need to deploy on push, [Deploy from GitHub](github.md) is simpler. 
 | Workspace | The projects you can see in a workspace |
 | Instance | Server operations, without access to projects |
 
-A token never has more access than the person who created it. If that person loses access to a project, so does the token.
+==A token never has more access than the person who created it==. If that person loses access to a project, so does the token.
 
 ## Call the API
 
@@ -56,6 +56,6 @@ All requests are in the [HTTP API](https://github.com/turin-dev/aven/blob/main/d
 
 ## Stay safe
 
-- Set an expiry date and create a separate token for each use.
+- ==Set an expiry date and create a separate token for each use==.
 - If a token leaks, revoke it on the same page right away.
 - Never commit a token to a repository.

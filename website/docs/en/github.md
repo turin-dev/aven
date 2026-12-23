@@ -3,7 +3,7 @@ title: Deploy from GitHub
 description: Connect a repository and deploy on every push.
 ---
 
-Once a repository is connected, every push to the chosen branch starts a new deployment.
+Once a repository is connected, ==every push to the chosen branch starts a new deployment==.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_api&tab=settings
 # Deploy only commits that pass CI
@@ -43,7 +43,7 @@ Select **Add → GitHub repository** on the canvas and choose the repository. Th
 | Root directory | Sets the folder of this service in a monorepo |
 | Watch paths | Deploys only when a push touches these paths |
 
-In a monorepo, set both the root directory and the watch paths. A push that only changes another service then does not redeploy this one.
+In a monorepo, ==set both the root directory and the watch paths==. A push that only changes another service then does not redeploy this one.
 
 ## When a push does not deploy
 

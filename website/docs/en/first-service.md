@@ -3,7 +3,7 @@ title: Deploy your first service
 description: Deploy a Docker image and give it an address.
 ---
 
-Aven starts the first deployment as soon as you create a service. Try the whole process with the nginx image.
+Aven ==starts the first deployment as soon as you create a service==. Try the whole process with the nginx image.
 
 ```try /?project=prj_demo&env=env_prod
 # Deploy nginx and give it an address
@@ -31,7 +31,7 @@ For a GitHub repository, Aven builds with your Dockerfile if there is one. Other
 
 ## What your app has to do
 
-The app must accept requests on the port in the `PORT` environment variable, which is 8080 by default. If it uses another port, enter it in **Settings → Networking → Port**.
+==The app must accept requests on the port== in the `PORT` environment variable, which is 8080 by default. If it uses another port, enter it in **Settings → Networking → Port**.
 
 ```js
 http.createServer(handler).listen(process.env.PORT)

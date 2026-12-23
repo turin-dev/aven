@@ -3,7 +3,7 @@ title: Volumes
 description: Keep files on disk across deployments.
 ---
 
-Files written inside a container are gone after the next deployment. Store data that has to stay, such as uploads, in a volume.
+==Files written inside a container are gone after the next deployment==. Store data that has to stay, such as uploads, in a volume.
 
 ```try /?project=prj_demo&env=env_prod
 # Attach a volume to a service
@@ -23,7 +23,7 @@ If several replicas need the same uploaded files, S3-compatible storage is a bet
 
 ## Capacity alerts
 
-Set a size limit on a volume to get an event at 90% and at 100%. The limit does not block writes, so set up [alerts](alerts.md) as well.
+Set a size limit on a volume to get an event at 90% and at 100%. ==The limit does not block writes==, so set up [alerts](alerts.md) as well.
 
 ## When the app cannot write
 

@@ -3,7 +3,7 @@ title: Upgrade Aven
 description: Move to a new version while your apps keep running.
 ---
 
-This is a real upgrade from v0.5.0 to v0.5.1. The dashboard is unavailable for a moment while the app containers keep running.
+This is a real upgrade from v0.5.0 to v0.5.1. The dashboard is unavailable for a moment while ==the app containers keep running==.
 
 ```video upgrade
 # From v0.5.0 to v0.5.1
@@ -48,6 +48,6 @@ docker ps
 
 ## Go back
 
-Restore the server binary and the database together. If the new version changed the database, the previous binary alone may not start. Follow the order in [Backups and upgrades](https://github.com/turin-dev/aven/blob/main/docs/self-hosting.md#8-backups-and-upgrades).
+==Restore the server binary and the database together==. If the new version changed the database, the previous binary alone may not start. Follow the order in [Backups and upgrades](https://github.com/turin-dev/aven/blob/main/docs/self-hosting.md#8-backups-and-upgrades).
 
 If you manage Aven as a service on its own canvas, [deploy the aven-server service](https://github.com/turin-dev/aven/blob/main/docs/aven-on-aven.md) instead of running the script.

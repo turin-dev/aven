@@ -25,7 +25,7 @@ Then send a test message with the paper plane button.
 
 ## Events to start with
 
-Begin with what needs action right away. With too many messages you miss the important ones.
+==Begin with what needs action right away==. With too many messages you miss the important ones.
 
 - Failed deployments and crashes
 - Failed backups
@@ -35,7 +35,7 @@ Begin with what needs action right away. With too many messages you miss the imp
 
 ## Write a good rule
 
-A duration keeps short spikes quiet. For example, notify when CPU stays above 80% for two minutes. You get another message when the value returns to normal.
+==A duration keeps short spikes quiet==. For example, notify when CPU stays above 80% for two minutes. You get another message when the value returns to normal.
 
 ## Verify a webhook
 

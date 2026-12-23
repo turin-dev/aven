@@ -3,7 +3,7 @@ title: Connect services
 description: Let services talk to each other without exposing them.
 ---
 
-Services in the same environment share a private network. The name of a service is its address.
+Services in the same environment share a private network. ==The name of a service is its address==.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_store
 # See how storefront calls api
@@ -20,7 +20,7 @@ Services in the same environment share a private network. The name of a service 
 | `http://api.production.aven.internal:8080` | When you need the full name |
 | A variable reference | When the value has to follow a changed name or port |
 
-We recommend the reference. If you rename the service, the next deployment picks it up.
+==We recommend the reference==. If you rename the service, the next deployment picks it up.
 
 ```
 API_URL=http://${{api.AVEN_PRIVATE_DOMAIN}}:8080

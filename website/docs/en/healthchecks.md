@@ -3,7 +3,7 @@ title: Health checks and zero downtime
 description: Send traffic to a new version only when it is ready.
 ---
 
-Aven sends requests to the health check path of a new container and moves traffic after it answers correctly. A path that succeeds only when the app is really ready means fewer errors during a deployment.
+Aven sends requests to the health check path of a new container and ==moves traffic after it answers correctly==. A path that succeeds only when the app is really ready means fewer errors during a deployment.
 
 ```try /?project=prj_demo&env=env_prod&svc=svc_api&tab=settings
 # Change the health check path
@@ -23,7 +23,7 @@ app.get('/health', async (req, res) => {
 })
 ```
 
-Leave out things you cannot fix, such as an external payment service. If it went down, your deployments would fail too.
+==Leave out things you cannot fix==, such as an external payment service. If it went down, your deployments would fail too.
 
 For a service that does not speak HTTP, change the type to TCP. Aven then only checks that the port is open.
 

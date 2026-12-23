@@ -11,7 +11,7 @@ A trace shows the steps of one request in order. It helps you find slow database
 - Select a **POST /api/checkout** row. The bars show the time of each step. => call GET /traces/*
 ```
 
-Start with the longest bar. In this example, the database query `SELECT orders` takes a large share.
+==Start with the longest bar==. In this example, the database query `SELECT orders` takes a large share.
 
 ## Turn it on
 
