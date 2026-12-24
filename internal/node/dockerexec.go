@@ -81,7 +81,9 @@ func (e *engine) dial(ctx context.Context) (net.Conn, error) {
 
 func (e *engine) client() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return e.dial(ctx) },
+		// Each JSON request owns its transport; never leave an idle socket in a discarded pool.
+		DisableKeepAlives: true,
+		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return e.dial(ctx) },
 	}}
 }
 
