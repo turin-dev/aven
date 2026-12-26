@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,14 +21,96 @@ import (
 
 // ---- 테스트 도우미 ----
 
+// Generate a fully migrated, closed SQLite database once per test process.
+// API tests exercise API behavior, not migration from an empty schema; the
+// store package still tests fresh opens and every legacy migration separately.
+// Each fixture copies the bytes into its own temp directory and opens its own
+// connection, so no live database, WAL, transaction, or state is shared.
+var freshStoreImage = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "aven-api-fixture-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "seed.db")
+	st, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	// Recreate the default project through the real Open path for each copy:
+	// this preserves independent random IDs and creation timestamps.
+	ctx := context.Background()
+	projects, err := st.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(projects) != 1 || projects[0].Name != store.DefaultProjectName {
+		return nil, fmt.Errorf("unexpected default project in fixture seed")
+	}
+	if err := st.DeleteProject(ctx, projects[0].ID); err != nil {
+		return nil, err
+	}
+	if err := st.DeleteSetting(ctx, "default_project_created"); err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	// Closing the last SQLite connection checkpoints the WAL. Refuse to
+	// copy an incomplete database if any uncheckpointed WAL bytes remain.
+	if info, err := os.Stat(path + "-wal"); err == nil {
+		if info.Size() != 0 {
+			return nil, fmt.Errorf("fixture database has an uncheckpointed WAL")
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
 func testStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	image, err := freshStoreImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "k.db")
+	if err := os.WriteFile(path, image, 0600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	return st
+}
+
+func TestAPIStoreFixturesAreIsolated(t *testing.T) {
+	ctx := context.Background()
+	first, second := testStore(t), testStore(t)
+	firstProjects, err := first.ListProjects(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondProjects, err := second.ListProjects(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(firstProjects) != 1 || len(secondProjects) != 1 || firstProjects[0].ID == secondProjects[0].ID {
+		t.Fatal("fixtures must create independent default projects")
+	}
+	if err := first.SetSetting(ctx, "test_fixture_isolation", "changed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.GetSetting(ctx, "test_fixture_isolation"); err != store.ErrNotFound {
+		t.Fatalf("fixture write leaked to second database: %v", err)
+	}
+	third := testStore(t)
+	if _, err := third.GetSetting(ctx, "test_fixture_isolation"); err != store.ErrNotFound {
+		t.Fatalf("fixture write leaked to a fresh database: %v", err)
+	}
 }
 
 // testUser creates a legacy fixture with an explicit default workspace membership.
