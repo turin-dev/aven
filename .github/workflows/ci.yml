@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [format-vet, staticcheck, test-api, test-other]
+        check: [format-vet, staticcheck, test-other]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-ci-go
@@ -34,9 +34,6 @@ jobs:
       - name: staticcheck
         if: matrix.check == 'staticcheck'
         run: go run honnef.co/go/tools/cmd/staticcheck@2026.1 ./...
-      - name: Test API
-        if: matrix.check == 'test-api'
-        run: go test ./internal/api
       - name: Test all other packages
         if: matrix.check == 'test-other'
         run: |
@@ -45,14 +42,31 @@ jobs:
           test "${#packages[@]}" -gt 0
           go test "${packages[@]}"
 
+  # Run the regular API suite as four independent shards; race detection
+  # below still runs every test with -race as a separate required check.
+  go-api-tests:
+    name: go-api-tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci-go
+        with:
+          scope: check-test-api
+      - run: python3 scripts/ci-go-race-shard.py ./internal/api ${{ matrix.shard }} 4 --no-race
+
   # Keep the required check names stable and fail closed if a dependency fails or is skipped.
   go:
     if: always()
-    needs: [go-checks, image-binaries]
+    needs: [go-checks, go-api-tests, image-binaries]
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "${{ needs.go-checks.result }}" = success
+          test "${{ needs.go-api-tests.result }}" = success
           test "${{ needs.image-binaries.result }}" = success
 
   # Race detection remains mandatory. Split the three expensive packages by

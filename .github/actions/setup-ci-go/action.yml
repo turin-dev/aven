@@ -1,8 +1,8 @@
 name: Set up scoped Go CI cache
-description: Keep Go compiler caches separate by validation workload and architecture.
+description: Share Go modules and refresh workload-specific compiler caches when Go sources change.
 inputs:
   scope:
-    description: Logical workload that populates this cache
+    description: Logical workload that populates the build cache
     required: true
 runs:
   using: composite
@@ -16,10 +16,26 @@ runs:
       run: |
         echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
         echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v4
+        echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+        # Use tracked input tree IDs, not the commit ID, so website/docs-only
+        # changes reuse the same cache. Go still validates every build entry.
+        echo "source=$(git ls-tree HEAD cmd internal web go.mod go.sum Makefile staticcheck.conf | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+    - name: Restore Go modules
+      id: modules
+      uses: actions/cache@v4
       with:
-        path: |
-          ${{ steps.paths.outputs.mod }}
-          ${{ steps.paths.outputs.build }}
-        key: aven-go-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ hashFiles('go.mod', 'go.sum') }}
-        restore-keys: aven-go-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-
+        path: ${{ steps.paths.outputs.mod }}
+        key: aven-go-mod-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: aven-go-mod-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-
+    - name: Populate complete module cache
+      if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: go mod download
+    - name: Restore Go build cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.paths.outputs.build }}
+        # Actions cache keys are immutable: a new source snapshot is allowed to
+        # save its new compiler entries, restoring the latest workload cache.
+        key: aven-go-build-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ inputs.scope }}-${{ steps.paths.outputs.source }}
+        restore-keys: aven-go-build-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ inputs.scope }}-

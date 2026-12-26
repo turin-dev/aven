@@ -3,8 +3,11 @@
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
 
-partition = runpy.run_path(str(Path(__file__).with_name("ci-go-race-shard.py")))["partition"]
+sharder = runpy.run_path(str(Path(__file__).with_name("ci-go-race-shard.py")))
+partition = sharder["partition"]
+main = sharder["main"]
 
 
 class ShardTests(unittest.TestCase):
@@ -19,6 +22,18 @@ class ShardTests(unittest.TestCase):
         weights = {"TestA": 10, "TestB": 9, "TestC": 1, "TestD": 1}
         loads = [sum(weights[n] for n in partition(names, i, 2, weights)) for i in range(2)]
         self.assertLessEqual(abs(loads[0] - loads[1]), 1)
+
+    def test_normal_and_race_modes_use_the_same_flags_for_discovery_and_run(self):
+        for flags in ([], ["--no-race"]):
+            with patch("sys.argv", ["ci-go-race-shard.py", "./internal/api", "0", "1", *flags]), \
+                 patch("subprocess.check_output", return_value="TestA\nExampleX\nFuzzX\n") as discover, \
+                 patch("subprocess.check_call") as run:
+                main()
+                listing = discover.call_args.args[0]
+                execution = run.call_args.args[0]
+                self.assertEqual("-race" in listing, not flags)
+                self.assertEqual("-race" in execution, not flags)
+                self.assertIn("^(ExampleX|FuzzX|TestA)$", execution)
 
     def test_is_deterministic_for_unsorted_input(self):
         names = ["TestB", "TestC", "TestA"]

@@ -37,10 +37,13 @@ def main():
     parser.add_argument("package")
     parser.add_argument("index", type=int)
     parser.add_argument("total", type=int)
+    parser.add_argument("--no-race", action="store_true", help="run regular tests instead of race tests")
     args = parser.parse_args()
     if not 0 <= args.index < args.total:
         parser.error("expected 0 <= index < total")
-    command = ["go", "test", "-race", "-timeout", "30m"]
+    command = ["go", "test", "-timeout", "30m"]
+    if not args.no_race:
+        command.append("-race")
     listing = subprocess.check_output(
         [*command, "-list", "^(Test|Example|Fuzz)", args.package], text=True
     )
