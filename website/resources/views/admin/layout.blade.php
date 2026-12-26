@@ -20,6 +20,8 @@
         header div, main { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
         header div { display: flex; align-items: center; gap: 24px; height: 56px; }
         header a { color: #fff; font-weight: 700; }
+        header form { margin-left: auto; }
+        header button { background: transparent; border: 1px solid #777; color: #fff; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
         main { padding-top: 24px; padding-bottom: 48px; }
         h1 { font-size: 22px; color: var(--ink); margin: 0 0 16px; }
         h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
@@ -49,7 +51,7 @@
     </style>
 </head>
 <body>
-<header><div><a href="{{ route('admin.index') }}">Aven admin</a><span>설치 실패 보고서</span></div></header>
+<header><div><a href="{{ route('admin.index') }}">Aven admin</a><span>설치 실패 보고서</span>@if (config('site.admin_auth') === 'turin')<form action="{{ route('admin.logout') }}" method="post">@csrf<button type="submit">로그아웃</button></form>@endif</div></header>
 <main>
     @yield('content')
 </main>
