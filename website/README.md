@@ -52,7 +52,15 @@ In the default `AVEN_ADMIN_AUTH=basic` mode, `admin.aven.turin.my` answers 404 u
 
 The official admin site can use the central authentication server instead of Basic auth. In Turin Auth, add the `reports:read` permission for the domain `admin.aven.turin.my`, create a role containing it, and grant that role to the administrators before switching modes.
 
-Set `AVEN_ADMIN_AUTH=turin` and redeploy with a stable `APP_KEY`. No client secret or global management API key is needed. The client ID is the configured admin hostname, and the HTTPS callback is `/auth/callback` on that host. The issuer is pinned to `https://auth.turin.my`.
+Set all three variables explicitly, then redeploy with a stable `APP_KEY`:
+
+```env
+AVEN_ADMIN_AUTH=turin
+SESSION_DRIVER=file
+SESSION_ENCRYPT=true
+```
+
+Existing installations may still have `SESSION_DRIVER=array` or `SESSION_ENCRYPT=false` from the previous defaults. The admin host returns 503 before starting a session if Turin mode has a non-persistent driver or encryption is disabled. Other supported server-side drivers are `database`, `redis`, `memcached` and `dynamodb` when properly configured. Public routes and Basic mode are unaffected. No client secret or global management API key is needed. The client ID is the configured admin hostname, and the HTTPS callback is `/auth/callback` on that host. The issuer is pinned to `https://auth.turin.my`.
 
 Only the admin host uses encrypted file sessions (the public site, installer and report receiver remain session-free). Keep the admin on HTTPS; the session cookie is host-only, Secure, HttpOnly and SameSite=Lax. Run one website replica or provide shared session storage. The authorization flow uses state, issuer binding and S256 PKCE; the access token is checked with Turin's introspection endpoint for every protected report request. Account disable and central session termination take effect immediately; permission changes may take up to the access token lifetime. No ID or refresh token is used or retained. When an access token expires, the browser goes through the authorization flow again, using the central SSO session if it is still active.
 
