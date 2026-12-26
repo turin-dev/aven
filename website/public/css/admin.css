@@ -1,0 +1,150 @@
+/*
+ * admin.aven.turin.my. The colours match site.css. Dark mode follows the system setting.
+ */
+:root {
+    color-scheme: light dark;
+    --bg: #F4F5EF; --surface: #FFFFFF; --subtle: #F8F9F4; --line: #E0E3DB;
+    --ink: #11130F; --text: #262822; --muted: #62665C;
+    --brand: #608426; --brand-text: #516D24; --brand-soft: #F2F8E7; --bar: #DCE9C3;
+    --danger: #A8321F; --danger-soft: #FCEDEA; --warn: #855300; --warn-soft: #FDF2DC;
+    --sans: "Pretendard Variable", Pretendard, system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+.logo .dark { display: none; }
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #121410; --surface: #1A1C17; --subtle: #20231C; --line: #31342B;
+        --ink: #F4F5F1; --text: #DADDD4; --muted: #9A9F92;
+        --brand: #86B03C; --brand-text: #A9CF6E; --brand-soft: #25301A; --bar: #3A4D21;
+        --danger: #FF9A89; --danger-soft: #3A1F1A; --warn: #F5BE5C; --warn-soft: #362A12;
+    }
+    .logo .light { display: none; }
+    .logo .dark { display: block; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 0.9375rem/1.5 var(--sans); -webkit-font-smoothing: antialiased; word-break: keep-all; }
+a { color: inherit; text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+h1, h2 { margin: 0; color: var(--ink); }
+h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.25; }
+h2 { font-size: 0.875rem; font-weight: 700; }
+.mono { font-family: var(--mono); font-size: 0.8125rem; font-variant-ligatures: none; }
+.muted { color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.wrap { max-width: 76rem; margin: 0 auto; padding: 0 1.5rem; }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; }
+.logo img { display: block; height: 1.25rem; width: auto; }
+.tag { padding: 0.0625rem 0.5rem; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text); font-size: 0.75rem; font-weight: 700; }
+.top form { margin: 0 0 0 auto; }
+main.wrap { padding-top: 1.75rem; padding-bottom: 4rem; }
+
+.btn { display: inline-flex; align-items: center; height: 2.125rem; padding: 0 0.875rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: 600 0.8125rem var(--sans); cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--ink); text-decoration: none; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.25rem; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.8125rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text); font-weight: 650; }
+.clear { color: var(--muted); margin-left: 0.25rem; }
+
+/* Summary */
+
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 2.4fr); margin-bottom: 1rem; }
+.stat { padding: 1rem 1.25rem; border-right: 1px solid var(--line); min-width: 0; }
+.stat p { margin: 0; }
+.stat .label { color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
+.stat .value { margin-top: 0.375rem; color: var(--ink); font-size: 1.875rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat .value.code { font: 700 1.125rem/2.25rem var(--mono); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat .note { color: var(--muted); font-size: 0.8125rem; }
+.trend { padding: 1rem 1.25rem; min-width: 0; }
+.trend .label { display: flex; justify-content: space-between; margin: 0 0 0.625rem; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 3.5rem; border-bottom: 1px solid var(--line); }
+.bars span { flex: 1; height: var(--h); min-height: 0; border-radius: 2px 2px 0 0; background: var(--brand); }
+.axis { display: flex; justify-content: space-between; margin-top: 0.25rem; color: var(--muted); font-size: 0.75rem; }
+
+/* Breakdowns: each row's bar is its share of the reports shown */
+
+.breakdowns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.breakdowns section { padding: 1rem 0.75rem 0.75rem; }
+.breakdowns h2 { padding: 0 0.5rem; margin-bottom: 0.5rem; }
+.breakdowns ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.breakdowns a { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.3125rem 0.5rem; border-radius: 6px; background: linear-gradient(var(--bar), var(--bar)) 0 0 / var(--w) 100% no-repeat; }
+.breakdowns a:hover { box-shadow: inset 0 0 0 1px var(--brand); text-decoration: none; }
+.breakdowns a .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.breakdowns a b { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* Report list */
+
+.list { overflow: hidden; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.6875rem 1rem; border-bottom: 1px solid var(--line); }
+th { background: var(--subtle); color: var(--muted); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:not(.none) { position: relative; }
+tbody tr:not(.none):hover { background: var(--subtle); }
+/* The time link covers its whole row. */
+.open { font-weight: 650; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.open::after { content: ""; position: absolute; inset: 0; }
+.badges { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.badge { display: inline-block; padding: 0.0625rem 0.5rem; border-radius: 6px; font: 600 0.75rem/1.6 var(--mono); background: var(--danger-soft); color: var(--danger); white-space: nowrap; }
+.badge.plain { background: var(--subtle); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.badge.ok { background: var(--brand-soft); color: var(--brand-text); }
+.empty { margin: 0; padding: 3rem 1rem; text-align: center; color: var(--muted); }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; margin-top: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* One report */
+
+.back { display: inline-block; margin-bottom: 0.75rem; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
+.head .badges { margin-top: 0.5rem; }
+.error { margin: 0 0 1rem; padding: 0.875rem 1.25rem; border-radius: 12px; background: var(--danger-soft); color: var(--danger); overflow-wrap: anywhere; }
+.error b { display: block; margin-bottom: 0.125rem; font: 700 0.8125rem var(--sans); }
+.report { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1rem; align-items: start; }
+.facts { grid-column: 2; grid-row: 1; padding: 1rem 1.25rem; }
+.facts dl { margin: 0.75rem 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.5rem 1rem; }
+.facts dt { color: var(--muted); font-size: 0.8125rem; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts h2 + .badges, .facts .checks { margin-top: 0.75rem; }
+.facts .checks { padding-top: 0.875rem; margin-top: 1rem; border-top: 1px solid var(--line); }
+.facts .checks h2 { margin-bottom: 0.625rem; }
+.log { grid-column: 1; grid-row: 1; overflow: hidden; }
+.log nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 1rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); font-size: 0.8125rem; }
+.log nav a { color: var(--brand-text); font: 600 0.75rem var(--mono); }
+/* The log stays dark in both colour modes, like the dashboard's log view. */
+pre { margin: 0; padding: 0.75rem 0; background: #11130F; color: #DADDD4; font: 0.8125rem/1.65 var(--mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; counter-reset: line; }
+pre span { display: block; position: relative; min-height: 1.65em; padding: 0 1rem 0 4rem; counter-increment: line; scroll-margin-top: 0.75rem; }
+pre span::before { content: counter(line); position: absolute; left: 0; width: 3rem; text-align: right; color: #6C7066; user-select: none; }
+pre span:hover { background: #1D2019; }
+pre .section { color: #A9CF6E; font-weight: 700; }
+pre span:target { background: #2C3A1B; }
+
+@media (max-width: 62rem) {
+    .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .stat:nth-child(3) { border-right: 0; }
+    .trend { grid-column: 1 / -1; border-top: 1px solid var(--line); }
+    .breakdowns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .report { grid-template-columns: minmax(0, 1fr); }
+    .facts, .log { grid-column: 1; grid-row: auto; }
+}
+
+/* Phones: each report becomes a two-column block */
+@media (max-width: 48rem) {
+    .wrap { padding: 0 1rem; }
+    .breakdowns { grid-template-columns: minmax(0, 1fr); }
+    .stat { padding: 0.875rem; }
+    .stat .value.code { font-size: 0.8125rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; margin-top: 0.625rem; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    table, tbody, td { display: block; }
+    tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 1rem; padding: 0.875rem 1rem; border-bottom: 1px solid var(--line); }
+    tbody tr:last-child { border-bottom: 0; }
+    tbody tr.none { display: block; }
+    td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+    td.wide { grid-column: 1 / -1; }
+    pre span { padding-left: 2.75rem; }
+    pre span::before { width: 2rem; }
+}

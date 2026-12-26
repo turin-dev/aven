@@ -46,6 +46,9 @@ class AdminController extends Controller
             'pages' => max(1, (int) ceil(count($reports) / self::PER_PAGE)),
             'filters' => $filters,
             'counts' => $counts,
+            'topCause' => array_key_first(array_diff_key($counts['cause'], ['none' => true, 'unknown' => true])),
+            'recent' => self::recent($reports),
+            'daily' => self::daily($reports),
         ]);
     }
 
@@ -108,6 +111,34 @@ class AdminController extends Controller
         usort($reports, fn (array $a, array $b) => strcmp($b['id'], $a['id']));
 
         return $reports;
+    }
+
+    /** How many reports arrived in the last day, the last 7 days and the 7 days before those. */
+    private static function recent(array $reports): array
+    {
+        $now = now();
+        $since = fn (int $days) => count(array_filter($reports, fn (array $report) => $report['received']->gt($now->copy()->subDays($days))));
+        $week = $since(7);
+
+        return ['day' => $since(1), 'week' => $week, 'previousWeek' => $since(14) - $week];
+    }
+
+    /** Reports per calendar day in the admin time zone for the last 30 days, oldest first. */
+    private static function daily(array $reports): array
+    {
+        $today = now()->setTimezone(config('site.admin_timezone'))->startOfDay();
+        $daily = [];
+        for ($ago = 29; $ago >= 0; $ago--) {
+            $daily[$today->copy()->subDays($ago)->format('Y-m-d')] = 0;
+        }
+        foreach ($reports as $report) {
+            $date = $report['received']->format('Y-m-d');
+            if (isset($daily[$date])) {
+                $daily[$date]++;
+            }
+        }
+
+        return $daily;
     }
 
     private static function matches(array $report, array $filters): bool

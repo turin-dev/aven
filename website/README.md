@@ -16,7 +16,7 @@ It is a small Laravel 13 app with no database or build step (only the admin host
 | `app/Support/DocsMarkdown.php`, `resources/views/docs/`, `public/js/docs.js` | Markdown rendering, with `try` and `video` blocks |
 | `app/Http/Controllers/InstallController.php` | `install.aven.turin.my`: serves `install-server.sh` from Aven's `main` (cached for 5 minutes, last good copy kept as a fallback) and an HTML preview for link crawlers |
 | `app/Http/Controllers/ReportController.php` | `report.aven.turin.my`: receives failed-install reports into `storage/app/private/install-reports` |
-| `app/Http/Controllers/AdminController.php`, `resources/views/admin/` | `admin.aven.turin.my`: lists those reports with counts by cause, step, version and distribution, behind Basic sign-in or Turin Auth (`app/Http/Middleware/AdminAccess.php`) |
+| `app/Http/Controllers/AdminController.php`, `resources/views/admin/`, `public/css/admin.css` | `admin.aven.turin.my`: lists those reports with counts by cause, step, version and distribution, behind Basic sign-in or Turin Auth (`app/Http/Middleware/AdminAccess.php`) |
 | `app/Support/DiscordEmbed.php`, `app/Support/StructuredData.php` | Discord link embeds and JSON-LD |
 | `resources/views/llms*.blade.php`, `sitemap.blade.php` | `/llms.txt`, `/llms-full.txt`, `/sitemap.xml` |
 | `public/` | CSS, JS, fonts, images, the live dashboard demo and videos |
