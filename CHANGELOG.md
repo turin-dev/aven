@@ -37,6 +37,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
+- The install-report console at admin.aven.turin.my has a new design in the olive brand colour, with dark mode and a phone layout. The list adds counts for the last 24 hours and 7 days, the most common cause and a 30-day chart. A report shows its error first, and its log has line numbers and links to each section.
 - New brand colour, olive `#608426`. The logo is redrawn as SVG and is the same in the dashboard, website, favicons and link previews. The Aven Classic theme uses the olive accent with matching neutral greys at the same contrast as before. The Railway theme is unchanged. The dashboard now has a favicon.
 - The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
 - Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.

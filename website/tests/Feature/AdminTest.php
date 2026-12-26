@@ -9,7 +9,7 @@ class AdminTest extends TestCase
 {
     private const URL = 'https://admin.aven.turin.my';
 
-    // ULIDs from 2026-12-15; the second is newer
+    // ULIDs from 2025-12-15; the second is newer
     private const OLD_ID = '01kcj6t7a0000000000000000a';
 
     private const NEW_ID = '01kcj6t7b0000000000000000b';
@@ -56,6 +56,27 @@ class AdminTest extends TestCase
         $res->assertSee('port-in-use');
         $res->assertSee('disk-full');
         $res->assertSee('설치 실패 보고서 2건');
+    }
+
+    public function test_summarises_recent_reports(): void
+    {
+        $this->travelTo('2025-12-20 12:00:00');
+
+        $this->get(self::URL.'/', $this->signedIn())
+            ->assertOk()
+            ->assertViewHas('recent', ['day' => 0, 'week' => 2, 'previousWeek' => 0])
+            ->assertViewHas('daily', fn (array $daily) => count($daily) === 30 && array_sum($daily) === 2)
+            ->assertViewHas('topCause', 'port-in-use');
+    }
+
+    public function test_counts_a_repeated_cause_once_per_report(): void
+    {
+        $disk = Storage::disk('local');
+        $disk->put('install-reports/'.self::NEW_ID.'.txt',
+            str_replace('cause: port-in-use disk-full', 'cause: disk-full disk-full', $disk->get('install-reports/'.self::NEW_ID.'.txt')));
+
+        $this->get(self::URL.'/', $this->signedIn())
+            ->assertOk()->assertViewHas('counts', fn (array $counts) => $counts['cause']['disk-full'] === 1);
     }
 
     public function test_filters_by_cause_and_step(): void
