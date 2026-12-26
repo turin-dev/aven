@@ -68,15 +68,15 @@ class AdminTurinAuthTest extends TestCase
         return ['state' => 'valid-state', 'verifier' => str_repeat('a', 64), 'expires' => time() + 300];
     }
 
-    private function callback(string $state = 'valid-state', string $issuer = self::ISSUER): string
+    private function callbackUrl(string $state = 'valid-state', string $issuer = self::ISSUER): string
     {
         return self::URL.'/auth/callback?'.http_build_query(['state' => $state, 'iss' => $issuer, 'code' => 'auth-code']);
     }
 
     public function test_callback_rejects_state_and_issuer_mismatch_without_exchange(): void
     {
-        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callback('wrong'))->assertStatus(400);
-        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callback('valid-state', 'https://wrong.example'))->assertStatus(400);
+        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callbackUrl('wrong'))->assertStatus(400);
+        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callbackUrl('valid-state', 'https://wrong.example'))->assertStatus(400);
         Http::assertNothingSent();
     }
 
@@ -86,7 +86,7 @@ class AdminTurinAuthTest extends TestCase
             self::ISSUER.'/token' => Http::response(['access_token' => 'access', 'token_type' => 'Bearer']),
             self::ISSUER.'/introspect' => Http::response($this->claims()),
         ]);
-        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callback())
+        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callbackUrl())
             ->assertRedirect(route('admin.index'))->assertSessionHas('admin.access_token', 'access')
             ->assertSessionMissing('admin.oidc');
         Http::assertSent(fn ($request) => $request->url() === self::ISSUER.'/token'
@@ -100,7 +100,7 @@ class AdminTurinAuthTest extends TestCase
             self::ISSUER.'/token' => Http::response(['access_token' => 'access', 'token_type' => 'Bearer']),
             self::ISSUER.'/introspect' => Http::response($this->claims(['perms' => []])),
         ]);
-        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callback())
+        $this->withSession(['admin.oidc' => $this->pending()])->get($this->callbackUrl())
             ->assertForbidden()->assertSessionMissing('admin.access_token');
     }
 
