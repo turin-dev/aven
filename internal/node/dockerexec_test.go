@@ -143,6 +143,119 @@ func TestEngineExec(t *testing.T) {
 	}
 }
 
+// net.Pipe exercises the actual HTTP transport without requiring an OS socket.
+func TestEngineClientClosesConnection(t *testing.T) {
+	client := (&engine{}).client()
+	transport := client.Transport.(*http.Transport)
+	defer client.CloseIdleConnections()
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+	transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return left, nil
+	}
+	closed := make(chan error, 1)
+	go func() {
+		br := bufio.NewReader(right)
+		request, err := http.ReadRequest(br)
+		if err != nil {
+			closed <- err
+			return
+		}
+		request.Body.Close()
+		if _, err := io.WriteString(right, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"); err != nil {
+			closed <- err
+			return
+		}
+		_, err = br.ReadByte()
+		closed <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		resp.Body.Close()
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	select {
+	case err := <-closed:
+		if err != io.EOF {
+			t.Fatalf("connection closure: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("completed request did not close the connection")
+	}
+}
+
+// JSON requests use short-lived transports, so a completed request must
+// close its socket even if the daemon supports HTTP keep-alive.
+func TestEngineRequestClosesSocket(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      string
+		decode    bool
+		wantError bool
+	}{
+		{name: "decoded", status: http.StatusOK, body: `{"Id":"e1"}`, decode: true},
+		{name: "empty", status: http.StatusNoContent},
+		{name: "not found", status: http.StatusNotFound, body: `{"message":"missing"}`, wantError: true},
+		{name: "daemon error", status: http.StatusInternalServerError, body: `{"message":"failed"}`, wantError: true},
+		{name: "invalid JSON", status: http.StatusOK, body: `not-json`, decode: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sock := filepath.Join(t.TempDir(), "docker.sock")
+			ln, err := net.Listen("unix", sock)
+			if err != nil {
+				t.Skip("unix socket:", err)
+			}
+			closed := make(chan struct{}, 1)
+			srv := &http.Server{
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(tc.status)
+					io.WriteString(w, tc.body)
+				}),
+				ConnState: func(_ net.Conn, state http.ConnState) {
+					if state == http.StateClosed {
+						closed <- struct{}{}
+					}
+				},
+			}
+			go srv.Serve(ln)
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e := &engine{sock: sock}
+			var decoded struct {
+				ID string `json:"Id"`
+			}
+			var out any
+			if tc.decode {
+				out = &decoded
+			}
+			if err := e.do(ctx, http.MethodGet, "/test", nil, out); (err != nil) != tc.wantError {
+				t.Fatalf("unexpected request result: %v", err)
+			}
+			if tc.decode && !tc.wantError && decoded.ID != "e1" {
+				t.Fatalf("decoded ID = %q", decoded.ID)
+			}
+			select {
+			case <-closed:
+			case <-ctx.Done():
+				t.Fatal("completed JSON request left an open Docker API connection")
+			}
+		})
+	}
+}
+
 func TestExecHelpers(t *testing.T) {
 	if c, r := ClampTermSize(0, 0); c != 80 || r != 24 {
 		t.Error(c, r)
