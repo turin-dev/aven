@@ -11,13 +11,13 @@ ENV SERVER_NAME=":8080" \
     APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
-    SESSION_DRIVER=array \
+    SESSION_DRIVER=file \
     CACHE_STORE=file \
     DB_CONNECTION=sqlite
 COPY --from=vendor /app /app
 COPY docker/Caddyfile /etc/frankenphp/Caddyfile
 RUN rm -f .env \
- && mkdir -p storage/framework/cache/data storage/framework/views storage/logs bootstrap/cache /data/caddy /config/caddy \
+ && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache /data/caddy /config/caddy \
  && chown -R www-data:www-data storage bootstrap/cache /data /config
 USER www-data
 EXPOSE 8080
