@@ -18,7 +18,7 @@ class AdminTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
-        config(['site.admin_user' => 'admin', 'site.admin_password_hash' => password_hash('correct horse', PASSWORD_DEFAULT)]);
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('b', 32)), 'site.admin_auth' => 'basic', 'site.admin_user' => 'admin', 'site.admin_password_hash' => password_hash('correct horse', PASSWORD_DEFAULT)]);
 
         Storage::disk('local')->put('install-reports/'.self::OLD_ID.'.txt',
             "aven install report\nversion: v0.4.0\nrole: main\nstep: files\narch: amd64\ndocker: 27.5.1\n");
