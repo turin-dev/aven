@@ -1,0 +1,25 @@
+name: Set up scoped Go CI cache
+description: Keep Go compiler caches separate by validation workload and architecture.
+inputs:
+  scope:
+    description: Logical workload that populates this cache
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: paths
+      shell: bash
+      run: |
+        echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ${{ steps.paths.outputs.mod }}
+          ${{ steps.paths.outputs.build }}
+        key: aven-go-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: aven-go-v3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-

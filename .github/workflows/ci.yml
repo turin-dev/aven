@@ -19,23 +19,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [format-vet, staticcheck, test]
+        check: [format-vet, staticcheck, test-api, test-other]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-ci-go
         with:
-          go-version-file: go.mod
+          scope: check-${{ matrix.check }}
       - name: gofmt and vet
         if: matrix.check == 'format-vet'
         run: |
+          python3 scripts/test-ci-go-race-shard.py
           test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
           go vet ./...
       - name: staticcheck
         if: matrix.check == 'staticcheck'
         run: go run honnef.co/go/tools/cmd/staticcheck@2026.1 ./...
-      - name: Test
-        if: matrix.check == 'test'
-        run: go test ./...
+      - name: Test API
+        if: matrix.check == 'test-api'
+        run: go test ./internal/api
+      - name: Test all other packages
+        if: matrix.check == 'test-other'
+        run: |
+          go list ./... > "$RUNNER_TEMP/go-packages"
+          mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/api$' "$RUNNER_TEMP/go-packages")
+          test "${#packages[@]}" -gt 0
+          go test "${packages[@]}"
 
   # Keep the required check names stable and fail closed if a dependency fails or is skipped.
   go:
@@ -121,24 +129,18 @@ jobs:
             total: 3
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-ci-go
         with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            scripts/ci-go-race-shard.py
+          scope: race-${{ matrix.package }}
       - run: python3 scripts/ci-go-race-shard.py ./internal/${{ matrix.package }} ${{ matrix.shard }} ${{ matrix.total }}
 
   race-other:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-ci-go
         with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            scripts/ci-go-race-shard.py
+          scope: race-other
       - name: Race test all other packages
         run: |
           go list ./... > "$RUNNER_TEMP/go-packages"
@@ -224,9 +226,9 @@ jobs:
         target: [native, linux-arm64, darwin-amd64, darwin-arm64, windows]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-ci-go
         with:
-          go-version-file: go.mod
+          scope: binary-${{ matrix.target }}
       - uses: actions/setup-node@v7
         if: matrix.target == 'native'
         with:
