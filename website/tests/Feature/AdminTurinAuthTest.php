@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -12,17 +13,38 @@ class AdminTurinAuthTest extends TestCase
     private const ISSUER = 'https://auth.turin.my';
     private const REPORT = '01kcj6t7a0000000000000000a';
 
+    private string $sessionDirectory;
+
     protected function setUp(): void
     {
         parent::setUp();
-        config([
-            'site.admin_auth' => 'turin',
-            'app.key' => 'base64:'.base64_encode(str_repeat('t', 32)),
-        ]);
+        $this->sessionDirectory = sys_get_temp_dir().'/aven-admin-session-'.bin2hex(random_bytes(12));
+        File::ensureDirectoryExists($this->sessionDirectory);
+        $this->configureTurin();
         Storage::fake('local');
         Storage::disk('local')->put('install-reports/'.self::REPORT.'.txt',
             "aven install report\nversion: v0.4.0\nrole: main\nstep: files\narch: amd64\ndocker: 27.5.1\n");
         Http::preventStrayRequests();
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->sessionDirectory)) {
+            File::deleteDirectory($this->sessionDirectory);
+        }
+
+        parent::tearDown();
+    }
+
+    private function configureTurin(): void
+    {
+        config([
+            'site.admin_auth' => 'turin',
+            'app.key' => 'base64:'.base64_encode(str_repeat('t', 32)),
+            'session.driver' => 'file',
+            'session.encrypt' => true,
+            'session.files' => $this->sessionDirectory,
+        ]);
     }
 
     private function claims(array $overrides = []): array
@@ -37,6 +59,59 @@ class AdminTurinAuthTest extends TestCase
             'exp' => time() + 600,
             'perms' => ['reports:read'],
         ], $overrides);
+    }
+
+    public function test_legacy_session_settings_fail_closed_before_starting_a_session(): void
+    {
+        foreach ([
+            ['session.driver' => 'array', 'session.encrypt' => true],
+            ['session.driver' => 'cookie', 'session.encrypt' => true],
+            ['session.driver' => 'file', 'session.encrypt' => false],
+            ['session.driver' => 'array', 'session.encrypt' => false],
+        ] as $settings) {
+            config($settings);
+            $this->get(self::URL.'/auth/login')->assertStatus(503)->assertHeaderMissing('Set-Cookie');
+            $this->get(self::URL.'/auth/callback')->assertStatus(503)->assertHeaderMissing('Set-Cookie');
+            $this->get(self::URL.'/reports/'.self::REPORT.'.txt')->assertStatus(503)->assertHeaderMissing('Set-Cookie');
+            $this->post(self::URL.'/auth/logout')->assertStatus(503)->assertHeaderMissing('Set-Cookie');
+        }
+        $this->assertSame([], File::files($this->sessionDirectory));
+        Http::assertNothingSent();
+
+        Http::fake(['https://api.github.com/*' => Http::response(['tag_name' => 'v0.5.0'])]);
+        $this->get('https://aven.turin.my/')->assertOk()->assertHeaderMissing('Set-Cookie');
+    }
+
+    public function test_login_and_callback_persist_encrypted_state_across_app_instances(): void
+    {
+        $login = $this->get(self::URL.'/auth/login')->assertRedirect();
+        $cookieName = config('session.cookie');
+        $cookie = $login->getCookie($cookieName, false);
+        $this->assertNotNull($cookie);
+        $sessionId = session()->getId();
+        $pending = session('admin.oidc');
+        $stored = File::get($this->sessionDirectory.'/'.$sessionId);
+        $this->assertStringNotContainsString($pending['state'], $stored);
+        $this->assertStringNotContainsString($pending['verifier'], $stored);
+
+        // A fresh Laravel application has no in-memory session from the first request.
+        $this->refreshApplication();
+        $this->configureTurin();
+        $token = 'file-session-test-access-token-'.str_repeat('x', 48);
+        Http::fake([
+            self::ISSUER.'/token' => Http::response(['access_token' => $token, 'token_type' => 'Bearer']),
+            self::ISSUER.'/introspect' => Http::response($this->claims()),
+        ]);
+        $this->withUnencryptedCookie($cookieName, $cookie->getValue())
+            ->get($this->callbackUrl($pending['state']))
+            ->assertRedirect(route('admin.index'))
+            ->assertSessionHas('admin.access_token', $token)
+            ->assertSessionMissing('admin.oidc');
+        Http::assertSent(fn ($request) => $request->url() === self::ISSUER.'/token'
+            && $request['code_verifier'] === $pending['verifier']);
+        $this->assertNotSame($sessionId, session()->getId());
+        $this->assertFileDoesNotExist($this->sessionDirectory.'/'.$sessionId);
+        $this->assertStringNotContainsString($token, File::get($this->sessionDirectory.'/'.session()->getId()));
     }
 
     public function test_anonymous_requests_redirect_and_basic_is_not_a_fallback(): void
