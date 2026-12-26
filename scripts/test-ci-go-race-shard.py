@@ -34,6 +34,8 @@ class ShardTests(unittest.TestCase):
                 self.assertEqual("-race" in listing, not flags)
                 self.assertEqual("-race" in execution, not flags)
                 self.assertIn("^(ExampleX|FuzzX|TestA)$", execution)
+                self.assertIn("-count=1", execution)
+                self.assertNotIn("-count=1", listing)
 
     def test_is_deterministic_for_unsorted_input(self):
         names = ["TestB", "TestC", "TestA"]

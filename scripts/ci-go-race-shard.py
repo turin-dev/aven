@@ -65,7 +65,8 @@ def main():
     )
     if selected:
         pattern = "^(" + "|".join(map(re.escape, selected)) + ")$"
-        subprocess.check_call([*command, "-json", "-run", pattern, args.package])
+        # Reuse compilation artifacts, never a previous test result.
+        subprocess.check_call([*command, "-count=1", "-json", "-run", pattern, args.package])
 
 
 if __name__ == "__main__":

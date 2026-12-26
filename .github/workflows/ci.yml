@@ -40,7 +40,7 @@ jobs:
           go list ./... > "$RUNNER_TEMP/go-packages"
           mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/api$' "$RUNNER_TEMP/go-packages")
           test "${#packages[@]}" -gt 0
-          go test "${packages[@]}"
+          go test -count=1 "${packages[@]}"
 
   # Run the regular API suite as four independent shards; race detection
   # below still runs every test with -race as a separate required check.
@@ -160,7 +160,7 @@ jobs:
           go list ./... > "$RUNNER_TEMP/go-packages"
           mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/(api|deploy|store)$' "$RUNNER_TEMP/go-packages")
           test "${#packages[@]}" -gt 0
-          go test -race -timeout 30m "${packages[@]}"
+          go test -race -count=1 -timeout 30m "${packages[@]}"
 
   go-race:
     if: always()

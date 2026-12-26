@@ -1,5 +1,5 @@
 name: Set up scoped Go CI cache
-description: Share Go modules and refresh workload-specific compiler caches when Go sources change.
+description: Restore shared Go modules and refresh workload-specific build caches at most daily on trusted branch pushes.
 inputs:
   scope:
     description: Logical workload that populates the build cache
@@ -13,29 +13,68 @@ runs:
         cache: false
     - id: paths
       shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        MANIFEST_HASH: ${{ hashFiles('go.mod', 'go.sum') }}
       run: |
         echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
         echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-        echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-        # Use tracked input tree IDs, not the commit ID, so website/docs-only
-        # changes reuse the same cache. Go still validates every build entry.
-        echo "source=$(git ls-tree HEAD cmd internal web go.mod go.sum Makefile staticcheck.conf | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-    - name: Restore Go modules
+        version=$(go env GOVERSION)
+        module_prefix="aven-go-mod-v4-$RUNNER_OS-$RUNNER_ARCH-$version-"
+        build_prefix="aven-go-build-v4-$RUNNER_OS-$RUNNER_ARCH-$version-$SCOPE-"
+        echo "module_prefix=$module_prefix" >> "$GITHUB_OUTPUT"
+        echo "module_key=${module_prefix}$MANIFEST_HASH" >> "$GITHUB_OUTPUT"
+        # Distinguish the two trusted branches: an exact hit on main must not
+        # prevent a changed preview branch from refreshing its own cache.
+        target=${GITHUB_BASE_REF:-${GITHUB_REF#refs/heads/}}
+        case "$target" in main|preview) ;; *) target=other ;; esac
+        echo "build_prefix=$build_prefix" >> "$GITHUB_OUTPUT"
+        echo "branch_prefix=${build_prefix}${target}-day-" >> "$GITHUB_OUTPUT"
+        # Cache entries are immutable. Refresh each scope at most once per UTC
+        # day per trusted branch, instead of saving ~3 GB for every source tree.
+        echo "build_key=${build_prefix}${target}-day-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        if [[ "$GITHUB_EVENT_NAME" == push && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/preview ) ]]; then
+          echo "write=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "write=false" >> "$GITHUB_OUTPUT"
+        fi
+    # PR caches live under the merge ref and cannot warm the base branch.
+    # Restore only for PRs; successful trusted pushes maintain shared caches.
+    - name: Restore and save Go modules (trusted push)
       id: modules
+      if: steps.paths.outputs.write == 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.paths.outputs.mod }}
-        key: aven-go-mod-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
-        restore-keys: aven-go-mod-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-
+        key: ${{ steps.paths.outputs.module_key }}
+        restore-keys: ${{ steps.paths.outputs.module_prefix }}
+    - name: Restore Go modules (read only)
+      id: modules-read
+      if: steps.paths.outputs.write != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.paths.outputs.mod }}
+        key: ${{ steps.paths.outputs.module_key }}
+        restore-keys: ${{ steps.paths.outputs.module_prefix }}
     - name: Populate complete module cache
-      if: steps.modules.outputs.cache-hit != 'true'
+      if: steps.modules.outputs.cache-hit != 'true' && steps.modules-read.outputs.cache-hit != 'true'
       shell: bash
       run: go mod download
-    - name: Restore Go build cache
+    - name: Restore and save Go build cache (trusted push)
+      if: steps.paths.outputs.write == 'true'
       uses: actions/cache@v4
       with:
         path: ${{ steps.paths.outputs.build }}
-        # Actions cache keys are immutable: a new source snapshot is allowed to
-        # save its new compiler entries, restoring the latest workload cache.
-        key: aven-go-build-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ inputs.scope }}-${{ steps.paths.outputs.source }}
-        restore-keys: aven-go-build-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ inputs.scope }}-
+        key: ${{ steps.paths.outputs.build_key }}
+        restore-keys: |
+          ${{ steps.paths.outputs.branch_prefix }}
+          ${{ steps.paths.outputs.build_prefix }}
+    - name: Restore Go build cache (read only)
+      if: steps.paths.outputs.write != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.paths.outputs.build }}
+        key: ${{ steps.paths.outputs.build_key }}
+        restore-keys: |
+          ${{ steps.paths.outputs.branch_prefix }}
+          ${{ steps.paths.outputs.build_prefix }}
