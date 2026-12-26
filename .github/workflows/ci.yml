@@ -5,42 +5,155 @@ on:
     branches: [main, preview]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  go:
+  go-checks:
+    name: go-checks (${{ matrix.check }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [format-vet, staticcheck, test]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
-      - run: go vet ./...
-      # staticcheck caught two shadowed-err bugs (a nil-response panic, an unchecked WebAuthn error); keep it clean.
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@2026.1 ./...
-      - run: go test ./...
-      - run: make server agents cli
-      - name: Cross-build Windows CLI
+      - name: gofmt and vet
+        if: matrix.check == 'format-vet'
         run: |
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven
-          GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven-server
+          test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+          go vet ./...
+      - name: staticcheck
+        if: matrix.check == 'staticcheck'
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.1 ./...
+      - name: Test
+        if: matrix.check == 'test'
+        run: go test ./...
 
-  # The race detector found a real data race (PITR restore status) that the plain run missed.
-  # It is about ten times slower, so it runs as its own job next to the others.
-  go-race:
+  # Keep the required check names stable and fail closed if a dependency fails or is skipped.
+  go:
+    if: always()
+    needs: [go-checks, image-binaries]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "${{ needs.go-checks.result }}" = success
+          test "${{ needs.image-binaries.result }}" = success
+
+  # Race detection remains mandatory. Split the three expensive packages by
+  # top-level test; all remaining packages run in one separate job.
+  race-shards:
+    name: race (${{ matrix.package }} ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: api
+            shard: 0
+            total: 14
+          - package: api
+            shard: 1
+            total: 14
+          - package: api
+            shard: 2
+            total: 14
+          - package: api
+            shard: 3
+            total: 14
+          - package: api
+            shard: 4
+            total: 14
+          - package: api
+            shard: 5
+            total: 14
+          - package: api
+            shard: 6
+            total: 14
+          - package: api
+            shard: 7
+            total: 14
+          - package: api
+            shard: 8
+            total: 14
+          - package: api
+            shard: 9
+            total: 14
+          - package: api
+            shard: 10
+            total: 14
+          - package: api
+            shard: 11
+            total: 14
+          - package: api
+            shard: 12
+            total: 14
+          - package: api
+            shard: 13
+            total: 14
+          - package: deploy
+            shard: 0
+            total: 4
+          - package: deploy
+            shard: 1
+            total: 4
+          - package: deploy
+            shard: 2
+            total: 4
+          - package: deploy
+            shard: 3
+            total: 4
+          - package: store
+            shard: 0
+            total: 3
+          - package: store
+            shard: 1
+            total: 3
+          - package: store
+            shard: 2
+            total: 3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            scripts/ci-go-race-shard.py
+      - run: python3 scripts/ci-go-race-shard.py ./internal/${{ matrix.package }} ${{ matrix.shard }} ${{ matrix.total }}
+
+  race-other:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      # internal/api alone takes about ten minutes under -race, past go test's default timeout.
-      - run: go test -race -timeout 30m ./...
+          cache-dependency-path: |
+            go.sum
+            scripts/ci-go-race-shard.py
+      - name: Race test all other packages
+        run: |
+          go list ./... > "$RUNNER_TEMP/go-packages"
+          mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/(api|deploy|store)$' "$RUNNER_TEMP/go-packages")
+          test "${#packages[@]}" -gt 0
+          go test -race -timeout 30m "${packages[@]}"
+
+  go-race:
+    if: always()
+    needs: [race-shards, race-other]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "${{ needs.race-shards.result }}" = success
+          test "${{ needs.race-other.result }}" = success
 
   web:
     runs-on: ubuntu-latest
@@ -100,11 +213,88 @@ jobs:
           sudo chmod 440 /etc/sudoers.d/use-pty
       - run: scripts/test-install-sudo.py
 
-  image:
+  # Build each platform on an independent runner using the normal Makefile.
+  # Only the runtime assembly is performed in Docker on the PR critical path.
+  image-binaries:
+    name: image-binaries (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native, linux-arm64, darwin-amd64, darwin-arm64, windows]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        if: matrix.target == 'native'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build binaries
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            native)
+              make web
+              make server agents cli clis VERSION=ci CLI_TARGETS=linux/amd64
+              ;;
+            linux-arm64)
+              make clis VERSION=ci CLI_TARGETS=linux/arm64
+              ;;
+            darwin-amd64)
+              make clis VERSION=ci CLI_TARGETS=darwin/amd64
+              ;;
+            darwin-arm64)
+              make clis VERSION=ci CLI_TARGETS=darwin/arm64
+              ;;
+            windows)
+              make clis VERSION=ci CLI_TARGETS='windows/amd64 windows/arm64'
+              GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven
+              GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven
+              GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven-server
+              ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-binaries-${{ matrix.target }}
+          path: bin/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  image-server:
+    needs: image-binaries
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --build-arg VERSION=ci -t aven-server:ci .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci-binaries-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/server-context/src/bin
+      - name: Verify complete binary set
+        run: |
+          cd "$RUNNER_TEMP/server-context/src/bin"
+          for binary in aven-server aven aven-agent-linux-amd64 aven-agent-linux-arm64 aven-linux-amd64 aven-linux-arm64 aven-darwin-amd64 aven-darwin-arm64 aven-windows-amd64.exe aven-windows-arm64.exe; do
+            test -s "$binary"
+            chmod +x "$binary"
+          done
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: aven-server:ci
+          # Named context replaces only the compiler stage of the real Dockerfile.
+          build-contexts: go=${{ runner.temp }}/server-context
+          build-args: VERSION=ci
+          cache-from: type=gha,scope=aven-server-runtime-ci
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=min,scope=aven-server-runtime-ci,ignore-error=true' || '' }}
       - run: scripts/test-install-server.sh aven-server:ci
       - name: Check server image contents
         run: |
@@ -115,7 +305,40 @@ jobs:
             aven --version
             test -z "$(find /usr/local/bin -maxdepth 1 -name "keel*")"
           '
-      - run: docker build --build-arg VERSION=ci -f deploy/kubernetes/Dockerfile.agent -t aven-kubernetes-agent:ci .
+
+  image-kubernetes-agent:
+    needs: image-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-binaries-native
+          path: ${{ runner.temp }}/native-binaries
+      - name: Prepare agent context
+        run: |
+          mkdir -p "$RUNNER_TEMP/agent-context/out"
+          install -m 755 "$RUNNER_TEMP/native-binaries/aven-agent-linux-amd64" "$RUNNER_TEMP/agent-context/out/aven-agent"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/kubernetes/Dockerfile.agent
+          load: true
+          tags: aven-kubernetes-agent:ci
+          build-contexts: build=${{ runner.temp }}/agent-context
+          build-args: VERSION=ci
+          cache-from: type=gha,scope=aven-kubernetes-agent-runtime-ci
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=min,scope=aven-kubernetes-agent-runtime-ci,ignore-error=true' || '' }}
+
+  image:
+    if: always()
+    needs: [image-server, image-kubernetes-agent]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "${{ needs.image-server.result }}" = success
+          test "${{ needs.image-kubernetes-agent.result }}" = success
 
   chart:
     runs-on: ubuntu-latest
