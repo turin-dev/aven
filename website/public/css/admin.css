@@ -66,6 +66,12 @@ main.wrap { padding-top: 1.75rem; padding-bottom: 4rem; }
 .bars { display: flex; align-items: flex-end; gap: 3px; height: 3.5rem; border-bottom: 1px solid var(--line); }
 .bars span { flex: 1; height: var(--h); min-height: 0; border-radius: 2px 2px 0 0; background: var(--brand); }
 .axis { display: flex; justify-content: space-between; margin-top: 0.25rem; color: var(--muted); font-size: 0.75rem; }
+.daily { margin-top: 0.5rem; font-size: 0.8125rem; }
+.daily summary { width: fit-content; cursor: pointer; color: var(--brand-text); font-weight: 600; }
+.daily .scroll { max-height: 12rem; margin-top: 0.5rem; overflow-y: auto; }
+.daily table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.daily th, .daily td { padding: 0.1875rem 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+.daily td, .daily thead th:last-child { text-align: right; padding-right: 0.5rem; }
 
 /* Breakdowns: each row's bar is its share of the reports shown */
 
@@ -81,12 +87,12 @@ main.wrap { padding-top: 1.75rem; padding-bottom: 4rem; }
 /* Report list */
 
 .list { overflow: hidden; }
-table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 0.6875rem 1rem; border-bottom: 1px solid var(--line); }
-th { background: var(--subtle); color: var(--muted); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
-tbody tr:last-child td { border-bottom: 0; }
-tbody tr:not(.none) { position: relative; }
-tbody tr:not(.none):hover { background: var(--subtle); }
+.list table { width: 100%; border-collapse: collapse; }
+.list th, .list td { text-align: left; padding: 0.6875rem 1rem; border-bottom: 1px solid var(--line); }
+.list th { background: var(--subtle); color: var(--muted); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.list tbody tr:last-child td { border-bottom: 0; }
+.list tbody tr:not(.none) { position: relative; }
+.list tbody tr:not(.none):hover { background: var(--subtle); }
 /* The time link covers its whole row. */
 .open { font-weight: 650; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .open::after { content: ""; position: absolute; inset: 0; }
@@ -138,13 +144,13 @@ pre span:target { background: #2C3A1B; }
     .breakdowns { grid-template-columns: minmax(0, 1fr); }
     .stat { padding: 0.875rem; }
     .stat .value.code { font-size: 0.8125rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; margin-top: 0.625rem; }
-    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-    table, tbody, td { display: block; }
-    tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 1rem; padding: 0.875rem 1rem; border-bottom: 1px solid var(--line); }
-    tbody tr:last-child { border-bottom: 0; }
-    tbody tr.none { display: block; }
-    td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
-    td.wide { grid-column: 1 / -1; }
+    .list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .list table, .list tbody, .list td { display: block; }
+    .list tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 1rem; padding: 0.875rem 1rem; border-bottom: 1px solid var(--line); }
+    .list tbody tr:last-child { border-bottom: 0; }
+    .list tbody tr.none { display: block; }
+    .list td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+    .list td.wide { grid-column: 1 / -1; }
     pre span { padding-left: 2.75rem; }
     pre span::before { width: 2rem; }
 }

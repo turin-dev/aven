@@ -69,6 +69,16 @@ class AdminTest extends TestCase
             ->assertViewHas('topCause', 'port-in-use');
     }
 
+    public function test_counts_a_repeated_cause_once_per_report(): void
+    {
+        $disk = Storage::disk('local');
+        $disk->put('install-reports/'.self::NEW_ID.'.txt',
+            str_replace('cause: port-in-use disk-full', 'cause: disk-full disk-full', $disk->get('install-reports/'.self::NEW_ID.'.txt')));
+
+        $this->get(self::URL.'/', $this->signedIn())
+            ->assertOk()->assertViewHas('counts', fn (array $counts) => $counts['cause']['disk-full'] === 1);
+    }
+
     public function test_filters_by_cause_and_step(): void
     {
         $this->get(self::URL.'/?cause=disk-full', $this->signedIn())

@@ -51,6 +51,19 @@
                     @endforeach
                 </div>
                 <div class="axis"><span>{{ substr(array_key_first($daily), 5) }}</span><span>{{ substr(array_key_last($daily), 5) }}</span></div>
+                <details class="daily">
+                    <summary>날짜별 건수 보기</summary>
+                    <div class="scroll" tabindex="0" role="region" aria-label="날짜별 건수">
+                    <table>
+                        <thead><tr><th scope="col">날짜</th><th scope="col">건수</th></tr></thead>
+                        <tbody>
+                        @foreach (array_reverse($daily, true) as $date => $count)
+                            <tr><th scope="row">{{ $date }}</th><td>{{ number_format($count) }}</td></tr>
+                        @endforeach
+                        </tbody>
+                    </table>
+                    </div>
+                </details>
             </div>
         </section>
 

@@ -157,7 +157,8 @@ class AdminController extends Controller
     {
         $value = $report['meta'][$field] ?? 'unknown';
 
-        return $field === 'cause' ? explode(' ', $value) : [$value];
+        // the public report endpoint accepts a repeated code; a report still counts once
+        return $field === 'cause' ? array_values(array_unique(explode(' ', $value))) : [$value];
     }
 
     private static function body(string $id): string
