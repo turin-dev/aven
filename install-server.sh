@@ -1741,7 +1741,8 @@ if [ "$NEED_DOCKER" -eq 1 ]; then phase "$(m "Install Docker" "Docker 설치")";
 # ---- fetch ----
 
 STAGE="downloading $VERSION"
-phase "$(m "Download $VERSION" "$VERSION 내려받기")"
+if [ -n "$FROM_DIR" ]; then phase "$(m "Copy the local build" "로컬 빌드 복사")"
+else phase "$(m "Download $VERSION" "$VERSION 내려받기")"; fi
 
 PKG=$TMP/pkg
 mkdir -p "$PKG/lib"
@@ -1934,10 +1935,12 @@ verify_public() {
 	phase "$(m "Checking DNS and HTTPS" "DNS와 HTTPS 확인")"
 	_addrs=$(getent ahosts "$1" 2>/dev/null | awk '{ print $1 }' | sort -u | tr '\n' ' ')
 	_addrs=${_addrs% }
+	DNS_HOST_OK=0 DNS_WILD_OK=0 # read by the final summary: only names that do not resolve are listed there
 	if [ -z "$_addrs" ]; then
 		pf warn dns "DNS" "$(m "$1 does not resolve yet" "$1 DNS 레코드 없음")" "$(m "Add an A (and/or AAAA) record for this server; the certificate comes after that" "이 서버를 가리키는 A(또는 AAAA) 레코드를 추가하세요. 인증서는 그다음에 발급됩니다")"
 	else
 		pf ok dns "DNS" "$1 -> $_addrs"
+		DNS_HOST_OK=1
 		_mine=$(ip -o addr show 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }')
 		_match=0
 		for _a in $_addrs; do
@@ -1947,7 +1950,7 @@ verify_public() {
 	fi
 	if [ -n "$2" ]; then
 		_probe="aven-dns-check-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8).$2"
-		if getent ahosts "$_probe" >/dev/null 2>&1; then pf ok wildcard "$(m Wildcard 와일드카드)" "$(m "*.$2 resolves" "*.$2 해석됨")"
+		if getent ahosts "$_probe" >/dev/null 2>&1; then pf ok wildcard "$(m Wildcard 와일드카드)" "$(m "*.$2 resolves" "*.$2 해석됨")"; DNS_WILD_OK=1
 		else pf warn wildcard "$(m Wildcard 와일드카드)" "$(m "*.$2 does not resolve" "*.$2 해석 안 됨")" "$(m "Services get names under it: add an A/AAAA record for *.$2" "서비스가 이 아래 이름을 받습니다. *.$2 A/AAAA 레코드를 추가하세요")"; fi
 	fi
 	[ -n "$_addrs" ] || { echo; return 0; }
@@ -1980,10 +1983,14 @@ if [ "$UPGRADE" -eq 0 ]; then
 ~$(m "To add a domain later, set AVEN_PUBLIC_URL=https://..." "나중에 도메인을 붙이려면 ${ENV_FILE}에")
 ~$(m "and AVEN_BASE_DOMAIN in $ENV_FILE, then restart." "AVEN_PUBLIC_URL=https://..., AVEN_BASE_DOMAIN을 넣고 재시작하세요.")"
 	else
-		next="~$(m "Point these names at this server (A and/or AAAA):" "다음 이름이 이 서버를 가리키게 하세요 (A 또는 AAAA):")
+		# verify_public already showed the names that resolve; repeat only the ones still missing.
+		_missing=""
+		[ "${DNS_HOST_OK:-0}" -eq 1 ] || _missing="
   $host"
-		[ -z "$BD" ] || next="$next
+		[ -z "$BD" ] || [ "${DNS_WILD_OK:-0}" -eq 1 ] || _missing="$_missing
   *.$BD"
+		next=""
+		[ -z "$_missing" ] || next="~$(m "Point these names at this server (A and/or AAAA):" "다음 이름이 이 서버를 가리키게 하세요 (A 또는 AAAA):")$_missing"
 	fi
 	finished
 	echo
@@ -1992,9 +1999,9 @@ if [ "$UPGRADE" -eq 0 ]; then
 
 $(m Dashboard 대시보드)${TAB}$URL
 $(m Email 이메일)${TAB}admin@local
-$(m Password 비밀번호)${TAB}$pw_row
+$(m Password 비밀번호)${TAB}$pw_row${next:+
 
-$next
+$next}
 EOF
 	if [ -n "$GENERATED" ]; then
 		detail "$(m "The password is also in $ENV_FILE as AVEN_ADMIN_PASSWORD." "비밀번호는 ${ENV_FILE}의 AVEN_ADMIN_PASSWORD에도 있습니다.")"

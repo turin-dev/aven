@@ -5,6 +5,7 @@ import { Eraser, Plug, Unplug } from "lucide-react";
 import type { ExecControl } from "@/lib/api";
 import { sandboxShellUrl } from "@/lib/sandboxes";
 import { Terminal, keyToBytes } from "@/lib/terminal";
+import { TermInput, imeKey } from "@/components/TermInput";
 import { renderLine } from "../panel/ShellTab";
 import { Button, Kbd, cx } from "../ui";
 import { t, tr } from "@/lib/i18n";
@@ -19,6 +20,7 @@ export function SandboxTerminal({ id, disabled }: { id: string; disabled?: boole
   const term = useRef(new Terminal());
   const ws = useRef<WebSocket | null>(null);
   const screen = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const raf = useRef(0);
   const enc = useRef(new TextEncoder());
@@ -66,7 +68,7 @@ export function SandboxTerminal({ id, disabled }: { id: string; disabled?: boole
     w.onopen = () => {
       if (ws.current !== w) return;
       setConn("open");
-      screen.current?.focus();
+      input.current?.focus({ preventScroll: true });
     };
     w.onmessage = (ev) => {
       if (ws.current !== w) return;
@@ -130,6 +132,7 @@ export function SandboxTerminal({ id, disabled }: { id: string; disabled?: boole
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (conn !== "open") return;
+    if (imeKey(e)) return;
     const b = keyToBytes(e);
     if (b === null) return;
     e.preventDefault();
@@ -158,7 +161,7 @@ export function SandboxTerminal({ id, disabled }: { id: string; disabled?: boole
           onClick={() => {
             term.current.reset();
             redraw();
-            screen.current?.focus();
+            input.current?.focus({ preventScroll: true });
           }}
         >
           <Eraser /> {t("화면 지우기")}
@@ -174,10 +177,7 @@ export function SandboxTerminal({ id, disabled }: { id: string; disabled?: boole
       )}
       <div
         ref={screen}
-        tabIndex={0}
         role="application"
-        aria-label={t("샌드박스 {id} 터미널. Shift+Tab으로 빠져나갑니다", { id })}
-        aria-roledescription={t("터미널")}
         onKeyDown={onKeyDown}
         onPaste={(e) => {
           if (conn !== "open") return;
@@ -185,17 +185,18 @@ export function SandboxTerminal({ id, disabled }: { id: string; disabled?: boole
           send(e.clipboardData.getData("text").replace(/\r?\n/g, "\r"));
         }}
         onClick={() => {
-          if (!window.getSelection()?.toString()) screen.current?.focus();
+          if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true });
         }}
         data-noscroll
         className={cx(
           "relative h-[420px] overflow-auto rounded-lg border border-gray-200 bg-[#0f0e14] p-3 font-mono text-sm leading-[1.4] text-[#e5e5e5] outline-none",
-          "focus-visible:border-pink-500 focus-visible:ring-2 focus-visible:ring-pink-500/25",
+          "has-[textarea:focus-visible]:border-pink-500 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-pink-500/25",
         )}
       >
         <span ref={probe} aria-hidden="true" className="invisible absolute left-0 top-0 whitespace-pre">
           MMMMMMMMMM
         </span>
+        <TermInput ref={input} label={t("샌드박스 {id} 터미널. Shift+Tab으로 빠져나갑니다", { id })} enabled={conn === "open"} onData={send} />
         <pre aria-live="off" className="m-0 whitespace-pre">
           {runs.map((line, y) => (
             <div key={y} className="min-h-[1.4em]">

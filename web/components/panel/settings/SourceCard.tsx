@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpCircle, Box, ChevronDown, GitBranch, PenLine } from "lucide-react";
 import { api, type CanvasService, type Environment, type ImageUpdate } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -376,6 +377,10 @@ export function BranchCard({
   onAutoDeploy: (v: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Pushes only deploy through the repo webhook, which Aven can add only with a GitHub connection.
+  // Without one, saying "deploys on push" sent people waiting for a deploy that never came.
+  const conn = useQuery({ queryKey: qk.githubConnection, queryFn: api.githubConnection, staleTime: 30_000 });
+  const noGitHub = autoDeploy && conn.data != null && !conn.data.connected && conn.data.source !== "env";
   if (editing)
     return (
       <SourceEdit
@@ -394,7 +399,18 @@ export function BranchCard({
     <SourceRow
       icon={<GitBranch />}
       title={branch || "main"}
-      sub={<p className="text-xs text-gray-500">{autoDeploy ? t("푸시하면 자동으로 배포합니다") : t("자동 배포가 꺼져 있습니다")}</p>}
+      sub={
+        noGitHub ? (
+          <p className="text-xs text-warn">
+            {t("GitHub가 연결되지 않아 push해도 배포되지 않습니다.")}{" "}
+            <Link className="underline" href="/account/">
+              {t("GitHub 연결")}
+            </Link>
+          </p>
+        ) : (
+          <p className="text-xs text-gray-500">{autoDeploy ? t("푸시하면 자동으로 배포합니다") : t("자동 배포가 꺼져 있습니다")}</p>
+        )
+      }
       actions={
         <>
           <PencilButton onClick={() => setEditing(true)} label={t("브랜치 수정")} />

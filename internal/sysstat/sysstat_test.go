@@ -1,6 +1,9 @@
 package sysstat
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestParseCPU(t *testing.T) {
 	idle, total, ok := ParseCPU("cpu  100 20 30 400 50 0 0 0 0 0\ncpu0 1 2 3 4 5\n")
@@ -25,7 +28,9 @@ func TestSamplerReportsSaneValues(t *testing.T) {
 	var s Sampler
 	s.Sample(t.TempDir())
 	r := s.Sample(t.TempDir())
-	if r.CPUPercent < 0 || r.CPUPercent > 100 || r.MemoryTotal == 0 || r.MemoryBytes > r.MemoryTotal || r.DiskFreeBytes == 0 {
+	// Memory is only read on Linux and Windows; elsewhere (macOS dev machines) it reports 0.
+	hasMem := runtime.GOOS == "linux" || runtime.GOOS == "windows"
+	if r.CPUPercent < 0 || r.CPUPercent > 100 || (hasMem && r.MemoryTotal == 0) || r.MemoryBytes > r.MemoryTotal || r.DiskFreeBytes == 0 {
 		t.Fatalf("%+v", r)
 	}
 }

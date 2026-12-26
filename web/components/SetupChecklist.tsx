@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, CheckCircle2, Circle, RefreshCw, Rocket } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, ChevronRight, Circle, RefreshCw, Rocket } from "lucide-react";
 import { api, type Me, type SetupItemID, type SetupStatus } from "@/lib/api";
 import { qk, useSystem } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
@@ -143,6 +143,15 @@ const COPY: Record<SetupItemID, ItemCopy> = {
   },
 };
 
+/** 첫 로그인 안내에서 쓰는 한 줄 요약과 바로가기(필수 항목만). 없으면 어드민 › 초기 설정의 해당 항목으로 간다. */
+const QUICK: Partial<Record<SetupItemID, { summary: string; href?: string }>> = {
+  public_url: { summary: t("대시보드와 GitHub 연동이 쓰는 https:// 주소") },
+  base_domain: { summary: t("서비스에 자동으로 붙는 주소의 와일드카드 도메인") },
+  owner_account: { summary: t("admin@local 대신 내 이메일로 owner 계정 만들기"), href: "/admin/?section=users" },
+  mfa: { summary: t("OTP 앱이나 패스키로 이 계정 보호하기"), href: "/account/?section=security" },
+  first_project: { summary: t("저장소, 이미지 또는 템플릿으로 서비스 배포하기"), href: "/projects/" },
+};
+
 export function useSetupStatus(enabled = true) {
   return useQuery({ queryKey: qk.setupStatus, queryFn: api.setupStatus, enabled, staleTime: 30_000 });
 }
@@ -267,39 +276,90 @@ export function FirstRunOnboarding({ me }: { me: Me | undefined }) {
   const [later, setLater] = useState(() => readStorage(laterKey, "sessionStorage") === "1");
   const s = query.data;
   const open = eligible && !!s && !s.complete && !s.dismissed && !later && !pathname.startsWith("/admin") && !pathname.startsWith("/account");
+  // Closing this dialog used to pop the GitHub one straight after: two modals in a row on the first
+  // login. Once this one has been shown, the GitHub hint waits for the next page load.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (open) setShown(true);
+  }, [open]);
   if (eligible && (query.isPending || open)) {
     const close = () => {
       writeStorage(laterKey, "1", "sessionStorage");
       setLater(true);
     };
     if (!s) return null;
+    const required = s.items.filter((i) => !i.optional);
+    const todo = required.filter((i) => !i.done);
+    const done = required.filter((i) => i.done);
     return (
       <Dialog
         open={open}
         onClose={close}
         title={t("Aven 초기 설정")}
+        description={t("운영을 시작하기 전에 필수 항목 {remaining}개만 마치면 됩니다.", { remaining: todo.length })}
         footer={
           <>
-            <Button loading={dismiss.busy} onClick={async () => { if (await dismiss.set(true)) close(); }}>{t("다시 보지 않기")}</Button>
-            <Button onClick={close}>{t("나중에")}</Button>
-            <Link href="/admin/?section=setup" onClick={close}><Button variant="primary">{t("초기 설정 열기")}</Button></Link>
+            <Button variant="ghost" onClick={close}>{t("나중에")}</Button>
+            <Link href="/admin/?section=setup" onClick={close}><Button variant="primary">{t("초기 설정 열기")}<ArrowRight className="size-3.5" /></Button></Link>
           </>
         }
       >
-        <div className="space-y-4 text-sm text-gray-600">
-          <p>{t("서버 owner로 로그인했습니다. 운영을 시작하기 전에 필수 항목 {required}개 중 {remaining}개가 남아 있습니다.", { required: s.required, remaining: s.required - s.required_done })}</p>
-          <ul className="space-y-2">
-            {s.items.filter((i) => !i.optional).map((it) => (
-              <li key={it.id} className="flex items-center gap-2">
-                <Check done={it.done} />
-                <span className={cx(it.done ? "text-gray-500 line-through" : "text-gray-900")}>{COPY[it.id].title}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-gray-500">{t("언제든 어드민 › 초기 설정에서 다시 볼 수 있습니다.")}</p>
+        <div className="space-y-5">
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="font-medium text-foreground">{t("필수 항목")}</span>
+              <span className="tabular-nums text-gray-500">{t("{done}/{total} 완료", { done: s.required_done, total: s.required })}</span>
+            </div>
+            <div role="progressbar" aria-label={t("필수 항목 진행률")} aria-valuemin={0} aria-valuemax={s.required} aria-valuenow={s.required_done} className="flex gap-1">
+              {required.map((it) => (
+                <div key={it.id} className={cx("h-1.5 flex-1 rounded-full", it.done ? "bg-pink-500" : "bg-gray-200")} />
+              ))}
+            </div>
+          </div>
+          <ol className="space-y-2">
+            {todo.map((it, i) => {
+              const q = QUICK[it.id];
+              return (
+                <li key={it.id}>
+                  <Link
+                    href={q?.href ?? `/admin/?section=setup#setup-${it.id}`}
+                    onClick={close}
+                    className={cx(
+                      "group flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors",
+                      i === 0 ? "border-pink-200 bg-pink-50/60 hover:bg-pink-50 dark:border-pink-900 dark:bg-pink-950/20" : "border-gray-200 hover:bg-gray-50",
+                    )}
+                  >
+                    <span className={cx("grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums", i === 0 ? "bg-pink-500 text-white" : "bg-gray-100 text-gray-600")}>{i + 1}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-foreground">{COPY[it.id].title}</span>
+                      {q && <span className="block text-xs text-gray-500">{q.summary}</span>}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-gray-400 transition-transform group-hover:translate-x-0.5" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+          {done.length > 0 && (
+            <p className="flex items-start gap-2 text-xs text-gray-500">
+              <CheckCircle2 className="mt-px size-3.5 shrink-0 text-success" aria-hidden />
+              <span>{t("완료: {items}", { items: done.map((i) => COPY[i.id].title).join(" · ") })}</span>
+            </p>
+          )}
+          <div className="border-t border-gray-100 pt-3 text-xs text-gray-500">
+            {t("언제든 어드민 › 초기 설정에서 다시 볼 수 있습니다.")}{" "}
+            <button
+              type="button"
+              disabled={dismiss.busy}
+              onClick={async () => { if (await dismiss.set(true)) close(); }}
+              className="text-gray-500 underline underline-offset-2 hover:text-foreground disabled:opacity-50"
+            >
+              {t("다시 보지 않기")}
+            </button>
+          </div>
         </div>
       </Dialog>
     );
   }
-  return <GitHubOnboarding me={me} />;
+  return <GitHubOnboarding me={shown ? undefined : me} />;
 }

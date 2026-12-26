@@ -43,7 +43,7 @@ import { describeCron, nextRuns } from "@/lib/cron";
 import { fmtSpan, type StageId } from "@/lib/logs";
 import { fmtDuration, fmtRelative, fmtTime, fmtUntil, shortSha } from "@/lib/format";
 import { pendingSummary, useStaged } from "@/lib/staged";
-import type { PanelTab } from "@/lib/nav";
+import type { DepTab, PanelTab } from "@/lib/nav";
 import type { ServiceActions } from "@/lib/useServiceActions";
 import { StatusBadge, TRIGGER_LABEL } from "../StatusBadge";
 import { BrandIcon } from "../ServiceIcon";
@@ -51,6 +51,8 @@ import { Button, ErrorBox, Menu, MenuItem, Spinner, cx, useConfirm } from "../ui
 import { openAvenAgent } from "../AgentPanel";
 import { t, tr } from "@/lib/i18n";
 import { readStorage, writeStorage } from "@/lib/storage";
+import { openSettingsAt } from "./settings/nav";
+import { explainDeployError } from "@/lib/deployError";
 
 
 /* ── Stepper ─────────────────────────────────────────────────────────── */
@@ -240,10 +242,50 @@ const LOGS_BTN =
 const PASS_THROUGH = "relative pointer-events-none [&_:is(a,button,input,select,textarea,label,summary,[title],[tabindex],[role=button])]:pointer-events-auto";
 const GRID = "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2";
 
+/** Which log a deployment's "View logs" opens: what the app printed once it got that far, the build
+ *  output otherwise. It always opened the build log, so checking a running service meant scrolling
+ *  past the whole image build first. */
+export function logTabFor(d: Deployment): DepTab {
+  if (["live", "crashed", "removed", "deploying", "healthchecking", "pre_deploy", "sleeping"].includes(d.status)) return "deploy";
+  if (d.status === "failed" && d.image && d.builder_used) return "deploy"; // built, then failed to start or pass the healthcheck
+  return "build";
+}
+
+/* ── Failure reason ───────────────────────────────────────────────────── */
+/** A known failure in words with what to do next; the raw tool output stays underneath (or in the
+ *  tooltip in the one-line form), since it is what tells the rest of the story. */
+function DeployError({ error, full }: { error: string; full?: boolean }) {
+  const help = explainDeployError(error);
+  if (!help)
+    return full ? (
+      <div className="whitespace-pre-wrap break-words font-mono text-xs text-red-600">{error}</div>
+    ) : (
+      <p className="truncate font-mono text-xs text-red-600" title={error}>
+        {error}
+      </p>
+    );
+  if (!full)
+    return (
+      <p className="truncate text-xs" title={error}>
+        <span className="font-medium text-red-600">{help.summary}</span>
+        {help.hint && <span className="text-gray-500"> · {help.hint}</span>}
+      </p>
+    );
+  return (
+    <div className="space-y-1 text-xs">
+      <p className="font-medium text-red-600">{help.summary}</p>
+      {help.hint && <p className="text-gray-500">{help.hint}</p>}
+      <p className="whitespace-pre-wrap break-words font-mono text-gray-500">{error}</p>
+    </div>
+  );
+}
+
 /* ── Avatar ──────────────────────────────────────────────────────────── */
 function Avatar({ d }: { d: Deployment }) {
   const who = d.commit_author ?? "Aven";
-  const src = d.trigger === "cli" ? "cli" : d.builder_used === "image" ? "docker" : "github";
+  // A deploy that failed before it built or pulled anything (e.g. an image tag that does not exist)
+  // has no builder and no commit; it used to get the GitHub mark, so show no source mark there.
+  const src = d.trigger === "cli" ? "cli" : d.builder_used === "image" ? "docker" : d.builder_used || d.commit_sha ? "github" : null;
   return (
     <div className="relative h-9 w-9 shrink-0" aria-hidden="true" title={who}>
       <span className="absolute left-0 top-0 inline-block size-6 overflow-hidden rounded-full">
@@ -252,20 +294,22 @@ function Avatar({ d }: { d: Deployment }) {
         </span>
       </span>
       {/* §4.3: GitHub `border-secondaryBg bg-white dark:bg-black`, Docker `bg-blue-600 text-white p-1`, CLI `bg-gray-600 text-white p-1`. */}
-      <span
-        className={cx(
-          "icon-container icon-lg absolute bottom-0 right-0 flex items-center justify-center rounded-full border border-secondaryBg",
-          src === "github" && "bg-white text-black dark:bg-black dark:text-white",
-          src === "docker" && "bg-blue-600 p-1 text-white",
-          src === "cli" && "bg-gray-600 p-1 text-white",
-        )}
-      >
-        {src === "cli" ? (
-          <span className="font-mono text-[10px] font-bold leading-none">&gt;_</span>
-        ) : (
-          <BrandIcon name={src} mono className={src === "github" ? "size-[18px]" : "size-3.5"} />
-        )}
-      </span>
+      {src && (
+        <span
+          className={cx(
+            "icon-container icon-lg absolute bottom-0 right-0 flex items-center justify-center rounded-full border border-secondaryBg",
+            src === "github" && "bg-white text-black dark:bg-black dark:text-white",
+            src === "docker" && "bg-blue-600 p-1 text-white",
+            src === "cli" && "bg-gray-600 p-1 text-white",
+          )}
+        >
+          {src === "cli" ? (
+            <span className="font-mono text-[10px] font-bold leading-none">&gt;_</span>
+          ) : (
+            <BrandIcon name={src} mono className={src === "github" ? "size-[18px]" : "size-3.5"} />
+          )}
+        </span>
+      )}
     </div>
   );
 }
@@ -714,7 +758,7 @@ function ActiveCard(p: RowProps) {
         {open && (
           <div id={regionId} role="region" aria-label={t("활성 배포 정보")} className="mt-1 animate-pop-in space-y-3 overflow-hidden rounded-md bg-background px-4 py-3 text-sm dark:bg-secondaryBg">
             {d.replicas.length > 0 && <ReplicaChips replicas={d.replicas} />}
-            {d.error && <div className="whitespace-pre-wrap break-words font-mono text-xs text-red-600">{d.error}</div>}
+            {d.error && <DeployError error={d.error} full />}
             <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-1.5 sm:grid-cols-[110px_minmax(0,1fr)]">
               <dt className="text-gray-500">{t("배포 ID")}</dt>
               <dd className="truncate font-mono text-xs leading-5 text-gray-600">{d.id}</dd>
@@ -798,9 +842,7 @@ function HistoryRow(p: RowProps) {
                 <SkipForward className="size-3.5 shrink-0" aria-hidden /> {t("감시 경로에 해당하는 변경이 없어 배포하지 않았습니다")}
               </p>
             ) : d.error ? (
-              <p className="truncate font-mono text-xs text-red-600" title={d.error}>
-                {d.error}
-              </p>
+              <DeployError error={d.error} />
             ) : null
           }
           actions={
@@ -946,7 +988,7 @@ export function DeploymentsTab({
   svc: CanvasService;
   env: Environment;
   actions: ServiceActions;
-  onOpenDep: (id: string) => void;
+  onOpenDep: (id: string, dtab?: DepTab) => void;
   onTab: (tab: PanelTab) => void;
 }) {
   const inst = svc.instance;
@@ -967,7 +1009,7 @@ export function DeploymentsTab({
   const skippedCount = past.filter((d) => d.status === "skipped").length;
   const history = hideSkipped ? past.filter((d) => d.status !== "skipped") : past;
   const canEdit = useCaps(svc.project_id).canEdit;
-  const props = (d: Deployment): RowProps => ({ d, inst, actions, confirm, onLogs: () => onOpenDep(d.id), canEdit, envName: env.name });
+  const props = (d: Deployment): RowProps => ({ d, inst, actions, confirm, onLogs: () => onOpenDep(d.id, logTabFor(d)), canEdit, envName: env.name });
   const domain = inst.domains[0]?.host;
   const nodes = useNodes();
   const nodeName = nodes.data?.find((n) => n.id === inst.node_id)?.name;
@@ -1020,6 +1062,19 @@ export function DeploymentsTab({
               <span className="truncate text-gray-500" title={t("비공개 도메인")}>
                 {inst.private_domain}
               </span>
+              {/* A live web service with only a private name is easy to miss: offer the next step here. */}
+              {canEdit && !svc.database_kind && active?.status === "live" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    openSettingsAt("networking");
+                    onTab("settings");
+                  }}
+                  className={cx(INFO_LINK, "shrink-0 text-pink-500")}
+                >
+                  {t("공개 도메인 만들기")}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1051,8 +1106,8 @@ export function DeploymentsTab({
           <span className="size-2 shrink-0 rounded-full bg-pink-600" aria-hidden />
           <span className="flex-1">
             {pend.local.length
-              ? tr("적용하지 않은 변경 사항 {count}개가 있습니다. 캔버스 위쪽의 변경 사항 배너에서 배포하면 반영됩니다.", { count: <b className="tabular-nums text-pink-600">{staged}</b> })
-              : tr("배포하지 않은 변경 사항 {count}개가 있습니다. 캔버스 위쪽의 변경 사항 배너에서 배포하면 반영됩니다.", { count: <b className="tabular-nums text-pink-600">{staged}</b> })}
+              ? tr("적용하지 않은 변경 사항 {count}개가 있습니다. 변경 사항 배너의 배포를 누르면 반영됩니다.", { count: <b className="tabular-nums text-pink-600">{staged}</b> })
+              : tr("배포하지 않은 변경 사항 {count}개가 있습니다. 변경 사항 배너의 배포를 누르면 반영됩니다.", { count: <b className="tabular-nums text-pink-600">{staged}</b> })}
           </span>
         </div>
       )}

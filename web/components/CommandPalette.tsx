@@ -6,14 +6,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Building2, CornerDownLeft, FolderKanban, Languages, LayoutGrid, LogOut, Monitor, Moon, Palette, Plus, Search, Sparkles, Sun, UserRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { useCanvas, useCaps, useMe } from "@/lib/queries";
-import { SHELL_NAV, canvasHref, withCtx } from "@/lib/nav";
+import { SHELL_NAV, canvasHref, withCtx, type PanelTab } from "@/lib/nav";
 import { useTheme } from "./ThemeProvider";
 import type { Workspace } from "@/lib/workspace";
 import { LOCALES, getLocale, setLocale, t } from "@/lib/i18n";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { ServiceIcon } from "./ServiceIcon";
 import { openAvenAgent } from "./AgentPanel";
-import { cx, useEscape } from "./ui";
+import { cx, errorMessage, useEscape } from "./ui";
+import { openSettingsAt } from "./panel/settings/nav";
+import { toast } from "@/lib/uiState";
 
 const OPEN_EVENT = "aven:command-palette";
 /** Opens the command palette from anywhere (top bar search button, other components). */
@@ -29,6 +31,8 @@ type Command = {
   /** Extra words matched by the search (ids, kinds, English names). */
   keywords?: string;
   hint?: string;
+  /** Only listed once something is typed (per-service actions would bury everything else). */
+  searchOnly?: boolean;
   run: () => void;
 };
 
@@ -96,7 +100,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
     // Same rule as the canvas page: restricted environments are editable by project admins only.
     const canAddService = pathname === "/" && !!ws.pid && !!ws.env && caps.canEdit && !(ws.env.restricted && !caps.canAdmin);
     if (canAddService)
-      out.push({ id: "add-service", label: t("서비스 추가"), group: G_ACTIONS, icon: <Plus />, keywords: "new service create add database template", run: go(canvasHref({ isNew: "1" }, ctx)) });
+      out.push({ id: "add-service", label: t("서비스 추가"), group: G_ACTIONS, icon: <Plus />, keywords: "new service create add database template postgres postgresql mysql redis mongodb docker image github repo 데이터베이스 템플릿 이미지 저장소", run: go(canvasHref({ isNew: "1" }, ctx)) });
     if (caps.canCreateProjects) out.push({ id: "new-project", label: t("새 프로젝트"), group: G_ACTIONS, icon: <Plus />, keywords: "new project create", run: go(withCtx("/projects/", { ws: ws.wsid }, { new: "project" })) });
     // The projects dashboard has no agent panel and no current environment.
     const inShell = !pathname.startsWith("/projects");
@@ -112,6 +116,41 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
         keywords: `service ${s.source_type ?? ""} ${s.database_kind ?? ""}`,
         run: go(canvasHref({ svc: s.id }, ctx)),
       });
+
+    // What people look for by verb ("배포", "변수", "도메인") rather than by page.
+    if (inShell && ws.env)
+      for (const s of canvas.data?.services ?? []) {
+        const icon = <ServiceIcon service={s} className="size-4" />;
+        const group = t("서비스 작업");
+        const tab = (id: string, label: string, keywords: string, panelTab: PanelTab, before?: () => void) =>
+          out.push({ id: `svc-${s.id}-${id}`, label: `${s.name} › ${label}`, group, icon, keywords, searchOnly: true, run: () => { before?.(); router.push(canvasHref({ svc: s.id, tab: panelTab }, ctx)); } });
+        const envId = ws.env.id;
+        if (caps.canEdit)
+          out.push({
+            id: `svc-${s.id}-deploy`,
+            label: `${s.name} › ${t("새로 배포")}`,
+            group,
+            icon,
+            keywords: "deploy redeploy build release 배포 재배포 빌드",
+            searchOnly: true,
+            run: () => {
+              router.push(canvasHref({ svc: s.id }, ctx));
+              api.deploy(s.id, envId).then(
+                () => {
+                  toast(t("{name} 배포를 시작했습니다", { name: s.name }));
+                  qc.invalidateQueries({ queryKey: ["deployments"] });
+                },
+                (e) => toast(errorMessage(e)),
+              );
+            },
+          });
+        tab("vars", t("변수"), "variables env environment secrets 변수 환경 변수", "variables");
+        tab("logs", t("배포와 로그"), "deployments logs history 배포 로그 기록", "deployments");
+        tab("metrics", t("지표"), "metrics cpu memory 지표 메모리", "metrics");
+        if (!s.database_kind) tab("shell", t("셸"), "shell terminal exec ssh 셸 터미널", "shell");
+        tab("settings", t("설정"), "settings config 설정 재시작 restart", "settings");
+        if (!s.database_kind) tab("domain", t("도메인"), "domain public url networking https 도메인 공개 네트워킹", "settings", () => openSettingsAt("networking"));
+      }
 
     const G_PAGES = t("페이지");
     out.push({ id: "page-projects", label: t("모든 프로젝트"), group: G_PAGES, icon: <LayoutGrid />, keywords: "projects dashboard home", run: go(withCtx("/projects/", { ws: ws.wsid })) });
@@ -179,7 +218,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
   }, [ws, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, canSave, saving, change, qc]);
 
   const shown = useMemo(() => {
-    if (!q.trim()) return commands;
+    if (!q.trim()) return commands.filter((c) => !c.searchOnly);
     return commands
       .map((c, i) => ({ c, i, s: scoreCommand(q, c) }))
       .filter((x) => x.s > 0)

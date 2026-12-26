@@ -430,35 +430,70 @@ func (s *Server) githubEnsureWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "AVEN_PUBLIC_URL must be an https:// URL that GitHub can reach")
 		return
 	}
+	id, created, err := s.ensureRepoWebhook(r.Context(), tok, hookURL, repo)
+	if err != nil {
+		writeErr(w, githubStatus(err), err.Error())
+		return
+	}
+	if !created {
+		writeJSON(w, 200, map[string]any{"repo": repo, "hook_id": id, "created": false, "url": hookURL})
+		return
+	}
+	s.audit(r, "github.webhook_created", repo, fmt.Sprintf("%s 저장소에 aven 웹훅을 만들었습니다", repo))
+	writeJSON(w, 201, map[string]any{"repo": repo, "hook_id": id, "created": true, "url": hookURL})
+}
+
+// ensureRepoWebhook makes sure repo has an active aven webhook at hookURL: an existing hook with that
+// URL gets its events and secret rewritten (GitHub never returns the secret), otherwise one is created.
+func (s *Server) ensureRepoWebhook(ctx context.Context, tok, hookURL, repo string) (int64, bool, error) {
 	cfg := map[string]any{"url": hookURL, "content_type": "json", "secret": s.GitHubSecret, "insecure_ssl": "0"}
 	events := append([]string(nil), githubHookEvents...)
 	sort.Strings(events)
 	var hooks []githubHook
-	if _, err := s.githubCall(r.Context(), tok, http.MethodGet, "/repos/"+repo+"/hooks?per_page=100", nil, &hooks); err != nil {
-		writeErr(w, githubStatus(err), err.Error())
-		return
+	if _, err := s.githubCall(ctx, tok, http.MethodGet, "/repos/"+repo+"/hooks?per_page=100", nil, &hooks); err != nil {
+		return 0, false, err
 	}
 	for _, h := range hooks {
 		if h.Config.URL != hookURL {
 			continue
 		}
-		// 시크릿은 GitHub가 돌려주지 않으므로 항상 다시 쓴다.
-		if _, err := s.githubCall(r.Context(), tok, http.MethodPatch, fmt.Sprintf("/repos/%s/hooks/%d", repo, h.ID),
+		if _, err := s.githubCall(ctx, tok, http.MethodPatch, fmt.Sprintf("/repos/%s/hooks/%d", repo, h.ID),
 			map[string]any{"active": true, "events": events, "config": cfg}, nil); err != nil {
-			writeErr(w, githubStatus(err), err.Error())
-			return
+			return 0, false, err
 		}
-		writeJSON(w, 200, map[string]any{"repo": repo, "hook_id": h.ID, "created": false, "url": hookURL})
-		return
+		return h.ID, false, nil
 	}
 	var created githubHook
-	if _, err := s.githubCall(r.Context(), tok, http.MethodPost, "/repos/"+repo+"/hooks",
+	if _, err := s.githubCall(ctx, tok, http.MethodPost, "/repos/"+repo+"/hooks",
 		map[string]any{"name": "web", "active": true, "events": events, "config": cfg}, &created); err != nil {
-		writeErr(w, githubStatus(err), err.Error())
+		return 0, false, err
+	}
+	return created.ID, true, nil
+}
+
+// autoRepoWebhook adds the push webhook for a new repo service when the user who created it has
+// GitHub connected and can manage the repo's hooks. Without it "push to deploy" never fires and
+// the service only deploys by hand. Best effort: a repo the user does not administer just logs.
+func (s *Server) autoRepoWebhook(r *http.Request, repoURL string) {
+	repo, ok := githubOwnerRepo(repoURL)
+	if !ok || s.GitHubSecret == "" {
 		return
 	}
-	s.audit(r, "github.webhook_created", repo, fmt.Sprintf("%s 저장소에 aven 웹훅을 만들었습니다", repo))
-	writeJSON(w, 201, map[string]any{"repo": repo, "hook_id": created.ID, "created": true, "url": hookURL})
+	hookURL := s.publicBase(r) + "/api/webhooks/github"
+	if !strings.HasPrefix(hookURL, "https://") {
+		return
+	}
+	tok := s.Deploy.UserGitHubToken(r.Context(), principalID(r))
+	if tok == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+	defer cancel()
+	if _, created, err := s.ensureRepoWebhook(ctx, tok, hookURL, repo); err != nil {
+		s.Log.Info("github webhook not added for new service", "repo", repo, "err", err)
+	} else if created {
+		s.audit(r, "github.webhook_created", repo, fmt.Sprintf("%s 저장소에 aven 웹훅을 만들었습니다", repo))
+	}
 }
 
 // githubStatus는 GitHub 오류를 aven 응답 코드로 바꾼다(권한/없음은 그대로, 나머지는 502).

@@ -639,8 +639,8 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	}
 	hs := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: baseCtx}
 	// OTLP 수신기(OTLP/HTTP + h2c OTLP/gRPC). 컨테이너가 host-gateway로 닿아야 하므로 기본은 모든 주소다.
-	// 요청마다 trace 토큰을 확인한다. 바깥에 열고 싶지 않으면 AVEN_OTLP_LISTEN을 docker bridge 주소로 좁히거나 off로 끈다.
-	traceServer := &http.Server{Handler: traceReceiver, ReadHeaderTimeout: 10 * time.Second, BaseContext: baseCtx}
+	// 요청마다 trace 토큰을 확인한다. 공인 주소에서 온 연결은 기본으로 거절한다(otlpSourceGuard). AVEN_OTLP_LISTEN을 docker bridge 주소로 좁히거나 off로 끌 수도 있다.
+	traceServer := &http.Server{Handler: otlpSourceGuard(traceReceiver, log), ReadHeaderTimeout: 10 * time.Second, BaseContext: baseCtx}
 	traceServer.Protocols = new(http.Protocols)
 	traceServer.Protocols.SetHTTP1(true)
 	traceServer.Protocols.SetUnencryptedHTTP2(true)

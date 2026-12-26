@@ -2,7 +2,7 @@
 
 import { useRef, useState, type CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, MoreVertical, Save, Undo2 } from "lucide-react";
+import { AlertCircle, MoreVertical, Save, Undo2, Zap } from "lucide-react";
 import { api, type CanvasService, type ServiceInstance } from "@/lib/api";
 import { cronError } from "@/lib/cron";
 import { clearSentStaged, clearStaged, pendingSummary, toPatch, useStagedEnv, type Staged } from "@/lib/staged";
@@ -171,7 +171,12 @@ export function StagedBar({
   const problems = items.filter((it) => it.problem);
   const blocked = problems.length > 0;
 
-  const run = async (deploy: boolean) => {
+  // Only variables changed on services built from source: the running image can be started again with the
+  // new values instead of rebuilding. Railpack passes every variable to the build, so a rebuild is the safe
+  // default; this is the shortcut for values only read at runtime.
+  const reusable = items.length > 0 && items.every((it) => it.svc.source_type === "repo" && !!it.svc.instance.current_deployment_id && it.pend.all.every((k) => k.startsWith("variables.")));
+
+  const run = async (deploy: boolean, reuse = false) => {
     if (running.current || busy || blocked || !canEdit) return;
     const targets = deploy ? items : items.filter((it) => it.hasLocal);
     if (!targets.length) return;
@@ -182,12 +187,13 @@ export function StagedBar({
       targets.map(async ({ svc, staged, hasLocal }) => {
         try {
           if (hasLocal) {
-            const next = await api.updateInstance(svc.id, envId, toPatch(staged), deploy);
+            const next = await api.updateInstance(svc.id, envId, toPatch(staged), deploy && !reuse);
             qc.setQueryData(qk.instance(svc.id, envId), next);
             clearSentStaged(svc.id, envId, staged);
-          } else {
+          } else if (!reuse) {
             await api.deploy(svc.id, envId);
           }
+          if (reuse && svc.instance.current_deployment_id) await api.redeploy(svc.instance.current_deployment_id);
         } finally {
           qc.invalidateQueries({ queryKey: qk.deployments(svc.id, envId) });
           qc.invalidateQueries({ queryKey: qk.instance(svc.id, envId) });
@@ -264,20 +270,21 @@ export function StagedBar({
         aria-label={t("적용하지 않은 변경 사항")}
         className={cx(
           // Never wider than the space it gets: beside an open service pane the canvas can be narrower than 420px.
-          "staged-changes-banner-shadow pointer-events-auto z-20 flex min-h-[52px] max-w-full flex-col justify-center gap-2 rounded-md border border-pink-200 bg-[#FAF6FD] px-4 py-4 lg:min-w-[min(420px,100%)] lg:max-w-[min(620px,100%)] lg:py-2 dark:bg-[#130b19]",
+          "staged-changes-banner-shadow pointer-events-auto z-20 flex min-h-[52px] min-w-0 max-w-full flex-col justify-center gap-2 rounded-md border border-pink-200 bg-[#FAF6FD] px-3 py-3 sm:px-4 sm:py-4 lg:min-w-[min(420px,100%)] lg:max-w-[min(620px,100%)] lg:py-2 dark:bg-[#130b19]",
           className,
         )}
         style={style}
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <span className="min-w-0 font-medium text-pink-600" aria-live="polite">
-            {t("변경 사항 {count}개 적용", { count })}
-            <span className="ml-1.5 text-xs font-normal text-gray-500">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 sm:gap-x-4">
+          <span className="flex min-w-0 items-baseline font-medium text-pink-600" aria-live="polite">
+            <span className="truncate whitespace-nowrap sm:shrink-0">{t("변경 사항 {count}개 적용", { count })}</span>
+            {/* a long service name used to wrap mid-word ("node-js-getting- / started") in the narrow bar; phones have no room for it */}
+            <span className="ml-1.5 hidden min-w-0 truncate text-xs font-normal text-gray-500 sm:inline">
               {items.length > 1 ? t("서비스 {count}개", { count: items.length }) : items[0]?.svc.name}
               {!anyLocal && <> · {t("저장됨 · 배포 전")}</>}
             </span>
           </span>
-          <div className="ml-auto flex items-center space-x-2">
+          <div className="ml-auto flex shrink-0 items-center space-x-2">
             <Button variant="outline" onClick={() => setDetails(true)}>
               {t("세부 정보")}
             </Button>
@@ -303,6 +310,19 @@ export function StagedBar({
                   >
                     {t("저장만 하기 (배포 안 함)")}
                   </MenuItem>
+                  {reusable && (
+                    <MenuItem
+                      icon={<Zap />}
+                      disabled={!canEdit || blocked || !!busy}
+                      reason={!canEdit ? NO_PERM : undefined}
+                      onSelect={() => {
+                        close();
+                        void run(true, true);
+                      }}
+                    >
+                      {t("빌드 없이 배포 (지금 이미지에 변수만 적용)")}
+                    </MenuItem>
+                  )}
                   <MenuItem
                     danger
                     icon={<Undo2 />}

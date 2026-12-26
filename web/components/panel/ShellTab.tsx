@@ -13,6 +13,7 @@ import {
 import { Eraser, Info, Plug, TerminalSquare, Unplug } from "lucide-react";
 import { execUrl, type CanvasService, type Environment, type ExecControl } from "@/lib/api";
 import { Terminal, keyToBytes, type Run, type Style } from "@/lib/terminal";
+import { TermInput, imeKey } from "@/components/TermInput";
 import { backoffDelay } from "@/lib/logs";
 import { Button, Kbd, Select, cx } from "../ui";
 import { t, tr } from "@/lib/i18n";
@@ -75,6 +76,7 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
   const term = useRef(new Terminal());
   const ws = useRef<WebSocket | null>(null);
   const screen = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const raf = useRef(0);
   const enc = useRef(new TextEncoder());
@@ -179,7 +181,7 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
         const [c, r] = measure();
         term.current.resize(c, r);
         sendSize(c, r);
-        screen.current?.focus({ preventScroll: true });
+        input.current?.focus({ preventScroll: true });
       };
       w.onmessage = (ev) => {
         if (gen.current !== my) return;
@@ -270,6 +272,7 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (conn !== "open") return;
+    if (imeKey(e)) return;
     const b = keyToBytes(e);
     if (b === null) return;
     e.preventDefault();
@@ -315,7 +318,7 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
           onClick={() => {
             term.current.reset();
             redraw();
-            screen.current?.focus();
+            input.current?.focus({ preventScroll: true });
           }}
         >
           <Eraser /> {t("화면 지우기")}
@@ -349,10 +352,7 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
       )}
       <div
         ref={screen}
-        tabIndex={0}
         role="application"
-        aria-label={t("{service} 셸 터미널 ({env}). Shift+Tab으로 빠져나갑니다", { service: svc.name, env: env.name })}
-        aria-roledescription={t("터미널")}
         onKeyDown={onKeyDown}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -365,17 +365,18 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
           send(e.clipboardData.getData("text").replace(/\r?\n/g, "\r"));
         }}
         onClick={() => {
-          if (!window.getSelection()?.toString()) screen.current?.focus();
+          if (!window.getSelection()?.toString()) input.current?.focus({ preventScroll: true });
         }}
         data-noscroll
         className={cx(
           "relative min-h-[320px] flex-1 overflow-auto rounded-lg border border-gray-200 bg-[#0f0e14] p-3 font-mono text-sm leading-[1.4] text-[#e5e5e5] outline-none",
-          "focus-visible:border-pink-500 focus-visible:ring-2 focus-visible:ring-pink-500/25",
+          "has-[textarea:focus-visible]:border-pink-500 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-pink-500/25",
         )}
       >
         <span ref={probe} aria-hidden="true" className="invisible absolute left-0 top-0 whitespace-pre">
           MMMMMMMMMM
         </span>
+        <TermInput ref={input} label={t("{service} 셸 터미널 ({env}). Shift+Tab으로 빠져나갑니다", { service: svc.name, env: env.name })} enabled={conn === "open"} onData={(d) => { follow.current = true; send(d); }} />
         <pre aria-live="off" className="m-0 whitespace-pre">
           {runs.map((line, y) => (
             <div key={y} className="min-h-[1.4em]">

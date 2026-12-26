@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/turin-dev/aven/internal/deploy"
+	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/secret"
 	"github.com/turin-dev/aven/internal/store"
 )
@@ -348,5 +349,35 @@ func TestGitHubOwnerRepo(t *testing.T) {
 		if _, ok := githubOwnerRepo(bad); ok {
 			t.Errorf("%s should be rejected", bad)
 		}
+	}
+}
+
+// A new repo service gets the push webhook when its creator has GitHub connected; otherwise
+// "push to deploy" would never fire. Without a connection the service is still created.
+func TestCreateRepoServiceAddsWebhook(t *testing.T) {
+	f := newGHOAuthFixture(t)
+	f.s.Events = &events.Bus{Store: f.s.Store}
+	f.h = f.s.Handler()
+	p := &store.Project{Name: "app"}
+	if _, err := f.s.Store.CreateProject(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"source_type":"repo","repo_url":"https://github.com/example-org/sample-repo","name":"%s"}`
+	if w := req(f.h, "POST", "/api/projects/"+p.ID+"/services", fmt.Sprintf(body, "before"), f.owner); w.Code != 201 {
+		t.Fatalf("create without GitHub: %d %s", w.Code, w.Body.String())
+	}
+	if len(f.gh.hooks) != 0 {
+		t.Fatalf("hook created without a connection: %v", f.gh.hooks)
+	}
+	f.s.Store.SetGitHubConnection(context.Background(), f.ownerU.ID, "gho_oauthtoken", "turin-dev", "repo")
+	if w := req(f.h, "POST", "/api/projects/"+p.ID+"/services", fmt.Sprintf(body, "after"), f.owner); w.Code != 201 {
+		t.Fatalf("create with GitHub: %d %s", w.Code, w.Body.String())
+	}
+	if len(f.gh.hooks) != 1 || f.gh.hooks[0]["config"].(map[string]any)["url"] != "https://aven.example.com/api/webhooks/github" {
+		t.Fatalf("hooks: %v", f.gh.hooks)
+	}
+	// a repo GitHub refuses (no admin rights, missing) does not fail the service
+	if w := req(f.h, "POST", "/api/projects/"+p.ID+"/services", `{"source_type":"repo","repo_url":"https://github.com/o/private","name":"other"}`, f.owner); w.Code != 201 {
+		t.Fatalf("create for a repo without hook access: %d %s", w.Code, w.Body.String())
 	}
 }

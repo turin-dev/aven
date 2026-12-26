@@ -5,6 +5,10 @@ import (
 	"errors"
 	"github.com/turin-dev/aven/internal/platform"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"sync"
 	"time"
 
 	"github.com/turin-dev/aven/internal/deploy"
@@ -42,4 +46,44 @@ func getTracingProxyToken(st *store.Store) (string, error) {
 		return "", err
 	}
 	return token, nil
+}
+
+// cgnat is 100.64.0.0/10 (carrier-grade NAT, also Tailscale and other overlay networks).
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// privateSource reports whether a connection comes from this host, a Docker bridge or a private
+// network: the places apps and region nodes send spans from.
+func privateSource(remote string) bool {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		host = remote
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip)
+}
+
+// otlpSourceGuard keeps the OTLP port (:4318 on every address by default) closed to the internet.
+// Every request needs a trace token anyway, but there is no reason to take them from public
+// addresses unless the operator pointed apps at a public endpoint: AVEN_OTLP_ENDPOINT set to
+// something other than the default, or AVEN_OTLP_ALLOW_PUBLIC=1. Spans sent through
+// AVEN_PUBLIC_URL arrive on the API port and are not affected.
+func otlpSourceGuard(next http.Handler, log *slog.Logger) http.Handler {
+	if otlpEndpoint() != deploy.DefaultOTLPEndpoint || env("OTLP_ALLOW_PUBLIC", "") == "1" {
+		return next
+	}
+	var once sync.Once
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !privateSource(r.RemoteAddr) {
+			once.Do(func() {
+				log.Info("OTLP receiver: refusing connections from public addresses (set AVEN_OTLP_ALLOW_PUBLIC=1 to accept them)", "remote", r.RemoteAddr)
+			})
+			http.Error(w, "OTLP is only accepted from private networks", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

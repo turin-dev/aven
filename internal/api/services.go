@@ -53,7 +53,13 @@ func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *stor
 	}
 	if in.CurrentDeploymentID != nil {
 		if d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID); err == nil {
-			v.PendingChanges = s.functionPending(ctx, svc, in, d, PendingChanges(in, d))
+			// A deploy that is still running already carries the saved changes. Comparing only with
+			// the live one kept "1 change, saved, not deployed" on screen for the whole build.
+			base := d
+			if l, err := s.Store.LatestDeployment(ctx, in.ID); err == nil && l.ID != d.ID && !l.Status.Terminal() && l.Status != store.DepWaiting {
+				base = l
+			}
+			v.PendingChanges = s.functionPending(ctx, svc, in, base, PendingChanges(in, base))
 			v.CurrentReplicas = len(d.AllContainers())
 		}
 	}
@@ -518,6 +524,9 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 			s.storeErr(w, err)
 			return
 		}
+	}
+	if repo != nil {
+		s.autoRepoWebhook(r, *repo)
 	}
 	if env != nil {
 		if inst, err := s.Store.GetInstanceFor(ctx, svc.ID, env.ID); err == nil {
