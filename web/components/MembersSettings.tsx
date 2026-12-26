@@ -737,7 +737,10 @@ export function InstanceUsers() {
 export function AuditLog() {
   const audit = useQuery({ queryKey: qk.audit, queryFn: () => api.audit(50) });
   return (
-    <Card title={t("감사 기록")}>
+    <Card
+      title={t("감사 기록")}
+      description={t("로그인, 사용자와 권한, 작업 공간, 서버 설정을 바꾼 기록입니다. 배포와 변수 변경 같은 서비스 작업은 상단의 활동에 남습니다.")}
+    >
       <ErrorBox error={audit.error} className="mb-3" />
       {audit.isPending ? (
         <CenterSpinner />

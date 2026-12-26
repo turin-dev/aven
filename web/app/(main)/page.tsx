@@ -351,7 +351,9 @@ function CanvasPageInner() {
             "@container pointer-events-none absolute left-0 z-40 flex justify-center px-4",
             svc && !desktop ? "bottom-4" : ws.isDefaultEnv ? "top-2" : "top-7",
           )}
-          style={{ right: canvasInset }}
+          // Centred over the canvas beside the panel, unless that strip is narrower than the bar (about
+          // 450px): then it would be cut off on the left, so it centres over the whole width instead.
+          style={{ right: typeof window !== "undefined" && window.innerWidth - canvasInset < 480 ? 0 : canvasInset }}
         >
           <StagedBar envId={envId} services={list} canEdit={canEdit} />
         </div>
@@ -382,7 +384,7 @@ function CanvasPageInner() {
           enter={!switched}
           onClose={() => closePanel({ svc: null, dep: null, tab: "deployments" })}
           onTab={(v) => go({ tab: v, dep: null }, "replace")}
-          onDep={(id) => go({ dep: id, dtab: "build" }, id ? "push" : "replace")}
+          onDep={(id, dtab) => go({ dep: id, dtab: dtab ?? "build" }, id ? "push" : "replace")}
           onDtab={(v) => go({ dtab: v }, "replace")}
         />
       )}

@@ -204,7 +204,7 @@ export function ServicePanel({
   dtab: DepTab;
   onClose: () => void;
   onTab: (t: PanelTab) => void;
-  onDep: (id: string | null) => void;
+  onDep: (id: string | null, dtab?: DepTab) => void;
   onDtab: (t: DepTab) => void;
 }) {
   const sid = svc?.id ?? "";
@@ -317,7 +317,7 @@ export function ServicePanel({
                 {svc.instance.admin_hold && cur !== "admin" && <AdminHoldNotice hold={svc.instance.admin_hold} />}
                 {svc.instance.self && cur === "deployments" && <SelfServiceNotice self={svc.instance.self} svcId={svc.id} envId={env.id} instanceId={svc.instance.id} />}
                 {/* Tabs are keyed by instance so local state (paging, spinners, paused metrics) never leaks into another service. */}
-                {cur === "deployments" && <DeploymentsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} actions={actions} onOpenDep={(id) => onDep(id)} onTab={onTab} />}
+                {cur === "deployments" && <DeploymentsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} actions={actions} onOpenDep={(id, dtab) => onDep(id, dtab)} onTab={onTab} />}
                 {cur === "backups" && <BackupsTab key={`${svc.id}:${env.id}`} svc={svc} env={env} />}
                 {cur === "code" && <FunctionTab key={`${svc.id}:${env.id}`} svc={svc} env={env} actions={actions} />}
                 {cur === "data" && <DataTab key={`${svc.id}:${env.id}`} svc={svc} env={env} />}

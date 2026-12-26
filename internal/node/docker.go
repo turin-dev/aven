@@ -90,6 +90,7 @@ func runIn(ctx context.Context, env []string, stdin io.Reader, out func(string),
 		return "", err
 	}
 	var tail []string
+	var cause string // last line that says what went wrong; it can scroll out of tail (railpack lists languages after it)
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -99,6 +100,9 @@ func runIn(ctx context.Context, env []string, stdin io.Reader, out func(string),
 		for sc.Scan() {
 			l := sc.Text()
 			out(l)
+			if errorLine(l) {
+				cause = strings.TrimSpace(l)
+			}
 			tail = append(tail, l)
 			if len(tail) > 5 {
 				tail = tail[1:]
@@ -113,9 +117,20 @@ func runIn(ctx context.Context, env []string, stdin io.Reader, out func(string),
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("%s %s: %w: %s", name, args[0], err, strings.Join(tail, " | "))
+		msg := strings.Join(tail, " | ")
+		if cause != "" && !strings.Contains(msg, cause) {
+			msg = cause + " | " + msg
+		}
+		return "", fmt.Errorf("%s %s: %w: %s", name, args[0], err, msg)
 	}
 	return "", nil
+}
+
+// errorLine reports whether a line of tool output names the failure (railpack "✖ ...", git "fatal: ...",
+// BuildKit "ERROR: ..."), as opposed to the progress or help text around it.
+func errorLine(l string) bool {
+	t := strings.TrimSpace(l)
+	return strings.HasPrefix(t, "✖") || strings.HasPrefix(t, "fatal:") || strings.HasPrefix(t, "ERROR:") || strings.HasPrefix(t, "ERROR ") || strings.HasPrefix(t, "error:")
 }
 
 func lastLine(s string) string {
