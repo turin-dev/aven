@@ -260,10 +260,8 @@ If `aven-server` is the Docker container from [Aven on Aven](aven-on-aven.md) (l
 
 Aven 0.5.0 uses Aven names for server state, agent units, Docker resources and private DNS. Check every region node. Earlier Aven installers also created `keel-agent.service`. If the server is upgraded first, these agents keep their installed binary until you migrate each node and run the new installer.
 
-On a region node that runs `keel-agent.service` from an earlier Aven installer, run the upgraded main server's `install-agent.sh --server <url>` or `install-server.sh` as a region server. The installer moves the agent itself, with no token. It downloads and verifies the new binary and stops `keel-agent.service`. It then moves `/etc/keel-agent`, `/var/lib/keel-agent` and any unit drop-ins to the Aven paths, renames `KEEL_*` settings in `agent.env` to `AVEN_*` and starts `aven-agent.service` with the same credentials. Containers and the proxy keep running, and only the agent restarts, as it does for an update. If `aven-agent` does not start steadily, the installer restores `keel-agent.service`, its files and the previous binary. It refuses to move the agent while Keel containers, `keel-proxy` or only the `keel` bridge network remain on the node, or while the Aven agent paths already hold files. Steps 1 and 2 below cover such nodes and the main server.
-
 1. Back up application data. Stop the old server and agents, and stop workloads writing to any volume you plan to copy. Back up the entire control-plane data directory, including `master.key`, `session.key` and the agent CA. If the database is `keel.db`, move it to `aven.db` and give any `-wal` and `-shm` files the same new basename. Use `/var/lib/aven` or set `AVEN_DATA` to the actual directory.
-2. Move the server env file to `/etc/aven/aven.env` and rename platform settings from `KEEL_*` to `AVEN_*`. Disable the old systemd units. For a region node the installer cannot move, disable `keel-agent.service` and move `/etc/keel-agent` and `/var/lib/keel-agent` to `/etc/aven-agent` and `/var/lib/aven-agent`. Preserve credentials and permissions. In `agent.env`, rename any `KEEL_*` settings to `AVEN_*` and update paths, including the CA file.
+2. Move the server env file to `/etc/aven/aven.env` and rename platform settings from `KEEL_*` to `AVEN_*`. Disable the old systemd units, including `keel-agent.service` on region nodes that use it. On each region node move `/etc/keel-agent` and `/var/lib/keel-agent` to `/etc/aven-agent` and `/var/lib/aven-agent`. Preserve credentials and permissions. In `agent.env`, rename any `KEEL_*` settings to `AVEN_*` and update paths, including the CA file.
 3. On the control plane and each region node where `keel-proxy` is running, run `docker stop keel-proxy` to release its HTTP and HTTPS ports. Keep its certificate volume. If it uses `keel-caddy-data`, copy the contents to `aven-caddy-data` with ownership and permissions intact.
 4. For Docker resources with Keel names or only Keel labels, create the corresponding Aven resources. Attach replacement application volumes at the same mount paths and copy their data before starting the workloads. Change `.keel.internal` in connection strings and stored HA member addresses to `.aven.internal`. For Redis HA, update the Sentinel group to `aven` in the saved configuration and service start commands. For PostgreSQL PITR that still writes to `keel-pitr/wal`, move outstanding WAL files and update `archive_command` to use `aven-pitr/wal`.
 5. Start the 0.5.0 server. On each migrated region node, run the updated server's `install-agent.sh --server <url>` once. It reuses the saved credentials and starts `aven-agent.service`. Redeploy the affected services and verify their data, connectivity and IPv6 egress rules. Retire old resources and any `keel:egress6:` rules after checking the replacement rules.
@@ -294,53 +292,6 @@ The token is single-use. The default lifetime is 1 hour. The API accepts `ttl_s`
 `AVEN_PUBLIC_URL` on the main server has to be `https://` before a token can be created. Otherwise the API returns 503 and names `AVEN_PUBLIC_URL`. The agent does not follow HTTP redirects during enrollment, so the URL has to be the one that serves `/api/agent/enroll` directly.
 
 If the servers share a private network (WireGuard, Tailscale), set `AVEN_PRIVATE_ADDRESS` to that address on each one, including the main server's `/etc/aven/aven.env`. The region installer writes `AVEN_PRIVATE_ADDRESS` into `/etc/aven-agent/agent.env` when you give it one. The mesh gateway then listens on that address only, port 7443 (`AVEN_MESH_PORT`).
-
-<a id="gpu-nodes"></a>
-
-### GPU nodes
-
-Services can use NVIDIA GPUs on the main server and on region servers. On each GPU server:
-
-1. Install the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then run `sudo nvidia-ctk runtime configure --runtime=docker` and restart Docker. Restarting Docker interrupts the containers on that server.
-2. Check Docker itself: `docker run --rm --gpus all ubuntu nvidia-smi`.
-3. On a region server, run `sudo systemctl restart aven-agent`. The agent reports GPUs when it connects, so do this after every driver or GPU change.
-
-The node page then lists the GPUs. Click **Add GPU** under *Settings → Replica limits* and choose how many the service gets, or set `gpu_count` through the API.
-
-- Docker does not reserve GPUs. Containers on one node share them, and two services with one GPU each usually get the same one.
-- A rolling deployment starts the new container while the old one still holds GPU memory. If the model does not fit twice, stop the service before you deploy.
-- AMD and Intel GPUs, choosing a GPU by ID, and GPU usage metrics are not supported.
-
-#### VRAM and usage limits
-
-The **VRAM** and **GPU usage** sliders divide one GPU between services. They use [NVIDIA MPS](https://docs.nvidia.com/deploy/mps/index.html), which needs a Volta or newer GPU. Create this unit on the GPU server and run `sudo systemctl enable --now aven-nvidia-mps`:
-
-```ini
-# /etc/systemd/system/aven-nvidia-mps.service
-[Unit]
-Description=NVIDIA MPS for Aven GPU limits
-Before=docker.service
-
-[Service]
-Type=forking
-RuntimeDirectory=nvidia-mps nvidia-mps/pipe nvidia-mps/shm
-LogsDirectory=nvidia-mps
-Environment=CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe
-Environment=CUDA_MPS_LOG_DIRECTORY=/var/log/nvidia-mps
-BindPaths=/run/nvidia-mps/shm:/dev/shm
-ExecStart=/usr/bin/nvidia-cuda-mps-control -d
-ExecStop=/bin/sh -c 'echo quit | /usr/bin/nvidia-cuda-mps-control'
-
-[Install]
-WantedBy=multi-user.target
-```
-
-This setup has not been tested on a real GPU yet. After the first deployment, run `echo get_server_list | sudo env CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe nvidia-cuda-mps-control` while the app uses the GPU. It should print a server PID; if it prints nothing, the limits are not in effect.
-
-- Aven does not start a limited container while the unit is stopped, because CUDA would otherwise run without limits. If the unit restarts, redeploy the limited services so they connect again.
-- Limited containers have to run as root, because the MPS server accepts only its own user.
-- Limited containers share one `/dev/shm`, and a fatal GPU fault in one can stop the others on that GPU. Use separate GPUs for services that do not trust each other.
-- Services without limits do not use MPS and can still fill the GPU.
 
 <a id="uninstall-and-roll-back"></a>
 
