@@ -9,14 +9,14 @@ import (
 	"github.com/turin-dev/aven/internal/store"
 )
 
-// loadImageUpdateInstance는 image 서비스 인스턴스만 통과시킨다.
+// loadImageUpdateInstance는 이미지를 업데이트할 수 있는 서비스(이미지, 데이터베이스)의 인스턴스만 통과시킨다.
 func (s *Server) loadImageUpdateInstance(w http.ResponseWriter, r *http.Request) (*instCtx, bool) {
 	c, ok := s.loadInstance(w, r)
 	if !ok {
 		return nil, false
 	}
-	if c.svc.SourceType != "image" {
-		writeErr(w, 400, "image updates are available for image services only")
+	if !deploy.ImageUpdatable(c.svc) {
+		writeErr(w, 400, "image updates are available for image and database services only")
 		return nil, false
 	}
 	return c, true
@@ -50,6 +50,14 @@ func (s *Server) checkImageUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.Deploy.CheckImageUpdate(r.Context(), c.in, time.Now().UTC()); err != nil {
+		if errors.Is(err, deploy.ErrImageUpdateHA) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		if err := deploy.CheckImageUpdatePolicy(c.svc, *c.in.Image, "patch"); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
 		writeErr(w, http.StatusBadGateway, "registry check failed: "+err.Error())
 		return
 	}

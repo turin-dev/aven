@@ -123,6 +123,7 @@ const en: Record<string, string> = {
   // permission notes
   "알림 채널은 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change notification channels.",
   "사용량 알림 기준과 한도는 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change usage alerts and limits.",
+  "업데이트할 때 데이터베이스가 잠깐 멈춥니다. 쓰기가 적은 유지보수 시간을 고르세요. 고가용성 클러스터에는 쓸 수 없습니다.": "The database is briefly down during an update, so pick a maintenance window with few writes. Not available for high availability clusters.",
   "CPU 소켓": "CPU socket",
   "모든 CPU": "All CPUs",
   "CPU {id}": "CPU {id}",

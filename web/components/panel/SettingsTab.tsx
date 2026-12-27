@@ -818,6 +818,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
   const cronErr = draft.cron_schedule ? cronError(draft.cron_schedule) : null;
   const running = ["online", "crashed", "failed", "sleeping", "scheduled"].includes(inst.status);
   // Same limits as the server's validateSpec (internal/api/services.go), shown before the deploy fails on them.
+  const canAutoUpdate = svc.source_type === "image" || (svc.source_type === "database" && svc.database_kind !== "bucket");
   const hcTimeoutErr = draft.healthcheck_type !== "none" && (draft.healthcheck_timeout_s < 1 || draft.healthcheck_timeout_s > 3600);
   const hcPathErr = draft.healthcheck_type === "http" && !!draft.healthcheck_path && !draft.healthcheck_path.startsWith("/");
   const retriesErr = draft.restart_max_retries < 0 || draft.restart_max_retries > 100;
@@ -927,11 +928,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     env={env}
                     image={draft.image ?? ""}
                     onImage={(v) => stage.set("image", strOrNull(v))}
-                    onConfigure={svc.source_type === "image" ? () => setAutoUpdates((o) => !o) : undefined}
+                    onConfigure={canAutoUpdate ? () => setAutoUpdates((o) => !o) : undefined}
                     configureOpen={autoUpdates}
                     hint={<RegistryHint pid={svc.project_id} image={draft.image ?? ""} />}
                   />
-                  {autoUpdates && svc.source_type === "image" && (
+                  {autoUpdates && canAutoUpdate && (
                     <div className="mt-4 rounded-md border border-gray-200 p-4">
                       <ImageUpdateSettings svc={svc} env={env} inst={inst} />
                     </div>

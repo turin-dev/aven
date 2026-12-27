@@ -700,6 +700,15 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, err.Error())
 			return
 		}
+		if _, ok := patch["image_update_policy"]; ok && c.svc.SourceType == "database" && imageupdate.Enabled(sp.ImageUpdatePolicy) {
+			if _, err := s.Store.GetHAClusterForService(ctx, c.svc.ID, c.env.ID); err == nil {
+				writeErr(w, 409, deploy.ErrImageUpdateHA.Error())
+				return
+			} else if !errors.Is(err, store.ErrNotFound) {
+				s.storeErr(w, err)
+				return
+			}
+		}
 		if _, ok := patch["private_dns_name"]; ok {
 			sp.PrivateDNSName = normalizePrivateDNSName(c.svc, sp.PrivateDNSName)
 			if reason, err := s.privateDNSUnavailable(ctx, c.env.ID, c.svc, sp.PrivateDNSName); err != nil {
@@ -903,8 +912,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("invalid image")
 	case sp.ImageUpdatePolicy != "" && sp.ImageUpdatePolicy != "disabled" && sp.ImageUpdatePolicy != "patch" && sp.ImageUpdatePolicy != "minor":
 		return errors.New("image_update_policy must be disabled, patch or minor")
-	case imageupdate.Enabled(sp.ImageUpdatePolicy) && svc.SourceType != "image":
-		return errors.New("image auto updates are available for image services only")
+	case imageupdate.Enabled(sp.ImageUpdatePolicy) && !deploy.ImageUpdatable(svc):
+		return deploy.ErrImageUpdateNotImage
 	case imageupdate.Enabled(sp.ImageUpdatePolicy) && (sp.Image == nil || *sp.Image == ""):
 		return errors.New("set an image before enabling image auto updates")
 	case sp.Builder != "auto" && sp.Builder != "dockerfile" && sp.Builder != "railpack":
@@ -952,6 +961,11 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 	}
 	if err := validateAutoscale(sp.Autoscale); err != nil {
 		return err
+	}
+	if sp.Image != nil {
+		if err := deploy.CheckImageUpdatePolicy(svc, *sp.Image, sp.ImageUpdatePolicy); err != nil {
+			return err
+		}
 	}
 	if err := imageupdate.ValidateWindow(sp.ImageUpdateWindow, sp.ImageUpdateDays, sp.ImageUpdateStartHour, sp.ImageUpdateEndHour); err != nil {
 		return err

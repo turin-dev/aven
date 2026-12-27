@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/turin-dev/aven/internal/catalog"
+	"github.com/turin-dev/aven/internal/ha"
 	"github.com/turin-dev/aven/internal/imageupdate"
 	"github.com/turin-dev/aven/internal/store"
 )
@@ -20,11 +22,61 @@ const (
 var (
 	ErrImageUpdateChanged  = errors.New("image source changed since this update was detected")
 	ErrImageUpdateBusy     = errors.New("image update is already being applied")
-	ErrImageUpdateNotImage = errors.New("image auto updates are available for image services only")
+	ErrImageUpdateNotImage = errors.New("image auto updates are available for image and database services only")
+	ErrImageUpdateHA       = errors.New("members of a high availability cluster cannot use image auto updates; update them one at a time")
 )
 
 // registryClient는 테스트에서 가짜 레지스트리로 바꿀 수 있다.
 var newRegistryClient = func(auth *imageupdate.Auth) *imageupdate.Client { return imageupdate.NewClient(auth) }
+
+// ImageUpdatable은 이미지 업데이트를 확인할 수 있는 서비스인지다. 버킷 이미지는 버전마다 태그가 고정이라 뺀다.
+func ImageUpdatable(svc *store.Service) bool {
+	return svc.SourceType == "image" || (svc.SourceType == "database" && svc.DatabaseKind != nil && *svc.DatabaseKind != catalog.BucketKind)
+}
+
+// CheckImageUpdatePolicy는 켜진 자동 업데이트 정책을 이 서비스에 쓸 수 있는지 검사한다.
+// 데이터베이스는 데이터 파일이 호환되는 범위에서만 바뀌어야 한다. 그래서 patch만 받고, 태그가 그 범위를 고정해야 한다:
+// postgres는 major(17-alpine), 나머지는 major.minor(8.4). latest처럼 움직이는 태그는 major가 바뀔 수 있다.
+func CheckImageUpdatePolicy(svc *store.Service, image, policy string) error {
+	if !imageupdate.Enabled(policy) {
+		return nil
+	}
+	if !ImageUpdatable(svc) {
+		return ErrImageUpdateNotImage
+	}
+	if svc.SourceType != "database" {
+		return nil
+	}
+	if policy != "patch" {
+		return errors.New("databases support the patch policy only")
+	}
+	v, err := ha.ImageVersion(image)
+	if err != nil {
+		return errors.New("image auto updates for a database need a version tag such as postgres:17-alpine or mysql:8.4")
+	}
+	if *svc.DatabaseKind != "postgres" && v.Minor < 0 {
+		return errors.New("image auto updates for this database need a major.minor tag such as mysql:8.4")
+	}
+	return nil
+}
+
+// imageUpdateAllowed는 지금 이 인스턴스의 이미지를 업데이트해도 되는지다. HA 구성원은 서로 엇갈려 재시작하면 안 된다.
+func (m *Manager) imageUpdateAllowed(ctx context.Context, t *Target) error {
+	if !ImageUpdatable(t.Service) {
+		return ErrImageUpdateNotImage
+	}
+	if t.Service.SourceType != "database" {
+		return nil
+	}
+	_, err := m.Store.GetHAClusterForService(ctx, t.Service.ID, t.Env.ID)
+	if err == nil {
+		return ErrImageUpdateHA
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return nil
+}
 
 // ImageUpdateLoop checks registries and applies discovered updates during their
 // configured UTC windows. The registry cache limits checks to once per 30 minutes.
@@ -58,7 +110,7 @@ func (m *Manager) imageUpdateTick(ctx context.Context, now time.Time) {
 		if err != nil || (state.LastCheckedAt != nil && now.Sub(*state.LastCheckedAt) < ImageUpdateCache) {
 			continue
 		}
-		if _, err := m.CheckImageUpdate(ctx, in, now); err != nil && !errors.Is(err, ErrImageUpdateNotImage) {
+		if _, err := m.CheckImageUpdate(ctx, in, now); err != nil && !errors.Is(err, ErrImageUpdateNotImage) && !errors.Is(err, ErrImageUpdateHA) {
 			m.warn("image update registry check", "instance", in.ID, "image", *in.Image, "err", err)
 		}
 	}
@@ -95,8 +147,18 @@ func (m *Manager) CheckImageUpdate(ctx context.Context, in *store.Instance, now 
 	if err != nil {
 		return nil, err
 	}
-	if t.Service.SourceType != "image" || in.Image == nil || *in.Image == "" {
+	if in.Image == nil || *in.Image == "" {
 		return nil, ErrImageUpdateNotImage
+	}
+	if err := m.imageUpdateAllowed(ctx, t); err != nil {
+		return nil, err
+	}
+	policy := in.ImageUpdatePolicy
+	if t.Service.SourceType == "database" {
+		policy = "patch" // 정책을 켜지 않고 확인만 할 때도 같은 범위에서 찾는다
+		if err := CheckImageUpdatePolicy(t.Service, *in.Image, policy); err != nil {
+			return nil, err
+		}
 	}
 	image := *in.Image
 	state, err := m.Store.GetImageUpdateState(ctx, in.ID)
@@ -110,7 +172,7 @@ func (m *Manager) CheckImageUpdate(ctx context.Context, in *store.Instance, now 
 	if a := m.registryAuth(ctx, t.Project.ID, image, nil); a != nil {
 		creds = &imageupdate.Auth{Username: a.Username, Password: a.Password}
 	}
-	discovery, err := newRegistryClient(creds).Discover(ctx, image, in.ImageUpdatePolicy, state.LastDigest)
+	discovery, err := newRegistryClient(creds).Discover(ctx, image, policy, state.LastDigest)
 	checked := now
 	state.LastCheckedAt = &checked
 	if err != nil {
@@ -176,8 +238,8 @@ func (m *Manager) ApplyImageUpdate(ctx context.Context, in *store.Instance, upda
 	if err != nil {
 		return nil, err
 	}
-	if t.Service.SourceType != "image" {
-		return nil, ErrImageUpdateNotImage
+	if err := m.imageUpdateAllowed(ctx, t); err != nil {
+		return nil, err
 	}
 	if automatic {
 		now := time.Now().UTC()

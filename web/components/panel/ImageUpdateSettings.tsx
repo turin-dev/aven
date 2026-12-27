@@ -43,6 +43,7 @@ const STATUS_TONE: Record<ImageUpdate["status"], string> = {
 export function ImageUpdateSettings({ svc, env, inst }: { svc: CanvasService; env: Environment; inst: ServiceInstance }) {
   const qc = useQueryClient();
   const canEdit = useCaps(svc.project_id).canEdit;
+  const isDatabase = svc.source_type === "database";
   const updates = useImageUpdates(svc.id, env.id);
   const [policy, setPolicy] = useState<ImageUpdatePolicy>(inst.image_update_policy || "disabled");
   const [win, setWin] = useState<ImageUpdateWindow>(inst.image_update_window || "anytime");
@@ -117,7 +118,7 @@ export function ImageUpdateSettings({ svc, env, inst }: { svc: CanvasService; en
           <Select value={policy} disabled={!canEdit} onChange={(e) => setPolicy(e.target.value as ImageUpdatePolicy)} size="sm" className="w-full" aria-label={t("이미지 업데이트 범위")}>
             <option value="disabled">{t("사용 안 함")}</option>
             <option value="patch">{t("패치만")}</option>
-            <option value="minor">{t("마이너 및 패치")}</option>
+            {!isDatabase && <option value="minor">{t("마이너 및 패치")}</option>}
           </Select>
         </Field>
         {policy !== "disabled" && !inst.image && (
@@ -163,6 +164,9 @@ export function ImageUpdateSettings({ svc, env, inst }: { svc: CanvasService; en
               {t("v1.2.3 같은 SemVer 태그는 선택한 범위 안에서 새 태그로 바뀝니다(메이저 버전은 바꾸지 않음). latest·canary 같은 태그는 이름을 유지하고 새 이미지가 푸시되면 다시 배포합니다. digest로 고정한 이미지는 확인하지 않습니다. 자동 업데이트 전에 연결된 볼륨을 백업합니다.")}
             </p>
           </>
+        )}
+        {isDatabase && policy !== "disabled" && (
+          <p className="text-xs leading-[18px] text-yellow-600">{t("업데이트할 때 데이터베이스가 잠깐 멈춥니다. 쓰기가 적은 유지보수 시간을 고르세요. 고가용성 클러스터에는 쓸 수 없습니다.")}</p>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" disabled={!canEdit || !dirty || (policy !== "disabled" && !inst.image) || (win === "custom" && policy !== "disabled" && (days.length === 0 || start >= end))} loading={busy === "save"}>
