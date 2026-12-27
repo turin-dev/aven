@@ -92,11 +92,15 @@ func (s *Server) applyImageUpdate(w http.ResponseWriter, r *http.Request) {
 			s.storeErr(w, err)
 			return
 		}
-		if errors.Is(err, deploy.ErrImageUpdateChanged) || errors.Is(err, deploy.ErrImageUpdateBusy) {
+		if errors.Is(err, deploy.ErrImageUpdateChanged) || errors.Is(err, deploy.ErrImageUpdateBusy) || errors.Is(err, deploy.ErrImageUpdateHA) {
 			writeErr(w, http.StatusConflict, err.Error())
 			return
 		}
 		writeErr(w, 400, err.Error())
+		return
+	}
+	if dep == nil { // 데이터베이스: 멈추고 백업한 뒤에 배포가 생긴다
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "backing_up"})
 		return
 	}
 	s.emitDeployRequested(r, c.p.ID, c.env, c.svc, dep)

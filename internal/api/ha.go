@@ -620,7 +620,21 @@ func (s *Server) convertHA(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "HA 템플릿을 계산하지 못했습니다: "+err.Error())
 		return
 	}
+	unlock := func() {}
+	if s.Deploy != nil {
+		unlock = s.Deploy.LockImageUpdates()
+	}
+	if running, err := s.Store.ImageUpdateRunning(ctx, c.in.ID); err != nil || running {
+		unlock()
+		if err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		writeErr(w, 409, "이미지 업데이트가 진행 중입니다. 끝난 뒤에 전환하세요")
+		return
+	}
 	cl, migrated, err := s.haCreate(ctx, c, plan, counts, defs, body.AutoFailover == nil || *body.AutoFailover)
+	unlock()
 	if err != nil {
 		s.storeErr(w, err)
 		return

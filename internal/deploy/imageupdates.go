@@ -11,6 +11,7 @@ import (
 	"github.com/turin-dev/aven/internal/catalog"
 	"github.com/turin-dev/aven/internal/ha"
 	"github.com/turin-dev/aven/internal/imageupdate"
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -227,8 +228,128 @@ func (m *Manager) recordDeployedDigest(ctx context.Context, d *store.Deployment,
 	_ = m.Store.SupersedeImageUpdatesWithDigest(ctx, d.InstanceID, digest)
 }
 
+// LockImageUpdates는 이미지 업데이트의 시작을 막고 푸는 함수를 돌려준다. HA로 전환하는 쪽이 진행 중인 업데이트를 확인하고
+// 클러스터를 저장할 때까지 잡는다.
+func (m *Manager) LockImageUpdates() func() {
+	m.imageUpdMu.Lock()
+	return m.imageUpdMu.Unlock
+}
+
+// updateDatabaseImage는 데이터베이스를 멈추고 볼륨을 백업한 뒤 새 이미지를 배포한다. 도는 DB의 데이터 파일을 복사하면
+// 복원할 수 있다는 보장이 없으므로 백업이 끝날 때까지 DB는 멈춰 있다. 배포하지 못하면 이전 컨테이너를 다시 띄운다.
+func (m *Manager) updateDatabaseImage(ctx context.Context, t *Target, update *store.ImageUpdate, automatic bool) {
+	where := fmt.Sprintf("%s (%s)", t.Service.Name, t.Env.Name)
+	fail := func(status string, err error) {
+		_ = m.Store.ResetImageUpdate(ctx, update.ID, status, err.Error())
+		if status == "failed" {
+			m.emit(ctx, t, "image.update_failed", fmt.Sprintf("%s: 이미지 업데이트를 적용하지 않았습니다: %v", where, err))
+		}
+	}
+	in, err := m.Store.GetInstance(ctx, t.Instance.ID)
+	if err != nil {
+		fail("available", err)
+		return
+	}
+	resume, err := m.holdDatabase(ctx, in)
+	if err != nil {
+		fail("failed", err)
+		return
+	}
+	if err := m.backupBeforeImageUpdate(ctx, in, update); err != nil {
+		resume(true)
+		fail("failed", fmt.Errorf("volume backup failed: %w", err))
+		return
+	}
+	// 백업하는 동안 바뀐 것을 다시 본다.
+	cur, err := m.databaseUpdateCurrent(ctx, t, in, automatic)
+	if err != nil {
+		resume(true)
+		fail("available", err)
+		return
+	}
+	if _, err := m.enqueueImageUpdate(ctx, cur, update); err != nil {
+		resume(true)
+		m.warn("database image update", "instance", in.ID, "err", err)
+		return
+	}
+	resume(false) // 배포가 이전 컨테이너를 이어받는다. 실패하면 배포가 다시 띄운다
+}
+
+// holdDatabase는 인스턴스의 컨테이너를 멈추고 reconcile이 다시 띄우지 못하게 한다. 돌려준 함수가 그 상태를 풀고,
+// start가 true면 (그사이 서비스가 중지되거나 다른 배포로 바뀌지 않았을 때만) 컨테이너를 다시 띄운다.
+func (m *Manager) holdDatabase(ctx context.Context, in *store.Instance) (func(start bool), error) {
+	if in.Status == store.InstDeploying {
+		return nil, errors.New("a deployment is in progress")
+	}
+	if in.CurrentDeploymentID == nil || in.Status == store.InstOffline {
+		return func(bool) {}, nil // 도는 컨테이너가 없다
+	}
+	d, err := m.Store.GetDeployment(ctx, *in.CurrentDeploymentID)
+	if err != nil {
+		return nil, err
+	}
+	if !m.nodeOnline(d.NodeID) {
+		return nil, fmt.Errorf("node %s is offline", nodeKey(d.NodeID))
+	}
+	drv := m.driverFor(d)
+	names := d.AllContainers()
+	m.mu.Lock()
+	m.paused[in.ID] = true
+	for _, c := range names {
+		m.drain[c] = true
+	}
+	m.mu.Unlock()
+	release := func(start bool) {
+		if start {
+			fresh, err := m.Store.GetInstance(ctx, in.ID)
+			if err == nil && fresh.Status == in.Status && fresh.CurrentDeploymentID != nil && *fresh.CurrentDeploymentID == d.ID {
+				for _, c := range names {
+					if err := drv.Start(ctx, c); err != nil {
+						m.warn("restart database after image update", "container", c, "err", err)
+					}
+				}
+			}
+		}
+		m.mu.Lock()
+		delete(m.paused, in.ID)
+		for _, c := range names {
+			delete(m.drain, c)
+		}
+		m.mu.Unlock()
+	}
+	for _, c := range names {
+		if err := drv.Stop(ctx, c, d.Spec.DrainGrace(30)); err != nil && !errors.Is(err, node.ErrNoContainer) {
+			release(true)
+			return nil, fmt.Errorf("stop %s before the backup: %w", c, err)
+		}
+	}
+	return release, nil
+}
+
+// databaseUpdateCurrent는 백업한 뒤에도 이 업데이트를 적용해도 되는지 다시 확인하고 최신 인스턴스를 돌려준다.
+func (m *Manager) databaseUpdateCurrent(ctx context.Context, t *Target, before *store.Instance, automatic bool) (*store.Instance, error) {
+	cur, err := m.Store.GetInstance(ctx, before.ID)
+	if err != nil {
+		return nil, err
+	}
+	same := (cur.CurrentDeploymentID == nil) == (before.CurrentDeploymentID == nil) &&
+		(cur.CurrentDeploymentID == nil || *cur.CurrentDeploymentID == *before.CurrentDeploymentID)
+	if !same || cur.Status != before.Status {
+		return nil, errors.New("the service changed during the backup")
+	}
+	if err := m.imageUpdateAllowed(ctx, t); err != nil {
+		return nil, err
+	}
+	if automatic && (!imageupdate.Enabled(cur.ImageUpdatePolicy) ||
+		!imageupdate.InWindow(cur.ImageUpdateWindow, cur.ImageUpdateDays, cur.ImageUpdateStartHour, cur.ImageUpdateEndHour, time.Now().UTC())) {
+		return nil, errors.New("outside the configured image update window")
+	}
+	return cur, nil
+}
+
 // ApplyImageUpdate queues the selected update. Manual requests bypass the
-// maintenance window; automatic requests are checked against the saved UTC window
+// maintenance window; automatic requests are checked against the saved UTC window.
+// It returns no deployment when a backup has to finish first (automatic updates and databases).
 
 func (m *Manager) ApplyImageUpdate(ctx context.Context, in *store.Instance, update *store.ImageUpdate, automatic bool) (*store.Deployment, error) {
 	if in == nil || update == nil || in.ID != update.InstanceID || in.Image == nil || *in.Image != update.CurrentImage {
@@ -238,21 +359,30 @@ func (m *Manager) ApplyImageUpdate(ctx context.Context, in *store.Instance, upda
 	if err != nil {
 		return nil, err
 	}
-	if err := m.imageUpdateAllowed(ctx, t); err != nil {
-		return nil, err
-	}
 	if automatic {
 		now := time.Now().UTC()
 		if !imageupdate.Enabled(in.ImageUpdatePolicy) || !imageupdate.InWindow(in.ImageUpdateWindow, in.ImageUpdateDays, in.ImageUpdateStartHour, in.ImageUpdateEndHour, now) {
 			return nil, errors.New("outside the configured image update window")
 		}
 	}
-	claimed, err := m.Store.ClaimImageUpdate(ctx, update.ID, automatic)
+	// HA 전환은 같은 잠금 안에서 진행 중인 업데이트가 있는지 본다. 그래서 확인과 claim 사이에 클러스터가 생기지 않는다.
+	unlock := m.LockImageUpdates()
+	err = m.imageUpdateAllowed(ctx, t)
+	claimed := false
+	if err == nil {
+		claimed, err = m.Store.ClaimImageUpdate(ctx, update.ID, automatic)
+	}
+	unlock()
 	if err != nil {
 		return nil, err
 	}
 	if !claimed {
 		return nil, ErrImageUpdateBusy
+	}
+	if t.Service.SourceType == "database" {
+		// 수동 업데이트도 DB를 멈추고 백업한 뒤에 배포하므로 뒤에서 돈다(배포는 나중에 생긴다).
+		go m.updateDatabaseImage(context.WithoutCancel(ctx), t, update, automatic)
+		return nil, nil
 	}
 	if automatic {
 		// 백업은 오래 걸릴 수 있으니 스케줄러를 막지 않는다. 백업이 실패하면 배포하지 않는다.

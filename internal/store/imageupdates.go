@@ -215,6 +215,19 @@ func (s *Store) ResetImageUpdate(ctx context.Context, id, status string, errMsg 
 	return err
 }
 
+// ImageUpdateRunning은 인스턴스에 적용 중인 업데이트가 있는지다(백업 중이거나 배포 중).
+func (s *Store) ImageUpdateRunning(ctx context.Context, instanceID string) (bool, error) {
+	var n int
+	err := s.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM image_updates WHERE instance_id=? AND status='deploying'`, instanceID).Scan(&n)
+	return n > 0, err
+}
+
+// ReleaseImageUpdates는 서버가 멈추면서 배포를 만들지 못하고 끊긴 업데이트를 다시 적용할 수 있게 한다(시작할 때 한 번).
+func (s *Store) ReleaseImageUpdates(ctx context.Context) error {
+	_, err := s.q.ExecContext(ctx, `UPDATE image_updates SET status='available', started_at=NULL WHERE status='deploying' AND coalesce(deployment_id,'')=''`)
+	return err
+}
+
 // SkipImageUpdate marks a version as skipped ("이 버전 건너뛰기"). The digest stays
 // recorded, so later checks that find the same version do not offer it again.
 func (s *Store) SkipImageUpdate(ctx context.Context, id string) error {

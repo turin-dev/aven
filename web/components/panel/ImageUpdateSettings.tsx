@@ -166,7 +166,7 @@ export function ImageUpdateSettings({ svc, env, inst }: { svc: CanvasService; en
           </>
         )}
         {isDatabase && policy !== "disabled" && (
-          <p className="text-xs leading-[18px] text-yellow-600">{t("업데이트할 때 데이터베이스가 잠깐 멈춥니다. 쓰기가 적은 유지보수 시간을 고르세요. 고가용성 클러스터에는 쓸 수 없습니다.")}</p>
+          <p className="text-xs leading-[18px] text-yellow-600">{t("업데이트할 때 볼륨 백업이 끝날 때까지 데이터베이스가 멈춥니다. 쓰기가 적은 유지보수 시간을 고르세요. 고가용성 클러스터에는 쓸 수 없습니다.")}</p>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" disabled={!canEdit || !dirty || (policy !== "disabled" && !inst.image) || (win === "custom" && policy !== "disabled" && (days.length === 0 || start >= end))} loading={busy === "save"}>

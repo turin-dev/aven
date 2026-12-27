@@ -560,3 +560,25 @@ func TestHACompanionTemplatesHidden(t *testing.T) {
 		t.Errorf("deploy companion: %d %v", code, out)
 	}
 }
+
+// 데이터베이스 이미지 업데이트가 도는 동안에는 HA로 전환하지 않는다.
+func TestHAConvertWaitsForImageUpdate(t *testing.T) {
+	f := newHAFixture(t)
+	pg := f.dbService("pg", "postgres")
+	f.live(pg.ID)
+	in := f.inst(pg.ID)
+	ctx := context.Background()
+	u, err := f.st.SaveAvailableImageUpdate(ctx, &store.ImageUpdate{InstanceID: in.ID, CurrentImage: *in.Image, TargetImage: *in.Image, Digest: "sha256:x", DigestImage: *in.Image})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.st.ClaimImageUpdate(ctx, u.ID, true); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if code, body := f.haCall("POST", "ha", "{}", pg); code != 409 {
+		t.Fatalf("convert during an image update: %d %v", code, body)
+	}
+	if _, err := f.st.GetHAClusterForService(ctx, pg.ID, in.EnvironmentID); err != store.ErrNotFound {
+		t.Fatalf("cluster created: %v", err)
+	}
+}

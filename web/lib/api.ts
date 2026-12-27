@@ -2130,7 +2130,7 @@ export const api = {
     request<{ restarted: ID[]; failed: Record<ID, string> }>("DELETE", `/services/${enc(sid)}/admin/holds/${scope}`),
   imageUpdates: (sid: ID, eid: ID) => request<ImageUpdate[]>("GET", `${inst(sid, eid)}/image-updates`),
   applyImageUpdate: (sid: ID, eid: ID, uid: ID) =>
-    request<Deployment>("POST", `${inst(sid, eid)}/image-updates/${enc(uid)}/apply`),
+    request<Deployment | { status: "backing_up" }>("POST", `${inst(sid, eid)}/image-updates/${enc(uid)}/apply`),
   skipImageUpdate: (sid: ID, eid: ID, uid: ID) =>
     request<ImageUpdate[]>("POST", `${inst(sid, eid)}/image-updates/${enc(uid)}/skip`),
   checkImageUpdates: (sid: ID, eid: ID) => request<ImageUpdate[]>("POST", `${inst(sid, eid)}/image-updates/check`),

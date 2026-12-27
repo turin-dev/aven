@@ -3,6 +3,8 @@ package deploy
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,4 +96,130 @@ func (f *imageUpdateFixture) project(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return env.ProjectID
+}
+
+// dbDriver는 볼륨을 내보낼 때 컨테이너가 멈춰 있는지 기록한다.
+type dbDriver struct {
+	*localFake
+	exportErr error
+	onExport  func()
+}
+
+func (d *dbDriver) Start(_ context.Context, name string) error {
+	d.n.log.add("local:start:" + name)
+	return nil
+}
+func (d *dbDriver) EnsureVolume(context.Context, string, map[string]string) error { return nil }
+func (d *dbDriver) ExportVolume(_ context.Context, _, _ string, w io.Writer) error {
+	d.n.log.add("local:export")
+	if d.onExport != nil {
+		d.onExport()
+	}
+	if d.exportErr != nil {
+		return d.exportErr
+	}
+	_, err := w.Write([]byte("data"))
+	return err
+}
+
+func TestDatabaseUpdateStopsBeforeBackup(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name      string
+		exportErr error
+		during    func(f *imageUpdateFixture)
+		ops       string
+		status    string
+		deployed  bool
+	}{
+		{name: "applied", ops: "stop export", status: "deploying", deployed: true},
+		{name: "backup fails", exportErr: errors.New("disk full"), ops: "stop export start", status: "failed"},
+		{name: "policy turned off during the backup", ops: "stop export start", status: "available", during: func(f *imageUpdateFixture) {
+			in, _ := f.st.GetInstance(ctx, f.id)
+			in.ImageUpdatePolicy = "disabled"
+			f.st.UpdateInstanceConfig(ctx, in)
+		}},
+		{name: "service stopped during the backup", ops: "stop export", status: "available", during: func(f *imageUpdateFixture) {
+			f.st.SetInstanceStatus(ctx, f.id, store.InstOffline, nil)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newImageUpdateFixture(t, "postgres:17-alpine", map[string]string{"17-alpine": "sha256:two"})
+			kind := "postgres"
+			svc := &store.Service{ProjectID: f.project(t), Name: "db", SourceType: "database", DatabaseKind: &kind}
+			if err := f.st.CreateService(ctx, svc); err != nil {
+				t.Fatal(err)
+			}
+			in := &store.Instance{ServiceID: svc.ID, EnvironmentID: f.in.EnvironmentID}
+			in.Image, in.ImageUpdatePolicy, in.ImageUpdateWindow = f.in.Image, "patch", "anytime"
+			if err := f.st.CreateInstance(ctx, in); err != nil {
+				t.Fatal(err)
+			}
+			d := &store.Deployment{ServiceID: svc.ID, EnvironmentID: in.EnvironmentID, InstanceID: in.ID, Trigger: "manual",
+				Spec: in.Spec, ReqSpec: in.Spec, NodeID: store.LocalNodeID, Status: store.DepLive, Containers: []string{"db-1"}}
+			if err := f.st.CreateDeployment(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+			f.st.UpdateDeployment(ctx, d)
+			f.st.SetInstanceStatus(ctx, in.ID, store.InstOnline, &d.ID)
+			if err := f.st.CreateVolume(ctx, &store.Volume{ProjectID: svc.ProjectID, EnvironmentID: in.EnvironmentID, InstanceID: &in.ID, Name: "db-data", MountPath: "/data"}); err != nil {
+				t.Fatal(err)
+			}
+			f.id = in.ID
+			f.in = f.instance(t)
+			log := &opLog{}
+			drv := &dbDriver{localFake: &localFake{n: newFakeNode("local", log)}, exportErr: tc.exportErr}
+			if tc.during != nil {
+				drv.onExport = func() { tc.during(f) }
+			}
+			f.m.localDrv = drv
+			f.st.SetImageUpdateState(ctx, &store.ImageUpdateState{InstanceID: in.ID, LastDigest: "sha256:one"})
+			u, err := f.m.CheckImageUpdate(ctx, f.in, time.Now())
+			if err != nil || u == nil {
+				t.Fatalf("check: %+v %v", u, err)
+			}
+			if _, err := f.m.ApplyImageUpdate(ctx, f.in, u, true); err != nil {
+				t.Fatal(err)
+			}
+			if running, _ := f.st.ImageUpdateRunning(ctx, in.ID); !running && tc.deployed {
+				t.Error("the update must count as running")
+			}
+			if tc.deployed {
+				f.waitDispatch(t)
+			}
+			held := func() bool { f.m.mu.Lock(); defer f.m.mu.Unlock(); return f.m.paused[in.ID] || len(f.m.drain) > 0 }
+			for i := 0; i < 300 && (held() || f.history(t)[0].Status != tc.status); i++ {
+				time.Sleep(10 * time.Millisecond)
+			}
+			var ops []string
+			for _, op := range log.list() {
+				ops = append(ops, strings.Split(op, ":")[1])
+			}
+			if got := strings.Join(ops, " "); got != tc.ops {
+				t.Errorf("order: %s, want %s", got, tc.ops)
+			}
+			if h := f.history(t); h[0].Status != tc.status || held() || (f.count() > 0) != tc.deployed {
+				t.Errorf("status %s held %v deployed %d", h[0].Status, held(), f.count())
+			}
+		})
+	}
+}
+
+// 백업 중에 서버가 멈춘 업데이트는 다시 적용할 수 있어야 한다.
+func TestReleaseInterruptedImageUpdates(t *testing.T) {
+	ctx := context.Background()
+	f := newImageUpdateFixture(t, "acme/app:latest", nil)
+	u, err := f.st.SaveAvailableImageUpdate(ctx, &store.ImageUpdate{InstanceID: f.id, CurrentImage: "acme/app:latest", TargetImage: "acme/app:latest", Digest: "sha256:x", DigestImage: "acme/app@sha256:x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.st.ClaimImageUpdate(ctx, u.ID, true); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := f.st.ReleaseImageUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h := f.history(t); h[0].Status != "available" {
+		t.Fatalf("status %s", h[0].Status)
+	}
 }
