@@ -14,7 +14,7 @@ import { useUnsavedGuard } from "./SettingsGuard";
 import { Button, Card, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "./ui";
 
 const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Slack", discord: "Discord", email: t("이메일") };
-const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"];
+const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "node.disk_critical", "usage.threshold_reached"];
 
 /** Common subscriptions offered as one-click chips; the textarea still accepts any kind or pattern. */
 const EVENT_PRESETS: { value: string; label: string }[] = [
@@ -29,6 +29,7 @@ const EVENT_PRESETS: { value: string; label: string }[] = [
   { value: "usage.threshold_reached", label: t("사용량 기준 도달") },
   { value: "usage.limit_reached", label: t("사용량 한도 도달") },
   { value: "node.unavailable", label: t("노드 연결 끊김") },
+  { value: "node.disk_*", label: t("노드 디스크 부족") },
   { value: "node.data_cap_*", label: t("노드 월 데이터 상한") },
   { value: "*", label: t("모든 이벤트") },
 ];

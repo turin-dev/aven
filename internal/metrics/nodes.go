@@ -37,6 +37,7 @@ func (c *Collector) collectNodes(ctx context.Context) {
 	local.NetRx, local.NetTx, local.NetOK = sysstat.NetBytes()
 	c.Store.InsertNodeMetrics(ctx, store.LocalNodeID, []store.NodeMetricRow{row(local)})
 	c.recordTraffic(ctx, store.LocalNodeID, local)
+	c.checkDiskFree(ctx, store.LocalNodeID, local.DiskFreeBytes)
 	if c.RemoteNodes == nil {
 		return
 	}
@@ -52,6 +53,7 @@ func (c *Collector) collectNodes(ctx context.Context) {
 		}
 		c.Store.InsertNodeMetrics(ctx, src.ID, []store.NodeMetricRow{row(st)})
 		c.recordTraffic(ctx, src.ID, st)
+		c.checkDiskFree(ctx, src.ID, st.DiskFreeBytes)
 	}
 }
 

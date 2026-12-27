@@ -55,7 +55,7 @@ func (c *Collector) CheckDataCaps(ctx context.Context, now time.Time) {
 
 func (c *Collector) emitNode(ctx context.Context, n *store.Node, kind, msg string) {
 	if c.Log != nil {
-		c.Log.Warn("node data cap", "node", n.Name, "kind", kind)
+		c.Log.Warn("node alert", "node", n.Name, "kind", kind)
 	}
 	if c.Events == nil {
 		return
