@@ -152,6 +152,7 @@ const SEARCH: SearchEntry<SectionId>[] = [
   { section: "iac", title: t("Named partial 소유권"), keywords: "partial ownership" },
   { section: "members", title: t("접근 권한"), keywords: `members invite role admin viewer people ${t("초대")} ${t("역할")}` },
   { section: "members", title: t("그룹"), keywords: "access groups" },
+  { section: "workspace-members", title: t("API 토큰"), keywords: "api tokens revoke credentials" },
   { section: "workspace-members", title: t("자원 한도"), keywords: "resource limits cpu memory volume quota" },
   { section: "access-groups", title: t("접근 그룹 적용"), keywords: "access groups enforce rbac" },
   { section: "access-groups", title: t("그룹"), keywords: "new edit access groups people roles" },

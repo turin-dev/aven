@@ -256,6 +256,12 @@ the instance user directory, but account/membership mutations require a session.
 OAuth `workspace:*` scopes are limited to the user's current memberships and never
 grant instance administration; project scopes remain limited to consented projects.
 
+Workspace admins see every token bound to their workspace, with its creator and last use, under
+*Settings → Workspace members → API tokens* (`GET /api/workspaces/{wsid}/tokens`) and can revoke it
+(`DELETE /api/workspaces/{wsid}/tokens/{tid}`). Both need a browser session. A token whose creator has a
+higher workspace role, or is a server owner, can only be revoked by an equal role or the creator.
+Instance tokens are not listed. Revocations are audited as `workspace.token_revoked`.
+
 The legacy server environment variable **`AVEN_API_TOKEN` remains an unrestricted
 operator credential**, including access to all workspaces, for compatibility. It
 is distinct from the new `scope: "instance"` API tokens.
