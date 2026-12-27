@@ -59,6 +59,9 @@ func waitingText(g *gateView) string {
 		}
 		parts = append(parts, s)
 	}
+	if g.waits("dependency") {
+		parts = append(parts, "the services it depends on")
+	}
 	if g.waits("approval") {
 		parts = append(parts, "approval by a project admin")
 	}

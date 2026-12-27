@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -133,6 +134,11 @@ func (s *Server) viewApproval(ctx context.Context, d *store.Deployment) (*approv
 		if cur, err := s.Store.GetDeployment(ctx, *t.Instance.CurrentDeploymentID); err == nil {
 			v.FirstDeploy = false
 			v.Changes = PendingChanges(&store.Instance{Spec: d.ReqSpec, Variables: d.VarsRaw}, cur)
+			// 코드는 배포를 만들 때 스냅샷으로 고정된다. 편집 중인 코드가 아니라 스냅샷끼리 비교한다.
+			if t.Service.SourceType == "function" && s.Store.DeploymentFunctionSHA(ctx, d.ID) != s.Store.DeploymentFunctionSHA(ctx, cur.ID) {
+				v.Changes = append(v.Changes, PendingFunctionCode)
+				sort.Strings(v.Changes)
+			}
 		}
 	}
 	return v, nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,12 +175,15 @@ var (
 	ErrSnapshotNewer = errors.New("the database was written by a newer Aven version")
 	// ErrSnapshotKey는 DB의 비밀값이 이 마스터 키로 열리지 않을 때다.
 	ErrSnapshotKey = errors.New("the secrets in the database do not open with this master.key")
+	// ErrSnapshotValues는 DB와 키는 맞지만 읽을 수 없는 변수 값이 있을 때다. 나머지는 복원할 수 있다.
+	ErrSnapshotValues = errors.New("the database holds stored variables that cannot be decrypted")
 	// ErrDatabaseInUse는 다른 프로세스(실행 중인 aven-server)가 DB를 열고 있을 때다.
 	ErrDatabaseInUse = errors.New("the database is in use by another process")
 )
 
 // InspectSnapshot은 실행 중이 아닌 DB 파일을 고치지 않고 확인하고 스키마 버전을 돌려준다: 무결성(full이면 색인까지),
-// 스키마 버전, 그리고 암호화된 변수와 백업 목적지의 secret key가 box로 열리는지. 마이그레이션은 하지 않는다.
+// 스키마 버전, 그리고 키 확인 값과 백업 목적지의 secret key가 box로 열리는지. full이면 암호화된 변수도 모두 열어 보고,
+// 열리지 않는 값이 있으면 버전과 함께 ErrSnapshotValues를 돌려준다. 마이그레이션은 하지 않는다.
 func InspectSnapshot(ctx context.Context, path string, box *secret.Box, full bool) (int, error) {
 	db, err := sql.Open("sqlite", "file:"+uriPath(path)+"?mode=ro&immutable=1")
 	if err != nil {
@@ -240,7 +244,50 @@ func InspectSnapshot(ctx context.Context, path string, box *secret.Box, full boo
 			return version, ErrSnapshotKey
 		}
 	}
-	return version, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || !full {
+		return version, err
+	}
+	return version, (&Store{db: db, q: db, box: &box}).checkSealedValues(ctx)
+}
+
+// checkSealedValues는 변수가 든 모든 열의 암호화된 값이 열리는지 본다. 오류에는 값을 넣지 않고 위치만 넣는다.
+func (s *Store) checkSealedValues(ctx context.Context) error {
+	if !s.tableExists(ctx, "variable_encryption") {
+		return nil
+	}
+	if encrypted, err := s.VariablesEncrypted(ctx); err != nil || !encrypted {
+		return err
+	}
+	var bad []string
+	count := 0
+	for _, c := range variableColumns {
+		for _, col := range c.cols {
+			rows, err := s.q.QueryContext(ctx, "SELECT "+strings.Join(c.keys, "||'/'||")+", "+col+" FROM "+c.table+
+				" WHERE substr("+col+",1,"+strconv.Itoa(len(secret.Prefix))+")=?", secret.Prefix)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var key, v string
+				if err := rows.Scan(&key, &v); err != nil {
+					rows.Close()
+					return err
+				}
+				if _, err := s.openVars(c.table, v); err != nil {
+					if count++; count <= 5 {
+						bad = append(bad, c.table+"."+col+" of "+key)
+					}
+				}
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				return err
+			}
+		}
+	}
+	if count > 0 {
+		return fmt.Errorf("%w: %d values, for example %s", ErrSnapshotValues, count, strings.Join(bad, ", "))
+	}
+	return nil
 }
 
 // CheckDatabaseUnused는 path의 DB를 연 다른 프로세스가 있으면 ErrDatabaseInUse다. WAL로 연 커넥션은 닫을 때까지

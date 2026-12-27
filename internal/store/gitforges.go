@@ -175,7 +175,7 @@ func (s *Store) ClaimGitDelivery(ctx context.Context, connectionID, key string) 
 	return n == 1, err
 }
 
-// ReleaseGitDelivery는 배포를 하나도 만들지 못한 전달의 기록을 지워, 원인을 고친 뒤 다시 보낼 수 있게 한다.
+// ReleaseGitDelivery는 배포를 만들지 못한 전달의 기록을 지워, 원인을 고친 뒤 다시 보낼 수 있게 한다.
 func (s *Store) ReleaseGitDelivery(ctx context.Context, connectionID, key string) error {
 	_, err := s.q.ExecContext(ctx, `DELETE FROM git_webhook_deliveries WHERE connection_id=? AND delivery_key=?`, connectionID, key)
 	return err

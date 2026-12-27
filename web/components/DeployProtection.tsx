@@ -185,6 +185,8 @@ export function waitingReasons(d: Deployment): string[] {
         : t("커밋의 CI가 모두 끝나기를 기다립니다")
       : r === "approval"
         ? t("프로젝트 Admin의 승인을 기다립니다")
+        : r === "dependency"
+        ? t("의존하는 서비스의 배포가 끝나기를 기다립니다")
         : t("배포 정지 시간입니다. {time}에 끝납니다", { time: fmtTime(g.frozen_until) }),
   );
   return out.length ? out : [t("곧 배포를 시작합니다")];

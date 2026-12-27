@@ -155,7 +155,7 @@ func Restore(ctx context.Context, r io.Reader, o RestoreOptions) (*RestoreResult
 		return nil, err
 	}
 	res.Manifest = m
-	box, err := verifyStage(ctx, stage, h, m, o.Keys)
+	box, err := o.verifyStage(ctx, stage, h, m)
 	if err != nil {
 		return nil, err
 	}
@@ -190,13 +190,13 @@ func Restore(ctx context.Context, r io.Reader, o RestoreOptions) (*RestoreResult
 }
 
 // verifyStage는 푼 파일을 확인하고, master.key가 아카이브에 없으면 받은 키를 써 둔다.
-func verifyStage(ctx context.Context, stage string, h *Header, m *Manifest, k Keys) (*secret.Box, error) {
+func (o *RestoreOptions) verifyStage(ctx context.Context, stage string, h *Header, m *Manifest) (*secret.Box, error) {
 	keyPath := filepath.Join(stage, fileMasterKey)
 	if h.KeyMode == ModeMasterKey {
 		if slices.Contains(m.names(), fileMasterKey) {
 			return nil, ErrDamaged
 		}
-		if err := writeSynced(keyPath, k.MasterKey.raw); err != nil {
+		if err := writeSynced(keyPath, o.Keys.MasterKey.raw); err != nil {
 			return nil, err
 		}
 	}
@@ -208,7 +208,10 @@ func verifyStage(ctx context.Context, stage string, h *Header, m *Manifest, k Ke
 		return nil, ErrWrongMasterKey
 	}
 	v, err := store.InspectSnapshot(ctx, filepath.Join(stage, platform.DBName), box, true)
-	if err != nil {
+	if errors.Is(err, store.ErrSnapshotValues) && !o.VerifyOnly {
+		// 백업할 때 이미 읽을 수 없던 값이다. 그것 때문에 나머지까지 복원하지 못하게 하지는 않는다.
+		o.warn(err.Error() + "; set these variables again after the restore")
+	} else if err != nil {
 		return nil, err
 	}
 	if v != m.SchemaVersion {

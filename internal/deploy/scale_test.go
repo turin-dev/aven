@@ -20,7 +20,6 @@ import (
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/store"
-	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func pl(ps ...any) []store.Placement {

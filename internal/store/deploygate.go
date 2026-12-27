@@ -18,6 +18,8 @@ const (
 	WaitCI       = "ci"
 	WaitApproval = "approval"
 	WaitFreeze   = "freeze"
+	// WaitDependency는 같은 스택에서 먼저 떠야 하는 서비스의 배포를 기다리는 것이다.
+	WaitDependency = "dependency"
 )
 
 // DeployGate.CI와 DeployGate.Approval의 값이다("" = 필요 없음).
@@ -55,7 +57,8 @@ func migrateDeployGates(ctx context.Context, tx *Store) error {
 			freeze_override_until TEXT,
 			freeze_override_by TEXT NOT NULL DEFAULT '',
 			freeze_override_reason TEXT NOT NULL DEFAULT '',
-			restore_variables INTEGER NOT NULL DEFAULT 0
+			restore_variables INTEGER NOT NULL DEFAULT 0,
+			depends_on TEXT NOT NULL DEFAULT '[]'
 		)`,
 		// repo는 저장소 key다(deploy.CIRepo, deploy.ForgeCIRepo). 웹훅으로 알게 된 실행만 남긴다(GitHub API를 읽을 수 없을 때 쓴다).
 		`CREATE TABLE IF NOT EXISTS ci_runs (
@@ -252,6 +255,8 @@ type DeployGate struct {
 	FreezeOverrideReason string     `json:"freeze_override_reason"`
 	// RestoreVariables면 큐에 넣을 때 인스턴스 변수를 배포 스냅샷으로 되돌린다(승인을 기다리는 롤백).
 	RestoreVariables bool `json:"-"`
+	// DependsOn은 먼저 live가 되어야 하는 배포다(compose 스택의 depends_on).
+	DependsOn []GateDependency `json:"-"`
 
 	// 저장하지 않고 읽을 때 계산한다(deploy.DescribeGates).
 	WaitingFor  []string   `json:"waiting_for"`
@@ -259,17 +264,58 @@ type DeployGate struct {
 	Fingerprint string     `json:"fingerprint,omitempty"`
 }
 
+// GateDependency는 기다리는 배포와 그 서비스의 compose 이름이다.
+type GateDependency struct {
+	Name         string `json:"name"`
+	DeploymentID string `json:"deployment_id"`
+}
+
+// DependencyStatus는 의존하는 배포의 상태다. 다른 배포로 대체됐으면(removed) 그 뒤의 배포로 판단한다: live가 있으면 live,
+// 진행 중이면 waiting. 지워진 배포는 removed다.
+func (s *Store) DependencyStatus(ctx context.Context, deploymentID string) (DeployStatus, error) {
+	var st DeployStatus
+	var instance, created string
+	err := s.q.QueryRowContext(ctx, `SELECT status, instance_id, created_at FROM deployments WHERE id=?`, deploymentID).Scan(&st, &instance, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DepRemoved, nil
+	}
+	if err != nil || st != DepRemoved {
+		return st, err
+	}
+	rows, err := s.q.QueryContext(ctx, `SELECT DISTINCT status FROM deployments WHERE instance_id=? AND created_at>=? AND id<>?`, instance, created, deploymentID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var next DeployStatus
+		if err := rows.Scan(&next); err != nil {
+			return "", err
+		}
+		if next == DepLive {
+			st = DepLive
+		} else if !next.Terminal() && st != DepLive {
+			st = DepWaiting
+		}
+	}
+	return st, rows.Err()
+}
+
 const deployGateCols = `deployment_id, requested_by, salt, ci, ci_detail, ci_checked_at, approval, approved_fingerprint, decided_by, decided_at, comment,
-	freeze_exempt, freeze_override_until, freeze_override_by, freeze_override_reason, restore_variables`
+	freeze_exempt, freeze_override_until, freeze_override_by, freeze_override_reason, restore_variables, depends_on`
 
 func (s *Store) scanDeployGate(r scanner) (*DeployGate, error) {
 	g := DeployGate{WaitingFor: []string{}}
 	var checked, decided, until sql.NullString
+	var deps string
 	if err := r.Scan(&g.DeploymentID, &g.RequestedBy, &g.Salt, &g.CI, &g.CIDetail, &checked, &g.Approval, &g.ApprovedFingerprint, &g.DecidedBy, &decided, &g.Comment,
-		&g.FreezeExempt, &until, &g.FreezeOverrideBy, &g.FreezeOverrideReason, &g.RestoreVariables); err != nil {
+		&g.FreezeExempt, &until, &g.FreezeOverrideBy, &g.FreezeOverrideReason, &g.RestoreVariables, &deps); err != nil {
 		return nil, notFound(err)
 	}
-	var err error
+	err := json.Unmarshal([]byte(deps), &g.DependsOn)
+	if err != nil {
+		return nil, fmt.Errorf("dependencies of deployment %s: %w", g.DeploymentID, err)
+	}
 	if g.Salt, err = s.openVars("approval salt of deployment "+g.DeploymentID, g.Salt); err != nil {
 		return nil, err
 	}
@@ -308,9 +354,13 @@ func (s *Store) ListDeployGates(ctx context.Context, ids []string) (map[string]*
 
 // SaveDeployGate는 게이트를 저장한다. salt는 암호화한다: approved_fingerprint 옆에 평문으로 두면 DB만 가진 사람이 변수 값을 대입해 맞혀 볼 수 있다.
 func (s *Store) SaveDeployGate(ctx context.Context, g *DeployGate) error {
-	_, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO deployment_gates (`+deployGateCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	deps := "[]"
+	if len(g.DependsOn) > 0 {
+		deps = jsonStr(g.DependsOn)
+	}
+	_, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO deployment_gates (`+deployGateCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		g.DeploymentID, g.RequestedBy, s.sealVars(g.Salt), g.CI, g.CIDetail, nullTS(g.CICheckedAt), g.Approval, g.ApprovedFingerprint, g.DecidedBy, nullTS(g.DecidedAt), g.Comment,
-		boolInt(g.FreezeExempt), nullTS(g.FreezeOverrideUntil), g.FreezeOverrideBy, g.FreezeOverrideReason, boolInt(g.RestoreVariables))
+		boolInt(g.FreezeExempt), nullTS(g.FreezeOverrideUntil), g.FreezeOverrideBy, g.FreezeOverrideReason, boolInt(g.RestoreVariables), deps)
 	return err
 }
 

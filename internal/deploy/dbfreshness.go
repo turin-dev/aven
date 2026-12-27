@@ -28,16 +28,30 @@ func cronGapHours(expr string) int {
 	if err != nil {
 		return 0
 	}
+	const day = 24 * time.Hour
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	prev, gap := s.Next(start), time.Duration(0)
-	// 1년을 본다. 매 분 실행하는 일정도 한 달은 보므로 밤이나 주말에 쉬는 간격을 놓치지 않는다.
-	for n := 0; !prev.IsZero() && n < 50000 && (n < 3 || prev.Before(start.AddDate(1, 0, 0))); n++ {
-		next := s.Next(prev)
+	first := s.Next(start)
+	if first.IsZero() {
+		return 0
+	}
+	// 실행하는 날의 시각은 매일 같다. 하루의 간격은 첫날에서 구하고, 그 뒤로는 날짜만 건너뛰어 매 분 실행하는 일정도 1년을 다 본다.
+	last, gap := first, time.Duration(0)
+	for {
+		next := s.Next(last)
+		if next.IsZero() || !next.Truncate(day).Equal(first.Truncate(day)) {
+			break
+		}
+		gap, last = max(gap, next.Sub(last)), next
+	}
+	lastOfDay := last.Sub(first.Truncate(day))
+	date := first.Truncate(day)
+	for n := 0; n < 3 || date.Before(start.AddDate(1, 0, 0)); n++ {
+		next := s.Next(date.Add(day - time.Minute))
 		if next.IsZero() {
 			break
 		}
-		gap = max(gap, next.Sub(prev))
-		prev = next
+		gap = max(gap, next.Sub(date.Add(lastOfDay)))
+		date = next.Truncate(day)
 	}
 	h := int(math.Ceil(gap.Hours()))
 	cronGaps.Store(expr, h)

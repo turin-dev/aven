@@ -131,7 +131,9 @@ func TestDatabaseUpdateStopsBeforeBackup(t *testing.T) {
 		ops       string
 		status    string
 		deployed  bool
+		protected bool
 	}{
+		{name: "waits for approval", ops: "stop export start", status: "deploying", protected: true},
 		{name: "applied", ops: "stop export", status: "deploying", deployed: true},
 		{name: "backup fails", exportErr: errors.New("disk full"), ops: "stop export start", status: "failed"},
 		{name: "policy turned off during the backup", ops: "stop export start", status: "available", during: func(f *imageUpdateFixture) {
@@ -169,6 +171,12 @@ func TestDatabaseUpdateStopsBeforeBackup(t *testing.T) {
 			f.in = f.instance(t)
 			log := &opLog{}
 			drv := &dbDriver{localFake: &localFake{n: newFakeNode("local", log)}, exportErr: tc.exportErr}
+			if tc.protected {
+				p := &store.EnvironmentProtection{EnvironmentID: in.EnvironmentID, RequireApproval: true, Timezone: "UTC"}
+				if err := f.st.SetEnvironmentProtection(ctx, p); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.during != nil {
 				drv.onExport = func() { tc.during(f) }
 			}
@@ -186,6 +194,14 @@ func TestDatabaseUpdateStopsBeforeBackup(t *testing.T) {
 			}
 			if tc.deployed {
 				f.waitDispatch(t)
+			}
+			if tc.protected {
+				for i := 0; i < 300; i++ {
+					if ws, _ := f.st.ListWaitingByEnv(ctx, in.EnvironmentID); len(ws) == 1 {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
 			}
 			held := func() bool { f.m.mu.Lock(); defer f.m.mu.Unlock(); return f.m.paused[in.ID] || len(f.m.drain) > 0 }
 			for i := 0; i < 300 && (held() || f.history(t)[0].Status != tc.status); i++ {

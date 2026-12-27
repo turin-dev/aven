@@ -55,11 +55,13 @@ A redeploy is treated like any other deployment.
 
 PostgreSQL upgrades and connection pooling, point-in-time recovery, and high-availability changes consist of several deployments, and stopping halfway would leave the database down. They are checked once, when they start. If the environment requires approval, only a project admin can start one, and that counts as the approval. During a freeze they cannot be started. Automatic failover and recovery always run.
 
+An image update of a database stops it and backs up its volume before the deployment is created. If that deployment has to wait, the previous container runs again until it is released. Changes made in between are not in that backup.
+
 Restoring a volume backup restarts the previous container with the restored data if the redeploy has to wait.
 
 ## Compose stacks
 
-Services of a stack normally start in dependency order. When they have to wait, all of them are registered as waiting and start as they are released, so approve them in dependency order.
+Services of a stack start in dependency order, also when they have to wait for an approval or a freeze. You can approve them in any order: a service starts only after the services it depends on are live. If one of those is rejected or fails, the services that depend on it are skipped.
 
 ## Notifications and audit
 

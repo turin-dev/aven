@@ -11,6 +11,7 @@ import (
 func TestCronGapHours(t *testing.T) {
 	for expr, want := range map[string]int{
 		"0 3 * * *": 24, "0 3 * * 1-5": 72, "0 */6 * * *": 6, "*/5 * * * *": 1, "0 3 * * 0": 168, "0 0 1 * *": 744, "*/10 9-17 * * *": 16, "0 0 30 2 *": 0, "bad": 0,
+		"* * * 1,2,3 *": 6601, "*/5 8-17 * * 1-5": 63, "0 0 29 2 *": 35064,
 	} {
 		if got := cronGapHours(expr); got != want {
 			t.Errorf("%s = %d, want %d", expr, got, want)

@@ -105,7 +105,7 @@ func (m *Manager) newGate(ctx context.Context, in *store.Instance, o EnqueueOpts
 		return nil, err
 	}
 	g := &store.DeployGate{Salt: store.RandomSecret(32), RequestedBy: requesterOf(ctx, o), WaitingFor: []string{},
-		FreezeExempt: o.Operation || o.rollbackOf != "" || o.continues != ""}
+		FreezeExempt: o.Operation || o.rollbackOf != "" || o.continues != "", DependsOn: o.DependsOn}
 	if o.Operation {
 		g.ApprovedFingerprint = operationApproval
 	}
@@ -119,7 +119,7 @@ func (m *Manager) newGate(ctx context.Context, in *store.Instance, o EnqueueOpts
 		}
 		if old != nil {
 			if o.continues != "" {
-				g.RequestedBy = old.RequestedBy
+				g.RequestedBy, g.DependsOn = old.RequestedBy, old.DependsOn
 				if old.ApprovedFingerprint == operationApproval {
 					g.ApprovedFingerprint = operationApproval
 				}
@@ -179,6 +179,16 @@ func (m *Manager) gateReasons(ctx context.Context, st *store.Store, d *store.Dep
 	case g.Approval != "" || p.RequireApproval:
 		out = append(out, store.WaitApproval)
 	}
+	for _, dep := range g.DependsOn {
+		s, err := st.DependencyStatus(ctx, dep.DeploymentID)
+		if err != nil {
+			return nil, err
+		}
+		if s != store.DepLive {
+			out = append(out, store.WaitDependency)
+			break
+		}
+	}
 	g.FrozenUntil = nil
 	if !g.FreezeExempt {
 		until, frozen, err := p.FrozenAt(now)
@@ -191,6 +201,24 @@ func (m *Manager) gateReasons(ctx context.Context, st *store.Store, d *store.Dep
 		}
 	}
 	return out, nil
+}
+
+// failedDependency는 의존하는 배포 중 live가 되지 못하고 끝난 것이 있으면 이 배포를 건너뛸 이유다.
+func (m *Manager) failedDependency(ctx context.Context, d *store.Deployment) (string, error) {
+	g, err := gateOf(ctx, m.Store, d)
+	if err != nil {
+		return "", err
+	}
+	for _, dep := range g.DependsOn {
+		s, err := m.Store.DependencyStatus(ctx, dep.DeploymentID)
+		if err != nil {
+			return "", err
+		}
+		if s.Terminal() && s != store.DepLive {
+			return fmt.Sprintf("dependency %s did not become live (%s)", dep.Name, s), nil
+		}
+	}
+	return "", nil
 }
 
 // fingerprint는 승인하는 내용(커밋, 이미지, 업로드, 설정, 변수, 변수가 참조하는 공유 변수와 다른 서비스의 변수)의 지문이다.
@@ -397,6 +425,12 @@ func (m *Manager) advance(parent context.Context, depID string, ciNow bool) (boo
 	if err != nil || d.Status != store.DepWaiting {
 		return false, err
 	}
+	if reason, err := m.failedDependency(ctx, d); err != nil {
+		return false, err
+	} else if reason != "" {
+		_, err := m.SkipWaiting(ctx, depID, reason)
+		return false, err
+	}
 	g, reasons, err := m.refreshGate(ctx, d, now)
 	if err != nil {
 		return false, err
@@ -586,6 +620,8 @@ func (m *Manager) emitWaiting(ctx context.Context, d *store.Deployment, reasons 
 		switch r {
 		case store.WaitCI:
 			m.emitDeploy(ctx, d, "deploy.waiting", "CI 결과를 기다립니다")
+		case store.WaitDependency:
+			m.emitDeploy(ctx, d, "deploy.waiting", "의존하는 서비스의 배포가 끝나기를 기다립니다")
 		case store.WaitApproval:
 			m.emitDeploy(ctx, d, "deploy.approval_required", "배포 승인을 기다립니다"+by)
 		case store.WaitFreeze:

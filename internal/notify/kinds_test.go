@@ -41,7 +41,7 @@ func TestKnownKindsMatchesEmittedKinds(t *testing.T) {
 		}
 	}
 	seen := map[string]bool{}
-	for queue := []sink{{"Emit", 4}, {"EmitNamed", 5}, {"Notify", 0}}; len(queue) > 0; queue = queue[1:] {
+	for queue := []sink{{"Emit", 4}, {"EmitNamed", 5}, {"TryEmitNamed", 5}, {"Notify", 0}}; len(queue) > 0; queue = queue[1:] {
 		sk := queue[0]
 		for _, fn := range a.funcs {
 			if fn.pkg == "events" {

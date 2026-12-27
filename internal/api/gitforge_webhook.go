@@ -329,18 +329,18 @@ func (s *Server) gitForgePush(ctx context.Context, w http.ResponseWriter, c *sto
 		reply(deliveryNoMatch, none)
 		return
 	}
-	first, err := s.Store.ClaimGitDelivery(ctx, c.ID, key)
-	if err != nil {
-		s.storeErr(w, err)
-		return
-	}
-	if !first {
-		reply(deliveryDuplicate, none)
-		return
-	}
 	changed := ev.changedFiles()
-	out, blocked, skipped := []deployResult{}, []blockedDeploy{}, 0
+	out, blocked, skipped, duplicates := []deployResult{}, []blockedDeploy{}, 0, 0
 	for _, in := range insts {
+		// 인스턴스마다 따로 기록한다. 일부만 배포됐으면 원인을 고친 뒤 같은 전달을 다시 보내 나머지만 배포할 수 있다.
+		claim := key + ":" + in.ID
+		if first, err := s.Store.ClaimGitDelivery(ctx, c.ID, claim); err != nil {
+			s.storeErr(w, err)
+			return
+		} else if !first {
+			duplicates++
+			continue
+		}
 		o := deploy.EnqueueOpts{Trigger: c.Provider, ChangedFiles: changed, Commit: ev.commit(), RequestedBy: ev.requester(c.Provider)}
 		switch {
 		case changed != nil && !watch.Match(in.WatchPaths, changed):
@@ -355,6 +355,9 @@ func (s *Server) gitForgePush(ctx context.Context, w http.ResponseWriter, c *sto
 		if err != nil {
 			s.Log.Warn("git push deploy", "connection", c.ID, "instance", in.ID, "err", err)
 			blocked = append(blocked, blockedDeploy{ServiceID: in.ServiceID, EnvironmentID: in.EnvironmentID, Reason: blockReason(err)})
+			if err := s.Store.ReleaseGitDelivery(ctx, c.ID, claim); err != nil {
+				s.Log.Warn("git webhook", "connection", c.ID, "err", err)
+			}
 			continue
 		}
 		if d.Status == store.DepSkipped {
@@ -364,15 +367,12 @@ func (s *Server) gitForgePush(ctx context.Context, w http.ResponseWriter, c *sto
 	}
 	result := deliveryDeployed
 	switch {
+	case duplicates == len(insts):
+		result = deliveryDuplicate
 	case len(out) == skipped && len(blocked) > 0:
 		result = deliveryBlocked
 	case len(out) == skipped:
 		result = deliverySkipped
-	}
-	if len(out) == 0 { // 원인(정책, 정지)을 고친 뒤 같은 전달을 다시 보낼 수 있게 한다
-		if err := s.Store.ReleaseGitDelivery(ctx, c.ID, key); err != nil {
-			s.Log.Warn("git webhook", "connection", c.ID, "err", err)
-		}
 	}
 	v := map[string]any{"deployments": out}
 	if len(blocked) > 0 {

@@ -291,6 +291,8 @@ type EnqueueOpts struct {
 	RequestedBy string
 	// Operation은 시작할 때 권한과 정지 시간을 이미 확인한 여러 단계 작업(DB 업그레이드, HA)의 배포다(gate.go). 승인·정지로 멈추지 않는다.
 	Operation bool
+	// DependsOn의 배포가 모두 live가 될 때까지 시작하지 않는다(compose 스택). 하나라도 실패하면 건너뛴다.
+	DependsOn []store.GateDependency
 
 	// ImageUpdateID가 있으면 이 배포를 이미지 업데이트 기록(image_updates)에 연결한다.
 	ImageUpdateID    string

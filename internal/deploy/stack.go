@@ -86,7 +86,8 @@ func (m *Manager) DeployStack(stackID, envID string, members []StackMember, trig
 
 func (m *Manager) runStack(lv [][]StackMember, trigger, requestedBy string) {
 	ctx := context.Background()
-	failed := map[string]string{} // compose 이름 → 이유
+	failed := map[string]string{}  // compose 이름 → 이유
+	started := map[string]string{} // compose 이름 → 배포 ID
 	for _, level := range lv {
 		type queued struct {
 			name string
@@ -95,7 +96,11 @@ func (m *Manager) runStack(lv [][]StackMember, trigger, requestedBy string) {
 		var waits []queued
 		for _, mem := range level {
 			reason := ""
+			var deps []store.GateDependency
 			for _, d := range mem.Deps {
+				if id := started[d.Service]; id != "" {
+					deps = append(deps, store.GateDependency{Name: d.Service, DeploymentID: id})
+				}
 				if f, bad := failed[d.Service]; bad {
 					reason = fmt.Sprintf("dependency %s did not become live (%s)", d.Service, f)
 					break
@@ -111,11 +116,12 @@ func (m *Manager) runStack(lv [][]StackMember, trigger, requestedBy string) {
 				failed[mem.Name] = "skipped"
 				continue
 			}
-			d, err := m.Enqueue(ctx, in, EnqueueOpts{Trigger: trigger, RequestedBy: requestedBy})
+			d, err := m.Enqueue(ctx, in, EnqueueOpts{Trigger: trigger, RequestedBy: requestedBy, DependsOn: deps})
 			if err != nil {
 				failed[mem.Name] = err.Error()
 				continue
 			}
+			started[mem.Name] = d.ID
 			waits = append(waits, queued{mem.Name, d.ID})
 		}
 		deadline := time.Now().Add(stackLevelTimeout)
@@ -127,7 +133,7 @@ func (m *Manager) runStack(lv [][]StackMember, trigger, requestedBy string) {
 					break
 				}
 				if d.Status == store.DepWaiting {
-					break // 승인이나 정지 시간은 며칠이 걸릴 수 있다. 다음 단계도 같은 환경이라 함께 기다리게 등록한다
+					break // 승인이나 정지 시간은 며칠이 걸릴 수 있다. 다음 단계는 이 배포에 의존한다고 저장해 두면 게이트가 순서를 지킨다
 				}
 				if d.Status.Terminal() {
 					if d.Status != store.DepLive {

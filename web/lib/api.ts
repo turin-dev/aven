@@ -676,7 +676,7 @@ export type DeploymentStatus =
 
 export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template" | "self-update" | GitProvider | "webhook";
 
-export type WaitReason = "ci" | "approval" | "freeze";
+export type WaitReason = "ci" | "approval" | "dependency" | "freeze";
 
 /** Who asked for a deployment and what has to happen before it starts. */
 export type DeployGate = {

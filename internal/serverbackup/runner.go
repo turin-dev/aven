@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -430,6 +431,10 @@ func (r *Runner) collect(ctx context.Context, stage, mode string, box *secret.Bo
 		if err := add(f.name, data); err != nil {
 			return nil, "", err
 		}
+	}
+	// 둘 중 하나만 있는 아카이브는 복원할 수 없다. 성공으로 남기면 오래된 정상 백업을 밀어낸다.
+	if slices.Contains(names, fileAgentKey) != slices.Contains(names, fileAgentCert) {
+		return nil, "", fmt.Errorf("only one of %s and %s could be read: %s", fileAgentKey, fileAgentCert, warning)
 	}
 	return names, warning, nil
 }
