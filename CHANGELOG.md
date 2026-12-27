@@ -38,6 +38,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
+- Buckets and the MinIO template use `pgsty/silo:RELEASE.2026-12-26T00-00-00Z`. The `pgsty/minio` image has had no new versions since August, and later releases fix critical vulnerabilities such as [SN-2026-020](https://silo.pgsty.com/blog/security/20261110-bulk-delete-path-traversal/).
 - The install-report console at admin.aven.turin.my has a new design in the olive brand colour, with dark mode and a phone layout. The list adds counts for the last 24 hours and 7 days, the most common cause and a 30-day chart. A report shows its error first, and its log has line numbers and links to each section.
 - The website and link previews use the new olive brand colour. The web console has an SVG favicon, a cobalt accent in Aven Classic and improved secondary text contrast in Railway.
 - Projects opens in list view on first use. Search for a service or domain, filter by failures, or open recent deployments directly. The command palette shares these shortcuts. Saved layout and theme preferences are preserved.
@@ -58,6 +59,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Short-lived Docker Engine API requests now close their connections after the request, rather than leaving idle connections behind during terminal and one-off container exec operations.
 - The install command works again for a regular user on Ubuntu 24.04. The installer stopped before its first question with "the installer runs in the background of this terminal", also when it was piped into `sudo sh`. (#107)
 - Setting a CPU or memory limit and then taking it back no longer leaves an empty unsaved change on the service.
+
+### Upgrade notes
+
+- Buckets with the default image show a pending change to the new image after the upgrade. Back up the volume, then deploy the bucket to apply it; it is briefly unavailable. Services made from the MinIO template keep their image. To update one, set the image to `pgsty/silo:RELEASE.2026-12-26T00-00-00Z` and replace `minio` with `silo` in the start command.
 
 ## [0.5.1] - 2026-12-13
 

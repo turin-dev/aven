@@ -143,6 +143,10 @@ func imageRepo(image string) string {
 func OfficialDatabaseImage(kind, image string) bool {
 	var official string
 	if kind == catalog.BucketKind {
+		// 이미지를 바꾸기 전에 만든 버킷은 아직 예전 저장소를 쓴다.
+		if imageRepo(image) == "pgsty/minio" {
+			return true
+		}
 		official = catalog.BucketImage
 	} else if db, ok := catalog.Databases[kind]; ok {
 		official = db.Image

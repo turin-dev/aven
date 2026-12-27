@@ -406,7 +406,7 @@ Also added (additive, no contract change):
 - **Services with volumes deploy with a short downtime.** The old container is stopped before the new one starts so two processes never open the same data directory . If the new deployment fails, the old containers are started again. Services without volumes keep the zero-downtime blue-green cutover.
 - **The TCP proxy is a small forwarder container** (`alpine/socat`, label `aven.role=tcpproxy`) that publishes the assigned port and forwards to the service's private alias. It is still a docker port publish on a server-assigned port (20000–29999) that stays stable across deploys, but a forwarder is needed because blue-green cutover and multiple replicas can't share one published host port. The forwarder binds to `AVEN_PROXY_BIND` when set; otherwise it binds to all addresses, IPv6 and IPv4. Databases don't enable a TCP proxy by default, so `DATABASE_PUBLIC_URL` and the other `*_PUBLIC_URL` values have an empty host until one is added.
 - **Railpack builds use the docker daemon's built-in BuildKit.** The server runs `railpack prepare` to produce a plan, then `docker buildx build --builder default` with `BUILDKIT_SYNTAX=ghcr.io/railwayapp/railpack-frontend:v0.42.0`. No separate BuildKit container is needed. Variables reach the build as BuildKit secrets (names are added to the plan), so values never appear in argv or image layers. Only `RAILPACK_*`/`NIXPACKS_*` variables are passed to `prepare`. Railpack images carry no `aven.*` labels, so old images are pruned by repository name (`aven/<service-id>`), keeping the last 5 successful deployments per instance.
-- **MinIO template** uses `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`. Official `minio/minio` images are no longer published on Docker Hub.
+- **MinIO template** uses `pgsty/silo:RELEASE.2026-12-26T00-00-00Z`. Official `minio/minio` images are no longer published on Docker Hub.
 - **Cron** runs on UTC. A run is skipped if the previous run of the same job is still going (`POST .../cron/run` returns `409`). Each run is limited to 24h.
 - **Backups** are crash-consistent snapshots of the live volume (tar via a short-lived `busybox` helper container, compressed with zstd by the server), stored under `<data>/backups/<volume-id>/`. Restore stops the containers, replaces the volume contents, and then enqueues a `redeploy` of the current deployment.
 - **Custom domain `status`** is checked in the background by the domain status engine (`active`, `proxied` behind Cloudflare or a tunnel, `pending_dns`, `error`); see "Networking". Generated domains served from one node are always `active`.
@@ -1164,7 +1164,7 @@ Horizontal scaling (replica changes apply live) plus "multi-region" replicas acr
 
 A bucket is a database service with `database_kind: "bucket"`: `POST /projects/{pid}/services {"source_type":"database","database_kind":"bucket"}` (or the shorthand `{"source_type":"bucket"}`; the stored `source_type` is still `database`). Templates use `"source": {"database": "bucket"}`. CLI: `aven add --database bucket`.
 
-**What gets created** (per environment): image `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (same pinned image as the `minio` template), port 9000, http healthcheck `/minio/health/live`, volume at `/data`, and a generated domain when `AVEN_BASE_DOMAIN` is set. Variables:
+**What gets created** (per environment): image `pgsty/silo:RELEASE.2026-12-26T00-00-00Z` (same pinned image as the `minio` template), port 9000, http healthcheck `/minio/health/live`, volume at `/data`, and a generated domain when `AVEN_BASE_DOMAIN` is set. Variables:
 
 | Variable | Value |
 |---|---|
@@ -1179,7 +1179,9 @@ A bucket is a database service with `database_kind: "bucket"`: `POST /projects/{
 
 `BUCKET` and `ACCESS_KEY_ID` are derived from the secret with HMAC-SHA256, so every environment gets its own three values. They are treated like database passwords: environment sync and template export never copy them. Use path-style addressing (`forcePathStyle: true` in AWS SDKs).
 
-**Default bucket.** The start command runs `minio server` and then creates `$BUCKET` with the `mc` binary that ships in the image (`mc mb --ignore-existing` against `127.0.0.1:9000` inside the container, credentials passed via `MC_HOST_*` in the environment, not argv). This runs on every start and works the same on local and remote nodes. The browser endpoints below also create the bucket if it is missing (S3 `CreateBucket`).
+**Image.** `pgsty/silo` is SILO, the maintained community fork of MinIO, published until August 2026 as `pgsty/minio`. Buckets that still had the old default image and start command get the new ones as pending changes when aven-server is upgraded; the running container changes on the next deploy. Buckets with another image or start command are left alone.
+
+**Default bucket.** The start command runs `silo server` and then creates `$BUCKET` with the `mc` binary that ships in the image (`mc mb --ignore-existing` against `127.0.0.1:9000` inside the container, credentials passed via `MC_HOST_*` in the environment, not argv). This runs on every start and works the same on local and remote nodes. The browser endpoints below also create the bucket if it is missing (S3 `CreateBucket`).
 
 **Browser endpoints.** aven-server signs S3 requests (SigV4) with the running container's `MINIO_ROOT_*` credentials. On the local node it connects to the container IP on the environment network (port 9000, same path as healthchecks). On a remote node it uses the instance's public domain over https, because aven-server cannot reach container IPs on other nodes. A remote bucket without a domain returns 409. All return 409 when the bucket is not running and 400 for non-bucket services.
 
