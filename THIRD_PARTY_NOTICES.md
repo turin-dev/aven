@@ -58,37 +58,38 @@ Regenerate this file with `make notices` when dependencies change.
 
 | Package | License | Source |
 | --- | --- | --- |
-| `@fontsource-variable/inter@5.3.0` | OFL-1.1 | https://github.com/fontsource/font-files |
-| `@fontsource-variable/jetbrains-mono@5.3.0` | OFL-1.1 | https://github.com/fontsource/font-files |
+| `@fontsource-variable/inter@5.3.2` | OFL-1.1 | https://github.com/fontsource/font-files |
+| `@fontsource-variable/jetbrains-mono@5.3.1` | OFL-1.1 | https://github.com/fontsource/font-files |
 | `@img/colour@1.1.0` | MIT | https://github.com/lovell/colour |
-| `@img/sharp-libvips-linux-x64@1.3.4` | LGPL-3.0-or-later | https://github.com/lovell/sharp-libvips |
-| `@img/sharp-linux-x64@0.35.5` | Apache-2.0 | https://github.com/lovell/sharp |
-| `@next/env@16.4.6` | MIT | https://github.com/vercel/next.js |
-| `@next/swc-linux-x64-gnu@16.4.6` | MIT | https://github.com/vercel/next.js |
-| `@swc/helpers@0.5.23` | Apache-2.0 | https://github.com/swc-project/swc |
-| `@tanstack/query-core@5.108.4` | MIT | https://github.com/TanStack/query |
-| `@tanstack/react-query@5.108.4` | MIT | https://github.com/TanStack/query |
-| `@types/react@19.3.3` | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| `@img/sharp-libvips-linux-x64@1.3.5` | LGPL-3.0-or-later | https://github.com/lovell/sharp-libvips |
+| `@img/sharp-linux-x64@0.35.6` | Apache-2.0 | https://github.com/lovell/sharp |
+| `@next/env@16.5.3` | MIT | https://github.com/vercel/next.js |
+| `@next/safe-image-optimization-linux-x64-gnu@0.0.5` | MIT | https://github.com/vercel-labs/next-safe-image-optimization |
+| `@next/safe-image-optimization@0.0.5` | MIT | https://github.com/vercel-labs/next-safe-image-optimization |
+| `@next/swc-linux-x64-gnu@16.5.3` | MIT | https://github.com/vercel/next.js |
+| `@swc/helpers@0.5.24` | Apache-2.0 | https://github.com/swc-project/swc |
+| `@tanstack/query-core@5.108.9` | MIT | https://github.com/TanStack/query |
+| `@tanstack/react-query@5.108.9` | MIT | https://github.com/TanStack/query |
+| `@types/react@19.3.4` | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | `baseline-browser-mapping@2.11.29` | Apache-2.0 | https://github.com/web-platform-dx/baseline-browser-mapping |
 | `caniuse-lite@1.0.30001816` | CC-BY-4.0 | https://github.com/browserslist/caniuse-lite |
 | `client-only@0.0.1` | MIT |  |
 | `csstype@3.2.3` | MIT | https://github.com/frenic/csstype |
 | `detect-libc@2.1.2` | Apache-2.0 | https://github.com/lovell/detect-libc |
-| `lucide-react@1.85.0` | ISC | https://github.com/lucide-icons/lucide |
+| `lucide-react@1.96.0` | ISC | https://github.com/lucide-icons/lucide |
 | `nanoid@3.3.20` | MIT | https://github.com/ai/nanoid |
-| `next@16.4.6` | MIT | https://github.com/vercel/next.js |
+| `next@16.5.3` | MIT | https://github.com/vercel/next.js |
 | `picocolors@1.1.1` | ISC | https://github.com/alexeyraspopov/picocolors |
 | `postcss@8.5.23` | MIT | https://github.com/postcss/postcss |
 | `pretendard@1.3.9` | OFL-1.1 | https://github.com/orioncactus/pretendard |
 | `react-dom@19.3.1` | MIT | https://github.com/react/react |
 | `react@19.3.1` | MIT | https://github.com/react/react |
 | `scheduler@0.28.0` | MIT | https://github.com/react/react |
-| `semver@7.8.5` | ISC | https://github.com/npm/node-semver |
-| `sharp@0.35.5` | Apache-2.0 | https://github.com/lovell/sharp |
-| `simple-icons@16.39.0` | CC0-1.0 | https://github.com/simple-icons/simple-icons |
+| `semver@7.8.6` | ISC | https://github.com/npm/node-semver |
+| `sharp@0.35.6` | Apache-2.0 | https://github.com/lovell/sharp |
+| `simple-icons@16.41.0` | CC0-1.0 | https://github.com/simple-icons/simple-icons |
 | `source-map-js@1.2.2` | BSD-3-Clause | https://github.com/7rulnik/source-map-js |
 | `styled-jsx@5.1.6` | MIT | https://github.com/vercel/styled-jsx |
-| `tslib@2.8.1` | 0BSD | https://github.com/Microsoft/tslib |
 
 Build-time only (not shipped): `caniuse-lite` (CC-BY-4.0) through browserslist, and `sharp`/libvips (LGPL-3.0-or-later), which Next.js installs but the static export does not use.
 
