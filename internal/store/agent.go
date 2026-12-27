@@ -63,15 +63,19 @@ func (s *Store) CreateAgentThread(ctx context.Context, t *AgentThread) error {
 		t.Messages = "[]"
 	}
 	_, err := s.q.ExecContext(ctx, `INSERT INTO agent_threads (`+agentThreadCols+`) VALUES (?,?,?,?,?,?,?,?)`,
-		t.ID, t.UserID, t.TokenID, t.ProjectID, t.Title, t.Messages, ts(t.CreatedAt), ts(t.UpdatedAt))
+		t.ID, t.UserID, t.TokenID, t.ProjectID, t.Title, s.sealVars(t.Messages), ts(t.CreatedAt), ts(t.UpdatedAt))
 	return conflict(err)
 }
 
-func scanAgentThread(row scanner) (*AgentThread, error) {
+func (s *Store) scanAgentThread(row scanner) (*AgentThread, error) {
 	var t AgentThread
 	var created, updated string
 	if err := row.Scan(&t.ID, &t.UserID, &t.TokenID, &t.ProjectID, &t.Title, &t.Messages, &created, &updated); err != nil {
 		return nil, notFound(err)
+	}
+	var err error
+	if t.Messages, err = s.openVars("messages of agent thread "+t.ID, t.Messages); err != nil {
+		return nil, err
 	}
 	t.CreatedAt, t.UpdatedAt = parseTS(created), parseTS(updated)
 	return &t, nil
@@ -80,7 +84,7 @@ func scanAgentThread(row scanner) (*AgentThread, error) {
 const agentThreadCols = `id,user_id,token_id,project_id,title,messages,created_at,updated_at`
 
 func (s *Store) GetAgentThread(ctx context.Context, userID, id string) (*AgentThread, error) {
-	return scanAgentThread(s.q.QueryRowContext(ctx, `SELECT `+agentThreadCols+` FROM agent_threads WHERE user_id=? AND id=?`, userID, id))
+	return s.scanAgentThread(s.q.QueryRowContext(ctx, `SELECT `+agentThreadCols+` FROM agent_threads WHERE user_id=? AND id=?`, userID, id))
 }
 
 // ListAgentThreads returns the user's newest threads matching the supplied project and token filters.
@@ -105,7 +109,7 @@ func (s *Store) ListAgentThreads(ctx context.Context, userID string, limit int, 
 	defer rows.Close()
 	out := []*AgentThread{}
 	for rows.Next() {
-		t, err := scanAgentThread(rows)
+		t, err := s.scanAgentThread(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +121,7 @@ func (s *Store) ListAgentThreads(ctx context.Context, userID string, limit int, 
 func (s *Store) SaveAgentThread(ctx context.Context, t *AgentThread) error {
 	t.UpdatedAt = time.Now().UTC()
 	return affected(s.q.ExecContext(ctx, `UPDATE agent_threads SET project_id=?,title=?,messages=?,updated_at=? WHERE id=? AND user_id=?`,
-		t.ProjectID, t.Title, t.Messages, ts(t.UpdatedAt), t.ID, t.UserID))
+		t.ProjectID, t.Title, s.sealVars(t.Messages), ts(t.UpdatedAt), t.ID, t.UserID))
 }
 
 func (s *Store) DeleteAgentThread(ctx context.Context, userID, id string) error {

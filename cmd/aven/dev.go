@@ -260,7 +260,7 @@ func devServicePort(s *devService) int {
 		switch *s.service.DatabaseKind {
 		case "postgres":
 			return 5432
-		case "mysql":
+		case "mysql", "mariadb":
 			return 3306
 		case "redis":
 			return 6379

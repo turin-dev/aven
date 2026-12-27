@@ -484,7 +484,10 @@ func (m *Manager) CrossNodeRefs(ctx context.Context, envID, self, home string, u
 			nodeOf[n] = m.homeNode(ctx, in)
 		}
 	}
-	shared, _ := m.Store.GetSharedVars(ctx, envID)
+	shared, err := m.Store.GetSharedVars(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
 	home = nodeKey(home)
 	var walk func(raw string, seen map[string]bool, out map[string]bool)
 	walk = func(raw string, seen map[string]bool, out map[string]bool) {

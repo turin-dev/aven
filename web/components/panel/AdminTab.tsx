@@ -101,7 +101,7 @@ export function AdminTab({ svc, env }: { svc: CanvasService; env: Environment })
             </span>
             {d.node.version && <span className="text-gray-600">aven {d.node.version}</span>}
             {d.node.status === "offline" && <span className="text-xs text-gray-500">{t("마지막 응답 {time}", { time: fmtRelative(d.node.last_seen_at) })}</span>}
-            <Link href="/admin/?section=nodes" className="ml-auto text-pink-500 hover:underline">{t("노드 관리")}</Link>
+            <Link href="/admin/?section=nodes" className="ml-auto text-pink-600 hover:underline">{t("노드 관리")}</Link>
           </div>
         )}
       </SettingItem>

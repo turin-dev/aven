@@ -7,12 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 type fakeResolver struct {
@@ -164,7 +164,7 @@ func TestDialPreferV6FallsBack(t *testing.T) {
 
 func TestCheckAndRecordBackoff(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func mustAddrs(s ...string) (out []netip.Addr) {
 
 func TestOnVerifiedFiresOnceOnTransition(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

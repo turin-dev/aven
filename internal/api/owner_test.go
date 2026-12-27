@@ -290,8 +290,21 @@ func TestOwnerBackupsAndRestart(t *testing.T) {
 		t.Fatalf("created backup: %+v", b)
 	}
 	list := decodeBody[[]ownerBackup](t, req(h, "GET", "/api/owner/backups", "", ownerC))
-	if len(list) != 1 || list[0].Name != b.Name {
+	if len(list) != 1 || list[0].Name != b.Name || list[0].PlaintextVariables {
 		t.Fatalf("list: %+v", list)
+	}
+	// 변수를 암호화하기 전 사본은 평문이 들어 있다고 알린다.
+	pre := store.PreEncryptionBackupPrefix + "20261225-000000.000.db"
+	if err := os.WriteFile(filepath.Join(f.srv.Deploy.Cfg.DataDir, "backups", pre), []byte("copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range decodeBody[[]ownerBackup](t, req(h, "GET", "/api/owner/backups", "", ownerC)) {
+		if e.PlaintextVariables != (e.Name == pre) {
+			t.Errorf("plaintext_variables: %+v", e)
+		}
+	}
+	if w := req(h, "DELETE", "/api/owner/backups/"+pre, "", ownerC); w.Code != 204 {
+		t.Fatalf("delete the copy: %d %s", w.Code, w.Body)
 	}
 	if w := req(h, "GET", "/api/owner/backups/"+b.Name, "", ownerC); w.Code != 200 || w.Body.Len() != int(b.Bytes) {
 		t.Fatalf("download: %d %d", w.Code, w.Body.Len())

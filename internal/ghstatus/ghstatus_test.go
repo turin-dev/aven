@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 type got struct {
@@ -39,7 +39,7 @@ func fakeGitHub(t *testing.T) (*httptest.Server, func() []got) {
 
 func TestPostCommitStatus(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,5 +202,14 @@ func TestPostSkipsUnsupportedTargets(t *testing.T) {
 	}
 	if n := len(reqs()); n != 0 {
 		t.Errorf("%d requests sent for unsupported targets", n)
+	}
+}
+
+// Asking for the token can refresh it at GitHub.
+func TestPostAsksNoTokenForOtherHosts(t *testing.T) {
+	sha, gl := "0123456789abcdef0123456789abcdef01234567", "https://gitlab.com/o/r"
+	p := &Poster{TokenFunc: func(context.Context, *store.Deployment) string { t.Error("token requested"); return "" }}
+	if err := p.Post(context.Background(), &store.Deployment{Status: store.DepLive, CommitSHA: &sha, Spec: store.Spec{RepoURL: &gl}}); err != nil {
+		t.Fatal(err)
 	}
 }

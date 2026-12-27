@@ -41,8 +41,12 @@ type domainDetail struct {
 	TrustForwardedProto bool                 `json:"trust_forwarded_proto"`
 	Upstream            string               `json:"upstream"`
 	Redirect            *struct{ To string } `json:"redirect"`
-	DNS                 []domainRecordView   `json:"dns"`
-	Verification        *struct {
+	Login               *struct {
+		Enabled     bool     `json:"enabled"`
+		PublicPaths []string `json:"public_paths"`
+	} `json:"login"`
+	DNS          []domainRecordView `json:"dns"`
+	Verification *struct {
 		Method     string     `json:"method"`
 		VerifiedAt *time.Time `json:"verified_at"`
 		TXT        struct {
@@ -292,6 +296,13 @@ func formatDomainStatus(d *domainDetail) string {
 	}
 	if d.Redirect != nil && d.Redirect.To != "" {
 		fmt.Fprintf(&b, "  redirect:      %s\n", d.Redirect.To)
+	}
+	if d.Login != nil && d.Login.Enabled {
+		open := ""
+		if len(d.Login.PublicPaths) > 0 {
+			open = " (open without a login: " + strings.Join(d.Login.PublicPaths, ", ") + ")"
+		}
+		fmt.Fprintf(&b, "  login:         Aven login required%s\n", open)
 	}
 	if d.TLS != "" {
 		fmt.Fprintf(&b, "  tls:           %s\n", d.TLS)

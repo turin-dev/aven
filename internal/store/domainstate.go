@@ -330,6 +330,9 @@ func (s *Store) RenameInstanceDomain(ctx context.Context, in *Instance, oldHost,
 			case !errors.Is(err, sql.ErrNoRows):
 				return err
 			}
+			if err := tx.resetCertAlerts(ctx, oldH); err != nil {
+				return err
+			}
 			if _, err := tx.q.ExecContext(ctx, `UPDATE domain_states SET host=?, dns_status=?, proxy='', observed='[]', cert_status='',
 				cert_not_after=NULL, last_error=NULL, checked_at=NULL WHERE host=? AND instance_id=?`, newH, DNSPending, oldH, in.ID); err != nil {
 				return err

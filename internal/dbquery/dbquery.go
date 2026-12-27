@@ -161,9 +161,11 @@ func (t Target) SQL(query string) (Command, error) {
 		if t.ReadOnly {
 			env = append(env, kv("DBINIT", "SET SESSION TRANSACTION READ ONLY"))
 		}
+		// mariadb 클라이언트(11.4+)는 서버 인증서를 기본으로 검증한다. 서버는 자체 서명 인증서를 쓰고 접속은 컨테이너 안 loopback이다.
 		// --comments: 요청 표시 주석을 서버에 보낸다(기본은 클라이언트가 주석을 지운다).
 		return t.tagEnv(Command{Env: env, Stdin: []byte(t.mysqlTagged(query)), Cmd: shell(`M=$(command -v mariadb || command -v mysql) || { echo "mysql client not found in image" >&2; exit 127; }
 set -- --protocol=TCP -h 127.0.0.1 -P "$DBPORT" -u "$DBUSER" --batch --comments --default-character-set=utf8mb4 --connect-timeout=10
+case "$M" in */mariadb) set -- "$@" --skip-ssl-verify-server-cert ;; esac
 [ -n "$DBNAME" ] && set -- "$@" -D "$DBNAME"
 [ -n "$DBINIT" ] && set -- "$@" "--init-command=$DBINIT"
 exec $T "$M" "$@"`)}), nil

@@ -33,9 +33,10 @@ var skipDirs = map[string]bool{".git": true, "node_modules": true, ".next": true
 var ignoreFiles = []string{".avenignore", ".railwayignore"}
 
 type deployment struct {
-	ID     string  `json:"id"`
-	Status string  `json:"status"`
-	Error  *string `json:"error"`
+	ID     string    `json:"id"`
+	Status string    `json:"status"`
+	Error  *string   `json:"error"`
+	Gate   *gateView `json:"gate,omitempty"`
 }
 
 // uploadIgnore reads the exclusion patterns of dir: .gitignore (unless disabled) and the aven ignore files.
@@ -207,6 +208,7 @@ func cmdUp(c *config, args []string) {
 			fmt.Fprintf(os.Stderr, "    %s\n", errOut(styleDim, dashboardURL(base, l)))
 		}
 	}
+	noteWaiting(os.Stderr, d.ID, d.Status, d.Gate)
 	if *detach {
 		fmt.Fprintf(os.Stderr, "follow it with: aven logs --build --deployment %s\n", d.ID)
 		return

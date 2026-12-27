@@ -21,6 +21,14 @@ Deploy apps and databases on your own server from one dashboard. Runs on Docker,
 
 For Linux, use an amd64 or arm64 server with systemd and Docker. Without a domain, open `http://localhost:7070` on the server. For public HTTPS, point DNS at the server and open ports 80 and 443.
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh -o install-server.sh
+less install-server.sh   # read it first
+sh install-server.sh
+```
+
+Run it as a normal user. The script asks for `sudo` itself and shows a summary to confirm before it installs.
+
 On a first main-server install, the [installer](install-server.sh) checks the proxy ports, memory, free disk space and Docker version. The [install guide](docs/self-hosting.md) covers privileges, the files it changes and how `--uninstall` preserves the main server’s settings and data.
 
 [Linux installation walkthrough](docs/quick-start.md) · [Windows host](docs/windows-native.md) · [CLI reference](docs/cli.md)

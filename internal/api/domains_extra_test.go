@@ -2,18 +2,17 @@ package api
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/turin-dev/aven/internal/secret"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 	"golang.org/x/crypto/bcrypt"
 )
 
 func TestValidateDomainExtras(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,46 +52,33 @@ func TestValidateDomainExtras(t *testing.T) {
 	}
 }
 
-func TestApplyDomainAuthHashesAndKeeps(t *testing.T) {
-	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	box, _ := secret.LoadOrCreate(filepath.Join(t.TempDir(), "m.key"))
-	st.SetSecretBox(box)
-	s := &Server{Store: st}
+func TestPlanDomainAuthHashesAndKeeps(t *testing.T) {
 	in := &store.Instance{ID: "ins_a"}
 	doms := []store.Domain{{Host: "a.example.com", BasicAuth: &store.BasicAuth{Username: "u", Password: "s3cret-pass"}}}
-	if err := s.applyDomainAuth(ctx, in, doms); err != nil {
+	ch, err := planDomainAuth(in, doms)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if doms[0].BasicAuth.Password != "" || !doms[0].BasicAuth.HasPassword {
 		t.Errorf("password must be cleared from the stored domain: %+v", doms[0].BasicAuth)
 	}
-	h, _ := st.GetSetting(ctx, store.DomainAuthKey("ins_a", "a.example.com"))
+	h := ch["a.example.com"]
 	if strings.Contains(h, "s3cret-pass") || bcrypt.CompareHashAndPassword([]byte(h), []byte("s3cret-pass")) != nil {
 		t.Fatalf("not a bcrypt hash of the password: %q", h)
 	}
 	// 비밀번호 없이 같은 사용자 → 기존 해시 유지
 	in.Domains = doms
 	next := []store.Domain{{Host: "a.example.com", BasicAuth: &store.BasicAuth{Username: "v", HasPassword: true}}}
-	if err := s.applyDomainAuth(ctx, in, next); err != nil {
-		t.Fatal(err)
-	}
-	if h2, _ := st.GetSetting(ctx, store.DomainAuthKey("ins_a", "a.example.com")); h2 != h {
-		t.Error("hash changed although no new password was given")
+	if ch, err := planDomainAuth(in, next); err != nil || len(ch) != 0 {
+		t.Errorf("hash changed although no new password was given: %v %v", ch, err)
 	}
 	// 새 호스트는 비밀번호 필요
-	if err := s.applyDomainAuth(ctx, in, []store.Domain{{Host: "b.example.com", BasicAuth: &store.BasicAuth{Username: "u"}}}); err == nil {
+	if _, err := planDomainAuth(in, []store.Domain{{Host: "b.example.com", BasicAuth: &store.BasicAuth{Username: "u", HasPassword: true}}}); err == nil {
 		t.Error("password required for a new protected host")
 	}
 	// 제거하면 해시도 지운다
-	if err := s.applyDomainAuth(ctx, in, []store.Domain{{Host: "a.example.com"}}); err != nil {
-		t.Fatal(err)
-	}
-	if h3, _ := st.GetSetting(ctx, store.DomainAuthKey("ins_a", "a.example.com")); h3 != "" {
-		t.Error("hash not removed")
+	ch, err = planDomainAuth(in, []store.Domain{{Host: "a.example.com"}})
+	if hash, ok := ch["a.example.com"]; err != nil || !ok || hash != "" {
+		t.Errorf("hash not removed: %v %v", ch, err)
 	}
 }

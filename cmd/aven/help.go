@@ -37,6 +37,9 @@ func init() {
 		{names: []string{"github", "gh"}, run: cmdGitHub},
 		{names: []string{"up"}, run: cmdUp},
 		{names: []string{"redeploy"}, run: cmdRedeploy},
+		{names: []string{"approve"}, run: cmdApprove},
+		{names: []string{"reject"}, run: cmdReject},
+		{names: []string{"deploy-hook"}, run: cmdDeployHook},
 		{names: []string{"restart"}, run: cmdRestart},
 		{names: []string{"down"}, run: cmdDown},
 		{names: []string{"scale"}, run: cmdScale},
@@ -198,8 +201,8 @@ func helpEntries(key string) []string {
 
 // targetCommands accept -s/--service and -e/--environment.
 var targetCommands = map[string]bool{
-	"status": true, "up": true, "redeploy": true, "restart": true, "down": true, "scale": true, "logs": true,
-	"variables": true, "run": true, "shell": true, "ssh": true, "domain": true, "tcp-proxy": true, "networking": true,
+	"status": true, "up": true, "redeploy": true, "approve": true, "restart": true, "down": true, "scale": true, "logs": true,
+	"variables": true, "run": true, "shell": true, "ssh": true, "domain": true, "tcp-proxy": true, "networking": true, "deploy-hook": true,
 	"open": true, "cdn": true, "waf": true, "edge": true, "ha": true, "pitr": true, "postgres": true, "netdiag": true,
 }
 
@@ -225,13 +228,16 @@ var examples = map[string][]string{
 		"aven variables --import .env.production",
 		"aven variables --env > .env.remote",
 	},
-	"run":      {"aven run npm run migrate", "aven run -e staging -- node scripts/seed.js --dry-run"},
-	"shell":    {"aven shell", "aven shell -s api"},
-	"domain":   {"aven domain                    # generated *.your-base-domain", "aven domain shop.example.com --port 3000", "aven domain status shop.example.com"},
-	"add":      {"aven add --database postgres", "aven add --image nginx:1.27 --name web", "aven add --repo https://github.com/acme/api --branch main"},
-	"redeploy": {"aven redeploy -y", "aven redeploy --force-build"},
-	"connect":  {"aven connect db", "aven connect db --enable-proxy"},
-	"ssh":      {"aven ssh", "aven ssh -- ls -la /app"},
+	"run":         {"aven run npm run migrate", "aven run -e staging -- node scripts/seed.js --dry-run"},
+	"shell":       {"aven shell", "aven shell -s api"},
+	"domain":      {"aven domain                    # generated *.your-base-domain", "aven domain shop.example.com --port 3000", "aven domain status shop.example.com"},
+	"add":         {"aven add --database postgres", "aven add --image nginx:1.27 --name web", "aven add --repo https://github.com/acme/api --branch main"},
+	"redeploy":    {"aven redeploy -y", "aven redeploy --force-build"},
+	"approve":     {"aven approve                   # list deployments waiting in the environment", "aven approve dep_123 -m \"looks good\"", "aven approve dep_123 --override-freeze -m \"hotfix for the outage\""},
+	"reject":      {"aven reject dep_123 -m \"wait for the migration\""},
+	"connect":     {"aven connect db", "aven connect db --enable-proxy"},
+	"ssh":         {"aven ssh", "aven ssh -- ls -la /app"},
+	"deploy-hook": {"aven deploy-hook create -s web -e production", "aven deploy-hook rotate -y"},
 	"environment": {
 		"aven environment new staging --copy-from production",
 		"aven environment use staging",
@@ -290,13 +296,19 @@ Projects, environments and services:
                                    only project admins may access the environment
   service [list] [--json]          list services
   service use <name>               switch the linked service
-  add --database postgres|mysql|redis|mongo|bucket | --image <img> | --repo <url> [--branch b] [--name n]
+  add --database postgres|mysql|mariadb|redis|mongo|bucket | --image <img> | --repo <url> [--branch b] [--name n]
                                    add a service to the linked environment and link it
 
 Deploy:
   up [dir] [-d] [--no-gitignore] [--json]
                                    upload this directory and deploy it, following the build logs
   redeploy [-y] [--force-build]    redeploy the latest deployment or force-build the latest commit
+  approve [<deployment>] [-m comment] [--commit sha] [--override-freeze] [-y] [--json]
+                                   list deployments waiting in the environment, or review and approve one (project admins)
+  reject <deployment> [-m reason] [-y]
+                                   reject a waiting deployment (project admins)
+  deploy-hook [status|create|rotate|revoke] [-y] [--json]
+                                   secret URL that deploys the service on POST (shown once; needs a login session)
   restart                          restart the running containers
   down [-y]                        stop the service (containers are removed until the next deploy)
   scale [<n>]                      show or change the replica count now (no redeploy)
@@ -317,7 +329,7 @@ Variables and local development:
                                    run project services locally (code + Docker images/databases)
   ssh [--replica r] [-- cmd...]    open a shell inside a running replica
   connect [service] [--enable-proxy]
-                                   open psql/mysql/redis-cli/mongosh against a database service
+                                   open psql/mysql/mariadb/redis-cli/mongosh against a database service
   netdiag <host> [port] [-r replica]
                                    resolve a name and test a TCP connection from inside a running replica
   sandbox create|fork|list|exec|ssh|file|checkpoint|destroy

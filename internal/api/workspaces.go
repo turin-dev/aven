@@ -589,6 +589,9 @@ func (s *Server) setProjectGitHub(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.audit(r, "project.github_updated", p.ID, "프로젝트 "+p.Name+"의 GitHub 연결을 해제했습니다")
 	}
+	if p.PREnvironments.Comment {
+		s.refreshPreviewComments(r.Context(), p.ID)
+	}
 	writeJSON(w, 200, map[string]any{"github_account": s.projectGitHub(r.Context(), p)})
 }
 

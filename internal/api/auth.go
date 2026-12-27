@@ -191,16 +191,9 @@ func (s *Server) sessionPrincipal(ctx context.Context, value string) (p *princip
 		s.Store.DeleteSessionByHash(context.WithoutCancel(ctx), hashSecret(value))
 		return nil, time.Time{}
 	}
-	u, err := s.Store.GetUser(ctx, se.UserID)
-	if err != nil || u.Disabled {
+	u, err := s.sessionUser(ctx, se, now)
+	if err != nil || u == nil {
 		return nil, time.Time{}
-	}
-	if u.Builtin {
-		// 기본 계정 세션은 만들 때의 AVEN_ADMIN_PASSWORD로만 유효하다(환경변수로 비밀번호를 바꾸면 모두 끊긴다).
-		if s.AdminPassword == "" || !hmac.Equal([]byte(se.AuthTag), []byte(s.adminTag())) {
-			return nil, time.Time{}
-		}
-		u.Role = store.RoleOwner
 	}
 	if now.Sub(se.LastSeen) > sessionTouch {
 		refreshUntil = s.sessionExpiry(se.CreatedAt, now)
@@ -211,6 +204,27 @@ func (s *Server) sessionPrincipal(ctx context.Context, value string) (p *princip
 		return vp, refreshUntil
 	}
 	return p, refreshUntil
+}
+
+// sessionUser는 세션이 지금도 유효하면 그 사용자, 아니면(최대 수명, 비활성 계정, 바뀐 관리자 비밀번호) nil이다.
+func (s *Server) sessionUser(ctx context.Context, se *store.Session, now time.Time) (*store.User, error) {
+	if m := s.sessionMaxAge(); m > 0 && now.Sub(se.CreatedAt) > m {
+		return nil, nil
+	}
+	u, err := s.Store.GetUser(ctx, se.UserID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && u.Disabled) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if u.Builtin {
+		// 기본 계정 세션은 만들 때의 AVEN_ADMIN_PASSWORD로만 유효하다(환경변수로 비밀번호를 바꾸면 모두 끊긴다).
+		if s.AdminPassword == "" || !hmac.Equal([]byte(se.AuthTag), []byte(s.adminTag())) {
+			return nil, nil
+		}
+		u.Role = store.RoleOwner
+	}
+	return u, nil
 }
 
 func (s *Server) requireAuth(h http.Handler) http.Handler {

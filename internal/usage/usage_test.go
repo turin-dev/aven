@@ -3,12 +3,12 @@ package usage
 import (
 	"context"
 	"math"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
@@ -71,7 +71,7 @@ func TestPricingFromEnv(t *testing.T) {
 
 func TestRollUpBackfillIsIdempotent(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestUsageThresholdsOncePerMonth(t *testing.T) {
 
 func TestCheckThresholdsEmitsEvents(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

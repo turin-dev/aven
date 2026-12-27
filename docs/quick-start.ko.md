@@ -8,7 +8,7 @@ Windows 10/11에서 네이티브 Windows 서비스로 실행하는 길은 다릅
 
 Windows Server를 리전 호스트로 쓰려면 Hyper-V Ubuntu VM을 만들고 [Windows Server 리전 설치 안내](windows-hyperv-region.ko.md)를 따르세요.
 
-### 필요한 것
+## 필요한 것
 
 처음 설치할 때 사전 점검에 실패하면 기본적으로 설치를 중단합니다. 터미널에서는 결과를 보고 계속 진행할 수 있습니다. 무인 설치에서는 `--skip-checks`를 주면 점검 결과를 출력하고 실패해도 계속합니다. `--yes`만 주면 실패한 점검에서 멈춥니다.
 
@@ -31,7 +31,7 @@ Windows Server를 리전 호스트로 쓰려면 Hyper-V Ubuntu VM을 만들고 [
 
 0.5.0으로 올리기 전에 메인 서버와 각 리전 노드에서 [Keel 이전 절차](self-hosting.ko.md#upgrading-from-keel)를 따르세요. `keel-proxy`가 실행 중인 호스트에서는 새 서버나 에이전트를 시작하기 전에 `docker stop keel-proxy`를 실행하세요. 인증서 볼륨은 보존하고, `keel-caddy-data`를 사용했다면 소유권과 권한을 유지한 채 내용을 `aven-caddy-data`로 복사하세요.
 
-### 스크립트를 읽고 실행
+## 스크립트를 읽고 실행
 
 이 체크아웃을 메인 서버에 설치하려면 [`make all`로 빌드](build-from-source.ko.md)하고 `install-server.sh`를 검토한 뒤 저장소 루트에서 `sh ./install-server.sh --from-dir "$PWD"`를 실행하세요. 공개 릴리스를 설치하려면 별도 디렉터리에서 아래 명령을 실행하세요.
 
@@ -54,7 +54,7 @@ sudo sh install-server.sh --yes \
   --acme-email you@example.com
 ```
 
-### 메인 서버 설치가 바꾸는 것
+## 메인 서버 설치가 바꾸는 것
 
 - `/usr/local/bin/aven-server`와 `/usr/local/bin/aven`
 - `/usr/local/bin/railpack`. `--no-railpack`을 주거나 `railpack`이 이미 `PATH`에 있으면 건너뜁니다(스크립트가 받는 Railpack 릴리스 기본값은 v0.42.0)
@@ -67,7 +67,7 @@ sudo sh install-server.sh --yes \
 
 메인 서버를 먼저 업그레이드해도 `keel-agent.service`로 실행 중인 노드는 기존 바이너리를 유지합니다. 해당 노드의 유닛, 설정, CA 인증서와 자격 증명을 이전한 뒤, 업그레이드한 메인 서버에서 `install-agent.sh`를 받아 `sudo sh ./install-agent.sh --server https://aven.example.com`을 한 번 실행하세요. 저장된 자격 증명으로 `aven-agent.service`를 시작합니다.
 
-### 켜졌는지 확인
+## 켜졌는지 확인
 
 ```sh
 systemctl is-active aven-server
@@ -79,7 +79,7 @@ docker ps --filter name=aven-proxy --format '{{.Names}} {{.Status}}'
 
 프로젝트를 열고 캔버스에서 **추가**를 눌러 서비스를 배포합니다. 설치 옵션 전체, 직접 설치, 백업과 복원(PITR 포함), 업그레이드, 제거, 아래 실패 상황의 긴 설명은 [셀프 호스팅 가이드](self-hosting.ko.md)에 있습니다.
 
-### 안 올라오면
+## 안 올라오면
 
 - **80 또는 443 포트를 이미 사용 중인 경우.** 메인 서버의 사전 점검에서 가능한 경우 포트를 사용 중인 프로그램을 표시합니다. 포트를 비운 뒤 다시 시도하세요. 점검을 무시하고 진행해도 포트가 계속 사용 중이면 프록시가 시작되지 않을 수 있습니다. `journalctl -u aven-server`로 오류를 확인하세요.
 - **DNS 또는 TLS 경고.** 공개 URL로 처음 설치하면 대시보드 이름과 기본 도메인 아래의 임의 이름으로 DNS를 조회합니다. 대시보드 이름이 해석되면 최대 90초 동안 HTTPS 요청을 보내 인증서 발급을 시작하고 결과를 확인합니다. 이 점검에 실패해도 설치는 유지됩니다. DNS와 인바운드 포트, `docker logs aven-proxy`를 확인하세요.
@@ -89,7 +89,7 @@ docker ps --filter name=aven-proxy --format '{{.Names}} {{.Status}}'
 
 설치를 시작해 시스템을 변경하던 중 단계가 실패하면 로컬 로그에서 원인을 찾아보고, 가능한 경우 `/var/log/aven-install-*.log`에 비공개 오류 보고서를 저장합니다. 보고서에는 버전, 서버 역할, 실패 단계, 점검 결과, 오류 메시지와 로그 마지막 부분이 들어가며, 비밀번호, 토큰, 키, 이메일과 IP 주소, 호스트 이름은 지웁니다. 터미널에서는 보고서를 열어 보고 `report.aven.turin.my`로 보낼지 정할 수 있습니다. `--report`를 주면 묻지 않고 보내고, `--no-report`를 주면 로컬에만 보관합니다. 무인 실행의 기본값은 로컬 보관입니다. [문제 해결](self-hosting.ko.md#troubleshooting)을 참고하세요.
 
-### 직접 설치하거나 제거
+## 직접 설치하거나 제거
 
 직접 설치하려면 [셀프 호스팅 가이드 3–6단계](self-hosting.ko.md#3-build)를 따르세요. 0.5 서버나 에이전트를 제거하려면 해당 호스트에서 0.5 설치 스크립트로 `sh install-server.sh --uninstall`을 실행하세요. 서비스, 바이너리와 `aven-proxy`를 제거하고 메인 서버의 설정, 데이터, 프록시 볼륨은 남깁니다. 리전 서버에서는 에이전트 자격 증명도 지우므로 노드를 다시 등록해야 합니다. 앱 컨테이너와 볼륨, Docker, Railpack은 일반 제거와 전체 삭제 모두에서 보존합니다.
 

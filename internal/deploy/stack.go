@@ -61,7 +61,8 @@ const stackLevelTimeout = 45 * time.Minute
 // DeployStack은 스택의 서비스를 의존 순서대로 배포한다. 앞 단계가 live가 된 뒤에 다음 단계를 시작하고,
 // 의존하는 서비스가 실패하면 그 서비스는 skipped로 기록한다. 이미 진행 중이면 false.
 // 배포는 백그라운드에서 진행되며, 돌려주는 값은 계획한 단계(서비스 이름)다.
-func (m *Manager) DeployStack(stackID, envID string, members []StackMember, trigger string) ([][]string, bool, error) {
+// requestedBy는 배포를 기다리는 화면에 보일 요청자다.
+func (m *Manager) DeployStack(stackID, envID string, members []StackMember, trigger, requestedBy string) ([][]string, bool, error) {
 	lv, err := StackLevels(members)
 	if err != nil {
 		return nil, false, err
@@ -78,14 +79,15 @@ func (m *Manager) DeployStack(stackID, envID string, members []StackMember, trig
 	}
 	go func() {
 		defer stackRuns.Delete(key)
-		m.runStack(lv, trigger)
+		m.runStack(lv, trigger, requestedBy)
 	}()
 	return plan, true, nil
 }
 
-func (m *Manager) runStack(lv [][]StackMember, trigger string) {
+func (m *Manager) runStack(lv [][]StackMember, trigger, requestedBy string) {
 	ctx := context.Background()
-	failed := map[string]string{} // compose 이름 → 이유
+	failed := map[string]string{}  // compose 이름 → 이유
+	started := map[string]string{} // compose 이름 → 배포 ID
 	for _, level := range lv {
 		type queued struct {
 			name string
@@ -94,7 +96,11 @@ func (m *Manager) runStack(lv [][]StackMember, trigger string) {
 		var waits []queued
 		for _, mem := range level {
 			reason := ""
+			var deps []store.GateDependency
 			for _, d := range mem.Deps {
+				if id := started[d.Service]; id != "" {
+					deps = append(deps, store.GateDependency{Name: d.Service, DeploymentID: id})
+				}
 				if f, bad := failed[d.Service]; bad {
 					reason = fmt.Sprintf("dependency %s did not become live (%s)", d.Service, f)
 					break
@@ -110,11 +116,12 @@ func (m *Manager) runStack(lv [][]StackMember, trigger string) {
 				failed[mem.Name] = "skipped"
 				continue
 			}
-			d, err := m.Enqueue(ctx, in, EnqueueOpts{Trigger: trigger})
+			d, err := m.Enqueue(ctx, in, EnqueueOpts{Trigger: trigger, RequestedBy: requestedBy, DependsOn: deps})
 			if err != nil {
 				failed[mem.Name] = err.Error()
 				continue
 			}
+			started[mem.Name] = d.ID
 			waits = append(waits, queued{mem.Name, d.ID})
 		}
 		deadline := time.Now().Add(stackLevelTimeout)
@@ -124,6 +131,9 @@ func (m *Manager) runStack(lv [][]StackMember, trigger string) {
 				if err != nil {
 					failed[w.name] = "deployment not found"
 					break
+				}
+				if d.Status == store.DepWaiting {
+					break // 승인이나 정지 시간은 며칠이 걸릴 수 있다. 다음 단계는 이 배포에 의존한다고 저장해 두면 게이트가 순서를 지킨다
 				}
 				if d.Status.Terminal() {
 					if d.Status != store.DepLive {

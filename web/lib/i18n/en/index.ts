@@ -30,5 +30,16 @@ import ui_node_traits from "./ov-ui-node-traits";
 import ui_unified from "./ov-ui-unified";
 import ui_server_config from "./ov-ui-server-config";
 import ui_avenql from "./ov-ui-avenql";
+import ui_basicauth from "./ov-ui-basicauth";
+import ui_varcrypt from "./ov-ui-varcrypt";
+import ui_notify from "./ov-ui-notify";
+import ui_deploygate from "./ov-ui-deploygate";
+import ui_restoreverify from "./ov-ui-restoreverify";
+import ui_mariadb from "./ov-ui-mariadb";
+import ui_prcomment from "./ov-ui-prcomment";
+import ui_redact from "./ov-ui-redact";
+import ui_serverbackup from "./ov-ui-serverbackup";
+import ui_gitforges from "./ov-ui-gitforges";
+import ui_applogin from "./ov-ui-applogin";
 
-export const EN: Record<string, string> = { ...common, ...g01, ...g02, ...g03, ...g04, ...g05, ...g06, ...g07, ...g08, ...g09, ...g10, ...g11, ...g12, ...g13, ...g14, ...ui_system, ...ui_canvas, ...ui_deployments, ...ui_vars_settings, ...ui_data, ...ui_networking, ...ui_shell, ...ui_auth, ...ui_settings, ...ui_admin, ...ui_pages, ...ui_cloudflare, ...ui_node_traits, ...ui_unified, ...ui_server_config, ...ui_avenql };
+export const EN: Record<string, string> = { ...common, ...g01, ...g02, ...g03, ...g04, ...g05, ...g06, ...g07, ...g08, ...g09, ...g10, ...g11, ...g12, ...g13, ...g14, ...ui_system, ...ui_canvas, ...ui_deployments, ...ui_vars_settings, ...ui_data, ...ui_networking, ...ui_shell, ...ui_auth, ...ui_settings, ...ui_admin, ...ui_pages, ...ui_cloudflare, ...ui_node_traits, ...ui_unified, ...ui_server_config, ...ui_avenql, ...ui_basicauth, ...ui_varcrypt, ...ui_notify, ...ui_deploygate, ...ui_restoreverify, ...ui_mariadb, ...ui_prcomment, ...ui_redact, ...ui_serverbackup, ...ui_gitforges, ...ui_applogin };

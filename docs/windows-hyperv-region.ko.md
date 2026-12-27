@@ -1,5 +1,7 @@
 # Windows Server에서 Hyper-V 리전 노드 설치
 
+[문서 목록](overview.ko.md) · [English](windows-hyperv-region.md)
+
 Windows Server는 Hyper-V 호스트로 사용하고, Aven 리전 에이전트와 앱 컨테이너는 Ubuntu VM 안에서 실행합니다. 메인 Aven 서버는 기존 서버에 둡니다.
 
 ## 1. Hyper-V 준비

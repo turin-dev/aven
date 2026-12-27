@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +35,7 @@ func TestNodeTraitsNormalize(t *testing.T) {
 // 온보딩에서 적은 특성은 가입 토큰에 담겼다가 가입한 노드로 옮겨진다(두 가입 경로 모두).
 func TestJoinTokenCarriesTraits(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "traits.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

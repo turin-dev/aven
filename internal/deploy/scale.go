@@ -464,7 +464,7 @@ func (m *Manager) scaleLock(instanceID string) *sync.Mutex {
 	return l
 }
 
-// deploymentInProgress는 인스턴스에 진행 중인(대기열 포함, CI 대기 제외) 배포가 있는지다.
+// deploymentInProgress는 인스턴스에 진행 중인(대기열 포함, 아직 풀리지 않은 waiting 제외) 배포가 있는지다.
 func (m *Manager) deploymentInProgress(ctx context.Context, instanceID string) bool {
 	deps, err := m.Store.ListDeployments(ctx, instanceID, 20)
 	if err != nil {

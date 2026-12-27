@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // portHub는 port.free를 받는 agent다. busy 포트는 쓰는 중이라고 답하고, old면 작업을 모른다고 거부한다.
@@ -38,7 +38,7 @@ func (h *portHub) CallStream(_ context.Context, _, op string, req, res any, _ fu
 func tcpFixture(t *testing.T) (*Manager, *store.Store, func(name string, addr store.NodeAddress) *store.Node) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

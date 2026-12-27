@@ -58,7 +58,7 @@ func TestChannelConfigEncryptedAtRest(t *testing.T) {
 
 func TestUserNotificationPrefsDefault(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "k.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

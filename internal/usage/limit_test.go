@@ -3,13 +3,13 @@ package usage
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // fakeInstances는 Stop/StartAgain 호출을 기록한다(Stop은 상태를 offline으로 바꾼다).
@@ -44,7 +44,7 @@ type limitFixture struct {
 func newLimitFixture(t *testing.T) *limitFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

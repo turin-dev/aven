@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -155,6 +156,9 @@ func (s *Server) deleteDestination(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, fmt.Sprintf("%d point-in-time recovery files are stored on this destination; delete the archive first", n))
 		return
 	}
+	if !s.serverBackupsAllowDelete(w, r, id) {
+		return
+	}
 	if err := s.Store.DeleteBackupDestination(ctx, id); err != nil {
 		s.storeErr(w, err)
 		return
@@ -219,6 +223,8 @@ func (s *Server) putDBBackupConfig(w http.ResponseWriter, r *http.Request) {
 		Cron          *string `json:"cron"`
 		Retention     *int    `json:"retention"`
 		DestinationID *string `json:"destination_id"`
+		// AlertAfterHours는 없음(그대로 둔다)과 null(자동)을 구분한다.
+		AlertAfterHours json.RawMessage `json:"alert_after_hours"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -234,6 +240,12 @@ func (s *Server) putDBBackupConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.DestinationID != nil {
 		cfg.DestinationID = *body.DestinationID
+	}
+	if body.AlertAfterHours != nil {
+		if cfg.AlertAfterHours, err = parseAlertAfterHours(body.AlertAfterHours); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
 	}
 	if _, err := cronx.Parse(cfg.Cron); err != nil {
 		writeErr(w, 400, "invalid cron: "+err.Error())
@@ -252,6 +264,9 @@ func (s *Server) putDBBackupConfig(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.SetDBBackupConfig(ctx, c.in.ID, cfg); err != nil {
 		s.storeErr(w, err)
 		return
+	}
+	if body.AlertAfterHours != nil {
+		s.audit(r, "database.backup_alert", c.in.ID, fmt.Sprintf("%s (%s): 백업 누락 알림 기준을 바꿨습니다(alert_after_hours: %s)", c.svc.Name, c.env.Name, body.AlertAfterHours))
 	}
 	writeJSON(w, 200, cfg)
 }
@@ -333,7 +348,10 @@ func (s *Server) deleteDBBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "backup is still running")
 		return
 	}
-	if err := s.Deploy.DeleteDBBackup(r.Context(), b); err != nil {
+	if err := s.Deploy.DeleteDBBackup(r.Context(), b); errors.Is(err, deploy.ErrBackupInUse) {
+		writeErr(w, 409, err.Error())
+		return
+	} else if err != nil {
 		writeErr(w, 502, err.Error())
 		return
 	}
@@ -443,9 +461,13 @@ func (s *Server) getDBRestore(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rs := deploy.LastRestore(b.ID)
+	rs, err := s.Deploy.LastRestoreOf(r.Context(), b.ID)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
 	if rs == nil {
-		writeErr(w, 404, "no restore has run for this backup since the server started")
+		writeErr(w, 404, "no restore has run for this backup")
 		return
 	}
 	writeJSON(w, 200, rs)

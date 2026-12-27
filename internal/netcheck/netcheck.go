@@ -12,7 +12,7 @@ package netcheck
 
 import (
 	"context"
-	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -58,6 +58,8 @@ type Target struct {
 	Tunnel bool
 	// TLSOff면 인증서를 확인하지 않는다(tls=off 도메인).
 	TLSOff bool
+	// CertAlerts면 인증서 만료·오류를 OnCertAlert로 알린다(공인 인증서로 라우팅 중인 도메인).
+	CertAlerts bool
 }
 
 // Result는 확인 한 번의 결과다.
@@ -69,6 +71,8 @@ type Result struct {
 	CertStatus   string             `json:"cert_status,omitempty"`
 	CertNotAfter *time.Time         `json:"cert_not_after,omitempty"`
 	Error        string             `json:"error,omitempty"`
+
+	cert certInfo // 인증서 알림용(certalert.go)
 }
 
 // Checker는 도메인 상태 확인 루프다.
@@ -92,6 +96,11 @@ type Checker struct {
 	Workers int
 	// OnVerified가 있으면 확인 전이던 도메인이 이번 확인으로 검증됐을 때 부른다(서버가 라우트를 다시 보내 ACME 보류를 푼다).
 	OnVerified func(host string)
+	// OnCertAlert가 있으면 인증서 만료 임박·오류를 인증서와 단계마다 한 번 알린다(certalert.go).
+	OnCertAlert func(ctx context.Context, a CertAlert)
+	// Roots는 인증서 검증에 쓸 루트다(nil이면 시스템 루트). Now는 인증서 판단에 쓰는 현재 시각이다(nil이면 time.Now). 테스트에서 바꾼다.
+	Roots *x509.CertPool
+	Now   func() time.Time
 
 	mu    sync.Mutex
 	sched map[string]schedule
@@ -258,7 +267,12 @@ func (c *Checker) Check(ctx context.Context, t Target) Result {
 		}
 	}
 	if c.CheckCerts && res.Proxy == ProxyDirect && !t.TLSOff && !strings.HasPrefix(host, "*.") {
-		res.CertStatus, res.CertNotAfter = c.cert(ctx, host, t)
+		res.cert = c.cert(ctx, host, t)
+		res.CertStatus = res.cert.status
+		if res.cert.status == "valid" {
+			na := res.cert.notAfter
+			res.CertNotAfter = &na
+		}
 	}
 	return res
 }
@@ -352,7 +366,7 @@ func dialPreferV6(ctx context.Context, dial func(ctx context.Context, network, a
 }
 
 // cert는 노드 주소로 직접 TLS 연결해 그 호스트의 인증서를 본다: valid(검증 통과) | invalid(검증 실패) | ""(연결 못 함).
-func (c *Checker) cert(ctx context.Context, host string, t Target) (string, *time.Time) {
+func (c *Checker) cert(ctx context.Context, host string, t Target) certInfo {
 	var ips []netip.Addr
 	for _, s := range append(append([]string(nil), t.IPv6...), t.IPv4...) {
 		if ip, err := netip.ParseAddr(strings.TrimSpace(s)); err == nil {
@@ -360,27 +374,17 @@ func (c *Checker) cert(ctx context.Context, host string, t Target) (string, *tim
 		}
 	}
 	if len(ips) == 0 {
-		return "", nil
+		return certInfo{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	raw, err := dialPreferV6(ctx, c.CertDial, ips, "443")
 	if err != nil {
-		return "", nil
+		return certInfo{}
 	}
 	defer raw.Close()
 	raw.SetDeadline(time.Now().Add(5 * time.Second))
-	conn := tls.Client(raw, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-	if err := conn.HandshakeContext(ctx); err != nil {
-		// 인증서가 아직 없거나(발급 전) 신뢰할 수 없다.
-		return "invalid", nil
-	}
-	certs := conn.ConnectionState().PeerCertificates
-	if len(certs) == 0 {
-		return "invalid", nil
-	}
-	na := certs[0].NotAfter.UTC()
-	return "valid", &na
+	return inspectCert(ctx, raw, host, c.Roots, c.now())
 }
 
 // CheckAndRecord는 도메인 하나를 확인하고 결과를 저장한다. 다음 확인 시각도 정한다.
@@ -401,6 +405,7 @@ func (c *Checker) CheckAndRecord(ctx context.Context, t Target) Result {
 			c.Log.Warn("domain check record", "host", t.Host, "err", err)
 		}
 	}
+	c.alertCert(ctx, t, res.cert)
 	if !wasVerified {
 		c.OnVerified(t.Host)
 	}

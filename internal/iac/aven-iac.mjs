@@ -81,12 +81,13 @@ export function service(name, cfg) {
   return resource(name, cfg);
 }
 
-/** A database or bucket from the Aven catalog: postgres, mysql, redis, mongo, bucket. */
+/** A database or bucket from the Aven catalog: postgres, mysql, mariadb, redis, mongo, bucket. */
 export function database(kind, name = kind, cfg) {
   return resource(name, cfg, "database", kind);
 }
 export const postgres = (name = "postgres", cfg) => database("postgres", name, cfg);
 export const mysql = (name = "mysql", cfg) => database("mysql", name, cfg);
+export const mariadb = (name = "mariadb", cfg) => database("mariadb", name, cfg);
 export const redis = (name = "redis", cfg) => database("redis", name, cfg);
 export const mongo = (name = "mongo", cfg) => database("mongo", name, cfg);
 export const bucket = (name = "bucket", cfg) => database("bucket", name, cfg);
@@ -122,6 +123,7 @@ function compileService(s) {
       if (d && typeof d.domain === "string") {
         const out = { host: d.domain };
         if (d.port !== undefined) out.target_port = d.port;
+        if (d.login !== undefined) out.login = d.login;
         return out;
       }
       return d;

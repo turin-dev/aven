@@ -15,6 +15,7 @@ import { lock, NO_PERM } from "../Perm";
 import { ToneBadge, type Tone } from "../StatusBadge";
 import { Button, Card, ErrorBox, Field, Input, LABEL_CLS, Menu, MenuItem, Notice, Select, Spinner, cx, useConfirm } from "../ui";
 import { useTypedConfirm } from "./dataKit";
+import { BackupConfidence } from "./BackupConfidence";
 import { PitrSection } from "./PitrSection";
 import { FIELD } from "./settings/primitives";
 import { t, tr } from "@/lib/i18n";
@@ -43,6 +44,7 @@ export function BackupsTab({ svc, env }: { svc: CanvasService; env: Environment 
       ))}
       {pitr && <PitrSection svc={svc} env={env} />}
       {dumps && <DbBackups svc={svc} env={env} />}
+      {dumps && <BackupConfidence svc={svc} env={env} />}
     </div>
   );
 }
@@ -393,9 +395,9 @@ function VolumeBackups({ svc, vol, many }: { svc: CanvasService; vol: Volume; ma
 
 /* ── database dumps ──────────────────────────────────────────────────── */
 
-const DESTS = ["db-destinations"] as const;
+export const DESTS = ["db-destinations"] as const;
 
-function DestinationsEditor({ onClose }: { onClose: () => void }) {
+export function DestinationsEditor({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({ name: "", endpoint: "", region: "us-east-1", bucket: "", prefix: "", access_key: "", secret_key: "" });
   const [busy, setBusy] = useState(false);
@@ -515,6 +517,7 @@ function DbBackups({ svc, env }: { svc: CanvasService; env: Environment }) {
     await api.restoreDbBackup(b.id, target.id === svc.id ? {} : { service_id: target.id });
     setNotice(t("복원을 시작했습니다. 이벤트에서 완료 여부를 확인하세요."));
     setBusy("restore");
+    void qc.invalidateQueries({ queryKey: ["db-restores"] });
     void (async () => {
       try {
         for (let i = 0; i < 600; i++) {

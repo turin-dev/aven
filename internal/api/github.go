@@ -111,6 +111,39 @@ type pushEvent struct {
 		Removed  []string `json:"removed"`
 		Modified []string `json:"modified"`
 	} `json:"commits"`
+	Sender struct {
+		Login string `json:"login"`
+	} `json:"sender"`
+}
+
+// maxPushCommits는 GitHub이 push payload에 싣는 최대 커밋 수다. 이만큼 오면 목록이 잘렸을 수 있다.
+const maxPushCommits = 2048
+
+// changedFiles는 push가 바꾼 파일이다. known이 false면 payload로는 알 수 없는 것이다: 커밋 목록이 비었거나(강제 push, 이미 있는
+// 커밋으로 옮긴 브랜치) 잘렸거나, 커밋에 파일이 하나도 없다(merge 커밋). 모르면 watch paths로 건너뛰지 않고 배포한다.
+func (ev *pushEvent) changedFiles() (changed []string, known bool) {
+	set := map[string]bool{}
+	for _, c := range ev.Commits {
+		for _, l := range [][]string{c.Added, c.Removed, c.Modified} {
+			for _, f := range l {
+				set[f] = true
+			}
+		}
+	}
+	changed = make([]string, 0, len(set))
+	for f := range set {
+		changed = append(changed, f)
+	}
+	sort.Strings(changed)
+	return changed, len(changed) > 0 && len(ev.Commits) < maxPushCommits
+}
+
+// githubRequester는 배포를 일으킨 GitHub 사용자의 표시다.
+func githubRequester(login string) string {
+	if login == "" {
+		return "GitHub"
+	}
+	return "GitHub @" + login
 }
 
 type deployResult struct {
@@ -176,19 +209,7 @@ func (s *Server) githubPush(ctx context.Context, w http.ResponseWriter, body []b
 		return
 	}
 	repos := ev.Repository.keys()
-	changedSet := map[string]bool{}
-	for _, c := range ev.Commits {
-		for _, l := range [][]string{c.Added, c.Removed, c.Modified} {
-			for _, f := range l {
-				changedSet[f] = true
-			}
-		}
-	}
-	changed := make([]string, 0, len(changedSet))
-	for f := range changedSet {
-		changed = append(changed, f)
-	}
-	sort.Strings(changed)
+	changed, filesKnown := ev.changedFiles()
 
 	insts, err := s.Store.ListInstances(ctx)
 	if err != nil {
@@ -208,13 +229,16 @@ func (s *Server) githubPush(ctx context.Context, w http.ResponseWriter, body []b
 		if in.Status == store.InstOffline || preview[in.EnvironmentID] {
 			continue
 		}
-		o := deploy.EnqueueOpts{Trigger: "github", ChangedFiles: changed}
+		o := deploy.EnqueueOpts{Trigger: "github", RequestedBy: githubRequester(ev.Sender.Login)}
+		if filesKnown {
+			o.ChangedFiles = changed
+		}
 		o.Commit = &nodeCommit{SHA: pushSHA(&ev)}
 		if ev.HeadCommit != nil {
 			o.Commit.Message, o.Commit.Author = firstLine(ev.HeadCommit.Message), ev.HeadCommit.Author.Name
 		}
 		switch {
-		case !watch.Match(in.WatchPaths, changed):
+		case filesKnown && !watch.Match(in.WatchPaths, changed):
 			o.Status = store.DepSkipped
 		case in.WaitForCI && o.Commit.SHA != "":
 			o.Status = store.DepWaiting
@@ -686,7 +710,7 @@ func (s *Server) deployPreview(ctx context.Context, p *store.Project, env *store
 		if focused && !initial && !direct[in.ServiceID] && in.CurrentDeploymentID != nil {
 			continue
 		}
-		o := deploy.EnqueueOpts{Trigger: "github"}
+		o := deploy.EnqueueOpts{Trigger: "github", RequestedBy: githubRequester(ev.PullRequest.User.Login)}
 		if prRepo {
 			if in.Branch != target {
 				in.Branch = target
@@ -710,6 +734,7 @@ func (s *Server) deployPreview(ctx context.Context, p *store.Project, env *store
 		}
 		out = append(out, deployResult{ID: d.ID, Status: d.Status})
 	}
+	s.touchPreviewComment(env) // 건너뛴 배포는 StatusHook을 부르지 않는다
 	return out
 }
 
@@ -768,69 +793,126 @@ func strPtrOrNil(s string) *string {
 type ciEvent struct {
 	Action     string `json:"action"`
 	CheckSuite *struct {
+		ID         int64   `json:"id"`
 		HeadSHA    string  `json:"head_sha"`
+		Status     string  `json:"status"`
 		Conclusion *string `json:"conclusion"`
+		App        struct {
+			Slug string `json:"slug"`
+		} `json:"app"`
 	} `json:"check_suite"`
 	WorkflowRun *struct {
+		ID         int64   `json:"id"`
+		Name       string  `json:"name"`
 		HeadSHA    string  `json:"head_sha"`
+		Status     string  `json:"status"`
 		Conclusion *string `json:"conclusion"`
+		RunAttempt int     `json:"run_attempt"`
 	} `json:"workflow_run"`
 	Repository ghRepo `json:"repository"`
 }
 
-// ciOutcome은 GitHub conclusion을 pass/fail로 나눈다. 그 밖(stale, null 등)은 판단하지 않는다("").
-func ciOutcome(conclusion string) string {
-	switch conclusion {
-	case "success", "neutral", "skipped":
-		return "pass"
-	case "failure", "timed_out", "cancelled", "action_required", "startup_failure":
-		return "fail"
+// ciRepos는 실행을 기록할 저장소 key들이다. 이름만 같은 다른 서버의 저장소와 섞이지 않게 주소가 있으면 주소로 정한다.
+func (g *ghRepo) ciRepos() map[string]bool {
+	out := map[string]bool{}
+	for _, u := range []string{g.CloneURL, g.SSHURL, g.HTMLURL, g.GitURL} {
+		if key := deploy.CIRepo(u); key != "" {
+			out[key] = true
+		}
 	}
-	return ""
+	if len(out) == 0 && g.FullName != "" {
+		out[strings.ToLower(g.FullName)] = true
+	}
+	return out
 }
 
-// githubCI는 커밋의 CI가 끝났을 때 그 SHA를 기다리던(waiting) 배포를 큐에 넣거나(성공) 건너뛴다(실패).
+// run은 이벤트가 알려 준 실행이다(모르는 이벤트면 nil). Repo는 비어 있다(ciRepos).
+func (ev *ciEvent) run(kind string) *store.CIRun {
+	r := &store.CIRun{Kind: kind}
+	var conclusion *string
+	switch {
+	case kind == store.CICheckSuite && ev.CheckSuite != nil:
+		c := ev.CheckSuite
+		r.SHA, r.RunID, r.Name, r.Status, conclusion = c.HeadSHA, c.ID, c.App.Slug, c.Status, c.Conclusion
+	case kind == store.CIWorkflowRun && ev.WorkflowRun != nil:
+		c := ev.WorkflowRun
+		r.SHA, r.RunID, r.Name, r.Status, r.Attempt, conclusion = c.HeadSHA, c.ID, c.Name, c.Status, c.RunAttempt, c.Conclusion
+	default:
+		return nil
+	}
+	if conclusion != nil {
+		r.Conclusion = *conclusion
+	}
+	if ev.Action == "completed" {
+		r.Status = "completed"
+	} else if r.Status == "" || r.Status == "completed" {
+		r.Status = ev.Action
+	}
+	return r
+}
+
+// saveCIRun은 실행을 저장소의 모든 주소(HTTP, SSH)로 기록한다. 서비스가 어느 주소를 쓰든 찾을 수 있다.
+func (s *Server) saveCIRun(ctx context.Context, run *store.CIRun, repos map[string]bool) error {
+	return s.Store.Tx(ctx, func(tx *store.Store) error {
+		for repo := range repos {
+			run.Repo = repo
+			if err := tx.SaveCIRun(ctx, run); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// githubCI는 커밋의 CI 실행 하나의 상태가 바뀌었을 때 불린다. 실패면 그 SHA의 CI를 기다리던 배포를 건너뛴다. 성공이면 커밋의 모든 실행이
+// 실패 없이 끝났는지 확인하고(deploy/ci.go) 다른 대기 이유도 없을 때만 큐에 넣는다.
 func (s *Server) githubCI(ctx context.Context, w http.ResponseWriter, kind string, body []byte) {
 	var ev ciEvent
 	if err := json.Unmarshal(body, &ev); err != nil {
 		writeErr(w, 400, "invalid json")
 		return
 	}
-	var sha string
-	var conclusion *string
-	switch {
-	case kind == "check_suite" && ev.CheckSuite != nil:
-		sha, conclusion = ev.CheckSuite.HeadSHA, ev.CheckSuite.Conclusion
-	case kind == "workflow_run" && ev.WorkflowRun != nil:
-		sha, conclusion = ev.WorkflowRun.HeadSHA, ev.WorkflowRun.Conclusion
-	}
-	outcome := ""
-	if conclusion != nil {
-		outcome = ciOutcome(*conclusion)
-	}
-	if ev.Action != "completed" || outcome == "" || !fullSHARe.MatchString(sha) {
+	run := ev.run(kind)
+	if run == nil || !fullSHARe.MatchString(run.SHA) {
 		writeJSON(w, 202, map[string]any{"ignored": kind + "." + ev.Action})
 		return
 	}
-	deps, err := s.Store.ListWaitingBySHA(ctx, sha)
+	repos := ev.Repository.ciRepos()
+	if err := s.saveCIRun(ctx, run, repos); err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	outcome := deploy.CIOutcome(run.Conclusion)
+	if ev.Action != "completed" || outcome == "" {
+		writeJSON(w, 202, map[string]any{"ignored": kind + "." + ev.Action})
+		return
+	}
+	deps, err := s.Store.ListWaitingBySHA(ctx, run.SHA)
 	if err != nil {
 		s.storeErr(w, err)
 		return
 	}
-	repos := ev.Repository.keys()
-	released, skipped := []string{}, []string{}
+	s.Deploy.DescribeGates(ctx, deps...)
+	released, skipped, waiting := []string{}, []string{}, []string{}
 	for _, d := range deps {
-		if d.Spec.RepoURL == nil || !repos[NormalizeRepo(*d.Spec.RepoURL)] {
-			continue // 같은 SHA라도 다른 저장소의 배포는 건드리지 않는다
+		if d.Spec.RepoURL == nil || store.ValidGitProvider(d.Trigger) || !repos[deploy.CIRepo(*d.Spec.RepoURL)] {
+			continue // 같은 SHA라도 다른 저장소나 Git 연결의 배포는 건드리지 않는다
+		}
+		if d.Gate != nil && d.Gate.CI == "" {
+			continue // CI가 아니라 승인이나 정지 시간만 기다린다
 		}
 		reason := "CI 실패"
 		if s.Deploy.IsSelfService(d.ServiceID) {
 			reason = "aven-server는 릴리스 태그로 업데이트합니다"
-		} else if outcome == "pass" {
+		} else if outcome == deploy.CIPass {
 			if ok, err := s.Deploy.ReleaseWaiting(ctx, d.ID); err != nil {
 				s.Log.Warn("release waiting deployment", "deployment", d.ID, "err", err)
 			} else if ok {
 				released = append(released, d.ID)
+			} else if cur, err := s.Store.GetDeployment(ctx, d.ID); err == nil && cur.Status == store.DepSkipped {
+				skipped = append(skipped, d.ID)
+			} else {
+				waiting = append(waiting, d.ID)
 			}
 			continue
 		}
@@ -840,5 +922,5 @@ func (s *Server) githubCI(ctx context.Context, w http.ResponseWriter, kind strin
 			skipped = append(skipped, d.ID)
 		}
 	}
-	writeJSON(w, 202, map[string]any{"released": released, "skipped": skipped})
+	writeJSON(w, 202, map[string]any{"released": released, "skipped": skipped, "waiting": waiting})
 }

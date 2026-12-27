@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/turin-dev/aven/internal/agentchat"
+	"github.com/turin-dev/aven/internal/redact"
 )
 
 const (
@@ -81,6 +82,9 @@ type Runner struct {
 	Complete func(context.Context, []agentchat.Message) (agentchat.Message, error)
 	Tools    Tools
 	Save     func(State, ...Event) error
+	// Redact loads the secrets to mask. It is called for each tool result (with its call)
+	// and before each model request (with nil). A failure stops the request.
+	Redact func(context.Context, *agentchat.ToolCall) (*redact.Redactor, error)
 }
 
 // Advance starts a run or resumes its single claimed decision. The model budget is
@@ -104,7 +108,7 @@ func (r Runner) Advance(ctx context.Context, s State, decision *bool) error {
 			result, err = r.Tools.Execute(actionCtx, p.Call)
 			cancel()
 		}
-		if err := r.record(&s, p.Call, result, err, !*decision, true); err != nil {
+		if err := r.record(ctx, &s, p.Call, result, err, !*decision, true); err != nil {
 			return err
 		}
 		calls = p.Remaining
@@ -121,7 +125,7 @@ func (r Runner) Advance(ctx context.Context, s State, decision *bool) error {
 					s.Status = RequiresAction
 					return r.Save(s, Event{"confirmation_required", s.Pending.Approval()})
 				}
-				if err := r.record(&s, call, nil, err, false, false); err != nil {
+				if err := r.record(ctx, &s, call, nil, err, false, false); err != nil {
 					return err
 				}
 				continue
@@ -130,7 +134,7 @@ func (r Runner) Advance(ctx context.Context, s State, decision *bool) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if err := r.record(&s, call, result, err, false, false); err != nil {
+			if err := r.record(ctx, &s, call, result, err, false, false); err != nil {
 				return err
 			}
 		}
@@ -140,7 +144,13 @@ func (r Runner) Advance(ctx context.Context, s State, decision *bool) error {
 		if s.Round >= MaxRounds {
 			return fmt.Errorf("agent reached the limit of %d model rounds for this run", MaxRounds)
 		}
-		reply, err := r.Complete(ctx, Window(s.Messages))
+		red, err := r.redactor(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("agent redaction: %w", err)
+		}
+		// The next checkpoint saves exactly what was sent.
+		s.Messages = RedactMessages(red, Window(s.Messages))
+		reply, err := r.Complete(ctx, s.Messages)
 		if err != nil {
 			return fmt.Errorf("agent model: %w", err)
 		}
@@ -194,11 +204,12 @@ func validateBatch(messages []agentchat.Message, calls []agentchat.ToolCall) err
 	return nil
 }
 
-func (r Runner) record(s *State, call agentchat.ToolCall, result any, toolErr error, declined, showResult bool) error {
+func (r Runner) record(ctx context.Context, s *State, call agentchat.ToolCall, result any, toolErr error, declined, showResult bool) error {
 	if toolErr != nil {
 		result = map[string]string{"error": toolErr.Error()}
 	}
-	b, err := json.Marshal(result)
+	// Redact before truncating. A secret cut in half would no longer be recognized.
+	result, b, err := r.redactResult(ctx, call, result, toolErr != nil)
 	if err != nil {
 		return err
 	}

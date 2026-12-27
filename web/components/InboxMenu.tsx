@@ -15,7 +15,7 @@ import { useInboxStream } from "@/lib/useInboxStream";
 import { dateLocale, t } from "@/lib/i18n";
 import { Spinner, cx, useEscape } from "./ui";
 
-const ATTENTION = /(\.failed|_failed|\.crashed|alert\.firing|limit_exceeded|threshold_reached)$/;
+const ATTENTION = /(\.failed|_failed|\.crashed|alert\.firing|alert\.backup_stale|limit_exceeded|threshold_reached)$/;
 
 export function relTime(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -27,6 +27,7 @@ export function relTime(iso: string): string {
 
 /** Canvas link of a notification: its project, environment (by id, see useWorkspace) and service. */
 export function notificationHref(n: Pick<UserNotification, "project_id" | "environment_id" | "service_id">): string {
+  if (!n.project_id) return "/admin/?section=owner-backups"; // server-wide event (serverbackup.*)
   return canvasHref({ svc: n.service_id }, { project: n.project_id, env: n.environment_id });
 }
 
@@ -47,7 +48,7 @@ export function InboxMenu({ className }: { className?: string }) {
   const id = useId();
   const list = inbox.data?.notifications ?? [];
   const unread = inbox.data?.unread ?? 0;
-  const projectName = (pid: string) => projects.data?.find((p) => p.id === pid)?.name ?? t("프로젝트");
+  const projectName = (pid: string) => !pid ? "Aven" : projects.data?.find((p) => p.id === pid)?.name ?? t("프로젝트");
 
   const close = (refocus = false) => {
     setOpen(false);
@@ -146,7 +147,7 @@ export function InboxMenu({ className }: { className?: string }) {
                 {unread > 0 && <span className="ml-1.5 text-xs font-normal text-gray-500">{t("읽지 않음 {count}개", { count: unread })}</span>}
               </span>
               {unread > 0 && (
-                <button type="button" className="flex cursor-pointer items-center gap-1 text-xs text-pink-500 hover:underline" onClick={() => markRead({ all: true })}>
+                <button type="button" className="flex cursor-pointer items-center gap-1 text-xs text-pink-600 hover:underline" onClick={() => markRead({ all: true })}>
                   <CheckCheck className="size-3.5" aria-hidden /> {t("모두 읽음")}
                 </button>
               )}

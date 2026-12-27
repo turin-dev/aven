@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/turin-dev/aven/internal/compose"
 	"github.com/turin-dev/aven/internal/deploy"
+	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/guardrails"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
@@ -808,6 +810,7 @@ func (s *Server) composeApply(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		changed := false
+		auth := store.DomainAuthChanges{}
 		for _, dr := range req.Domains[sp.ComposeName] {
 			host := strings.ToLower(strings.TrimSpace(dr.Host))
 			var d store.Domain
@@ -835,11 +838,12 @@ func (s *Server) composeApply(w http.ResponseWriter, r *http.Request) {
 			if dup {
 				continue
 			}
-			doms, err := s.normalizeDomains(ctx, in, append(all, d))
+			doms, ch, err := s.normalizeDomains(ctx, in, append(all, d))
 			if err != nil {
 				notes = append(notes, fmt.Sprintf("%s: domain %s: %v", sp.ComposeName, d.Host, err))
 				continue
 			}
+			maps.Copy(auth, ch)
 			in.Domains = doms
 			changed = true
 		}
@@ -854,7 +858,7 @@ func (s *Server) composeApply(w http.ResponseWriter, r *http.Request) {
 			changed = true
 		}
 		if changed {
-			if err := s.Store.UpdateInstanceConfig(ctx, in); err != nil {
+			if err := s.Store.UpdateInstanceConfigAuth(ctx, in, auth); err != nil {
 				s.Log.Warn("compose apply: domains", "err", err)
 				continue
 			}
@@ -889,7 +893,7 @@ func (s *Server) composeApply(w http.ResponseWriter, r *http.Request) {
 	if req.Deploy == nil || *req.Deploy {
 		members, err := s.stackMembers(ctx, stack, env)
 		if err == nil {
-			lv, started, derr := s.Deploy.DeployStack(stack.ID, env.ID, members, "manual")
+			lv, started, derr := s.Deploy.DeployStack(stack.ID, env.ID, members, "manual", events.ActorFrom(ctx))
 			switch {
 			case derr != nil:
 				notes = append(notes, derr.Error())
@@ -1125,7 +1129,7 @@ func (s *Server) redeployStack(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "the stack has no services in this environment")
 		return
 	}
-	lv, started, err := s.Deploy.DeployStack(st.ID, env.ID, members, "manual")
+	lv, started, err := s.Deploy.DeployStack(st.ID, env.ID, members, "manual", events.ActorFrom(ctx))
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return

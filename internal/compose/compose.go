@@ -448,8 +448,10 @@ func imageIcon(image string) string {
 		return "postgres"
 	case strings.HasPrefix(base, "redis"), strings.HasPrefix(base, "valkey"):
 		return "redis"
-	case strings.HasPrefix(base, "mysql"), strings.HasPrefix(base, "mariadb"):
+	case strings.HasPrefix(base, "mysql"):
 		return "mysql"
+	case strings.HasPrefix(base, "mariadb"):
+		return "mariadb"
 	case strings.HasPrefix(base, "mongo"):
 		return "mongo"
 	}

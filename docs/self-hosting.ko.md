@@ -1,6 +1,6 @@
 # Aven 셀프 호스팅
 
-[English](self-hosting.md) · [Windows 네이티브 서버](windows-native.ko.md)
+[문서 목록](overview.ko.md) · [English](self-hosting.md) · [Windows 네이티브 서버](windows-native.ko.md)
 
 이 문서는 Linux 서버 한 대에 Aven을 설치하고, 처음 로그인해서 초기 설정 체크리스트를 마치는 과정을 안내합니다. 서버를 더 붙이는 방법은 마지막에 있습니다.
 
@@ -183,7 +183,7 @@ GitHub은 *GitHub → Settings → Developer settings → OAuth Apps*에서 OAut
 - Homepage URL: `https://aven.example.com`
 - Authorization callback URL: `https://aven.example.com/api/github/oauth/callback`
 
-웹훅 비밀값은 `openssl rand -hex 32`로 만듭니다. 저장소 웹훅 주소는 `https://aven.example.com/api/webhooks/github`이며, GitHub을 연결해 두면 웹훅을 관리할 수 있는 저장소로 서비스를 만들 때 Aven이 자동으로 추가합니다.
+웹훅 비밀값은 `openssl rand -hex 32`로 만듭니다. 저장소 웹훅 주소는 `https://aven.example.com/api/webhooks/github`이며, GitHub을 연결해 두면 웹훅을 관리할 수 있는 저장소로 서비스를 만들 때 Aven이 자동으로 추가합니다. GitLab, Gitea, Forgejo는 서버 설정 없이 대시보드에서 프로젝트마다 연결합니다. [Git push 배포](git-webhooks.ko.md)를 보세요.
 
 ## 6. 시작
 
@@ -223,24 +223,63 @@ journalctl -u aven-server -f
 사용자, 프로젝트, 변수, 암호화된 비밀값처럼 Aven이 아는 것은 `AVEN_DATA`에 있습니다. 기본 경로는 `/var/lib/aven`입니다.
 
 - `aven.db`에 SQLite 데이터베이스를 저장합니다.
-- `master.key`: 그 DB의 비밀값을 암호화하는 키입니다. **같은 키가 없으면 DB 백업을 복호화할 수 없습니다.**
+- `master.key`: 그 DB의 변수와 비밀값을 암호화하는 키입니다. **같은 키가 없으면 DB 백업을 쓸 수 없습니다. 서버가 그 DB로 시작하지 않습니다.** 무엇을 암호화하는지는 [master.key가 보호하는 것](#what-masterkey-protects)에 있습니다.
+- `agent-ca.key`, `agent-ca.crt`: 리전 노드 인증서에 서명하는 CA입니다. **두 파일이 없으면 모든 리전 노드가 새 토큰으로 다시 참여해야 합니다.**
 - `session.key`, `logs/`, `backups/` 아래 파일
 
-디렉터리 전체를 복사하고, `master.key`를 DB와 함께 보관하세요. *어드민 → Owner · DB 백업*은 서버가 도는 동안 SQLite `VACUUM INTO`로 일관된 사본을 만들고, 그것을 받을 수 있습니다. **돌고 있는** DB를 직접 복사할 때는 `cp`가 아니라 SQLite 백업 API를 쓰세요.
+디렉터리 전체를 복사하세요. 백업을 쓰려면 `aven.db`와 그 DB의 `master.key`가 모두 있어야 합니다. 리전 노드를 쓰면 agent CA 파일도 필요합니다. DB와 키를 다 가진 사람은 모든 값을 읽을 수 있으므로 키 사본은 DB 사본과 다른 곳에 보관하세요. 대시보드에서 만든 DB 백업에는 키가 들어 있지 않습니다. *어드민 → Owner · DB 백업*은 서버가 도는 동안 SQLite `VACUUM INTO`로 일관된 사본을 만들고, 그것을 받을 수 있습니다. **돌고 있는** DB를 직접 복사할 때는 `cp`가 아니라 SQLite 백업 API를 쓰세요.
 
 ```sh
 sudo mkdir -p /var/lib/aven/backups
 sudo sqlite3 /var/lib/aven/aven.db ".backup '/var/lib/aven/backups/aven-$(date +%F).db'"
-sudo cp -p /var/lib/aven/master.key /안전한/위치/master.key
+sudo cp -p /var/lib/aven/master.key /var/lib/aven/agent-ca.key /var/lib/aven/agent-ca.crt /var/lib/aven/session.key /안전한/위치/
 ```
 
-`sqlite3`가 없으면 서버를 먼저 멈추세요. `sudo systemctl stop aven-server` 뒤에 `aven.db`(있으면 `aven.db-wal` / `aven.db-shm`도)와 `master.key`를 복사하고 다시 시작합니다.
+`sqlite3`가 없으면 서버를 먼저 멈추세요. `sudo systemctl stop aven-server` 뒤에 `aven.db`(있으면 `aven.db-wal` / `aven.db-shm`도)와 `master.key`, `agent-ca.key`, `agent-ca.crt`, `session.key`를 복사하고 다시 시작합니다.
 
-**제어 평면 복원.** `aven-server`를 멈춥니다. `aven.db`를 백업으로 바꿉니다. `aven.db-wal`과 `aven.db-shm`은 지우세요. 다른 파일의 로그를 SQLite가 다시 적용하지 않게 하려는 것입니다. 그 백업에 속한 `master.key`를 되돌려 놓고 `aven-server`를 시작합니다. 이 정지 동안 앱 컨테이너는 계속 돕니다(`KillMode=process`). 대시보드는 서버가 올라올 때까지 끊깁니다. 이렇게 하면 사용자, 프로젝트, 설정이 돌아옵니다. Postgres나 MySQL 볼륨 안의 바이트는 돌아오지 않습니다.
+**원격 서버 백업.** *어드민 → Owner · DB 백업 → 원격 서버 백업*은 제어 평면을 암호화해 S3 백업 저장소에 정기적으로 올립니다. 인스턴스 owner가 켜기 전에는 돌지 않습니다.
 
-**데이터베이스 서비스 백업.** 데이터베이스 서비스는 논리 덤프를 로컬 파일이나, *설정 → DB 백업*에 추가한 S3 호환 저장소로 보낼 수 있습니다. 복원은 같은 프로젝트의 같은 엔진 서비스에 쓰며, 그 서비스의 현재 데이터를 바꿉니다. 서버가 이것을 저절로 켜지는 않습니다.
+- **들어가는 것**: `aven.db`, `agent-ca.key`, `agent-ca.crt`, `session.key`, Windows의 `wake.key`, 설정 파일(`/etc/aven/aven.env`). 읽지 못한 파일은 그 백업의 경고에 표시합니다.
+- **들어가지 않는 것**: 서비스의 볼륨과 데이터베이스, `logs/`, 업로드한 소스, 로컬의 `backups/`와 `dbbackups/`, 프록시 인증서(다시 발급됩니다), 그리고 `AVEN_TLS_CERT`, `AVEN_TLS_KEY`, `AVEN_GATEWAY_SECRET_FILE`처럼 설정이 경로만 가리키는 파일입니다. 서비스 데이터는 아래의 데이터베이스 백업과 볼륨 백업으로 따로 보관하세요.
+- **복구 암호**(기본): 복구 암호에서 만든 키(Argon2id, AES-256-GCM)로 백업 전체를 암호화하고 `master.key`도 그 안에 넣습니다. 서버에는 만들어진 키를 `master.key`로 암호화해 저장하며, 암호 자체는 저장하지 않습니다. 잊은 암호는 되찾을 수 없습니다. 암호를 바꿔도 이전 백업은 만들 때의 암호로만 열립니다.
+- **master.key 따로 보관**: `master.key`에서 만든 키로 암호화하고 `master.key`는 넣지 않습니다. 대시보드가 이 파일을 서버 밖에 보관했는지 확인을 요청합니다. 그 사본이 없으면 백업을 열 수 없습니다.
+- **일정과 보관**: UTC cron 식이며 가장 잦아도 한 시간에 한 번입니다. 서버가 꺼져 있어 놓친 백업은 다시 켜지면 시작합니다. 실패한 백업은 다음 예정 시각까지 다시 시도하지 않으니 원인을 고친 뒤 *지금 백업*을 누르세요. 성공한 백업을 최신 N개 남기고, 이 서버의 기록에 있는 객체만 지웁니다. 복원하면 그 백업 이후에 올린 객체는 기록에 없으므로 직접 지우세요.
+- **확인**: 올리기 전에 SQLite 검사를 하고, 올린 뒤 저장소에서 다시 읽어 비교합니다. 그래서 백업할 때마다 파일을 한 번 내려받습니다.
+- **경고**: `serverbackup.failed`와 `serverbackup.stale`은 구독한 인스턴스 owner의 알림함, 구독한 전체 알림 채널, 감사 기록에 남습니다. `serverbackup.stale`은 예정 시각에서 6시간이 지나도록 성공한 백업이 없다는 뜻입니다. owner에게는 대시보드 배너도 보입니다. 이벤트 목록을 직접 바꾼 채널과 사용자는 `serverbackup.*`를 추가해야 합니다.
 
-**시점 복구.** `aven pitr`(그리고 Postgres 또는 MySQL 서비스의 *설정*)은 Postgres WAL 또는 MySQL binlog를 같은 종류의 백업 저장소로 보냅니다. 저장소를 정하지 않으면 로컬입니다. Postgres를 켜면 그 데이터베이스가 한 번 재시작될 수 있습니다. `aven pitr restore --at <시각>`은 `--in-place`가 없으면 `<이름>-restored-...`라는 새 서비스로 복원합니다. `--in-place`는 그 서비스를 덮어씁니다. 시각은 RFC3339, 로컬 `YYYY-MM-DD HH:MM[:SS]`, 또는 지난 시간(`30m`, `2h`, `1d`, `1w`)입니다. 명령 설명은 [docs/cli.md](cli.md)에 있습니다. Redis와 MongoDB는 이 PITR 경로에 없습니다.
+서버를 잃으면 대시보드도 볼 수 없습니다. 복구 암호 또는 `master.key`, S3 엔드포인트와 리전, 버킷, 접두어, 그리고 버킷의 목록을 보고 읽을 수 있는 S3 키를 서버 밖에 보관하세요.
+
+<a id="disaster-recovery"></a>
+
+**새 서버에서 재해 복구.**
+
+1. 백업을 만든 버전이나 그보다 새 버전의 Aven을 시작하지 않고 설치합니다: `sudo sh install-server.sh --no-start`. 더 오래된 `aven-server`는 `restore` 명령을 모르고 서버를 띄워 버립니다.
+2. 최신 백업을 복원합니다. 내려받은 파일, 키, 데이터베이스, agent CA를 모두 확인하기 전에는 데이터 디렉터리를 바꾸지 않습니다.
+
+   ```sh
+   export AVEN_RESTORE_S3_ACCESS_KEY=... AVEN_RESTORE_S3_SECRET_KEY=...
+   sudo -E aven-server restore --s3-endpoint https://s3.example.com --s3-region us-east-1 \
+     --s3-bucket my-backups --s3-prefix my-prefix --passphrase-file passphrase.txt
+   ```
+
+   키를 따로 보관했다면 `--passphrase-file` 대신 `--master-key master.key`를 씁니다. `--list`는 버킷의 백업을 보여 주고, `--object KEY`는 하나를 고르며, `--file PATH`는 내려받은 `.avenbak` 파일을 읽습니다. 같은 접두어에 여러 서버의 백업이 있으면 `--object`가 필요합니다.
+3. 예전 서버의 설정인 `/var/lib/aven/restored-aven.env`를 `/etc/aven/aven.env`와 비교해 필요한 값을 옮깁니다. `AVEN_PUBLIC_IPV4`, `AVEN_LISTEN`, `AVEN_PRIVATE_ADDRESS`처럼 예전 머신의 주소는 빼세요. 비밀번호가 들어 있으니 다 옮긴 뒤 이 파일을 지우세요.
+4. 예전 서버가 꺼져 있는지 확인합니다. 대시보드와 서비스의 DNS 레코드를 새 서버로 바꾸고 `sudo systemctl enable --now aven-server`를 실행합니다.
+5. agent CA를 복원했으므로 대시보드 주소가 응답하면 리전 노드는 기존 인증서로 다시 연결합니다. 계속 오프라인이면 데이터 디렉터리에 `agent-ca.key`와 `agent-ca.crt`가 있는지 확인하세요.
+6. 예전 메인 서버에서 돌던 서비스를 다시 배포하고, 볼륨과 데이터베이스는 각각의 백업에서 복원합니다. `dbbackups/`의 로컬 덤프는 예전 디스크와 함께 사라졌습니다.
+7. *어드민 → Owner · DB 백업*에서 설정을 확인하고 저장합니다. 복원한 서버의 정기 서버 백업은 그때까지 멈춰 있습니다. 시험 삼아 복원한 서버가 실제 서버의 백업을 지우지 않게 하려는 것입니다.
+
+미리 같은 명령에 `--verify-only`를 붙여 실행해 보세요. 백업과 암호 또는 키를 확인할 뿐 아무것도 바꾸지 않으며, 실행 중인 서버 옆에서도 쓸 수 있습니다.
+
+**기존 설치 위에 복원.** `sudo systemctl stop aven-server`로 서버를 멈추고 `--replace`를 붙입니다. 있던 파일은 데이터 디렉터리의 `pre-restore-<시각>/`으로 옮깁니다. `--replace`가 없으면 거부하고, `aven-server`가 DB를 열고 있으면 항상 거부합니다. 되돌리려면 서버를 멈추고 복원한 파일을 `aven.db-wal`, `aven.db-shm`까지 지운 뒤 옮겨 둔 파일을 제자리에 놓으세요.
+
+**직접 복원.** *Aven DB 백업*이나 `sqlite3 .backup`으로 만든 사본에 쓰는 방법입니다. `aven-server`를 멈춥니다. `aven.db`를 백업으로 바꿉니다. `aven.db-wal`과 `aven.db-shm`은 지우세요. 다른 파일의 로그를 SQLite가 다시 적용하지 않게 하려는 것입니다. 그 백업에 속한 `master.key`, `agent-ca.key`, `agent-ca.crt`, `session.key`를 root 소유, 0600 권한으로 되돌려 놓고 `aven-server`를 시작합니다. `master.key`가 없거나 다른 키이면 서버는 아무것도 바꾸지 않고 그 파일을 가리키는 에러를 내며 시작을 멈춥니다. agent CA 파일이 둘 다 없으면 서버가 새 CA를 만들고 리전 노드는 다시 참여해야 합니다. 이 정지 동안 앱 컨테이너는 계속 돕니다(`KillMode=process`). 대시보드는 서버가 올라올 때까지 끊깁니다. 이렇게 하면 사용자, 프로젝트, 설정이 돌아옵니다. Postgres나 MySQL 볼륨 안의 바이트는 돌아오지 않습니다.
+
+**데이터베이스 서비스 백업.** 데이터베이스 서비스는 논리 덤프를 로컬 파일이나, *설정 → DB 백업*에 추가한 S3 호환 저장소로 보낼 수 있습니다. 복원은 같은 프로젝트의 같은 엔진 서비스에 쓰며, 그 서비스의 현재 데이터를 바꿉니다. MySQL 백업은 MariaDB에도 복원할 수 있습니다. MySQL 8에만 있는 기능은 들어가지 않을 수 있으니 새 서비스에 먼저 복원하세요. 서버가 이것을 저절로 켜지는 않습니다.
+
+**백업이 복원되는지 확인하기.** 데이터베이스 서비스의 *백업* 탭에 있는 *복원 검증*은 최근 백업을 네트워크가 없는 임시 데이터베이스에 넣고, 모든 테이블을 읽어 본 뒤 결과를 기록하고 임시 데이터베이스를 지웁니다. *지금 검증*으로 바로 실행하거나 일정을 정할 수 있습니다. 메인 서버의 디스크와 메모리를 쓰며, 백업 크기의 약 8~10배에 2 GiB를 더한 디스크 여유가 필요합니다. 여유가 모자라면 건너뜁니다. 원격 노드의 데이터베이스는 아직 지원하지 않습니다. *백업 누락 알림*은 정기 백업을 켠 데이터베이스에 정한 시간 동안 성공한 백업이 없으면 한 번 알리고, 백업이 다시 되면 해소를 알립니다. 기본 기준은 일정에 맞춰 정해집니다(매일 백업이면 26시간). *복원 기록*에는 서버 재시작으로 중단된 것을 포함해 지난 복원이 남습니다. 자세한 내용은 [docs/api-v1.md](api-v1.md#restore-verification-restore-history-and-missing-backup-alerts)에 있습니다.
+
+**시점 복구.** `aven pitr`(그리고 Postgres 또는 MySQL 서비스의 *설정*)은 Postgres WAL 또는 MySQL binlog를 같은 종류의 백업 저장소로 보냅니다. 저장소를 정하지 않으면 로컬입니다. Postgres를 켜면 그 데이터베이스가 한 번 재시작될 수 있습니다. `aven pitr restore --at <시각>`은 `--in-place`가 없으면 `<이름>-restored-...`라는 새 서비스로 복원합니다. `--in-place`는 그 서비스를 덮어씁니다. 시각은 RFC3339, 로컬 `YYYY-MM-DD HH:MM[:SS]`, 또는 지난 시간(`30m`, `2h`, `1d`, `1w`)입니다. 명령 설명은 [docs/cli.md](cli.md)에 있습니다. MariaDB, Redis, MongoDB는 이 PITR 경로에 없습니다.
 
 **설치 스크립트로 업그레이드.** `install-server.sh`를 다시 실행합니다. env 파일을 유지하고 `aven-server`를 멈춘 뒤, [설치 스크립트가 바꾸는 것](#installer-changes)에 적힌 대로 DB 파일을 복사하고 바이너리를 바꾼 다음 서버를 시작합니다. 마이그레이션은 시작할 때 실행됩니다. 먼저 릴리스 노트를 읽으세요. 시작하기 전에 `master.key`는 직접 복사하세요. 앱 컨테이너는 계속 돕니다. `aven-agent.service`로 실행 중인 에이전트는 자동으로 업데이트됩니다. 메인 서버가 재시작되면 각 에이전트는 다시 연결하기 전에 자기 바이너리를 서버의 `/downloads/aven-agent-v2-linux-<arch>.sha256`과 비교하고, 다르면 서버의 바이너리를 받아 SHA-256을 확인한 뒤 `/usr/local/bin/aven-agent`를 바꾸고 종료합니다. systemd가 새 바이너리로 다시 띄웁니다. 이전 바이너리는 새 바이너리가 연결될 때까지 `aven-agent.prev`로 남습니다. 새 바이너리가 5분 안에 연결하지 못하거나 계속 시작에 실패하면, unit이 네 번째 시작 때 이전 바이너리를 되돌려 놓습니다. 복구된 agent는 서버가 같은 체크섬의 바이너리를 제공하는 동안 해당 업데이트를 건너뜁니다. 업데이트 확인을 기다리는 동안에는 새 업데이트를 받지 않습니다. 3분 안에 받지 못한 다운로드는 건너뛰고 지금 바이너리로 다시 연결합니다. `keel-agent.service`를 쓰는 노드는 [Keel에서 이전](#upgrading-from-keel) 절차를 따르세요. 끄려면 `/etc/aven-agent/agent.env`에 `AVEN_AGENT_AUTO_UPDATE=off`를 넣고, 그때는 메인 서버의 `install-agent.sh`를 다시 실행해 올리세요. 노드가 이미 등록됐으면 토큰은 필요 없습니다.
 
@@ -259,7 +298,56 @@ sudo systemctl start aven-server
 
 `-wal`과 `-shm`이 있으면 함께 복사하세요.
 
-**업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌리고 `AVEN_AGENT_BIN_DIR`의 `aven-agent-linux-*` 파일도 같은 릴리스의 파일로 복원합니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요.
+**업그레이드 되돌리기.** `aven-server`를 멈춥니다. `/usr/local/bin/aven-server.prev`를 `/usr/local/bin/aven-server`로 되돌리고 `AVEN_AGENT_BIN_DIR`의 `aven-agent-linux-*` 파일도 같은 릴리스의 파일로 복원합니다. `pre-upgrade` 복사본에서 DB 파일을 복원하고, 그 복사본에 없던 `-wal` / `-shm`은 지웁니다. 서버를 시작합니다. 새 마이그레이션이 이미 DB를 고쳤다면 예전 바이너리가 그 DB를 거부할 수 있으므로, 바이너리와 DB를 함께 되돌리세요. 변수 암호화가 없는 버전으로 돌아가려면 업그레이드 전 DB 사본이 꼭 필요합니다(아래 참고).
+
+<a id="what-masterkey-protects"></a>
+
+### master.key가 보호하는 것
+
+`aven.db` 안에서 AES-256-GCM으로 암호화하는 값은 다음과 같습니다.
+
+- 서비스 변수, 공유 변수, 배포마다 저장하는 변수(롤백에 필요합니다)
+- 스택과 함께 저장한 Compose 파일과 env 파일, 직접 만든 템플릿의 정의, 고가용성 DB를 되돌리려고 보관하는 변수
+- Aven Agent의 대화, 답변, 승인 대기 중인 작업(변수 값이 들어갈 수 있습니다)
+- 레지스트리 비밀번호, S3 비밀 키, deploy key, 연결한 GitHub·Cloudflare 토큰, 2단계 인증 비밀값, 알림 채널 설정
+
+암호화하지 않는 것은 이벤트에 나오는 변수 **이름**, 서비스 설정(시작 명령, Compose 빌드 인자와 라벨, 도메인), 함수 소스 코드, 기능 플래그, 엣지 설정, Aven Agent 대화의 제목과 에러, 빌드·런타임 로그, 볼륨, 데이터베이스 덤프입니다. 이런 설정에는 비밀값을 직접 쓰지 말고 변수를 쓰세요. 실행 중인 컨테이너는 변수를 평문으로 받으므로 호스트에서 `docker inspect`로 볼 수 있습니다.
+
+키는 `AVEN_DATA`에 DB와 나란히 있습니다. 암호화는 키 없이 서버 밖으로 나간 DB 파일이나 백업을 보호합니다. 서버의 root 권한을 가진 사람까지 막지는 못합니다.
+
+키가 없으면 변수를 되살릴 방법이 없습니다. `master.key`를 잃어버렸다면 보관해 둔 사본에서 복원하세요.
+
+### 변수 암호화 버전으로 업그레이드
+
+먼저 `master.key`를 서버 밖에 복사하세요. 터미널에서 실행한 `install-server.sh`는 서버를 멈추기 전에 사본을 보관했는지 묻고, 그렇다고 답해야 계속합니다. `--yes`를 주거나 터미널이 없으면 경고만 출력하고 계속합니다. 대시보드에서 업그레이드할 때는 릴리스 노트 맨 위에 경고가 있습니다. 업그레이드한 뒤에는 서버 owner가 알림을 닫거나 평문 사본을 지울 때까지 대시보드에 알림이 보입니다.
+
+이전 버전은 변수를 평문 JSON으로 저장했습니다. 변수 암호화가 들어간 버전을 처음 시작하면 다음 순서로 바꿉니다.
+
+1. `AVEN_DATA`의 `backups/aven-pre-encryption-<시각>.db`에 DB 사본을 만듭니다. DB 크기만큼 디스크 여유 공간이 필요합니다. 사본을 만들지 못하면 DB를 그대로 두고 에러를 내며 시작을 멈춥니다.
+2. 모든 행을 한 트랜잭션으로 암호화합니다. 실패하거나 중간에 끊기면 아무것도 바뀌지 않고, 다음에 시작할 때 다시 시도합니다.
+3. 빈 페이지에 예전 평문이 남을 수 있으므로 `VACUUM`으로 DB 파일을 다시 쓰고 WAL을 비웁니다. 임시로 DB 크기의 두 배 정도까지 공간을 씁니다. 실패해도 서버는 시작하며, 경고를 남기고 다음에 시작할 때 다시 시도합니다.
+
+512 MiB보다 큰 DB는 시작이 오래 걸리지 않도록 세 번째 단계를 건너뛰고, 시작할 때마다 경고를 남깁니다. 편한 시간에 직접 실행하세요.
+
+```sh
+sudo systemctl stop aven-server
+sudo sqlite3 /var/lib/aven/aven.db "VACUUM; UPDATE variable_encryption SET scrub_pending=0; PRAGMA wal_checkpoint(TRUNCATE);"
+sudo systemctl start aven-server
+```
+
+**평문 사본을 지우세요.** `aven-pre-encryption-*.db`, 설치 스크립트가 만든 `aven-pre-upgrade-*.db`, 그 전에 만든 백업에는 변수가 평문으로 들어 있습니다. 되돌아갈 일이 없다고 확신할 때까지 보관한 뒤, 이 서버와 복사해 둔 곳에서 모두 지우세요. *어드민 → Owner · DB 백업*은 `aven-pre-encryption-*` 사본을 표시해 줍니다. 파일을 지워도 디스크 블록의 내용까지 지워지지는 않습니다. 디스크 자체가 노출됐다면 해당 비밀값을 바꾸세요.
+
+**이전 버전으로 돌아가기.** 변수 암호화가 없는 버전은 새 형식을 읽지 못합니다. 암호화된 DB로는 시작하지 않고 `variables are encrypted: this aven-server is too old for this database`라는 에러를 냅니다. 서버를 멈추고 업그레이드 전 사본을 이전 바이너리와 함께 되돌리세요.
+
+```sh
+sudo systemctl stop aven-server
+sudo cp -p /usr/local/bin/aven-server.prev /usr/local/bin/aven-server
+sudo rm -f /var/lib/aven/aven.db-wal /var/lib/aven/aven.db-shm
+sudo cp -p /var/lib/aven/backups/aven-pre-encryption-<시각>.db /var/lib/aven/aven.db
+sudo systemctl start aven-server
+```
+
+업그레이드한 뒤 Aven에서 바꾼 내용은 모두 사라집니다. 돌아가려면 업그레이드 직후에 하세요.
 
 `aven-server`가 [Aven on Aven](aven-on-aven.ko.md)의 Docker 컨테이너이면(라벨 `aven.self=server`) 설치 스크립트는 진행을 거부합니다. `aven-server` 서비스를 배포해서 그 컨테이너를 올리세요. systemd unit과 그 컨테이너를 같은 데이터 디렉터리로 같이 돌리지 마세요.
 
@@ -415,6 +503,7 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 - **agent가 연결되지 않음.** 새 머신에서 `systemctl status aven-agent`와 `journalctl -u aven-agent`를 보세요. `/var/lib/aven-agent/credentials.json`이 생기지 않으면 설치 스크립트는 `the agent did not join within 60s`로 끝나고, 토큰이 잘못됐거나 만료됐을 수 있다고 합니다. agent 로그는 `enrollment HTTP 401`입니다. 그 상태의 API 본문은 `invalid join token`(토큰이 64자가 아님) 또는 `invalid or expired join token`입니다. agent는 그 본문이 아니라 상태 코드만 기록합니다. 토큰을 새로 만드세요. agent가 있는 머신에서 넘긴 `https://` URL의 메인 서버에 닿아야 합니다(`curl -fsSI https://aven.example.com/install-agent.sh`). 리다이렉트는 따라가지 않습니다. agent 머신의 Docker는 `docker info`에 응답해야 합니다. 등록 이후 연결이 끊기면 `disconnected from server; containers keep running`이라고 기록하고 agent가 다시 시도합니다. 그 WebSocket이 돌아올 때까지 노드는 오프라인으로 보입니다. 이 연결을 위해 agent 머신에 들어오는 포트는 필요 없습니다.
 - **`AVEN_ADMIN_PASSWORD must be set to at least 8 characters`:** `/etc/aven/aven.env`에 넣고 재시작하세요. 설치 스크립트는 8자보다 짧은 비밀번호를 거부하고, env 파일에서 값이 한 줄이기 때문에 탭, 줄바꿈, 따옴표, 백슬래시, `$`, 백틱, 공백도 거부합니다.
 - **빌드가 `railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN)`로 실패:** Railpack을 `/usr/local/bin/railpack`에 설치하거나 `AVEN_RAILPACK_BIN`을 설정하세요.
+- **basic auth를 건 도메인이 `503 authentication is misconfigured`로 응답함**(이전 버전 agent가 있는 노드에서는 모든 비밀번호를 거부함): 저장된 비밀번호가 없거나 읽을 수 없어서 Aven이 도메인을 막은 상태입니다. `journalctl -u aven-server`에 `basic auth has no usable password`와 호스트가 표시됩니다. 대시보드에서는 서비스의 네트워크 설정에 있는 도메인에 표시됩니다. basic auth 비밀번호를 다시 저장하거나, 공개해도 되는 도메인이면 basic auth를 해제하세요. 이전 버전은 이런 도메인을 비밀번호 없이 공개했으므로 업그레이드 전에 누가 접속할 수 있었는지 확인하세요.
 - **LAN에서 일반 HTTP로 로그인**(평가용만): `AVEN_INSECURE_COOKIE=1`을 설정하세요. 세션 쿠키는 기본적으로 `Secure`입니다. 대시보드 URL이 `http://localhost`이면 설치 스크립트가 이 값을 직접 넣습니다.
 
 ## 알려진 한계
@@ -422,8 +511,10 @@ agent가 띄운 그 노드의 `aven-proxy`는 별도 컨테이너입니다. `doc
 [기능 안정성](feature-stability.ko.md) 표와 코드에 맞춘 내용입니다.
 
 - 제어 평면은 메인 서버의 SQLite 데이터베이스 하나입니다. 이 트리에는 두 번째 제어 평면 복제본이 없습니다.
-- 이 트리에는 git receive-pack 서버가 없습니다. push 배포는 GitHub 웹훅입니다.
+- 이 트리에는 git receive-pack 서버가 없습니다. push 배포는 GitHub, GitLab, Gitea, Forgejo의 웹훅을 씁니다.
 - 앱 sleep, cron 일정, 웹 대시보드, Cloudflare Tunnel 진입, AI 어시스턴트는 실험적입니다. 이유는 그 표에 있습니다. 대시보드는 설치하면 쓰는 UI입니다. `web/`에는 컴포넌트 테스트나 종단간 테스트가 없습니다.
+- 인증서 알림(`domain.cert_expiring`, `domain.cert_invalid`)은 DNS가 노드를 바로 가리키는 사용자 지정 도메인과, 여러 노드에서 서비스하는 생성 도메인을 봅니다. Cloudflare 프록시나 터널 뒤의 도메인, 와일드카드 도메인, 노드 하나에서만 서비스하는 생성 도메인, TLS가 `off`나 `internal`인 도메인, 멈춘 서비스, 대시보드 자신의 주소는 보지 않습니다. 이런 도메인은 따로 모니터링하세요. 자세한 내용은 [API 문서](api-v1.md#notifications-metric-alerts-and-usage)에 있습니다.
+- 원격 서버 백업은 제어 평면만 다루며, 인스턴스 owner가 켜기 전에는 돌지 않습니다.
 - 논리 백업과 PITR은 켜기 전에는 돌지 않습니다. 여기서 PITR은 Postgres WAL과 MySQL binlog이며, 모든 데이터베이스가 아닙니다.
 - 설치 스크립트는 DNS 이름이 해석되는 주소가 이 서버의 네트워크 인터페이스에 있는지만 봅니다. NAT나 클라우드 공인 IP 뒤에서는 확인할 수 없어서 안내만 합니다.
 - 인증서는 호스트 이름마다 첫 핸드셰이크 때 발급되고, 80과 443이 닿을 때만 됩니다. 설치 스크립트는 대시보드 이름에 대해서만 첫 요청을 보냅니다.

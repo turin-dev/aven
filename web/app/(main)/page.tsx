@@ -75,7 +75,7 @@ function EmptyCanvas({ canEdit, onPick, onFunction }: { canEdit: boolean; onPick
   const restricted = useGuardrails().deploymentSources;
   const all: { id: string; label: string; desc: string; icon: React.ReactNode; run: () => void }[] = [
     { id: "repo", label: t("GitHub 저장소"), desc: t("저장소를 빌드해서 배포합니다"), icon: <BrandIcon name="github" className="size-5" />, run: () => onPick("repo") },
-    { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, Redis, MongoDB", icon: <Database className="size-5 text-gray-600" />, run: () => onPick("database") },
+    { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, MariaDB, Redis, MongoDB", icon: <Database className="size-5 text-gray-600" />, run: () => onPick("database") },
     { id: "template", label: t("템플릿|item"), desc: t("미리 구성된 서비스 묶음"), icon: <LayoutTemplate className="size-5 text-gray-600" />, run: () => onPick("template") },
     { id: "image", label: t("Docker 이미지"), desc: t("레지스트리의 이미지를 그대로 실행합니다"), icon: <BrandIcon name="docker" className="size-5" />, run: () => onPick("image") },
     { id: "function", label: "Function", desc: t("TypeScript 파일 하나로 시작합니다"), icon: <BrandIcon name="function" className="size-5" />, run: onFunction },

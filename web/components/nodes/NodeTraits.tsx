@@ -7,6 +7,7 @@ import { api, type AvenNode, type NodeConnection, type NodeSite, type NodeTraits
 import { qk } from "@/lib/queries";
 import { getLocale, t } from "@/lib/i18n";
 import { Button, Dialog, ErrorBox, Field, Input, Select, ToggleRow, cx } from "../ui";
+import { onRadioKeyDown } from "@/lib/roving";
 
 /*
  * 노드 특성: 클라우드 콘솔에는 없는 그 기계의 사정(집 PC인지, 전기요금, 회선 품질)을 운영자가 적는다.
@@ -121,8 +122,8 @@ export function NodeTraitsFields({ draft, onChange }: { draft: TraitsDraft; onCh
   const open = selfHosted || more;
   return (
     <div className="space-y-4">
-      <div role="radiogroup" aria-label={t("이 서버가 놓인 곳")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {SITES.map((s) => {
+      <div role="radiogroup" aria-label={t("이 서버가 놓인 곳")} onKeyDown={onRadioKeyDown} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {SITES.map((s, i) => {
           const on = draft.site === s.value;
           return (
             <button
@@ -130,6 +131,7 @@ export function NodeTraitsFields({ draft, onChange }: { draft: TraitsDraft; onCh
               type="button"
               role="radio"
               aria-checked={on}
+              tabIndex={on || (i === 0 && !SITES.some((o) => o.value === draft.site)) ? 0 : -1}
               onClick={() => set("site", on ? "" : s.value)}
               className={cx(
                 "flex cursor-pointer flex-col items-start gap-1.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500",

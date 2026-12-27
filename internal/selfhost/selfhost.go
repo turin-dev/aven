@@ -254,6 +254,7 @@ func Upgrade(ctx context.Context, o UpgradeOpts, logf func(string, ...any)) erro
 		docker(ctx, "start", ContainerName)
 		return err
 	}
+	guard := newDBGuard(o.Paths, logf)
 	rollback := func(cause error) error {
 		logf("되돌립니다: %v", cause)
 		var tail []string
@@ -261,6 +262,7 @@ func Upgrade(ctx context.Context, o UpgradeOpts, logf func(string, ...any)) erro
 			tail = strings.Split(out, "\n")
 		}
 		docker(ctx, "rm", "-f", ContainerName)
+		guard.rollback(logf)
 		// 결과를 먼저 남긴다: 되살아난 이전 aven-server가 시작하면서 읽는다.
 		if err := WriteResult(o.Paths.withDefaults().DataDir, Result{Deployment: o.Deployment, Previous: o.Previous, Image: o.Image,
 			Error: cause.Error(), Log: tail, At: time.Now().UTC()}); err != nil {
@@ -329,6 +331,7 @@ func Bootstrap(ctx context.Context, o BootstrapOpts, logf func(string, ...any)) 
 			return err
 		}
 	}
+	guard := newDBGuard(p, logf)
 	fail := func(cause error) error {
 		logf("실패: %v", cause)
 		var tail []string
@@ -339,6 +342,7 @@ func Bootstrap(ctx context.Context, o BootstrapOpts, logf func(string, ...any)) 
 			}
 		}
 		docker(ctx, "rm", "-f", ContainerName)
+		guard.rollback(logf)
 		// 대시보드에서 고친 설정 때문에 실패했을 수 있다: systemd 서버가 다시 뜨도록 마지막 정상 설정으로 되돌린다.
 		if restored, err := RestoreGoodEnv(p.withDefaults().DataDir, p.withDefaults().EnvFile); err != nil {
 			logf("WARN: 서버 설정을 되돌리지 못했습니다: %v", err)

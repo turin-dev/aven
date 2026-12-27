@@ -493,14 +493,14 @@ func (s *Server) restartPostgres(ctx context.Context, instanceID string) {
 	if err != nil || in.Status != store.InstOffline {
 		return
 	}
-	if _, err := s.pg().Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "postgres-upgrade-recovery"}); err != nil {
+	if _, err := s.pg().Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "postgres-upgrade-recovery", Operation: true}); err != nil {
 		s.Log.Error("restart PostgreSQL after failed upgrade preparation", "instance", in.ID, "err", err)
 	}
 }
 
 func (s *Server) startPostgresUpgrade(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.loadPostgres(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, c.env.ID) {
 		return
 	}
 	var body struct {
@@ -614,7 +614,7 @@ func (s *Server) runPostgresUpgrade(ctx context.Context, c *instCtx, vol *store.
 		sp.HealthcheckTimeoutS = pgUpgradeHealthcheck
 	}
 	req := c.in.Spec
-	dep, err := s.pg().Enqueue(ctx, c.in, deploy.EnqueueOpts{Trigger: "postgres-upgrade", Spec: &sp, ReqSpec: &req})
+	dep, err := s.pg().Enqueue(ctx, c.in, deploy.EnqueueOpts{Trigger: "postgres-upgrade", Operation: true, Spec: &sp, ReqSpec: &req})
 	if err != nil {
 		s.restorePostgresConfig(ctx, c, st)
 		fail("업그레이드 배포를 시작하지 못했습니다: "+err.Error(), true)
@@ -722,7 +722,7 @@ func (s *Server) restorePostgresConfig(ctx context.Context, c *instCtx, st *stor
 
 func (s *Server) revertPostgresUpgrade(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.loadPostgres(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, c.env.ID) {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
@@ -800,7 +800,7 @@ func (s *Server) runPostgresRevert(ctx context.Context, c *instCtx, keepErr stri
 		fail("원래 설정으로 되돌리지 못했습니다: " + err.Error())
 		return
 	}
-	dep, err := s.pg().Enqueue(ctx, c.in, deploy.EnqueueOpts{Trigger: "postgres-upgrade-revert"})
+	dep, err := s.pg().Enqueue(ctx, c.in, deploy.EnqueueOpts{Trigger: "postgres-upgrade-revert", Operation: true})
 	if err != nil {
 		fail("원래 버전으로 배포하지 못했습니다: " + err.Error())
 		return

@@ -7,6 +7,7 @@ import { api, type CanvasService, type DatabaseKind, type Environment } from "@/
 import { qk, useResolvedVariables } from "@/lib/queries";
 import { Button, CenterSpinner, CopyField, Dialog, EmptyState, ErrorBox, LABEL_CLS, Segmented, cx } from "../ui";
 import { MaskedField } from "./dataKit";
+import { mariadbCommand } from "@/lib/mariadb";
 import { DataBrowser } from "./DataBrowser";
 import { DbConfig, DbStats } from "./DbExtra";
 import { PostgresOps } from "./PostgresOps";
@@ -32,6 +33,14 @@ const SPEC: Record<
     fields: [[t("호스트"), "MYSQLHOST"], [t("포트"), "MYSQLPORT"], [t("사용자"), "MYSQLUSER"], [t("비밀번호"), "MYSQLPASSWORD"], [t("데이터베이스"), "MYSQLDATABASE"]],
     cli: (u) => `mysql --uri "${u}"`,
     client: "mysql",
+  },
+  // 접속 변수는 MySQL과 같은 이름이다. mariadb 클라이언트는 연결 URL을 받지 않아 옵션으로 푼다.
+  mariadb: {
+    url: "MYSQL_URL",
+    pub: "MYSQL_PUBLIC_URL",
+    fields: [[t("호스트"), "MYSQLHOST"], [t("포트"), "MYSQLPORT"], [t("사용자"), "MYSQLUSER"], [t("비밀번호"), "MYSQLPASSWORD"], [t("데이터베이스"), "MYSQLDATABASE"]],
+    cli: mariadbCommand,
+    client: "mariadb",
   },
   redis: {
     url: "REDIS_URL",

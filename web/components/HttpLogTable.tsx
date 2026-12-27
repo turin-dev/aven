@@ -11,6 +11,7 @@ import { useCtxHref } from "@/lib/nav";
 import { cx } from "./ui";
 import { StreamTable } from "./StreamTable";
 import { t } from "@/lib/i18n";
+import { onRadioKeyDown } from "@/lib/roving";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 function fmt(time: string) {
@@ -72,27 +73,16 @@ export function NetworkLogKinds({ value, onChange }: { value: NetworkLogKind; on
     ["network", "Network Flow"],
   ];
   return (
-    <div role="radiogroup" aria-label={t("네트워크 로그 종류")} dir="ltr" className="flex max-w-max rounded-md text-gray-600">
+    <div role="radiogroup" aria-label={t("네트워크 로그 종류")} dir="ltr" onKeyDown={onRadioKeyDown} className="flex max-w-max rounded-md text-gray-600">
       {kinds.map(([id, label], i) => (
         <button
           key={id}
           type="button"
           role="radio"
           aria-checked={value === id}
+          tabIndex={value === id ? 0 : -1}
           data-state={value === id ? "on" : "off"}
           onClick={() => onChange(id)}
-          tabIndex={id === value ? 0 : -1}
-          onKeyDown={event => {
-            const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-              : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-            if (!delta) return;
-            event.preventDefault();
-            const next = (i + delta + kinds.length) % kinds.length;
-            const target = kinds[next];
-            if (!target) return;
-            onChange(target[0]);
-            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-          }}
           className={cx(
             "relative flex h-[34px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border border-gray-300 bg-secondaryBg px-3 py-2 text-sm focus:outline-none focus-visible:z-[100] focus-visible:ring-2 focus-visible:ring-pink-500",
             i === 0 ? "rounded-l-md" : "-ml-px",

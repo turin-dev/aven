@@ -11,7 +11,6 @@ import (
 	"flag"
 	"fmt"
 	"github.com/turin-dev/aven/internal/platform"
-	"github.com/turin-dev/aven/internal/secret"
 	"log/slog"
 	"net"
 	"net/http"
@@ -38,6 +37,7 @@ import (
 	"github.com/turin-dev/aven/internal/netcheck"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/notify"
+	"github.com/turin-dev/aven/internal/prcomment"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/selfhost"
 	"github.com/turin-dev/aven/internal/store"
@@ -71,6 +71,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "selfhost" {
 		os.Exit(selfhost.Main(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "restore" {
+		os.Exit(restoreMain(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if err := loadServerEnv(); err != nil {
 		fmt.Fprintln(os.Stderr, "load server settings:", err)
 		os.Exit(1)
@@ -91,7 +94,7 @@ func main() {
 	dataDir := flag.String("data", env("DATA", platform.DefaultDataDir()), "data directory (AVEN_DATA)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: aven-server [-listen addr] [-data dir]\n       aven-server selfhost ...\n\nConfiguration comes from AVEN_* environment variables (see deploy/aven.env.example).\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: aven-server [-listen addr] [-data dir]\n       aven-server restore ...\n       aven-server selfhost ...\n\nConfiguration comes from AVEN_* environment variables (see deploy/aven.env.example).\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -221,11 +224,9 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			log.Info("database closed")
 		}
 	}()
-	box, err := secret.LoadOrCreate(filepath.Join(dataDir, "master.key"))
-	if err != nil {
-		return fmt.Errorf("master key: %w", err)
+	if err := loadMasterKey(context.Background(), st, dataDir, dbPath); err != nil {
+		return err
 	}
-	st.SetSecretBox(box)
 	if err := st.EncryptLegacySecrets(context.Background()); err != nil {
 		return fmt.Errorf("encrypt legacy secrets: %w", err)
 	}
@@ -322,11 +323,15 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		} else {
 			startEdge(ctx, caddy, docker, log)
 		}
-
+	}
+	// 변수 암호화는 되돌릴 수 없는 변경이라 흔한 시작 실패(Docker, 프록시 포트)를 확인한 뒤에 한다. 아직 아무도 변수를 읽거나 쓰지 않았다.
+	// Docker 없이 도는 서버(AVEN_LOCAL_RUNTIME=none)도 똑같이 암호화한다.
+	if err := st.EncryptVariables(context.Background(), filepath.Join(dataDir, "backups"), log); err != nil {
+		return fmt.Errorf("database %s: %w", dbPath, err)
 	}
 
 	bus := &events.Bus{Store: st, Log: log}
-	// 알림: 채널(webhook/Slack/Discord/이메일), 예전 프로젝트 webhook, 사용자 알림함. 사설 목적지는 AVEN_NOTIFY_ALLOW_PRIVATE=1일 때만.
+	// 알림: 채널(webhook/Slack/Discord/Telegram/이메일), 예전 프로젝트 webhook, 사용자 알림함. 사설 목적지는 AVEN_NOTIFY_ALLOW_PRIVATE=1일 때만.
 	mailer, err := notify.MailerFromEnv(os.Getenv)
 	if err != nil {
 		return err
@@ -364,6 +369,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		GitHubClientSecret: platform.Env("GITHUB_CLIENT_SECRET"),
 		ExternalUpstreams:  externalUps,
 		SelfHost:           selfHost,
+		GitHubAPIBase:      env("GITHUB_API_URL", ghstatus.DefaultAPIBase),
 		Railpack:           railpackBin,
 		RailpackFrontend:   env("RAILPACK_FRONTEND", "ghcr.io/railwayapp/railpack-frontend:v0.42.0"),
 		TCPPortMin:         envInt("TCP_PORT_MIN", 20000),
@@ -421,7 +427,13 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	// (비동기, 실패해도 배포와 무관). 토큰은 요청마다 다시 읽는다.
 	poster := &ghstatus.Poster{Store: st, TokenFunc: mgr.DeploymentGitHubToken, APIBase: env("GITHUB_API_URL", ghstatus.DefaultAPIBase),
 		PublicURL: platform.Env("PUBLIC_URL"), Log: log}
-	mgr.StatusHook = poster.Hook
+	// PR 미리보기 댓글(프로젝트 설정 pr_environments.comment): commit status와 같은 토큰을 쓴다.
+	commenter := &prcomment.Commenter{Store: st, Token: mgr.PreviewCommentToken, APIBase: poster.APIBase, PublicURL: poster.PublicURL,
+		PlainHTTP: proxy.TLSMode(env("TLS", "auto")) == proxy.TLSOff, Events: bus, Log: log}
+	mgr.StatusHook = func(d store.Deployment) {
+		poster.Hook(d)
+		commenter.Hook(d)
+	}
 	// 원격 노드가 (다시) 연결되면 그 노드의 reconcile과 라우트 동기화를 바로 이어서 한다.
 	hub.OnRequest = mgr.HandleAgentRequest
 	hub.OnConnect = func(nodeID string) {
@@ -507,7 +519,9 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		goLoop(&bg, ctx, log, "watch-crashes", func() { mgr.WatchCrashes(ctx) })
 	}
 	goLoop(&bg, ctx, log, "cron", func() { mgr.CronLoop(ctx) })
+	goLoop(&bg, ctx, log, "preview-comments", func() { commenter.Run(ctx) })
 	goLoop(&bg, ctx, log, "image-updates", func() { mgr.ImageUpdateLoop(ctx) })
+	goLoop(&bg, ctx, log, "deploy-gates", func() { mgr.GateLoop(ctx) }) // 대기 중인 배포(CI, 승인, 정지 시간)를 다시 확인한다
 	// wake handler: aven-proxy와 같이 쓰는 볼륨의 unix socket에서만 listen한다(외부에 열지 않음).
 	if noLocalRuntime {
 		// Sleeping services on clusters wake through the controller's own wake handler.
@@ -586,7 +600,9 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		AgentBinDir:        platform.Env("AGENT_BIN_DIR"),
 		DisableSelfService: runtime.GOOS == "windows" || noLocalRuntime,
 		Notifier:           notifier, Pricing: pricing,
-		Traces: traceReceiver,
+		ProxyTLS:        proxy.TLSMode(env("TLS", "auto")),
+		Traces:          traceReceiver,
+		PreviewComments: commenter,
 	}
 	goLoop(&bg, ctx, log, "trace-retention", func() { tracing.RetentionLoop(ctx, st, traceRetention(log), log) })
 	trusted, _ := parsePrefixes(platform.Env("TRUSTED_PROXIES")) // checked by checkEnv
@@ -603,6 +619,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			}
 		}()
 	}
+	domainChecker.OnCertAlert = srv.EmitCertAlert // 인증서 만료 임박·오류 → domain.cert_* 이벤트
 	srv.SetNetCheck(domainChecker)
 	goLoop(&bg, ctx, log, "domain-check", func() { domainChecker.Run(ctx) })
 	// 옛 Bearer 비밀키 agent는 기본 허용(첫 인증서 연결 때 자동 업그레이드).
@@ -616,6 +633,8 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			log.Info("superadmin", "email", e)
 		}
 	}
+	// 도메인의 aven 로그인: gate가 묻는 세션·권한 확인. wake handler가 이미 요청을 받고 있으므로 srv의 필드를 다 채운 뒤에 연결한다.
+	mgr.SetAppLogin(srv.AppLogin)
 	// 새로 설치한 서버면 aven-server 자신을 캔버스에서 다룰 Aven 프로젝트를 만들어 둔다(docs/aven-on-aven.md).
 	if runtime.GOOS != "windows" && !noLocalRuntime {
 		if err := srv.EnsureSelfProjectOnFirstRun(ctx); err != nil {
@@ -634,6 +653,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 	}
 	defer srv.StopAgentRuns()
 	handler := srv.Handler()
+	goLoop(&bg, ctx, log, "server-backups", func() { srv.ServerBackupLoop(ctx) }) // 제어 평면(aven.db, 키)의 정기 원격 백업
 	goLoop(&bg, ctx, log, "sandboxes", func() { srv.SandboxLoop(ctx) })
 	if runtime.GOOS != "windows" {
 		goLoop(&bg, ctx, log, "self-update", func() { srv.SelfUpdateLoop(ctx) }) // 선택한 채널에 게시된 릴리스 확인

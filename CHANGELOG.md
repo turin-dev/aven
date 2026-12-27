@@ -6,6 +6,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ## [Unreleased]
 
+**Before you upgrade:** copy `master.key` from the data directory (`/var/lib/aven` by default) to a place outside the server. This version encrypts all stored variables with that key. If you lose it, they cannot be recovered, and database backups do not include it. Older versions cannot open the encrypted database, so going back needs a copy from before the upgrade and loses every later change. Details are under **Upgrade notes**.
+
 ### Added
 
 - Continuous health checks. Aven keeps checking every running replica with the service's healthcheck each 30 seconds. After three failures in a row it shows the replica as unhealthy and sends `service.unhealthy`, and `service.recovered` when it answers again. This is on for every service with a healthcheck. Under Settings → Deploy a service can also restart unhealthy replicas, or turn the checks off (`liveness_check`). Existing notification channels need `service.unhealthy` added to their events.
@@ -13,6 +15,14 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Alerts for low disk space on nodes: `node.disk_low` below 10 GB free and `node.disk_critical` below 2 GB, sent to the projects with services on the node. New notification channels include `node.disk_critical`; add `node.disk_*` to existing ones.
 - Documentation on the website at [aven.turin.my/docs](https://aven.turin.my/docs), in English and Korean. Its 26 pages cover installing, deploying and operating Aven, and each has an exercise in the example dashboard or a recorded video.
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
+- Deploy protection per environment: required approvals and weekly freeze windows, with `aven approve` and `aven reject`. Every way to start a deployment respects them. See [deploy protection](docs/deploy-protection.md).
+- Push-to-deploy for GitLab, Gitea and Forgejo, including self-hosted servers, and deploy webhooks, a secret URL per service and environment that deploys on POST (also `aven deploy-hook`). See [Git webhooks](docs/git-webhooks.md).
+- *Require Aven login* per domain puts Aven sign-in (including SAML, passkeys and 2FA) in front of an app and admits only users who can view the project. Public paths and `X-Aven-User-*` headers are optional. See [app login](docs/app-login.md).
+- Scheduled, encrypted off-host backups of the Aven server to S3 with retention, history and overdue warnings, and `aven-server restore` for verified offline recovery from S3 or a file.
+- Restore verification for database backups on the main server, on demand or on a schedule. It loads a backup into a temporary isolated database and reads it back. An alert is sent when a database with scheduled backups has no recent successful backup.
+- MariaDB as a one-click database with logical backups, the data browser, CLI and infrastructure as code support. `aven import dokploy` imports MariaDB databases.
+- Telegram notification channels, alerts for expiring and invalid certificates, and alerts when a scheduled backup cannot start.
+- Pull request previews can keep one pull request comment up to date with service status, preview URLs and log links. It is off by default, and the token needs write access to Issues or Pull requests.
 - Kubernetes clusters as Aven nodes. Install the `aven-kubernetes-agent` Helm chart with a join token from *Admin → Server nodes → Add node*. A cluster runs Aven services, databases, cron jobs and functions as Deployments, Jobs and PVCs, with health checks, logs, exec, metrics, database backups and PITR helpers, private DNS inside the cluster, HTTP(S) domains through a Caddy sidecar, and TCP proxies. Source builds for a cluster are pushed to a project registry. Instance admins can also apply YAML manifests and CRDs, keep persistent manifest stacks, and manage Helm releases on the cluster. See [docs/kubernetes-support.md](docs/kubernetes-support.md).
 - Kubernetes nodes report their StorageClasses with volume expansion, snapshot and known `ReadWriteMany` support, shown in the node list and returned as `storage_classes` by the node API. Raising the size limit of a deployed volume whose StorageClass cannot expand returns `409`.
 - Image auto-updates for databases. Postgres, MySQL, Redis and MongoDB services can install patch releases and security rebuilds of their image in a maintenance window. The database is stopped while its volume is backed up first. Off by default; set it under Settings → Source. High availability clusters are not supported yet.
@@ -52,10 +62,23 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
 - Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.
 - `install-agent.sh` and `install-server.sh` (region role) now move an agent that earlier Aven installers set up as `keel-agent.service` to `aven-agent.service` instead of stopping with manual steps. The node keeps its credentials, containers and the proxy keep running, and a failed start restores `keel-agent.service`. Nodes with Keel containers, `keel-proxy` or only the `keel` bridge network still need the [manual migration](docs/self-hosting.md#upgrading-from-keel).
+- Dashboard text and icons in the accent colour are lighter in dark mode, so links, selected options and labels are easier to read.
+- In the dashboard, the arrow keys, Home and End now move between options in the project view, log level, network log type, chart layout, group colour and server location pickers, and between dashboard and raw variable editor tabs. The project view switch and the account menu show a clear keyboard focus ring.
+- On touch screens, the dashboard now always shows actions that used to appear only on mouse hover: deployment logs, deleting a table row, copying or revealing variables, deleting an agent conversation, and copying or editing a private address.
+- The documentation index groups every guide with a short description, and the READMEs show the install commands.
 - The installer's failure report also has first install or upgrade, Linux distribution, server check results, codes for the causes found in the logs, the error and the last lines of the logs. Passwords, tokens, keys, e-mail and IP addresses and host names are removed before it is saved, and *Show the report first* prints it before you decide to send it. `report.aven.turin.my` still accepts reports from earlier installers.
+- Restore status and history survive a restart, and interrupted restores are marked. A backup that is being restored or verified, and a destination used by server backups, cannot be deleted.
+- The installers warn before an upgrade that encrypts stored variables. On a terminal, `install-server.sh` asks whether `master.key` is stored outside the server. The dashboard reminds server owners after the upgrade.
+- Aven Agent refuses to save variable values that contain `[redacted]`. Set secrets on the variables page.
 
 ### Fixed
 
+- *Wait for CI* waits for all of a commit's workflows and check suites. It used to deploy after the first one succeeded.
+- A deployment that waits for CI no longer starts after deploys were blocked or the project was suspended.
+- Pushes whose changed files are unknown are no longer skipped by watch paths.
+- "Backup failed" notifications now include volume and database backup failures, and new channels include `usage.limit_reached`.
+- A failed settings change no longer removes or replaces a domain's basic auth password, and changing only the password takes effect immediately.
+- Containers are kept when their deployment record cannot be read.
 - A new repo service gets the GitHub push webhook automatically when its creator has GitHub connected. Before, push-to-deploy needed the webhook to be added by hand under Account › GitHub.
 - The branch card suggests connecting GitHub when your account is not connected, so that Aven can add the push webhook.
 - A deployment that failed before building or pulling (for example, a missing image tag) no longer shows the GitHub mark.
@@ -84,8 +107,19 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - The install command works again for a regular user on Ubuntu 24.04. The installer stopped before its first question with "the installer runs in the background of this terminal", also when it was piped into `sudo sh`. (#107)
 - Setting a CPU or memory limit and then taking it back no longer leaves an empty unsaved change on the service.
 
+### Security
+
+- Variables, deployment snapshots and other stored variable values are encrypted at rest with `master.key`.
+- A domain with basic auth but no usable stored password is blocked. It used to be served publicly.
+- Aven Agent masks stored secrets and common secret formats in prompts, logs, tool results and saved threads before it sends them to the model. This is best effort.
+
 ### Upgrade notes
 
+- Back up `master.key` before you upgrade, and keep it. The server does not start with a missing or different key.
+- The first start keeps a plaintext copy of the database as `backups/aven-pre-encryption-*.db` and then encrypts it. Older versions cannot open the encrypted database, so a downgrade needs that copy or another backup from before the upgrade. Delete the copy once you no longer need it.
+- Domains that were open because their basic auth password was missing now answer `503`. Save the password again to reopen them.
+- For *Wait for CI*, subscribe the GitHub webhook to Workflow runs as well, and give the token read access to Actions and Checks.
+- Update remote agents before you turn on *Require Aven login* for services on them. Downgrading Aven makes these apps public again.
 - Buckets with the default image show a pending change to the new image after the upgrade. Back up the volume, then deploy the bucket to apply it; it is briefly unavailable. Services made from the MinIO template keep their image. To update one, set the image to `pgsty/silo:RELEASE.2026-12-26T00-00-00Z` and replace `minio` with `silo` in the start command.
 
 ## [0.5.1] - 2026-12-13

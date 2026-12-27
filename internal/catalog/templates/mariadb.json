@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "key": "mariadb",
+  "name": "MariaDB",
+  "description": "MariaDB 11.8 with a persistent volume",
+  "icon": "mariadb",
+  "category": "databases",
+  "tags": ["database", "sql"],
+  "readme": "# MariaDB\n\nMariaDB 11.8 LTS with a persistent data volume. A random root password is generated for every environment.\n\nMySQL clients and drivers work unchanged. Connect other services with `${{mariadb.MYSQL_URL}}`.",
+  "services": [
+    { "name": "mariadb", "icon": "mariadb", "source": { "database": "mariadb" } }
+  ]
+}

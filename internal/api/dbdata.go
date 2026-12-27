@@ -57,7 +57,7 @@ func (s *Server) loadData(w http.ResponseWriter, r *http.Request) (*dataCtx, boo
 		return nil, false
 	}
 	if c.svc.DatabaseKind == nil || !dbquery.Supported(*c.svc.DatabaseKind) {
-		writeErr(w, 400, "데이터 브라우저는 데이터베이스 서비스(postgres, mysql, redis, mongo)에서만 쓸 수 있습니다")
+		writeErr(w, 400, "데이터 브라우저는 데이터베이스 서비스(postgres, mysql, mariadb, redis, mongo)에서만 쓸 수 있습니다")
 		return nil, false
 	}
 	kind := *c.svc.DatabaseKind

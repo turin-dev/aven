@@ -1,6 +1,6 @@
 # Native Windows host
 
-[한국어](windows-native.ko.md) · [Linux self-hosting](self-hosting.md)
+[Documentation index](overview.md) · [한국어](windows-native.ko.md) · [Linux self-hosting](self-hosting.md)
 
 For a Hyper-V Ubuntu region node on Windows Server, see the [Windows Server Hyper-V region guide](windows-hyperv-region.md).
 
@@ -21,7 +21,7 @@ Omit `-PublicUrl` and `-BaseDomain` for a local first run. The installer downloa
 
 The first install generates an admin password unless `-AdminPassword` is supplied. Save the generated password shown at the end. The dashboard is available at the configured public URL; without one, open `http://localhost:7070` on the host.
 
-To install a specific release or upgrade, run the same command with `-Version vX.Y.Z`. Existing settings and data are preserved. Edit `aven.env`, then apply changes with:
+To install a specific release or upgrade, run the same command with `-Version vX.Y.Z`. Existing settings and data are preserved. Before an upgrade that encrypts stored variables, the installer warns you to copy `master.key` and waits 30 seconds so you can stop it with Ctrl+C. Edit `aven.env`, then apply changes with:
 
 ```powershell
 Restart-Service AvenServer

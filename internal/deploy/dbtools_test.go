@@ -79,8 +79,8 @@ func TestRestoreTools(t *testing.T) {
 	if mg.Env["MONGO_URI"] == "" || strings.Contains(mg.Script, "mongodb://") {
 		t.Error("mongo URI must come from env")
 	}
-	if !SameDBFamily("mysql", "mariadb") || SameDBFamily("postgres", "mysql") {
-		t.Error("family check")
+	if !CanRestoreKind("mysql", "mariadb") || !CanRestoreKind("mariadb", "mariadb") || CanRestoreKind("mariadb", "mysql") || CanRestoreKind("postgres", "mysql") {
+		t.Error("restore kind check")
 	}
 }
 

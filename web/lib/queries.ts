@@ -46,6 +46,8 @@ export const qk = {
   nodeMetrics: (nid: ID, r: MetricRange) => ["node-metrics", nid, r] as const,
   registries: (pid: ID) => ["registries", pid] as const,
   github: ["github"] as const,
+  gitConnections: (pid: ID) => ["git-connections", pid] as const,
+  deployHook: (sid: ID, eid: ID) => ["deploy-hook", sid, eid] as const,
   githubConnection: ["github", "connection"] as const,
   githubRepos: ["github", "repos"] as const,
   users: ["users"] as const,
@@ -64,6 +66,7 @@ export const qk = {
   ownerSessions: ["owner", "sessions"] as const,
   ownerTokens: ["owner", "tokens"] as const,
   avenBackups: ["owner", "backups"] as const,
+  serverBackups: ["owner", "server-backups"] as const,
   cloudflare: ["owner", "cloudflare"] as const,
   workspaceTokens: (wsid: ID) => ["workspace-tokens", wsid] as const,
   workspaceResources: (wsid: ID) => ["workspace-resources", wsid] as const,
@@ -139,12 +142,12 @@ export function useCaps(pid: ID | null | undefined, workspaceID?: ID | null) {
 
 const canvasBusy = (c?: CanvasData) =>
   !!c?.services.some(
-    (s) => s.instance.status === "deploying" || (s.latest_deployment && !isTerminal(s.latest_deployment.status)),
+    (s) => s.instance.status === "deploying" || (s.latest_deployment && s.latest_deployment.status !== "waiting" && !isTerminal(s.latest_deployment.status)),
   );
 export const canvasInterval = (query: { state: { data: CanvasData | undefined; error: Error | null } }) =>
   query.state.error instanceof ApiError && query.state.error.status === 403 ? false : canvasBusy(query.state.data) ? POLL : IDLE_POLL;
 
-const depsBusy = (d?: Deployment[]) => !!d?.some((x) => !isTerminal(x.status));
+const depsBusy = (d?: Deployment[]) => !!d?.some((x) => x.status !== "waiting" && !isTerminal(x.status)); // waiting은 며칠씩 걸릴 수 있다
 
 export function useProjects() {
   return useQuery({ queryKey: qk.projects, queryFn: () => api.listProjects(), staleTime: 10_000 });

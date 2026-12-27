@@ -482,7 +482,7 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 			in.DatabaseKind = &k
 		}
 		if in.DatabaseKind == nil {
-			writeErr(w, 400, "database_kind is required (postgres, mysql, redis, mongo, bucket)")
+			writeErr(w, 400, "database_kind is required (postgres, mysql, mariadb, redis, mongo, bucket)")
 			return
 		}
 		d, ok := catalog.DatabaseService(*in.DatabaseKind)
@@ -656,6 +656,7 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := c.in
+	orig := *in
 	nodeChanged := false
 	if raw, ok := patch["node_id"]; ok {
 		var id string
@@ -678,6 +679,7 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before := in.Spec
+	var domainAuth store.DomainAuthChanges // 아래 검증이 모두 끝난 뒤 설정과 함께 저장한다
 	// 설정: 현재 값 위에 바뀐 키만 덮는다(null도 그대로 반영된다).
 	cur, _ := json.Marshal(in.Spec)
 	var m map[string]json.RawMessage
@@ -697,12 +699,12 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, ok := patch["domains"]; ok {
-			doms, err := s.normalizeDomains(ctx, in, sp.Domains)
+			doms, auth, err := s.normalizeDomains(ctx, in, sp.Domains)
 			if err != nil {
 				domainInputErr(w, err) // 호스트 중복은 409
 				return
 			}
-			sp.Domains = doms
+			sp.Domains, domainAuth = doms, auth
 			if err := s.checkNewGeneratedDomains(ctx, r, before.Domains, sp.Domains); err != nil {
 				s.policyErr(w, err)
 				return
@@ -863,8 +865,12 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	if newly := newlySealed(sealedBefore, sealAdd); len(newly) > 0 {
 		s.Events.Emit(ctx, c.p.ID, &c.env.ID, &c.svc.ID, "variables.updated", fmt.Sprintf("%s (%s): 변수 %s를 봉인했습니다", c.svc.Name, c.env.Name, strings.Join(newly, ", ")))
 	}
+	if err := s.checkLoginMove(ctx, &orig, in); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	if specChanged || varsChanged || nodeChanged || egressChanged {
-		if err := s.Store.UpdateInstanceConfig(ctx, in); err != nil {
+		if err := s.Store.UpdateInstanceConfigAuth(ctx, in, domainAuth); err != nil {
 			s.domainWriteErr(w, err) // 도메인 호스트 claim 경합은 409(한국어), 그 밖은 storeErr
 			return
 		}
@@ -875,13 +881,13 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	if varsChanged {
 		s.Events.Emit(ctx, c.p.ID, &c.env.ID, &c.svc.ID, "variables.updated", fmt.Sprintf("%s (%s): 변수를 변경했습니다", c.svc.Name, c.env.Name))
 	}
+	var loginErr error // 저장은 끝났으므로 나머지 반영(mesh, IPv6)을 마친 뒤에 알린다
 	if specChanged {
 		s.Events.Emit(ctx, c.p.ID, &c.env.ID, &c.svc.ID, "service.updated", fmt.Sprintf("%s (%s): 설정을 변경했습니다", c.svc.Name, c.env.Name))
-		// 도메인과 포트는 재배포 없이 바로 반영한다.
-		if !reflect.DeepEqual(before.Domains, in.Domains) || !reflect.DeepEqual(before.Port, in.Port) {
-			if err := s.Deploy.SyncProxy(ctx); err != nil {
-				s.Log.Warn("proxy sync", "err", err)
-			}
+		// 도메인과 포트는 재배포 없이 바로 반영한다. 비밀번호만 바뀌면 Domains는 같으므로 해시 변경도 본다.
+		if len(domainAuth) > 0 || !reflect.DeepEqual(before.Domains, in.Domains) || !reflect.DeepEqual(before.Port, in.Port) {
+			loginErr = s.syncProxyLogin(ctx, in, before.Domains, in.Domains)
+			s.recordLoginChanges(r, c.p, c.env, c.svc, before.Domains, in.Domains)
 		}
 		// private_ports(와 port)는 노드 간 mesh export에 바로 반영한다.
 		if !reflect.DeepEqual(before.PrivatePorts, in.PrivatePorts) || !reflect.DeepEqual(before.Port, in.Port) {
@@ -890,6 +896,10 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	if egressChanged {
 		s.applyOutboundIPv6(ctx, c, in)
+	}
+	if loginErr != nil {
+		writeErr(w, 502, loginErr.Error())
+		return
 	}
 	if q := r.URL.Query().Get("deploy"); q == "1" || q == "true" {
 		if err := sourceErr(c.svc, in); err != nil {

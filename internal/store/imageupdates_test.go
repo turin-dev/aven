@@ -2,13 +2,12 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
 
 func TestImageUpdateHistoryAndAppliedDigest(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "image-updates.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

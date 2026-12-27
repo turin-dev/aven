@@ -8,7 +8,7 @@ A native Windows service on Windows 10/11 is a different path: [Windows host gui
 
 To use Windows Server as a region host, run an Ubuntu VM under Hyper-V and follow the [Windows Server region guide](windows-hyperv-region.md).
 
-### What you need
+## What you need
 
 On a first install, a failed preflight check stops setup by default. On a terminal you can choose to continue. `--skip-checks` lets an unattended install continue and still prints the findings. `--yes` alone keeps the checks in force.
 
@@ -31,7 +31,7 @@ More than one server is optional. Extra machines need Docker and must reach the 
 
 Before upgrading to 0.5.0, follow the [Keel migration steps](self-hosting.md#upgrading-from-keel) on the main server and each region node. On any host still running `keel-proxy`, run `docker stop keel-proxy` before starting the new server or agent. Keep its certificate volume. If it uses `keel-caddy-data`, copy the contents to `aven-caddy-data` with ownership and permissions intact.
 
-### Read the script, then run it
+## Read the script, then run it
 
 To install this checkout on the main server, [build it with `make all`](build-from-source.md), review `install-server.sh` and run `sh ./install-server.sh --from-dir "$PWD"` from the repository root. For the published release, use the following commands in a separate directory.
 
@@ -54,7 +54,7 @@ sudo sh install-server.sh --yes \
   --acme-email you@example.com
 ```
 
-### What a main-server install changes
+## What a main-server install changes
 
 - `/usr/local/bin/aven-server` and `/usr/local/bin/aven`
 - Railpack at `/usr/local/bin/railpack`, unless you pass `--no-railpack` or `railpack` is already on `PATH` (the script's default Railpack release is v0.42.0)
@@ -67,7 +67,7 @@ A new region server asks for the main server’s HTTPS URL, a single-use join to
 
 If you upgrade the main server first, a node still running `keel-agent.service` keeps its installed binary. After migrating the unit, settings, CA and credentials on that node, download `install-agent.sh` from the upgraded main server and run `sudo sh ./install-agent.sh --server https://aven.example.com` once. It reuses the saved credentials and starts `aven-agent.service`.
 
-### Check that it started
+## Check that it started
 
 ```sh
 systemctl is-active aven-server
@@ -79,7 +79,7 @@ The installer waits until that URL answers, then prints the dashboard URL and th
 
 Open a project, press **Add** on the canvas, and deploy a service. The [self-hosting guide](self-hosting.md) is the long version: every installer option, a manual install, backups and restore (including PITR), upgrades, uninstall, and the failure modes below.
 
-### If it does not come up
+## If it does not come up
 
 - **Port 80 or 443 is taken.** The main-server preflight identifies the listener when possible. Free the port before retrying. If you override the check and the port stays occupied, the proxy can fail to start. Check `journalctl -u aven-server` for the error.
 - **DNS or TLS warning.** After a first public install, the installer resolves the dashboard name and a random name under the base domain. If the dashboard name resolves, it requests HTTPS for up to 90 seconds to trigger and verify the certificate. A failed public check leaves the installation in place. Check DNS, inbound ports and `docker logs aven-proxy`.
@@ -89,7 +89,7 @@ Open a project, press **Add** on the canvas, and deploy a service. The [self-hos
 
 If an installation step fails after changes begin, the installer checks local logs and saves a private error report to `/var/log/aven-install-*.log` when possible. It has the versions, role, failed step, check results, the error and the last lines of the logs, with passwords, tokens, keys, e-mail and IP addresses and host names removed. On a terminal you can inspect the report and choose whether to send it to `report.aven.turin.my`. `--report` opts in without prompting. `--no-report` keeps it local, which is also the unattended default. See [Troubleshooting](self-hosting.md#troubleshooting).
 
-### Install by hand, or remove it
+## Install by hand, or remove it
 
 For a manual install, follow [steps 3–6 of the self-hosting guide](self-hosting.md#3-build). To remove a 0.5 server or agent, run `sh install-server.sh --uninstall` on that host using the 0.5 installer. It removes the service, binaries and `aven-proxy`. Main-server settings, data and proxy volumes are kept. On a region server, the agent credentials are removed and the node must enroll again. App containers and volumes, Docker and Railpack are kept even with `--purge`.
 

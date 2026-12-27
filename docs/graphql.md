@@ -1,5 +1,7 @@
 # aven Public GraphQL API
 
+[Documentation index](overview.md)
+
 `POST /graphql/v2` is a GraphQL endpoint shaped like Railway's Public API (`https://backboard.railway.com/graphql/v2`, see <https://docs.railway.com/integrations/api>). Most of the Railway cookbook queries for projects, services, deployments, variables, environments, domains and volumes run unchanged. Only the URL and the token are different.
 
 - **Auth.** Same as REST v1: the `aven_session` cookie (requests that change something must be same-origin, as in REST) or `Authorization: Bearer <aven_… API token | AVEN_API_TOKEN>`. Without credentials the endpoint returns HTTP `401`. Railway's `Project-Access-Token` / `Team-Access-Token` headers are not supported. Use a project- or environment-scoped aven API token instead.

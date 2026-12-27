@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func oauthTestStore(t *testing.T) (*Store, *OAuthApp, *User) {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "k.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

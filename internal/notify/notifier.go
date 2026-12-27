@@ -29,6 +29,10 @@ type Notifier struct {
 
 	client *http.Client
 	inbox  InboxHub // 알림함 실시간 스트림(inboxhub.go)
+
+	// 테스트에서 바꾼다: Bot API 주소(비면 telegramAPI)와 재시도 대기(nil이면 time.After)
+	telegramBase string
+	wait         func(time.Duration) <-chan time.Time
 }
 
 var _ events.Notifier = (*Notifier)(nil)
@@ -59,7 +63,7 @@ func (n *Notifier) warn(msg string, args ...any) {
 
 // Dispatch는 이벤트 하나를 사용자 알림함, 예전 프로젝트 webhook, 맞는 채널로 보낸다.
 func (n *Notifier) Dispatch(e *store.Event) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), dispatchTimeout)
 	defer cancel()
 	p, err := n.Store.GetProject(ctx, e.ProjectID)
 	if err != nil {
@@ -82,11 +86,22 @@ func (n *Notifier) Dispatch(e *store.Event) {
 	if err != nil {
 		return
 	}
+	// Telegram은 429면 1분까지 기다리므로 마지막에, 시간 제한을 따로 두고 보낸다(다른 채널이 늦어지거나 시간이 모자라지 않게).
+	var slow []*store.NotificationChannel
 	for _, ch := range chans {
 		if !Match(ch.Events, e.Kind) {
 			continue
 		}
+		if ch.Kind == store.ChannelTelegram {
+			slow = append(slow, ch)
+			continue
+		}
 		n.Deliver(ctx, ch, pl)
+	}
+	for _, ch := range slow {
+		cctx, cancel := context.WithTimeout(context.Background(), dispatchTimeout)
+		n.Deliver(cctx, ch, pl)
+		cancel()
 	}
 }
 
@@ -125,6 +140,8 @@ func (n *Notifier) Deliver(ctx context.Context, ch *store.NotificationChannel, p
 			res.Err = n.Mailer.Send(ctx, ch.Config.Recipients, subject, body)
 		}
 		res.Duration = time.Since(start)
+	case store.ChannelTelegram:
+		res = n.sendTelegram(ctx, ch.Config, pl)
 	default:
 		body := Body(ch.Kind, pl)
 		sig := ""

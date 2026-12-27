@@ -9,6 +9,7 @@ import { fmtBytes, fmtRelative, fmtTime } from "@/lib/format";
 import { toast } from "@/lib/uiState";
 import { Button, Card, CenterSpinner, Dialog, ErrorBox, Input, Segmented, Select, Textarea, Toggle, ToggleRow, useConfirm } from "./ui";
 import { t, tr } from "@/lib/i18n";
+import { ServerBackupsSettings } from "./ServerBackups";
 
 // 서버 owner 전용 관리(docs/permissions.md). 서버 관리자(admin)와 작업 공간 owner/admin에게는 보이지 않고, 서버도 세션 owner만 허용한다.
 
@@ -94,7 +95,7 @@ export function OwnerControl() {
   return (
     <div className="space-y-8">
       <Card
-        title={<span className="flex items-center gap-2"><Crown className="size-4 text-pink-500" />{t("서버 owner 전용")}</span>}
+        title={<span className="flex items-center gap-2"><Crown className="size-4 text-pink-600" />{t("서버 owner 전용")}</span>}
         description={t("서버 owner만 볼 수 있는 메뉴입니다. API 토큰으로는 호출할 수 없습니다.")}
         action={<Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" />{t("새로고침")}</Button>}
       />
@@ -462,10 +463,11 @@ export function OwnerBackups() {
   return (
     <div className="space-y-8">
       {node}
+      <ServerBackupsSettings />
       <Card title={<span className="flex items-center gap-2"><HardDriveDownload className="size-4" />{t("Aven DB 백업")}</span>}
         description={t("Aven 자체 데이터베이스를 서버를 멈추지 않고 데이터 디렉터리의 backups/에 복사합니다.")}
         action={<Button variant="primary" size="sm" loading={busy === "create"} onClick={() => run("create", api.createAvenBackup, t("백업을 만들었습니다"))}>{t("지금 백업")}</Button>}>
-        <p className="text-xs text-gray-500">{t("백업 파일의 비밀값은 암호화되어 있어, 복원하려면 같은 master.key가 필요합니다.")}</p>
+        <p className="text-xs text-gray-500">{t("백업에는 master.key가 들어 있지 않습니다. 변수와 비밀값은 master.key로 암호화되어 있어 같은 키가 없으면 복원할 수 없습니다. master.key를 따로 보관하세요.")}</p>
         <ErrorBox error={error ?? backups.error} className="mt-3" />
       </Card>
       <Card title={t("백업 목록")} flush>
@@ -476,6 +478,7 @@ export function OwnerBackups() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-mono">{b.name}</div>
                   <div className="text-xs tabular-nums text-gray-500">{fmtBytes(b.bytes)} · {fmtTime(b.modified_at)}</div>
+                  {b.plaintext_variables && <div className="mt-1 text-xs text-yellow-700">{t("변수를 암호화하기 전 사본이라 변수가 평문으로 들어 있습니다. 이전 버전으로 되돌릴 때 필요하니, 새 버전이 잘 도는지 확인한 뒤 지우세요.")}</div>}
                 </div>
                 <a href={api.avenBackupUrl(b.name)} download className="inline-flex h-[26px] items-center gap-1.5 rounded-md px-1.5 text-xs text-foreground hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-600"><Download className="size-3.5 text-gray-500" />{t("내려받기")}</a>
                 <Button size="sm" variant="ghost" loading={busy === b.name} onClick={() => confirm({

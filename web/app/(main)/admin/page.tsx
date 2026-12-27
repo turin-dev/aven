@@ -83,6 +83,7 @@ const SEARCH: (SearchEntry<string> & { key: string })[] = [
   { section: "owner", key: "maintenance", title: t("점검 모드"), keywords: "owner maintenance" },
   { section: "owner-access", key: "permissions", title: t("서버 관리자 권한 범위"), keywords: "owner permissions capabilities" },
   { section: "owner-sessions", key: "tokens", title: t("전체 세션·API 토큰"), keywords: "owner login sessions tokens" },
+  { section: "owner-backups", key: "server-backups", title: t("원격 서버 백업"), keywords: "s3 offsite disaster recovery schedule passphrase" },
   { section: "owner-backups", key: "backups", title: t("백업 목록"), keywords: "owner database backup" },
   { section: "owner-cloudflare", key: "sync", title: t("동기화 상태"), keywords: "owner cloudflare dns" },
 ];

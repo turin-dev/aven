@@ -141,7 +141,7 @@ func (s *Store) PutStackEnv(ctx context.Context, e *StackEnv) error {
 	e.AppliedAt = time.Now().UTC()
 	_, err := s.q.ExecContext(ctx, `INSERT INTO stack_envs (stack_id, environment_id, source, applied_at) VALUES (?,?,?,?)
 		ON CONFLICT(stack_id, environment_id) DO UPDATE SET source=excluded.source, applied_at=excluded.applied_at`,
-		e.StackID, e.EnvironmentID, string(e.Source), ts(e.AppliedAt))
+		e.StackID, e.EnvironmentID, s.sealVars(string(e.Source)), ts(e.AppliedAt))
 	return err
 }
 
@@ -153,6 +153,9 @@ func (s *Store) GetStackEnv(ctx context.Context, stackID, envID string) (*StackE
 		if err == sql.ErrNoRows {
 			return nil, ErrNotFound
 		}
+		return nil, err
+	}
+	if src, err = s.openVars("source of stack "+stackID, src); err != nil {
 		return nil, err
 	}
 	e.Source, e.AppliedAt = json.RawMessage(src), parseTS(applied)

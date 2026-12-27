@@ -190,7 +190,7 @@ func TestUserTemplateLifecycleAndDeploy(t *testing.T) {
 	if len(list) == 0 || list[0].Key != "acme-stack" || list[0].DeployCount != 2 {
 		t.Errorf("popular first: %+v", list[0])
 	}
-	if l := decodeBody[[]templateView](t, req(h, "GET", "/api/templates?category=databases", "", bc)); len(l) != 4 {
+	if l := decodeBody[[]templateView](t, req(h, "GET", "/api/templates?category=databases", "", bc)); len(l) != 5 {
 		t.Errorf("category filter: %d", len(l))
 	}
 	if l := decodeBody[[]templateView](t, req(h, "GET", "/api/templates?q=acme&tag=node", "", bc)); len(l) != 1 || l[0].Key != "acme-stack" {

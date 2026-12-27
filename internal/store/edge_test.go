@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/edge"
@@ -10,7 +9,7 @@ import (
 
 func TestEdgeSettingsPersistence(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(filepath.Join(t.TempDir(), "edge.db"))
+	s, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

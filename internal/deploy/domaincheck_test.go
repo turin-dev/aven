@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/turin-dev/aven/internal/netcheck"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // 도메인 확인 라우트(P3): 토큰, ACME 보류, TLS ask, 옛 agent fallback.
@@ -28,7 +28,7 @@ func TestDomainCheckBodyMatchesNetcheck(t *testing.T) {
 func domainFixture(t *testing.T, doms []store.Domain) (*Manager, *store.Instance) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

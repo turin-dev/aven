@@ -28,7 +28,7 @@ func TestWildcardDomainNormalizeAndDNS(t *testing.T) {
 	f := newGHFixture(t)
 	f.mgr.Cfg.PublicIPv4 = "203.0.113.7"
 	in, _ := f.st.GetInstanceFor(f.ctx, f.web.ID, f.prod.ID)
-	doms, err := f.srv.normalizeDomains(f.ctx, in, []store.Domain{{Host: " *.Shop.Example.org "}, {Host: "*.example.com"}})
+	doms, _, err := f.srv.normalizeDomains(f.ctx, in, []store.Domain{{Host: " *.Shop.Example.org "}, {Host: "*.example.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestWildcardDomainNormalizeAndDNS(t *testing.T) {
 		t.Errorf("normalized: %+v", doms)
 	}
 	for _, bad := range []string{"*.com", "*.*.example.com", "a.*.example.com", "*example.com"} {
-		if _, err := f.srv.normalizeDomains(f.ctx, in, []store.Domain{{Host: bad}}); err == nil {
+		if _, _, err := f.srv.normalizeDomains(f.ctx, in, []store.Domain{{Host: bad}}); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}

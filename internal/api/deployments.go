@@ -285,6 +285,7 @@ func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Deploy.FillReplicas(r.Context(), deps...)
+	s.Deploy.DescribeGates(r.Context(), deps...)
 	writeJSON(w, 200, deps)
 }
 
@@ -294,6 +295,7 @@ func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Deploy.FillReplicas(r.Context(), d)
+	s.Deploy.DescribeGates(r.Context(), d)
 	writeJSON(w, 200, d)
 }
 

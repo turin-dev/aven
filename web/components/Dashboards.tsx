@@ -35,6 +35,7 @@ import { RANGE_LABEL } from "@/lib/metrics";
 import { HttpLogTable } from "./HttpLogTable";
 import { LogTable, type LogLine } from "./LogTable";
 import { Button, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, Segmented, Select, Spinner, cx, useConfirm } from "./ui";
+import { onTabKeyDown } from "@/lib/roving";
 
 const ROW_PX = 84;
 
@@ -98,6 +99,7 @@ export function DashboardSelector({
       type="button"
       role="tab"
       aria-selected={value === id}
+      tabIndex={value === id || (id === null && !cur) ? 0 : -1}
       onClick={() => onChange(id)}
       className={cx(
         "relative -ml-px flex h-[34px] shrink-0 cursor-pointer items-center whitespace-nowrap border px-3 text-sm first:ml-0 first:rounded-l-md last:rounded-r-md hover:z-10 hover:border-gray-300 hover:bg-secondaryBg focus:outline-none focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-pink-500",
@@ -110,7 +112,7 @@ export function DashboardSelector({
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {node}
-      <div role="tablist" aria-label={t("대시보드")} className="flex min-w-0 items-center overflow-x-auto">
+      <div role="tablist" aria-label={t("대시보드")} onKeyDown={onTabKeyDown} className="flex min-w-0 items-center overflow-x-auto">
         {tab(null, t("개요"))}
         {(list.data ?? []).map((d) => tab(d.id, d.name))}
       </div>

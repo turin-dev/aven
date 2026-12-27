@@ -327,8 +327,12 @@ func (m *Manager) restore(ctx context.Context, v *store.Volume, b *store.Backup)
 		if err == nil && in.Status != store.InstOffline {
 			// 같은 이미지·현재 변수로 다시 배포한다(볼륨 서비스는 recreate 전략).
 			bu := cur.BuilderUsed
-			if _, err := m.Enqueue(ctx, in, EnqueueOpts{Trigger: "redeploy", Image: cur.Image, Spec: &cur.Spec, ReqSpec: &cur.ReqSpec,
-				Commit: commitOf(cur), Branch: cur.Branch, BuilderUsed: bu}); err != nil {
+			nd, err := m.Enqueue(ctx, in, EnqueueOpts{Trigger: "redeploy", Image: cur.Image, Spec: &cur.Spec, ReqSpec: &cur.ReqSpec,
+				Commit: commitOf(cur), Branch: cur.Branch, BuilderUsed: bu})
+			if err == nil && nd.Status == store.DepWaiting {
+				restart() // 승인이나 정지 시간을 기다린다: 그동안은 멈춰 둔 컨테이너가 복원된 데이터로 서비스한다
+			}
+			if err != nil {
 				// 배포를 만들지 못했다(사용량 한도 등): 멈춰 둔 컨테이너를 복원된 데이터로 다시 띄운다.
 				restart()
 				return fmt.Errorf("restored, but the redeploy could not be queued: %w", err)

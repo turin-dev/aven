@@ -1,5 +1,7 @@
 # avenQL
 
+[문서 목록](overview.ko.md) · [English](avenql.md)
+
 avenQL은 환경의 관측 데이터를 읽는 쿼리 언어입니다. 쿼리 하나로 메트릭, 런타임·빌드 로그, HTTP 요청, DNS 조회, 네트워크 연결, trace span, trace를 읽고 걸러서, 맞는 이벤트나 차트로 그릴 시계열을 돌려받습니다. 문법은 Railway의 RailQL을 따르므로 메트릭 이름만 aven 이름으로 바꾸면 RailQL 쿼리 대부분이 그대로 동작합니다.
 
 쿼리는 세 곳에서 실행하고, 늘 환경 하나를 대상으로 합니다.

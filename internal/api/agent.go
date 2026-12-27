@@ -104,7 +104,7 @@ func (s *Server) testAgentSettings(w http.ResponseWriter, r *http.Request) {
 	client := &agentchat.Client{BaseURL: cfg.Endpoint, APIKey: cfg.APIKey, Model: cfg.Model}
 	reply, err := client.Complete(r.Context(), []agentchat.Message{{Role: "user", Content: "Reply with the single word: ok"}}, nil, nil)
 	if err != nil {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, 200, map[string]any{"ok": false, "error": redactModelError(cfg.APIKey, err.Error())})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "reply": truncate(reply.Content, 200)})

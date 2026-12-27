@@ -188,9 +188,9 @@ func truncateForLog(s string) string {
 	return strings.ToValidUTF8(s, "?")
 }
 
-// validAuth는 basic auth 설정이 Caddy에 넣을 수 있는 값인지다.
+// validAuth는 basic auth 설정이 Caddy에 넣을 수 있는 값인지다. 잠긴 값(LockedAuthHash)은 아니다(503).
 func validAuth(a *BasicAuth) bool {
-	return a != nil && a.User != "" && len(a.User) <= 128 && !hasUnsafeChars(a.User) && !strings.Contains(a.User, ":") && validBcrypt(a.Hash)
+	return a != nil && !a.Locked() && a.User != "" && len(a.User) <= 128 && !hasUnsafeChars(a.User) && !strings.Contains(a.User, ":") && validBcrypt(a.Hash)
 }
 
 // authUnavailable은 basic auth 설정이 깨진 호스트의 응답이다. 내용을 보여 주지 않고 503으로 막는다.

@@ -87,7 +87,7 @@ export function PrivateNetworking({
                     {family}
                   </div>
                 </div>
-                <div className="pointer-events-none absolute right-0 top-1/2 flex -translate-y-1/2 items-center space-x-1 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+                <div className="pointer-events-none absolute right-0 top-1/2 flex -translate-y-1/2 items-center space-x-1 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100">
                   <CopyBtn value={fqdn} small />
                   <IconBtn title={t("수정")} small pressed={editing} onClick={() => setEditing((e) => !e)}>
                     <SquarePen />

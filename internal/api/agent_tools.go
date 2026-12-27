@@ -11,6 +11,7 @@ import (
 	"github.com/turin-dev/aven/internal/agentchat"
 	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/metrics"
+	"github.com/turin-dev/aven/internal/redact"
 	"github.com/turin-dev/aven/internal/store"
 )
 
@@ -377,6 +378,12 @@ func (s *Server) prepareAgentAction(ctx context.Context, p *principal, name stri
 func nextAgentVars(ctx context.Context, resolver *deploy.Manager, instance *store.Instance, args agentArgs) (map[string]string, []string, error) {
 	if resolver == nil {
 		return nil, nil, errors.New("deployment manager is unavailable")
+	}
+	// 모델이 본 가린 글자가 진짜 비밀을 덮어쓰지 않게 한다.
+	for _, key := range sortedAgentKeys(args.Set) {
+		if redact.Contains(args.Set[key]) {
+			return nil, nil, fmt.Errorf("the value for %s is a redaction placeholder, not the real secret; ask the user to set it on the service's variables page", key)
+		}
 	}
 	sealed, err := resolver.Store.SealedKeys(ctx, instance.ID, instance.Variables)
 	if err != nil {

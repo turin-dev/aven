@@ -267,12 +267,14 @@ func (m *Manager) updateDatabaseImage(ctx context.Context, t *Target, update *st
 		fail("available", err)
 		return
 	}
-	if _, err := m.enqueueImageUpdate(ctx, cur, update); err != nil {
+	d, err := m.enqueueImageUpdate(ctx, cur, update)
+	if err != nil {
 		resume(true)
 		m.warn("database image update", "instance", in.ID, "err", err)
 		return
 	}
-	resume(false) // 배포가 이전 컨테이너를 이어받는다. 실패하면 배포가 다시 띄운다
+	// 배포가 이전 컨테이너를 이어받는다(실패하면 배포가 다시 띄운다). 승인이나 정지 시간을 기다리게 됐으면 그동안 DB를 멈춰 두지 않는다.
+	resume(d.Status == store.DepWaiting)
 }
 
 // holdDatabase는 인스턴스의 컨테이너를 멈추고 reconcile이 다시 띄우지 못하게 한다. 돌려준 함수가 그 상태를 풀고,

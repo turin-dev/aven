@@ -18,7 +18,7 @@ import { TcpProxyRow } from "./TcpProxyRow";
 import { NetSection, useNetRun } from "./parts";
 import { t, tr } from "@/lib/i18n";
 
-const ACCENT_ICON = "icon-container icon-md text-2xl !w-4 !h-4 text-pink-500 [&_svg]:!size-4";
+const ACCENT_ICON = "icon-container icon-md text-2xl !w-4 !h-4 text-pink-600 [&_svg]:!size-4";
 
 export function PublicNetworking({ svc, env, inst, view }: { svc: CanvasService; env: Environment; inst: ServiceInstance; view: InstanceNetworking }) {
   const sys = useSystem();

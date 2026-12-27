@@ -131,7 +131,7 @@ export function UserMenu({ user }: { user: string }) {
       side="bottom"
       align="end"
       trigger={(trig) => (
-        <button type="button" {...trig} title={t("{user} 계정 메뉴", { user })} className="group flex h-[42px] w-full cursor-pointer items-center border-none bg-transparent p-0 focus:outline-none">
+        <button type="button" {...trig} title={t("{user} 계정 메뉴", { user })} className="group flex h-[42px] w-full cursor-pointer items-center rounded-lg border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500">
           <div className="flex w-full cursor-pointer items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-2 py-2 transition-colors hover:bg-black/[0.02] group-data-[state=open]:bg-black/[0.03] dark:hover:bg-white/[0.03] dark:group-data-[state=open]:bg-white/[0.06]">
             <span aria-hidden="true" className="flex shrink-0 overflow-hidden rounded-full" title={user}>
               <span className="grid size-6 place-items-center rounded-full bg-foreground text-xs font-semibold text-background">{user.slice(0, 1).toUpperCase() || "?"}</span>

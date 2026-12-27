@@ -17,7 +17,7 @@ export function MfaSetupGate({ me, children }: { me: Me | undefined; children: R
   if (!me?.mfa_setup_required || pathname.startsWith("/account")) return <>{children}</>;
   return (
     <div className="dot-grid flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
-      <ShieldAlert className="size-10 text-pink-500" aria-hidden />
+      <ShieldAlert className="size-10 text-pink-600" aria-hidden />
       <div className="text-base font-semibold">{t("2단계 인증을 설정하세요")}</div>
       <p className="max-w-md text-sm text-gray-600">
         {t("이 작업 공간은 모든 멤버에게 2단계 인증을 요구합니다. 인증 앱 또는 패스키를 설정하면 바로 프로젝트에 접근할 수 있습니다.")}

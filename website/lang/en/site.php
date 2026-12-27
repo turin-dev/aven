@@ -41,7 +41,7 @@ return [
             'key' => 'data',
             'alt' => 'The database step of the create menu: PostgreSQL, MySQL, Redis and MongoDB',
             'title' => 'Databases that look after themselves',
-            'text' => 'Start PostgreSQL, MySQL, Redis or MongoDB next to your app. Aven can put the connection string in your variables. Backups to S3-compatible storage are off until you turn them on.',
+            'text' => 'Start PostgreSQL, MySQL, MariaDB, Redis or MongoDB next to your app. Aven can put the connection string in your variables. Backups to S3-compatible storage are off until you turn them on.',
             'points' => ['Point-in-time recovery for Postgres and MySQL', 'PgBouncer, major version upgrades, HA clusters', 'S3-compatible buckets'],
         ],
         [

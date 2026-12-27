@@ -91,11 +91,13 @@ func pitrRunning(id string) []string {
 	return out
 }
 
-// PITRRestoreStatus는 마지막 시점 복원 작업이다(메모리에만 둔다, 원본 인스턴스 ID별).
+// PITRRestoreStatus는 마지막 시점 복원 작업이다(원본 인스턴스 ID별). 작업 기록은 db_restore_jobs에 남는다(dbrestorejobs.go).
 type PITRRestoreStatus struct {
+	ID              string     `json:"id"`
 	Status          string     `json:"status"` // running | done | failed
 	Step            string     `json:"step,omitempty"`
 	Error           string     `json:"error,omitempty"`
+	Interrupted     bool       `json:"interrupted,omitempty"` // 서버가 재시작해 끊겼다(status는 failed)
 	TargetTime      time.Time  `json:"target_time"`
 	TargetServiceID string     `json:"target_service_id"`
 	TargetInstance  string     `json:"target_instance_id"`
@@ -104,7 +106,8 @@ type PITRRestoreStatus struct {
 	FinishedAt      *time.Time `json:"finished_at"`
 }
 
-// LastPITRRestore는 원본 인스턴스의 마지막 시점 복원 상태다(없으면 nil).
+// LastPITRRestore는 이 프로세스가 실행한 원본 인스턴스의 마지막 시점 복원 상태다(없으면 nil). 재시작 전의 기록까지 보려면
+// LastPITRRestoreOf를 쓴다.
 func LastPITRRestore(sourceInstanceID string) *PITRRestoreStatus {
 	pitrJobs.Lock()
 	defer pitrJobs.Unlock()
@@ -190,8 +193,12 @@ func (m *Manager) PITRStatusFor(ctx context.Context, in *store.Instance, kind st
 	if err != nil {
 		return nil, err
 	}
+	restore, err := m.LastPITRRestoreOf(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
 	st := &PITRStatus{Supported: agentprotocol.PITRSupported(kind), Kind: kind, Config: cfg, Window: pitrWindow(objs),
-		Running: pitrRunning(in.ID), Restore: LastPITRRestore(in.ID)}
+		Running: pitrRunning(in.ID), Restore: restore}
 	if st.Running == nil {
 		st.Running = []string{}
 	}
@@ -1122,8 +1129,15 @@ func (m *Manager) RestorePITR(ctx context.Context, src, target *store.Instance, 
 	if !pitrLock(src.ID, "restore") {
 		return nil, ErrPITRBusy
 	}
-	rs := &PITRRestoreStatus{Status: "running", Step: "준비", TargetTime: at.UTC(), TargetServiceID: target.ServiceID, TargetInstance: target.ID,
-		InPlace: o.InPlace, StartedAt: time.Now().UTC()}
+	started, targetTime := time.Now().UTC(), at.UTC()
+	job := &store.DBRestoreJob{Type: store.RestoreJobPITR, SourceInstanceID: src.ID, TargetInstanceID: target.ID, TargetServiceID: target.ServiceID,
+		TargetTime: &targetTime, InPlace: o.InPlace, Status: "running", Step: "준비", StartedAt: started}
+	if err := m.Store.CreateDBRestoreJob(ctx, job); err != nil {
+		pitrUnlock(src.ID, "restore")
+		return nil, fmt.Errorf("record the restore: %w", err)
+	}
+	rs := &PITRRestoreStatus{ID: job.ID, Status: "running", Step: "준비", TargetTime: at.UTC(), TargetServiceID: target.ServiceID, TargetInstance: target.ID,
+		InPlace: o.InPlace, StartedAt: started}
 	// Copy the status before the goroutine starts: from then on it updates rs under pitrJobs.
 	c := *rs
 	pitrJobs.Lock()
@@ -1141,6 +1155,10 @@ func (m *Manager) RestorePITR(ctx context.Context, src, target *store.Instance, 
 			err = (&dbTarget{kind: kind, vars: src.Variables}).scrub(err)
 		}
 		now := time.Now().UTC()
+		if err == nil {
+			m.Store.SetDBRestoreJobStep(bg, job.ID, "완료")
+		}
+		m.finishRestoreJob(context.WithoutCancel(bg), job.ID, err, now)
 		setPITRRestore(src.ID, func(r *PITRRestoreStatus) {
 			r.FinishedAt = &now
 			if err != nil {
@@ -1192,7 +1210,11 @@ func pitrLockWait(ctx context.Context, id, what string, wait time.Duration) erro
 }
 
 func (m *Manager) runPITRRestore(ctx context.Context, src, target *store.Instance, kind string, at time.Time, o PITRRestoreOpts) error {
-	step := func(s string) { setPITRRestore(src.ID, func(r *PITRRestoreStatus) { r.Step = s }) }
+	step := func(s string) {
+		id := ""
+		setPITRRestore(src.ID, func(r *PITRRestoreStatus) { r.Step, id = s, r.ID })
+		m.Store.SetDBRestoreJobStep(ctx, id, s)
+	}
 	if cur, err := m.Store.GetInstance(ctx, src.ID); err == nil && cur.Status == store.InstOnline {
 		step("최근 로그 보관")
 		if err := m.SyncPITRNow(ctx, cur); err != nil {

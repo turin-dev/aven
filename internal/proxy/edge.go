@@ -39,13 +39,19 @@ func (c *Caddy) SetEdge(s EdgeSink) { c.edge = s }
 // EdgePolicies는 라우트에서 호스트 → 엣지 정책 표를 만든다(Build와 같은 규칙: 호스트마다 처음 값이 있는 것).
 func EdgePolicies(routes []Route) map[string]edge.Policy {
 	out := map[string]edge.Policy{}
+	login := map[string]bool{} // aven 로그인이 필요한 호스트의 응답은 캐시하지 않는다(사용자마다 다를 수 있다)
+	for _, r := range routes {
+		for _, h := range r.Hosts {
+			login[h] = login[h] || r.AppLogin != nil
+		}
+	}
 	for _, r := range routes {
 		if r.Edge == nil || !r.Edge.Enabled() || r.Redirect != nil {
 			continue
 		}
 		for _, h := range r.Hosts {
 			if _, ok := out[h]; !ok {
-				out[h] = edge.Policy{InstanceID: r.InstanceID, Settings: *r.Edge}
+				out[h] = edge.Policy{InstanceID: r.InstanceID, Settings: *r.Edge, NoCache: login[h]}
 			}
 		}
 	}
@@ -60,7 +66,7 @@ func (h *hostCfg) edgeForward() map[string]any {
 	if h.trustProto {
 		proto = "{http.request.header.X-Forwarded-Proto}"
 	}
-	return map[string]any{
+	out := map[string]any{
 		"handler":            "reverse_proxy",
 		"upstreams":          []map[string]any{{"dial": h.edgeDial}},
 		"flush_interval":     -1,
@@ -69,6 +75,10 @@ func (h *hostCfg) edgeForward() map[string]any {
 			"set": map[string][]string{edge.HeaderClientIP: {"{http.vars.client_ip}"}, edge.HeaderClientProto: {proto}},
 		}},
 	}
+	if h.login != nil {
+		out["stream_timeout"] = loginStreamTimeout
+	}
+	return out
 }
 
 // edgeDial is the address Caddy forwards edge requests to.

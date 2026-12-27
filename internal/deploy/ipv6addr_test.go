@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // ipv6Hub는 ipv6.addrs/ipv6.ensure만 흉내 내는 hub다. old에 든 노드는 옛 agent처럼 작업을 모른다고 답한다.
@@ -101,7 +101,7 @@ func TestIPv6OldAgent(t *testing.T) {
 		t.Fatalf("addrs: %v", err)
 	}
 	// ensureNodeIPv6: 옛 agent는 오류가 아니라 supported=false로 기록하고 건너뛴다.
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestIPv6OldAgent(t *testing.T) {
 
 func TestSyncDomainIPv6(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

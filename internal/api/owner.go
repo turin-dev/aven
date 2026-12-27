@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/turin-dev/aven/internal/deploy"
 	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/store"
 )
@@ -35,7 +36,7 @@ import (
 
 const (
 	settingAdminCaps    = "owner.admin_caps"
-	settingMaintenance  = "owner.maintenance"
+	settingMaintenance  = deploy.SettingMaintenance
 	settingAnnouncement = "owner.announcement"
 )
 
@@ -794,6 +795,12 @@ type ownerBackup struct {
 	Name       string    `json:"name"`
 	Bytes      int64     `json:"bytes"`
 	ModifiedAt time.Time `json:"modified_at"`
+	// PlaintextVariables면 변수를 암호화하기 전에 서버가 남긴 사본이다(변수가 평문으로 들어 있다).
+	PlaintextVariables bool `json:"plaintext_variables"`
+}
+
+func newOwnerBackup(fi fs.FileInfo) ownerBackup {
+	return ownerBackup{fi.Name(), fi.Size(), fi.ModTime(), strings.HasPrefix(fi.Name(), store.PreEncryptionBackupPrefix)}
 }
 
 func (s *Server) listOwnerBackups(w http.ResponseWriter, r *http.Request) {
@@ -813,7 +820,7 @@ func (s *Server) listOwnerBackups(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if fi, err := e.Info(); err == nil {
-			out = append(out, ownerBackup{e.Name(), fi.Size(), fi.ModTime()})
+			out = append(out, newOwnerBackup(fi))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ModifiedAt.After(out[j].ModifiedAt) })
@@ -850,7 +857,7 @@ func (s *Server) createOwnerBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "owner.backup_created", name, fmt.Sprintf("aven DB를 백업했습니다(%d bytes)", fi.Size()))
-	writeJSON(w, 201, ownerBackup{name, fi.Size(), fi.ModTime()})
+	writeJSON(w, 201, newOwnerBackup(fi))
 }
 
 func (s *Server) ownerBackupPath(w http.ResponseWriter, r *http.Request) (string, string, bool) {

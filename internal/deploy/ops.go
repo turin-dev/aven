@@ -583,8 +583,16 @@ func (m *Manager) reconcileNode(ctx context.Context, nodeID string) error {
 		m.mu.Unlock()
 		// 중지된 인스턴스의 컨테이너는 원하지 않는다(노드가 꺼져 있어 Stop이 못 지운 것을 여기서 지운다).
 		if in.CurrentDeploymentID != nil && in.Status != store.InstOffline {
-			if d, err := m.Store.GetDeployment(ctx, *in.CurrentDeploymentID); err == nil {
+			d, err := m.Store.GetDeployment(ctx, *in.CurrentDeploymentID)
+			switch {
+			case err == nil:
 				for _, c := range d.AllContainers() {
+					want[c] = true
+				}
+			case !errors.Is(err, store.ErrNotFound):
+				// 배포를 읽지 못하면(예: 변수 복호화 실패) 어느 컨테이너가 필요한지 모른다. 고아로 보고 지우지 않게 모두 남긴다.
+				m.log().Error("reconcile: cannot read the current deployment, keeping its containers", "instance", in.ID, "deployment", *in.CurrentDeploymentID, "err", err)
+				for _, c := range m.instanceContainers(ctx, nodeID, in.ID) {
 					want[c] = true
 				}
 			}

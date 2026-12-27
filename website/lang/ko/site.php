@@ -41,7 +41,7 @@ return [
             'key' => 'data',
             'alt' => '추가 메뉴의 데이터베이스 단계: PostgreSQL, MySQL, Redis, MongoDB',
             'title' => '알아서 관리되는 데이터베이스',
-            'text' => '앱 옆에 PostgreSQL, MySQL, Redis, MongoDB를 띄우세요. 접속 주소는 변수로 넣을 수 있습니다. S3 호환 저장소로의 백업은 켜기 전에는 쌓이지 않습니다.',
+            'text' => '앱 옆에 PostgreSQL, MySQL, MariaDB, Redis, MongoDB를 띄우세요. 접속 주소는 변수로 넣을 수 있습니다. S3 호환 저장소로의 백업은 켜기 전에는 쌓이지 않습니다.',
             'points' => ['Postgres, MySQL 시점 복구', 'PgBouncer, 메이저 버전 업그레이드, HA 클러스터', 'S3 호환 버킷'],
         ],
         [

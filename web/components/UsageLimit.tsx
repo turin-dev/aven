@@ -139,7 +139,7 @@ export function UsageLimitSettings({ project, canEdit }: { project: Project; can
           </div>
           <fieldset>
             <legend className="mb-2 block text-xs font-semibold leading-[18px] text-gray-600">{t("한도에 닿으면")}</legend>
-            <div className="space-y-2" role="radiogroup">
+            <div className="space-y-2" role="radiogroup" aria-label={t("한도에 닿으면")}>
               {(
                 [
                   ["stop", t("서비스 정지"), t("실행 중인 서비스를 모두 멈추고(삭제하지 않음) 새 배포를 막습니다. 다음 달이 되거나 한도를 올리면 풀리고, 사용량 페이지에서 다시 시작합니다.")],

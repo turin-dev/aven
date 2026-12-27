@@ -9,14 +9,18 @@
 | 단일 서버 설치 (`aven-server`, Docker, Caddy 프록시) | Stable | [`install-server.sh`](../install-server.sh), [docs/self-hosting.md](self-hosting.md), `internal/selfhost/*_test.go` |
 | 추가 서버 (`aven-agent`)와 사설 mesh | Stable | 셀프 호스팅 가이드의 “Adding servers”, `internal/agent/*_test.go`, `internal/deploy/mesh_test.go` |
 | GitHub push 배포와 pull request 미리보기 | Stable | `internal/api/github_preview_test.go`, `internal/watch/watch_test.go` |
+| GitLab·Gitea·Forgejo push 배포, 배포 웹훅 | Experimental | 핸들러, 정책, 커밋 고정은 `internal/api/gitforges_test.go`와 `internal/deploy/gitpush_test.go`에서 만든 payload로 테스트합니다. 실제 Git 서버로 하는 테스트는 없습니다. |
 | Dockerfile과 Railpack 빌드 | Stable | `internal/node/railpack_test.go`, `internal/config/config_test.go` |
 | 이미지 서비스, Compose, 템플릿, function, `aven up` | Stable | `internal/compose/compose_test.go`, `internal/api/templates_test.go`, `internal/api/functions_test.go`, `internal/agent/extra_test.go` (`TestSourceUploadExtractsSafely`) |
 | 환경, 변수 참조, 봉인 변수, config as code | Stable | `internal/vars/vars_test.go`, `internal/api/sealed_test.go`, `internal/config/config_test.go` |
-| 클릭 한 번의 Postgres, MySQL, Redis, MongoDB, S3 호환 버킷 | Stable | `internal/catalog/catalog.go`와 그 테스트, `internal/api/bucket_test.go` |
+| 클릭 한 번의 Postgres, MySQL, MariaDB, Redis, MongoDB, S3 호환 버킷 | Stable | `internal/catalog/catalog.go`와 그 테스트, `internal/api/bucket_test.go` |
 | 데이터 브라우저 | Stable | `internal/api/dbdata_test.go`, `internal/api/dbdata_edit_test.go` |
+| 논리 백업의 복원 검증 (메인 서버만) | Experimental | [docs/api-v1.md](api-v1.md#restore-verification-restore-history-and-missing-backup-alerts), `internal/deploy/dbverify_test.go` |
+| 원격 서버 백업과 오프라인 복원 | Experimental | `internal/serverbackup/serverbackup_test.go`, `internal/api/serverbackups_test.go`, `cmd/aven-server/restore_test.go`가 가짜 S3로 백업, 복원, 실패를 확인합니다. 실제 S3 서비스나 서버 전체를 잃는 상황을 다루는 테스트는 없습니다. |
 | 논리 백업과 PITR (Postgres WAL, MySQL binlog) | Stable | [docs/cli.md](cli.md)의 `aven pitr`, `internal/agent/dbbackup_test.go`, `internal/api/dbpitr_test.go` |
 | PgBouncer, Postgres 메이저 업그레이드, 데이터베이스 HA | Stable | `internal/api/postgres_test.go`, `internal/catalog/ha_test.go`, `cmd/aven/ha_test.go` |
 | 도메인, 자동 TLS, 경로 규칙, 리디렉션, basic auth, 와일드카드 | Stable | `internal/proxy/caddy_test.go` (`TestPathRulesOrdering`, `TestRedirectAndAuthAndTrust`, `TestBuildWildcardAutoTLS`) |
+| [도메인 앞의 Aven 로그인](app-login.ko.md) | Experimental | `internal/applogin/gate_test.go`, `internal/api/applogin_test.go`, `internal/proxy/applogin_test.go`. 실행 중인 Caddy를 쓰는 테스트에는 `AVEN_CADDY_BIN`이 필요합니다. |
 | 도메인별 IPv6와 TCP 프록시 | Stable | `internal/deploy/ipv6addr_test.go`, `internal/deploy/ports_test.go` |
 | 서비스 사이 사설 DNS | Stable | `internal/deploy/privatedns_test.go` |
 | 엣지 캐시와 WAF 규칙 | Stable | `internal/api/edge_test.go`, `internal/proxy/edge_test.go` |
@@ -39,5 +43,5 @@
 | 샌드박스 | Stable | `internal/api/sandboxes_test.go` |
 | Dokploy 가져오기 | Stable | `cmd/aven/importdokploy_test.go` |
 | Aven on Aven (자기 업그레이드) | Stable | [docs/aven-on-aven.ko.md](aven-on-aven.ko.md), `internal/deploy/selfhost_test.go`, `internal/api/selfservice_test.go` |
-| AI 어시스턴트 (모델은 직접 연결) | Experimental | 설정과 도구 호출은 [docs/api-v1.md](api-v1.md)에 있습니다. 그 페이지는 한계도 적습니다. 로그를 가리지 않고 모델에 보내고, 서비스 생성은 없습니다. |
+| AI 어시스턴트 (모델은 직접 연결) | Experimental | 설정과 도구 호출은 [docs/api-v1.md](api-v1.md)에 있습니다. 그 페이지는 한계도 적습니다. 모델에 보내는 로그와 글에서 비밀을 가리지만 최선 노력이라 일부는 그대로 나갈 수 있습니다. 서비스 생성은 없습니다. |
 | 웹 대시보드 | Experimental | 영어·한국어 UI 소스와 [스크린샷](screenshots.ko.md)이 트리에 있습니다. `web/`에는 컴포넌트 테스트나 end-to-end 테스트가 없습니다. |

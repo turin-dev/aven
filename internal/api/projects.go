@@ -155,6 +155,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 			AutoDelete        *bool    `json:"auto_delete"`
 			Domain            *bool    `json:"domain"`
 			Focused           *bool    `json:"focused"`
+			Comment           *bool    `json:"comment"`
 		} `json:"pr_environments"`
 		PRFromForks *bool           `json:"pr_from_forks"`
 		PRFromBots  *bool           `json:"pr_from_bots"`
@@ -190,7 +191,11 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		}
 		p.UsageAlert = ua
 	}
+	commentBefore := p.PREnvironments.Comment
 	if pr := in.PREnvironments; pr != nil {
+		if pr.Comment != nil {
+			p.PREnvironments.Comment = *pr.Comment
+		}
 		if pr.Enabled != nil {
 			p.PREnvironments.Enabled = *pr.Enabled
 		}
@@ -268,6 +273,12 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		s.storeErr(w, err)
 		return
 	}
+	if p.PREnvironments.Comment != commentBefore {
+		s.previewCommentChanged(r, p)
+	}
+	if in.PREnvironments != nil && (p.PREnvironments.Comment || commentBefore) {
+		s.refreshPreviewComments(r.Context(), p.ID)
+	}
 	if len(in.UsageLimit) > 0 {
 		if err := s.applyUsageLimit(r.Context(), p, newLimit); err != nil {
 			s.storeErr(w, err)
@@ -304,7 +315,13 @@ func (s *Server) destroyProject(ctx context.Context, p *store.Project) error {
 			return err
 		}
 	}
-	return s.Deploy.DeleteProject(ctx, p)
+	if err := s.Deploy.DeleteProject(ctx, p); err != nil {
+		return err
+	}
+	if s.PreviewComments != nil {
+		s.PreviewComments.ProjectDeleted(ctx, p)
+	}
+	return nil
 }
 
 // ---- environments ----
@@ -410,10 +427,16 @@ func (s *Server) deleteEnvResources(ctx context.Context, env *store.Environment)
 	if err := s.cleanupSandboxEnvironment(ctx, env.ID); err != nil {
 		return err
 	}
+	var err error
 	if s.envOps != nil {
-		return s.envOps.DeleteEnvironment(ctx, env)
+		err = s.envOps.DeleteEnvironment(ctx, env)
+	} else {
+		err = s.Deploy.DeleteEnvironment(ctx, env)
 	}
-	return s.Deploy.DeleteEnvironment(ctx, env)
+	if err == nil {
+		s.touchPreviewComment(env)
+	}
+	return err
 }
 
 // populateEnvironment는 새 환경에 서비스 인스턴스를 만든다.
@@ -473,14 +496,14 @@ func (s *Server) populateEnvironment(ctx context.Context, p *store.Project, env 
 				for _, d := range orig.Domains {
 					if d.Kind == "generated" {
 						if host, err := s.generateDomain(ctx, svc.Name, env.Name); err == nil {
-							in.Spec.Domains = append(in.Spec.Domains, store.Domain{Host: host, Kind: "generated", TargetPort: d.TargetPort})
+							in.Spec.Domains = append(in.Spec.Domains, store.Domain{Host: host, Kind: "generated", TargetPort: d.TargetPort, Login: d.Login})
 						}
 					}
 				}
 			case o.PreviewDomains != nil && *o.PreviewDomains && len(orig.Domains) > 0 && !policies.RestrictGeneratedDomains:
 				// 미리보기 환경: 커스텀 도메인은 운영 호스트라 복사하지 않고, 생성 도메인 하나로 바꾼다(AVEN_BASE_DOMAIN이 없으면 없음).
 				if host, err := s.generateDomain(ctx, svc.Name, env.Name); err == nil {
-					in.Spec.Domains = []store.Domain{{Host: host, Kind: "generated", TargetPort: orig.Domains[0].TargetPort}}
+					in.Spec.Domains = []store.Domain{{Host: host, Kind: "generated", TargetPort: orig.Domains[0].TargetPort, Login: strictestLogin(orig.Domains)}}
 				}
 			}
 			if orig.TCPProxy != nil && !policies.RestrictTCPProxy {
@@ -691,6 +714,7 @@ func (s *Server) canvas(w http.ResponseWriter, r *http.Request) {
 		items = append(items, it)
 	}
 	s.Deploy.FillReplicas(ctx, latest...)
+	s.Deploy.DescribeGates(ctx, latest...)
 	groups, err := s.liveGroups(ctx, env)
 	if err != nil {
 		groups = []*store.CanvasGroup{}

@@ -80,6 +80,11 @@ const mysqlPrelude = `MYSQL=$(command -v mariadb || command -v mysql) || { echo 
 DUMP=$(command -v mariadb-dump || command -v mysqldump) || { echo "mysqldump not found in image" >&2; exit 127; }
 `
 
+// mariadbTLS는 MariaDB 클라이언트(11.4+)가 기본으로 하는 서버 인증서 검증을 끈다. 서버는 자체 서명 인증서를
+// 쓰고, helper는 환경 네트워크 안에서만 접속한다(mysql 클라이언트도 기본으로는 검증하지 않는다).
+const mariadbTLS = `case "$MYSQL" in */mariadb) TLS=--skip-ssl-verify-server-cert ;; *) TLS= ;; esac
+`
+
 // DBDumpTool은 kind의 덤프 명령을 만든다. 덤프는 stdout으로 나온다.
 func DBDumpTool(kind, host string, port int, c DBCreds) (*DBTool, error) {
 	port = DBPort(kind, port)
@@ -91,10 +96,10 @@ func DBDumpTool(kind, host string, port int, c DBCreds) (*DBTool, error) {
 			Script: `exec pg_dump -Fc -h "$DBHOST" -p "$DBPORT" -U "$DBUSER" -d "$DBNAME"`}, nil
 	case "mysql", "mariadb":
 		env["DBUSER"], env["MYSQL_PWD"] = c.User, c.Password
-		return &DBTool{Env: env, Ext: "sql.gz", Gzip: true, Script: mysqlPrelude +
-			`DBS=$("$MYSQL" -h "$DBHOST" -P "$DBPORT" -u "$DBUSER" -N -B -e 'SHOW DATABASES' | grep -Ev '^(information_schema|performance_schema|mysql|sys)$')
+		return &DBTool{Env: env, Ext: "sql.gz", Gzip: true, Script: mysqlPrelude + mariadbTLS +
+			`DBS=$("$MYSQL" $TLS -h "$DBHOST" -P "$DBPORT" -u "$DBUSER" -N -B -e 'SHOW DATABASES' | grep -Ev '^(information_schema|performance_schema|mysql|sys)$')
 [ -n "$DBS" ] || { echo "no user databases to dump" >&2; exit 3; }
-exec "$DUMP" -h "$DBHOST" -P "$DBPORT" -u "$DBUSER" --single-transaction --routines --triggers --events --databases $DBS`}, nil
+exec "$DUMP" $TLS -h "$DBHOST" -P "$DBPORT" -u "$DBUSER" --single-transaction --routines --triggers --events --databases $DBS`}, nil
 	case "redis":
 		env["REDISCLI_AUTH"] = c.Password
 		return &DBTool{Env: env, Ext: "rdb",
@@ -122,7 +127,7 @@ func DBRestoreTool(kind, host string, port int, c DBCreds) (*DBTool, error) {
 	case "postgres":
 		t.Script = `exec pg_restore --clean --if-exists --no-owner --no-privileges -h "$DBHOST" -p "$DBPORT" -U "$DBUSER" -d "$DBNAME"`
 	case "mysql", "mariadb":
-		t.Script = mysqlPrelude + `exec "$MYSQL" -h "$DBHOST" -P "$DBPORT" -u "$DBUSER"`
+		t.Script = mysqlPrelude + mariadbTLS + `exec "$MYSQL" $TLS -h "$DBHOST" -P "$DBPORT" -u "$DBUSER"`
 	case "redis":
 		// RDB는 실행 중인 서버에 넣을 수 없다. 서비스를 멈춘 상태에서 볼륨에 dump.rdb를 놓고, 임시 redis로 읽어 AOF로 바꿔 둔다
 		// (서비스가 appendonly yes로 시작해도 같은 데이터로 올라온다).

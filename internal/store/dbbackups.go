@@ -197,6 +197,8 @@ type DBBackupConfig struct {
 	Cron          string `json:"cron"`
 	Retention     int    `json:"retention"`      // 보관 개수(성공한 백업 기준)
 	DestinationID string `json:"destination_id"` // 빈 값 = local
+	// AlertAfterHours: 이 시간 동안 성공한 백업이 없으면 알린다. nil이면 일정에서 자동으로 정하고 0이면 알리지 않는다.
+	AlertAfterHours *int `json:"alert_after_hours"`
 }
 
 func (s *Store) GetDBBackupConfig(ctx context.Context, instanceID string) (*DBBackupConfig, error) {

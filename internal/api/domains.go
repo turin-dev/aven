@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,7 @@ type domainView struct {
 
 func (s *Server) domainView(ctx context.Context, in *store.Instance, d store.Domain) domainView {
 	v := domainView{Domain: d, DNS: []dnsRecord{}, Status: "active"}
+	v.BasicAuth = s.domainAuthView(ctx, in, d)
 	if in != nil && s.Deploy != nil {
 		v.EffectivePort = s.Deploy.DomainPort(ctx, in, d)
 	}
@@ -404,7 +406,7 @@ func (s *Server) NetCheckTargets(ctx context.Context) ([]netcheck.Target, error)
 			if d.Kind != "custom" && len(nodes) < 2 {
 				continue
 			}
-			t := netcheck.Target{Host: d.Host, InstanceID: in.ID, TLSOff: d.TLS == "off"}
+			t := netcheck.Target{Host: d.Host, InstanceID: in.ID, TLSOff: d.TLS == "off", CertAlerts: s.certAlertable(in, d, nodes)}
 			for _, n := range nodes {
 				if n.v6 != "" {
 					t.IPv6 = append(t.IPv6, n.v6)
@@ -593,19 +595,21 @@ func (s *Server) reservedHosts(in *store.Instance) map[string]string {
 	return out
 }
 
-// normalizeDomains는 PATCH로 받은 도메인 목록을 검증하고 kind를 채운다.
-func (s *Server) normalizeDomains(ctx context.Context, in *store.Instance, doms []store.Domain) ([]store.Domain, error) {
+// normalizeDomains는 PATCH로 받은 도메인 목록을 검증하고 kind를 채운다. 저장은 하지 않는다: 돌려준 basic auth 변경은
+// 설정과 함께 UpdateInstanceConfigAuth로 저장한다.
+func (s *Server) normalizeDomains(ctx context.Context, in *store.Instance, doms []store.Domain) ([]store.Domain, store.DomainAuthChanges, error) {
 	out, err := s.checkDomains(ctx, in, doms)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := s.applyDomainAuth(ctx, in, out); err != nil {
-		return nil, err
+	auth, err := planDomainAuth(in, out)
+	if err != nil {
+		return nil, nil, err
 	}
-	return out, nil
+	return out, auth, nil
 }
 
-// checkDomains는 normalizeDomains에서 basic auth 저장(부수 효과)을 뺀 검증·정규화다(IaC plan이 쓴다).
+// checkDomains는 normalizeDomains에서 basic auth 비밀번호 처리를 뺀 검증·정규화다(IaC plan이 쓴다).
 func (s *Server) checkDomains(ctx context.Context, in *store.Instance, doms []store.Domain) ([]store.Domain, error) {
 	used, err := s.usedHosts(ctx)
 	if err != nil {
@@ -617,6 +621,7 @@ func (s *Server) checkDomains(ctx context.Context, in *store.Instance, doms []st
 		had[d.Host] = true
 	}
 	reserved := s.reservedHosts(in)
+	logins := domainLogins(in.Domains)
 	out := []store.Domain{}
 	if len(doms) > maxDomainsPerInstance {
 		return nil, fmt.Errorf("too many domains (max %d per service)", maxDomainsPerInstance)
@@ -650,6 +655,9 @@ func (s *Server) checkDomains(ctx context.Context, in *store.Instance, doms []st
 			d.Kind = "generated"
 		}
 		if err := s.validateDomainExtras(ctx, in, &d); err != nil {
+			return nil, err
+		}
+		if err := s.normalizeDomainLogin(ctx, in, &d, logins[d.Host]); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -703,13 +711,13 @@ func (s *Server) addDomain(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	doms, err := s.normalizeDomains(ctx, c.in, all)
+	doms, auth, err := s.normalizeDomains(ctx, c.in, all)
 	if err != nil {
 		domainInputErr(w, err)
 		return
 	}
 	c.in.Domains = doms
-	if err := s.Store.UpdateInstanceConfig(ctx, c.in); err != nil {
+	if err := s.Store.UpdateInstanceConfigAuth(ctx, c.in, auth); err != nil {
 		s.domainWriteErr(w, err)
 		return
 	}
@@ -723,6 +731,7 @@ func (s *Server) addDomain(w http.ResponseWriter, r *http.Request) {
 	added := doms[len(doms)-1]
 	s.kickDomainCheck(added.Host)
 	s.Events.Emit(ctx, c.p.ID, &c.env.ID, &c.svc.ID, "domain.added", fmt.Sprintf("%s (%s): 도메인 %s 추가", c.svc.Name, c.env.Name, added.Host))
+	s.recordLoginChanges(r, c.p, c.env, c.svc, nil, []store.Domain{added})
 	writeJSON(w, 201, s.domainView(ctx, c.in, added))
 }
 
@@ -764,6 +773,10 @@ func (s *Server) patchDomain(w http.ResponseWriter, r *http.Request) {
 		switch k {
 		case "target_port", "paths", "tls", "trust_forwarded_proto", "redirect", "basic_auth":
 			m[k] = v
+		case "login":
+			if m[k] = v; string(v) == "null" {
+				m[k] = json.RawMessage(`{"enabled":false}`)
+			}
 		}
 	}
 	b, _ = json.Marshal(m)
@@ -778,8 +791,9 @@ func (s *Server) patchDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	all[idx] = nd
 	var doms []store.Domain
+	var auth store.DomainAuthChanges
 	if newHost == "" {
-		doms, err = s.normalizeDomains(ctx, c.in, all)
+		doms, auth, err = s.normalizeDomains(ctx, c.in, all)
 	} else {
 		doms, err = s.normalizeRenamedDomains(ctx, c.in, all, host, newHost)
 	}
@@ -787,9 +801,10 @@ func (s *Server) patchDomain(w http.ResponseWriter, r *http.Request) {
 		domainInputErr(w, err)
 		return
 	}
+	before := c.in.Domains
 	c.in.Domains = doms
 	if newHost == "" {
-		err = s.Store.UpdateInstanceConfig(ctx, c.in)
+		err = s.Store.UpdateInstanceConfigAuth(ctx, c.in, auth)
 	} else {
 		// 스펙, basic auth 해시, domain_states claim을 한 트랜잭션으로 옮긴다.
 		err = s.Store.RenameInstanceDomain(ctx, c.in, host, newHost)
@@ -798,13 +813,23 @@ func (s *Server) patchDomain(w http.ResponseWriter, r *http.Request) {
 		s.domainWriteErr(w, err)
 		return
 	}
-	if err := s.Deploy.SyncProxy(ctx); err != nil {
-		s.Log.Warn("proxy sync", "err", err)
+	// 이름을 바꿔도 같은 도메인으로 비교한다(로그인을 함께 바꾸면 기록하고, 이전 이름이 아직 열려 있으면 알린다).
+	before = slices.Clone(before)
+	before[idx].Host = nd.Host
+	s.recordLoginChanges(r, c.p, c.env, c.svc, before, doms)
+	if _, ok := patch["login"]; ok {
+		// login을 보낸 요청은 값이 이미 저장돼 있어도 proxy가 받았는지 확인한다: 502 뒤에 다시 보낸 요청이 성공으로 보이지 않게.
+		before[idx].Login = nil
 	}
+	syncErr := s.syncProxyLogin(ctx, c.in, before, doms)
 	if newHost != "" {
 		s.kickDomainCheck(newHost)
 		s.Events.Emit(ctx, c.p.ID, &c.env.ID, &c.svc.ID, "domain.renamed", fmt.Sprintf("%s (%s): 도메인 %s → %s", c.svc.Name, c.env.Name, host, newHost))
 		host = newHost
+	}
+	if syncErr != nil {
+		writeErr(w, 502, syncErr.Error())
+		return
 	}
 	for _, d := range doms {
 		if d.Host == host {
@@ -835,11 +860,10 @@ func (s *Server) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.in.Domains = keep
-	s.Store.SetSetting(ctx, store.DomainAuthKey(c.in.ID, host), "")
 	if c.in.Domains == nil {
 		c.in.Domains = []store.Domain{}
 	}
-	if err := s.Store.UpdateInstanceConfig(ctx, c.in); err != nil {
+	if err := s.Store.UpdateInstanceConfigAuth(ctx, c.in, store.DomainAuthChanges{host: ""}); err != nil {
 		s.storeErr(w, err)
 		return
 	}
@@ -913,7 +937,7 @@ func (s *Server) normalizeRenamedDomains(ctx context.Context, in *store.Instance
 		}
 		renamed.Domains[i] = d
 	}
-	if err := s.applyDomainAuth(ctx, &renamed, out); err != nil {
+	if _, err := planDomainAuth(&renamed, out); err != nil {
 		return nil, err
 	}
 	return out, nil

@@ -198,12 +198,12 @@ export function VariableRow({
                 size="sm"
                 label={shown ? t("값 숨기기") : t("값 보기")}
                 onClick={onToggleReveal}
-                className="reveal lg:opacity-0 lg:focus:opacity-100 lg:group-hover:opacity-100"
+                className="reveal lg:[@media(hover:hover)]:opacity-0 lg:focus:opacity-100 lg:group-hover:opacity-100"
               >
                 {shown ? <EyeOff /> : <Eye />}
               </IconButton>
               {copyable !== null && (
-                <IconButton size="sm" label={t("값 복사")} onClick={() => void copyText(copyable, t("{key} 값", { key: r.key }))} className="lg:opacity-0 lg:focus:opacity-100 lg:group-hover:opacity-100">
+                <IconButton size="sm" label={t("값 복사")} onClick={() => void copyText(copyable, t("{key} 값", { key: r.key }))} className="lg:[@media(hover:hover)]:opacity-0 lg:focus:opacity-100 lg:group-hover:opacity-100">
                   <Copy />
                 </IconButton>
               )}

@@ -12,15 +12,16 @@ import (
 
 // 알림 채널 종류
 const (
-	ChannelWebhook = "webhook"
-	ChannelSlack   = "slack"
-	ChannelDiscord = "discord"
-	ChannelEmail   = "email"
+	ChannelWebhook  = "webhook"
+	ChannelSlack    = "slack"
+	ChannelDiscord  = "discord"
+	ChannelEmail    = "email"
+	ChannelTelegram = "telegram"
 )
 
 // ValidChannelKind는 알림 채널 종류인지 본다.
 func ValidChannelKind(k string) bool {
-	return k == ChannelWebhook || k == ChannelSlack || k == ChannelDiscord || k == ChannelEmail
+	return k == ChannelWebhook || k == ChannelSlack || k == ChannelDiscord || k == ChannelEmail || k == ChannelTelegram
 }
 
 // ChannelConfig는 채널 설정이다. 저장할 때 통째로 암호화한다(URL에 토큰이 들어 있는 경우가 많다).
@@ -28,6 +29,10 @@ type ChannelConfig struct {
 	URL        string   `json:"url,omitempty"`
 	Secret     string   `json:"secret,omitempty"` // HMAC 서명 키(webhook)
 	Recipients []string `json:"recipients,omitempty"`
+	// Telegram: 봇 토큰(API로 내보내지 않는다), 채팅 ID 또는 @채널이름, 포럼 topic ID(0이면 없음)
+	BotToken string `json:"bot_token,omitempty"`
+	ChatID   string `json:"chat_id,omitempty"`
+	TopicID  int    `json:"topic_id,omitempty"`
 }
 
 // NotificationChannel은 이벤트를 보내는 곳이다. ProjectID가 nil이면 작업 공간 전체 채널이다.
@@ -178,7 +183,7 @@ func (s *Store) ListDeliveries(ctx context.Context, channelID string) ([]*Delive
 // ---------------- In-app notifications ----------------
 
 // DefaultNotificationEvents는 구독 설정을 바꾸지 않은 사용자가 받는 이벤트다.
-var DefaultNotificationEvents = []string{"deploy.failed", "deploy.crashed", "service.unhealthy", "volume.limit_exceeded", "node.disk_critical", "alert.*"}
+var DefaultNotificationEvents = []string{"deploy.failed", "deploy.crashed", "service.unhealthy", "volume.limit_exceeded", "node.disk_critical", "alert.*", "deploy.approval_required", "serverbackup.failed", "serverbackup.stale"}
 
 // UserNotification은 사용자 알림함의 한 항목이다.
 type UserNotification struct {

@@ -10,28 +10,33 @@ import { Bell, Mail, Pencil, Plus, Send, Trash2, Webhook } from "lucide-react";
 import { api, type ChannelKind, type ID, type NotificationChannel, type NotificationChannelInput, type Project, type UsageAlert } from "@/lib/api";
 import { qk, useChannels, useSystem } from "@/lib/queries";
 import { fmtRelative, fmtTime } from "@/lib/format";
+import { BACKUP_FAILED_EVENTS, DEFAULT_CHANNEL_EVENTS, presetOn, togglePreset, validBotToken, validChatId, validTopicId } from "@/lib/notifyChannels";
 import { useUnsavedGuard } from "./SettingsGuard";
 import { Button, Card, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "./ui";
 
-const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Slack", discord: "Discord", email: t("이메일") };
-const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "service.unhealthy", "alert.*", "volume.limit_exceeded", "node.disk_critical", "usage.threshold_reached"];
+const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Slack", discord: "Discord", telegram: "Telegram", email: t("이메일") };
 
 /** Common subscriptions offered as one-click chips; the textarea still accepts any kind or pattern. */
-const EVENT_PRESETS: { value: string; label: string }[] = [
+const EVENT_PRESETS: { value: string; label: string; values?: string[] }[] = [
   { value: "deploy.failed", label: t("배포 실패") },
   { value: "deploy.crashed", label: t("크래시") },
   { value: "service.unhealthy", label: t("헬스체크 응답 없음") },
   { value: "deploy.live", label: t("배포 성공") },
+  { value: "deploy.approval_required", label: t("배포 승인 요청") },
+  { value: "deploy.frozen", label: t("배포 정지로 대기") },
   { value: "alert.*", label: t("지표 알림") },
   { value: "volume.limit_exceeded", label: t("볼륨 상한 초과") },
   { value: "volume.near_limit", label: t("볼륨 90% 도달") },
-  { value: "backup.failed", label: t("백업 실패") },
+  { value: "backup_failed", values: BACKUP_FAILED_EVENTS, label: t("백업 실패") },
+  { value: "dbbackup.verify_failed", label: t("복원 검증 실패") },
   { value: "cron.failed", label: t("크론 실패") },
   { value: "usage.threshold_reached", label: t("사용량 기준 도달") },
   { value: "usage.limit_reached", label: t("사용량 한도 도달") },
+  { value: "domain.cert_*", label: t("인증서 문제") },
   { value: "node.unavailable", label: t("노드 연결 끊김") },
   { value: "node.disk_*", label: t("노드 디스크 부족") },
   { value: "node.data_cap_*", label: t("노드 월 데이터 상한") },
+  { value: "serverbackup.*", label: t("서버 백업") },
   { value: "*", label: t("모든 이벤트") },
 ];
 
@@ -62,7 +67,10 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
   const [secret, setSecret] = useState("");
   const [clearSecret, setClearSecret] = useState(false);
   const [recipients, setRecipients] = useState((channel?.recipients ?? []).join("\n"));
-  const [events, setEvents] = useState((channel?.events ?? DEFAULT_EVENTS).join("\n"));
+  const [botToken, setBotToken] = useState("");
+  const [chatId, setChatId] = useState(channel?.chat_id ?? "");
+  const [topicId, setTopicId] = useState(channel?.topic_id?.toString() ?? "");
+  const [events, setEvents] = useState((channel?.events ?? DEFAULT_CHANNEL_EVENTS).join("\n"));
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -70,7 +78,21 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
   const badEvents = evList.filter((e) => !PATTERN_RE.test(e));
   const rcpts = splitList(recipients);
   const badRcpts = rcpts.filter((r) => !EMAIL_RE.test(r));
-  const urlBad = kind !== "email" && url.trim() !== "" && !validUrl(url.trim());
+  const usesUrl = kind !== "email" && kind !== "telegram";
+  const urlBad = usesUrl && url.trim() !== "" && !validUrl(url.trim());
+  const token = botToken.trim();
+  const telegramProblem =
+    !token && !channel?.bot_token_set
+      ? t("봇 토큰을 입력하세요.")
+      : token && !validBotToken(token)
+        ? t("봇 토큰 형식이 올바르지 않습니다(숫자:키).")
+        : !chatId.trim()
+          ? t("채팅 ID를 입력하세요.")
+          : !validChatId(chatId.trim())
+            ? t("채팅 ID는 숫자이거나 @채널이름이어야 합니다.")
+            : topicId.trim() && !validTopicId(topicId.trim())
+              ? t("토픽 ID는 1 이상의 정수여야 합니다.")
+              : null;
   const problem =
     !name.trim()
       ? t("이름을 입력하세요.")
@@ -82,23 +104,26 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
             : badRcpts.length
               ? t("올바르지 않은 이메일: {list}", { list: badRcpts.slice(0, 3).join(", ") })
               : null
-        : !url.trim()
-          ? t("URL을 입력하세요.")
-          : urlBad
-            ? t("http:// 또는 https://로 시작하는 URL을 입력하세요.")
-            : null;
+        : kind === "telegram"
+          ? telegramProblem
+          : !url.trim()
+            ? t("URL을 입력하세요.")
+            : urlBad
+              ? t("http:// 또는 https://로 시작하는 URL을 입력하세요.")
+              : null;
   const eventProblem = evList.length === 0 ? t("이벤트를 하나 이상 고르세요.") : badEvents.length ? t("올바르지 않은 이벤트 패턴: {list}", { list: badEvents.slice(0, 3).join(", ") }) : null;
-  const toggleEvent = (v: string) => setEvents((cur) => {
-    const list = splitList(cur);
-    return (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]).join("\n");
-  });
+  const toggleEvents = (values: string[]) => setEvents((cur) => togglePreset(splitList(cur), values).join("\n"));
   const save = async () => {
     if (problem || eventProblem) return setError(problem ?? eventProblem);
     setBusy(true);
     setError(null);
     const input: NotificationChannelInput = { name: name.trim(), events: evList, enabled };
     if (kind === "email") input.recipients = splitList(recipients);
-    else {
+    else if (kind === "telegram") {
+      if (token) input.bot_token = token;
+      input.chat_id = chatId.trim();
+      input.topic_id = topicId.trim() ? Number(topicId.trim()) : 0;
+    } else {
       input.url = url.trim();
       if (kind === "webhook" && (secret || clearSecret)) input.secret = clearSecret ? "" : secret;
     }
@@ -155,6 +180,23 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
           <Field label={t("받는 사람")} hint={t("한 줄에 하나씩, 최대 20개. 서버에 AVEN_SMTP_*가 설정되어 있어야 합니다.")}>
             <Textarea rows={3} mono className="w-full" value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="ops@example.com" />
           </Field>
+        ) : kind === "telegram" ? (
+          <>
+            <Field
+              label={t("봇 토큰")}
+              hint={channel?.bot_token_set ? t("토큰이 설정되어 있습니다. 비워 두면 그대로 둡니다.") : t("@BotFather가 준 토큰입니다. 암호화해 저장하고 다시 보여 주지 않습니다.")}
+            >
+              <Input type="password" autoComplete="new-password" value={botToken} invalid={!!token && !validBotToken(token)} onChange={(e) => setBotToken(e.target.value)} />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
+              <Field label={t("채팅 ID")} hint={t("숫자 ID(그룹은 음수) 또는 @채널이름. 봇을 먼저 그 채팅에 추가하세요.")}>
+                <Input mono value={chatId} invalid={!!chatId.trim() && !validChatId(chatId.trim())} onChange={(e) => setChatId(e.target.value)} placeholder="-1001234567890" autoComplete="off" />
+              </Field>
+              <Field label={t("토픽 ID (선택)")} hint={t("포럼 그룹에서 메시지를 올릴 토픽입니다.")}>
+                <Input mono inputMode="numeric" value={topicId} invalid={!!topicId.trim() && !validTopicId(topicId.trim())} onChange={(e) => setTopicId(e.target.value)} autoComplete="off" />
+              </Field>
+            </div>
+          </>
         ) : (
           <Field
             label="URL"
@@ -195,14 +237,15 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
           <legend className="mb-2 block text-xs font-semibold leading-[18px] text-gray-600">{t("이벤트")}</legend>
           <div className="mb-2 flex flex-wrap gap-1.5">
             {EVENT_PRESETS.map((p) => {
-              const on = evList.includes(p.value);
+              const values = p.values ?? [p.value];
+              const on = presetOn(evList, values);
               return (
                 <button
                   key={p.value}
                   type="button"
                   aria-pressed={on}
-                  title={p.value}
-                  onClick={() => toggleEvent(p.value)}
+                  title={values.join(", ")}
+                  onClick={() => toggleEvents(values)}
                   className={cx(
                     "cursor-pointer rounded-md border px-2 py-1 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500",
                     on ? "border-pink-500 bg-pink-500/10 text-foreground" : "border-gray-200 text-gray-600 hover:border-gray-300 hover:text-foreground",
@@ -218,7 +261,7 @@ function ChannelDialog({ pid, channel, onClose }: { pid: ID | null; channel: Not
           {eventProblem && evList.length > 0 && <span className="mt-1 block text-xs text-danger">{eventProblem}</span>}
         </fieldset>
         <ToggleRow dense label={t("사용")} checked={enabled} onChange={setEnabled} />
-        {problem && (name.trim() || url.trim() || recipients.trim()) && <p className="text-xs text-gray-500" role="status">{problem}</p>}
+        {problem && (name.trim() || url.trim() || recipients.trim() || token || chatId.trim()) && <p className="text-xs text-gray-500" role="status">{problem}</p>}
         <ErrorBox error={error} />
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
@@ -307,7 +350,7 @@ export function NotificationChannels({ pid, canEdit, title }: { pid: ID | null; 
           {channels.data!.map((c) => (
             <li key={c.id} className={cx("px-4 py-3", !c.enabled && "opacity-60")}>
               <div className="flex items-center gap-3">
-                {c.kind === "email" ? <Mail className="size-4 shrink-0 text-gray-600" /> : <Webhook className="size-4 shrink-0 text-gray-600" />}
+                {c.kind === "email" ? <Mail className="size-4 shrink-0 text-gray-600" /> : c.kind === "telegram" ? <Send className="size-4 shrink-0 text-gray-600" /> : <Webhook className="size-4 shrink-0 text-gray-600" />}
                 <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{c.name}</span>
@@ -316,7 +359,7 @@ export function NotificationChannels({ pid, canEdit, title }: { pid: ID | null; 
                     {c.secret_set && <span className="text-xs text-gray-400">{t("서명")}</span>}
                   </div>
                   <div className="truncate font-mono text-xs text-gray-500">
-                    {c.kind === "email" ? c.recipients.join(", ") : c.url} · {c.events.join(", ")}
+                    {c.kind === "email" ? c.recipients.join(", ") : c.kind === "telegram" ? [c.chat_id, c.topic_id && t("토픽 {id}", { id: c.topic_id })].filter(Boolean).join(" / ") : c.url} · {c.events.join(", ")}
                   </div>
                 </button>
                 {canEdit && (

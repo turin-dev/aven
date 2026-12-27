@@ -11,6 +11,7 @@ import { t, tr } from "@/lib/i18n";
 import { useCanvas } from "@/lib/queries";
 import { Button, ErrorBox, IconButton, InlineToggle, Input, LABEL_CLS, Segmented, Select, cx, useConfirm } from "../../ui";
 import { FIELD } from "../settings/primitives";
+import { DomainLoginSettings } from "./DomainLogin";
 import { DnsRecordsTable } from "./DnsRecordsTable";
 import { DomainStateLabel, domainState, isProblem, type DomainExtra } from "./DomainStatus";
 import { PortPicker, initialPortChoice, type PortChoice } from "./PortPicker";
@@ -63,7 +64,8 @@ export function DomainRow({
   const port = d.effective_port ?? d.target_port ?? servicePort;
   const extras = [
     d.redirect && t("리다이렉트"),
-    d.basic_auth && "basic auth",
+    d.basic_auth?.has_password && "basic auth",
+    d.login && t("Aven 로그인"),
     d.paths?.length ? t("경로 규칙 {count}", { count: d.paths.length }) : null,
     d.tls === "off" && d.proxy !== "tunnel" && state !== "http_only" ? t("HTTP만") : null,
   ].filter(Boolean) as string[];
@@ -144,6 +146,14 @@ export function DomainRow({
           {x}
         </span>
       ))}
+      {authLocked(d) && (
+        <>
+          {sep}
+          <button type="button" onClick={() => setEditing(true)} aria-expanded={editing} className="cursor-pointer text-red-600 hover:underline" data-testid="domain-auth-locked">
+            {t("basic auth 비밀번호 없음 (접속 차단됨)")}
+          </button>
+        </>
+      )}
     </PortMeta>
   );
   const dns = custom && showDns && (d.dns.length > 0 || !!d.verification) && (
@@ -310,6 +320,9 @@ function pathProblemText(p: PathProblem) {
   }
 }
 
+/** Basic auth is set but no usable password is stored: the proxy blocks the host until one is saved. */
+const authLocked = (d: Domain) => !!d.basic_auth && !d.basic_auth.has_password;
+
 export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; env: Environment; inst?: ServiceInstance; d: Domain; embedded?: boolean }) {
   const canvas = useCanvas(env.id);
   const { confirm, node: confirmNode } = useConfirm();
@@ -325,6 +338,7 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
     d.tls ? `TLS ${d.tls}` : "",
     d.redirect ? t("리다이렉트") : "",
     d.basic_auth ? "basic auth" : "",
+    d.login ? t("Aven 로그인") : "",
   ].filter(Boolean);
 
   const save = (key: string, input: Parameters<typeof api.patchDomain>[3]) => run(key, () => api.patchDomain(svc.id, env.id, d.host, input));
@@ -570,7 +584,18 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
                 )}
               </div>
               {userInvalid && <p className="text-xs leading-[18px] text-red-600">{t("사용자 이름은 영문, 숫자, . _ @ - 로 64자까지 쓸 수 있습니다")}</p>}
+              {authLocked(d) && (
+                <p role="alert" className="text-xs leading-[18px] text-red-600">
+                  {t("저장된 비밀번호를 쓸 수 없어 이 도메인의 접속을 모두 막고 있습니다. 비밀번호를 다시 저장하면 열립니다.")}
+                </p>
+              )}
             </form>
+          </Row>
+          <Row
+            label={t("Aven 로그인")}
+            hint={t("켜면 이 프로젝트를 볼 수 있는 Aven 사용자만 앱을 엽니다(제한된 환경은 프로젝트 관리자만). 평소의 로그인(SAML, 패스키, 2단계 인증)을 거칩니다. 로그인하지 않은 API 호출과 WebSocket은 401을 받습니다.")}
+          >
+            <DomainLoginSettings d={d} busy={busy} save={save} />
           </Row>
           {error ? <ErrorBox error={error} /> : null}
         </div>

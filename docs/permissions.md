@@ -1,5 +1,7 @@
 # Permissions and workspaces
 
+[Documentation index](overview.md)
+
 Instance operations and workspace membership are separate authorization boundaries.
 The dashboard, REST API, GraphQL API, CLI and MCP use the same server checks.
 
@@ -9,7 +11,7 @@ The dashboard, REST API, GraphQL API, CLI and MCP use the same server checks.
 | --- | --- | --- |
 | Instance | `users.role` | Owner/admin manage accounts, nodes, global security policies, OAuth apps, global notification channels, audit and instance usage. This role grants no workspace membership. Instance **owner** is additionally owner of every workspace and admin of every project (see *Instance owner*). |
 | Workspace | `workspace_members.role` | Owner/admin administer the workspace and all its projects. Member can create projects. Member/viewer require direct or enabled group grants to access existing projects. |
-| Project | `project_members.role`, workspace access groups | Admin manages the project and its members; member operates resources; viewer reads with secrets masked. Workspace membership is required even when a project grant exists. |
+| Project | `project_members.role`, workspace access groups | Admin manages the project and its members, sets [deploy protection](deploy-protection.md) and approves deployments; member operates resources; viewer reads with secrets masked. Workspace membership is required even when a project grant exists. |
 | Environment | Project access plus `restricted` | Restricted environments require the creator/user to have effective project admin permission; a token still has its own role ceiling. |
 
 The `owner`, `admin`, `member`, `viewer` order is evaluated independently at each
@@ -31,7 +33,8 @@ scope and role (an `instance` token still has no project access, a workspace
 token only reaches its workspace). The legacy `AVEN_API_TOKEN` keeps its separate
 unrestricted access.
 
-**GitHub connection.** Deploys clone, post commit statuses and read PR files with the
+**GitHub connection.** Deploys clone, post commit statuses and pull request preview
+comments, and read PR files with the
 project's GitHub connection (`projects.github_user_id`, default the creator), not the
 caller's. An instance owner acting on a project it is not a member of therefore deploys
 with someone else's GitHub credentials. This is allowed. `GET /api/projects/{pid}`
@@ -115,7 +118,7 @@ written to the audit log as `owner.*`.
 | **Owner · 점검·제어** | Maintenance mode, global announcement banner, aven-server info and restart, and emergency lockdown. |
 | **Owner · 권한** | Owner list, promote/demote owners, ownership transfer, and the instance-admin capability scope. |
 | **Owner · 세션·토큰** | Every user's sessions and API tokens: revoke one, all of a user's, or everything outside the owners. |
-| **Owner · DB 백업** | Online copy of `aven.db` (`VACUUM INTO`) into `$AVEN_DATA/backups/`, plus list, download and delete. |
+| **Owner · DB 백업** | Online copy of `aven.db` (`VACUUM INTO`) into `$AVEN_DATA/backups/`, plus list, download and delete. Scheduled, encrypted off-host backups of the control plane to an S3 destination ([disaster recovery](self-hosting.md#disaster-recovery)). |
 
 ### Cross-boundary owner tools
 
@@ -164,7 +167,10 @@ and scheduled jobs are unaffected. Options:
 - `block_logins` rejects new non-owner sessions (password, passkey, SAML) and invite
   acceptance. Invite acceptance is also refused whenever maintenance is on.
 - `pause_webhooks` answers GitHub pushes, PRs and CI events with 202 `skipped` and does
-  not deploy. GitHub does not resend them, so deploy manually afterwards.
+  not deploy. GitHub does not resend them, so deploy manually afterwards. GitLab, Gitea
+  and Forgejo webhooks get the same answer and can be redelivered later. Deploy webhooks
+  get 503. Deployments a webhook requested earlier that are still waiting stay on hold
+  until maintenance ends, unless an owner releases them.
 
 **Lockdown** turns on maintenance with both options, then deletes every session and API
 token belonging to non-owners. `AVEN_SUPERADMINS` accounts are treated as owners.
@@ -186,7 +192,10 @@ API (all `ownerOnly`, session only):
 `GET /api/owner/tokens`, `DELETE /api/owner/tokens/{id}`, `POST /api/owner/tokens/revoke {user_id | scope:"non_owners"}`,
 `POST /api/owner/transfer`, `POST /api/owner/lockdown {message}`,
 `GET /api/owner/setup` (first-run checklist: `items[{id, done, optional}]`, `required`, `required_done`, `complete`, `dismissed`), `PUT /api/owner/setup {dismissed}` (hide or show the first-login prompt for all owners),
-`GET|POST /api/owner/backups`, `GET|DELETE /api/owner/backups/{name}`, `POST /api/owner/restart`.
+`GET|POST /api/owner/backups`, `GET|DELETE /api/owner/backups/{name}`, `POST /api/owner/restart`,
+`GET|POST /api/owner/server-backups`, `PUT /api/owner/server-backups/config`, `GET /api/owner/server-backups/{id}/download`, `DELETE /api/owner/server-backups/{id}`
+(audit: `owner.server_backup_{config,started,downloaded,deleted,restored}`, `serverbackup.{failed,stale}`). Instance admins with the `backups`
+capability can still edit the S3 destination that server backups use, but cannot delete it while it is in use.
 `GET /api/instance/notice` (any signed-in user) returns the banner, the maintenance state
 and whether the caller is exempt.
 
@@ -251,7 +260,9 @@ counts. The UI displays memory/volume in GiB and converts to MiB for the API.
 | `environment` | `workspace_id` + `project_id` + `environment_id` | One environment, with read-only access to project-level resources; role ceiling is member. |
 
 Every request checks current user membership and limits it by the token's role.
-Scoped tokens cannot manage credentials or membership. Instance tokens can read
+Scoped tokens cannot manage credentials or membership. This includes the secrets of
+[Git connections](git-webhooks.md) (project admin, session only) and deploy webhook
+URLs (project member, session only). Instance tokens can read
 the instance user directory, but account/membership mutations require a session.
 OAuth `workspace:*` scopes are limited to the user's current memberships and never
 grant instance administration; project scopes remain limited to consented projects.

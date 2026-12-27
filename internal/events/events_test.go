@@ -3,12 +3,12 @@ package events
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func TestPayloadHasDiscordAndSlackKeys(t *testing.T) {
@@ -23,7 +23,7 @@ func TestPayloadHasDiscordAndSlackKeys(t *testing.T) {
 
 func newBus(t *testing.T) (*Bus, *store.Project, *store.Environment) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

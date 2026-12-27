@@ -209,7 +209,11 @@ type ExecCloseRequest struct {
 const MaxExecInputBytes = 64 << 10
 
 // agent → 서버 요청(Message.Up)
-const OpWake = "wake"
+const (
+	OpWake = "wake"
+	// app_login: 도메인의 aven 로그인 확인(applogin.Call → applogin.Reply). 서버가 세션과 권한을 확인한다.
+	OpAppLogin = "app_login"
+)
 
 type PingResult struct {
 	AgentVersion     string           `json:"agent_version"`
@@ -235,6 +239,8 @@ type PingResult struct {
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 이 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 AVEN_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string `json:"external_upstreams,omitempty"`
+	// AppLogin은 이 agent가 Route.AppLogin(도메인의 aven 로그인)을 강제할 수 있는지다. 옛 agent는 보내지 않는다(false).
+	AppLogin bool `json:"app_login,omitempty"`
 	// StorageClasses is reported by Kubernetes agents that can read the cluster's StorageClasses.
 	StorageClasses []node.StorageClass `json:"storage_classes,omitempty"`
 }

@@ -15,16 +15,17 @@
 
 **Deploy**
 - Services from GitHub repositories (Dockerfile or [Railpack](https://github.com/railwayapp/railpack), no Dockerfile needed), Docker images, Docker Compose files, templates, single-file functions or a local directory (`aven up`).
-- Push-to-deploy with watch paths, wait-for-CI, commit statuses and pull request preview environments.
+- Push-to-deploy with watch paths, wait-for-CI, commit statuses and pull request preview environments. Preview environments can post their status and URLs in a pull request comment.
+- [Deploy protection](deploy-protection.md) per environment, with approvals and weekly freeze windows.
 - Environments with variable references (`${{ db.DATABASE_URL }}`), shared and sealed variables, a raw editor and config as code (`railway.json`, `aven.json`).
 - Pre-deploy commands, health checks, zero-downtime overlap, rollbacks, and image auto-updates. Cron schedules and app sleeping are implemented and marked experimental in the [feature stability table](feature-stability.md).
 
 **Data**
-- One-click PostgreSQL, MySQL, Redis, MongoDB and S3-compatible buckets, with volumes, a data browser and logical backups to S3.
+- One-click PostgreSQL, MySQL, MariaDB, Redis, MongoDB and S3-compatible buckets, with volumes, a data browser and logical backups to S3.
 - Point-in-time recovery, PgBouncer pooling, major version upgrades and high-availability clusters for PostgreSQL.
 
 **Networking**
-- Generated and custom domains with automatic TLS through a managed Caddy proxy, path rules, redirects, basic auth and wildcard domains.
+- Generated and custom domains with automatic TLS through a managed Caddy proxy, path rules, redirects, basic auth, [Aven login](app-login.md) and wildcard domains.
 - IPv6 first: optional per-domain public IPv6 addresses, outbound IPv6 control and TCP proxies for databases and other raw TCP services, with an optional client IP allowlist per proxy.
 - Private DNS names between services, also across servers over an encrypted mesh (Tailscale or WireGuard addresses).
 - Edge caching, WAF rules and Cloudflare Tunnel ingress.
@@ -33,7 +34,7 @@
 - Add servers with a one-line agent install. Place services on a node, spread replicas across nodes, autoscale on CPU, memory or requests per second, and move services with their volumes.
 
 **Observability**
-- Build, deploy and runtime logs, HTTP and network flow logs, metrics, OpenTelemetry tracing, dashboards, metric alerts and notifications (webhooks, Slack, Discord, email).
+- Build, deploy and runtime logs, HTTP and network flow logs, metrics, OpenTelemetry tracing, dashboards, metric alerts and notifications (webhooks, Slack, Discord, Telegram, email).
 
 **Teams and security**
 - Workspaces, projects and environments with roles, access groups, restricted environments and guardrails for allowed sources.

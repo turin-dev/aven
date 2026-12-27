@@ -276,7 +276,7 @@ export function DataGrid({
                         ) : s === "descending" ? (
                           <ArrowDown className="ml-auto size-3 shrink-0 text-pink-600" aria-hidden />
                         ) : (
-                          <ArrowUpDown className="ml-auto size-3 shrink-0 text-gray-300 opacity-0 group-hover/th:opacity-100" aria-hidden />
+                          <ArrowUpDown className="ml-auto size-3 shrink-0 text-gray-400 group-hover/th:opacity-100 [@media(hover:hover)]:opacity-0" aria-hidden />
                         )}
                       </span>
                       {types?.[i] && <span className="block w-full truncate font-mono text-[11px] font-normal text-gray-400">{types[i]}</span>}

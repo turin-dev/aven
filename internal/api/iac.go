@@ -45,6 +45,13 @@ var (
 	iacDeleteService = func(s *Server, ctx context.Context, svc *store.Service) error {
 		return s.Deploy.DeleteService(ctx, svc)
 	}
+	// iacSyncLogin은 공개돼 있던 도메인에 로그인을 켰을 때만 노드별로 다시 확인한다.
+	iacSyncLogin = func(s *Server, ctx context.Context, in *store.Instance, before, after []store.Domain) error {
+		if !loginTurnedOn(before, after) {
+			return nil
+		}
+		return s.syncProxyLogin(ctx, in, before, after)
+	}
 	iacSyncProxy = func(s *Server, ctx context.Context) error { return s.Deploy.SyncProxy(ctx) }
 )
 
@@ -495,11 +502,11 @@ func (s *Server) iacServiceDef(d iac.Service) (catalog.ServiceDef, *string, stri
 			kind = catalog.BucketKind
 		}
 		if kind == "" {
-			return def, nil, "", errors.New("database_kind: new database services need one of postgres, mysql, redis, mongo, bucket")
+			return def, nil, "", errors.New("database_kind: new database services need one of postgres, mysql, mariadb, redis, mongo, bucket")
 		}
 		var ok bool
 		if def, ok = catalog.DatabaseService(kind); !ok {
-			return def, nil, "", fmt.Errorf("database_kind: unknown kind %q (postgres, mysql, redis, mongo, bucket)", kind)
+			return def, nil, "", fmt.Errorf("database_kind: unknown kind %q (postgres, mysql, mariadb, redis, mongo, bucket)", kind)
 		}
 		def.Name = d.Name
 	case "function":
@@ -799,6 +806,9 @@ func (s *Server) iacSettings(ctx context.Context, svc *store.Service, cur *store
 	if first != "" {
 		target.NodeID = first
 	}
+	if err := s.checkLoginMove(ctx, cur, &target); err != nil {
+		return cur.Spec, "", fmt.Errorf("settings: %w", err)
+	}
 	if err := s.checkKubernetesGPU(ctx, &target); err != nil {
 		return cur.Spec, "", fmt.Errorf("settings: %w", err)
 	}
@@ -848,7 +858,9 @@ func parseIACDomains(raw json.RawMessage) ([]store.Domain, error) {
 			continue
 		}
 		var d store.Domain
-		if err := json.Unmarshal(item, &d); err != nil || d.Host == "" {
+		if err := json.Unmarshal(item, &d); errors.Is(err, store.ErrLoginEnabled) {
+			return nil, fmt.Errorf("domains[%d]: %w", i, err)
+		} else if err != nil || d.Host == "" {
 			return nil, fmt.Errorf("domains[%d]: must be a host name or an object with host", i)
 		}
 		out = append(out, d)
@@ -917,6 +929,12 @@ func (s *Server) applyIACConfig(w http.ResponseWriter, r *http.Request) {
 
 	applied := []iacApplied{}
 	var syncProxy, syncMesh bool
+	warnings := []string{}
+	type loginChange struct {
+		it            *iacItem
+		before, after []store.Domain
+	}
+	var logins []loginChange
 	deployable := []*iacItem{}
 	for _, it := range items {
 		switch {
@@ -933,18 +951,23 @@ func (s *Server) applyIACConfig(w http.ResponseWriter, r *http.Request) {
 			old := *it.in
 			in := *it.in
 			in.Spec, in.Variables, in.NodeID = it.spec, it.vars, it.nodeID
+			var auth store.DomainAuthChanges
 			if it.domains {
-				// 빠진 호스트의 basic auth 해시를 지운다(새 비밀번호는 IaC로 받지 않으므로 해시를 만들지 않는다).
-				if err := s.applyDomainAuth(ctx, &old, in.Domains); err != nil {
+				// 빠진 호스트의 basic auth 해시를 설정과 함께 지운다(새 비밀번호는 IaC로 받지 않으므로 해시를 만들지 않는다).
+				var err error
+				if auth, err = planDomainAuth(&old, in.Domains); err != nil {
 					s.storeErr(w, err)
 					return
 				}
 			}
-			if err := s.Store.UpdateInstanceConfig(ctx, &in); err != nil {
+			if err := s.Store.UpdateInstanceConfigAuth(ctx, &in, auth); err != nil {
 				s.storeErr(w, err)
 				return
 			}
 			*it.in = in
+			if it.domains {
+				logins = append(logins, loginChange{it, old.Domains, in.Domains})
+			}
 			syncProxy = syncProxy || it.proxy
 			syncMesh = syncMesh || it.mesh
 			applied = append(applied, iacApplied{Service: it.decl.Name, Action: "updated"})
@@ -984,6 +1007,12 @@ func (s *Server) applyIACConfig(w http.ResponseWriter, r *http.Request) {
 	if syncProxy {
 		if err := iacSyncProxy(s, ctx); err != nil {
 			s.Log.Warn("iac proxy sync", "err", err)
+		}
+		for _, l := range logins {
+			if err := iacSyncLogin(s, ctx, l.it.in, l.before, l.after); err != nil {
+				warnings = append(warnings, l.it.decl.Name+": "+err.Error())
+			}
+			s.recordLoginChanges(r, p, env, l.it.svc, l.before, l.after)
 		}
 	}
 	if syncMesh {
@@ -1031,7 +1060,7 @@ func (s *Server) applyIACConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Events.Emit(ctx, p.ID, &env.ID, nil, "environment.config_applied", msg)
 	}
-	writeJSON(w, 200, map[string]any{"plan": plan, "staged": !input.Deploy, "services": applied, "claimed": plan.Claims})
+	writeJSON(w, 200, map[string]any{"plan": plan, "staged": !input.Deploy, "services": applied, "claimed": plan.Claims, "warnings": warnings})
 }
 
 // createIACService는 대시보드의 서비스 추가와 같은 경로로 서비스를 만들고(모든 환경), 대상 환경 인스턴스에 선언을 적용한다.

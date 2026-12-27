@@ -16,6 +16,7 @@ var subcommands = map[string][]string{
 	"config":        {"import", "pull", "plan", "preview", "apply", "partials"},
 	"import":        {"dokploy"},
 	"github":        {"status", "connect", "disconnect", "repos", "webhook"},
+	"deploy-hook":   {"status", "create", "rotate", "revoke"},
 	"dev":           {"up", "down", "clean", "configure"},
 	"sandbox":       {"create", "fork", "list", "exec", "ssh", "file", "checkpoint", "destroy"},
 	"domain":        {"add", "list", "status", "port", "verify", "rename", "rm"},

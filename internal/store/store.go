@@ -234,6 +234,9 @@ type PRSettings struct {
 	AutoDelete        bool    `json:"auto_delete"`         // PR이 닫히면 환경을 지운다(기본 true)
 	Domain            bool    `json:"domain"`              // 도메인이 있던 서비스에 생성 도메인을 붙인다(기본 true)
 	Focused           bool    `json:"focused"`             // PR 파일에 영향받은 서비스와 그 의존 서비스만 배포한다
+	// Comment가 true면 PR에 서비스 상태와 미리보기 주소를 댓글 하나로 남긴다(internal/prcomment). 연결된 GitHub 계정 이름으로
+	// 공개 저장소에도 올라가므로 기존 프로젝트와 새 프로젝트 모두 기본값은 false다.
+	Comment bool `json:"comment"`
 }
 
 // prStored는 projects.pr_settings 저장 형식이다. 빈 값('{}')이면 기본값(auto_delete, domain = true)이 된다.
@@ -245,18 +248,19 @@ type prStored struct {
 	FromForks  bool    `json:"from_forks"`
 	FromBots   bool    `json:"from_bots"`
 	Focused    bool    `json:"focused"`
+	Comment    bool    `json:"comment"`
 }
 
 func encodePR(p *Project) string {
 	ad, dm := p.PREnvironments.AutoDelete, p.PREnvironments.Domain
 	return jsonStr(prStored{Enabled: p.PREnvironments.Enabled, Base: p.PREnvironments.BaseEnvironmentID, AutoDelete: &ad, Domain: &dm,
-		FromForks: p.PRFromForks, FromBots: p.PRFromBots, Focused: p.PREnvironments.Focused})
+		FromForks: p.PRFromForks, FromBots: p.PRFromBots, Focused: p.PREnvironments.Focused, Comment: p.PREnvironments.Comment})
 }
 
 func decodePR(raw string, p *Project) {
 	var st prStored
 	json.Unmarshal([]byte(raw), &st)
-	p.PREnvironments = PRSettings{Enabled: st.Enabled, BaseEnvironmentID: st.Base, AutoDelete: st.AutoDelete == nil || *st.AutoDelete, Domain: st.Domain == nil || *st.Domain, Focused: st.Focused}
+	p.PREnvironments = PRSettings{Enabled: st.Enabled, BaseEnvironmentID: st.Base, AutoDelete: st.AutoDelete == nil || *st.AutoDelete, Domain: st.Domain == nil || *st.Domain, Focused: st.Focused, Comment: st.Comment}
 	p.PRFromForks = st.FromForks
 	p.PRFromBots = st.FromBots
 }
@@ -567,11 +571,43 @@ type Domain struct {
 	Redirect *Redirect `json:"redirect,omitempty"`
 	// BasicAuth는 호스트 전체에 HTTP basic auth를 건다. 비밀번호 해시는 설정 테이블(DomainAuthKey)에만 저장한다.
 	BasicAuth *BasicAuth `json:"basic_auth,omitempty"`
+	// Login이 있으면 aven 로그인을 한 사용자만 이 호스트를 연다. 꺼져 있으면 nil로 저장한다.
+	Login *DomainLogin `json:"login,omitempty"`
 	// Upstream이 있으면 이 호스트는 서비스의 컨테이너 대신 aven 밖의 upstream(host:port, 예: 다른 compose의 컨테이너)으로 간다.
 	// 그 노드의 허용 목록(AVEN_EXTERNAL_UPSTREAMS)에 있어야 하고, 작업 공간 admin만 정할 수 있다. 배포 상태와 무관하게 라우팅한다.
 	Upstream string `json:"upstream,omitempty"`
 	// UpstreamPaths가 있으면 그 경로 접두어("/api/v1")만 upstream으로 보내고 나머지는 404다.
 	UpstreamPaths []string `json:"upstream_paths,omitempty"`
+}
+
+// DomainLogin은 도메인 앞에 두는 aven 로그인이다. 프로젝트(제한된 환경이면 admin)에 접근할 수 있는 사용자만 앱을 연다.
+type DomainLogin struct {
+	Enabled bool `json:"enabled"`
+	// PublicPaths는 로그인 없이 여는 경로다(webhook, healthcheck). "/x"는 그 경로만, "/x/*"는 /x와 그 아래.
+	PublicPaths []string `json:"public_paths,omitempty"`
+	// IdentityHeaders면 앱에 X-Aven-User-Id/-Email/-Name/-Role 헤더를 보낸다.
+	IdentityHeaders bool `json:"identity_headers,omitempty"`
+}
+
+// ErrLoginEnabled는 login 객체에 enabled가 없다는 오류다.
+var ErrLoginEnabled = errors.New("login.enabled is required (true or false)")
+
+// UnmarshalJSON은 enabled가 없는 login을 거부한다. false로 읽으면 {"public_paths": [...]}만 보낸 요청이 로그인을 끈다.
+func (l *DomainLogin) UnmarshalJSON(b []byte) error {
+	type plain DomainLogin
+	v := struct {
+		*plain
+		Enabled *bool `json:"enabled"`
+	}{plain: &plain{}}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if v.Enabled == nil {
+		return ErrLoginEnabled
+	}
+	*l = DomainLogin(*v.plain)
+	l.Enabled = *v.Enabled
+	return nil
 }
 
 // PathRule은 호스트 안의 경로 하나를 어떤 서비스로 보낼지 정한다.
@@ -871,7 +907,7 @@ type Instance struct {
 
 const instanceCols = `id, service_id, environment_id, spec, variables, status, current_deployment_id, canvas, updated_at, node_id`
 
-func scanInstance(r scanner) (*Instance, error) {
+func (s *Store) scanInstance(r scanner) (*Instance, error) {
 	var in Instance
 	var spec, vars, updated string
 	var cur, canvas sql.NullString
@@ -881,7 +917,9 @@ func scanInstance(r scanner) (*Instance, error) {
 	json.Unmarshal([]byte(spec), &in.Spec)
 	in.Spec.migrateGPUs()
 	in.Spec.Defaults()
-	json.Unmarshal([]byte(vars), &in.Variables)
+	if err := s.openVarsJSON("variables of instance "+in.ID, vars, &in.Variables); err != nil {
+		return nil, err
+	}
 	if in.Variables == nil {
 		in.Variables = map[string]string{}
 	}
@@ -895,11 +933,11 @@ func scanInstance(r scanner) (*Instance, error) {
 }
 
 func (s *Store) GetInstance(ctx context.Context, id string) (*Instance, error) {
-	return scanInstance(s.q.QueryRowContext(ctx, `SELECT `+instanceCols+` FROM instances WHERE id=?`, id))
+	return s.scanInstance(s.q.QueryRowContext(ctx, `SELECT `+instanceCols+` FROM instances WHERE id=?`, id))
 }
 
 func (s *Store) GetInstanceFor(ctx context.Context, serviceID, envID string) (*Instance, error) {
-	return scanInstance(s.q.QueryRowContext(ctx, `SELECT `+instanceCols+` FROM instances WHERE service_id=? AND environment_id=?`, serviceID, envID))
+	return s.scanInstance(s.q.QueryRowContext(ctx, `SELECT `+instanceCols+` FROM instances WHERE service_id=? AND environment_id=?`, serviceID, envID))
 }
 
 func (s *Store) queryInstances(ctx context.Context, where string, args ...any) ([]*Instance, error) {
@@ -910,7 +948,7 @@ func (s *Store) queryInstances(ctx context.Context, where string, args ...any) (
 	defer rows.Close()
 	out := []*Instance{}
 	for rows.Next() {
-		in, err := scanInstance(rows)
+		in, err := s.scanInstance(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -964,11 +1002,11 @@ func (s *Store) createInstance(ctx context.Context, in *Instance) error {
 	// v0→v1 이전 중에는 node_id가 아직 없는 v1 스키마에 작성한다.
 	if !s.tableExists(ctx, "nodes") {
 		_, err := s.q.ExecContext(ctx, `INSERT INTO instances (id, service_id, environment_id, spec, variables, status, current_deployment_id, canvas, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-			in.ID, in.ServiceID, in.EnvironmentID, jsonStr(in.Spec), jsonStr(in.Variables), in.Status, in.CurrentDeploymentID, canvas, ts(in.UpdatedAt))
+			in.ID, in.ServiceID, in.EnvironmentID, jsonStr(in.Spec), s.sealVars(jsonStr(in.Variables)), in.Status, in.CurrentDeploymentID, canvas, ts(in.UpdatedAt))
 		return conflict(err)
 	}
 	_, err := s.q.ExecContext(ctx, `INSERT INTO instances (`+instanceCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		in.ID, in.ServiceID, in.EnvironmentID, jsonStr(in.Spec), jsonStr(in.Variables), in.Status, in.CurrentDeploymentID, canvas, ts(in.UpdatedAt), in.NodeID)
+		in.ID, in.ServiceID, in.EnvironmentID, jsonStr(in.Spec), s.sealVars(jsonStr(in.Variables)), in.Status, in.CurrentDeploymentID, canvas, ts(in.UpdatedAt), in.NodeID)
 	if err != nil {
 		return conflict(err)
 	}
@@ -993,7 +1031,7 @@ func (s *Store) updateInstanceConfig(ctx context.Context, in *Instance) error {
 		}
 		in.UpdatedAt = time.Now().UTC()
 		if err := affected(tx.q.ExecContext(ctx, `UPDATE instances SET spec=?, variables=?, node_id=?, updated_at=? WHERE id=?`,
-			jsonStr(in.Spec), jsonStr(in.Variables), in.NodeID, ts(in.UpdatedAt), in.ID)); err != nil {
+			jsonStr(in.Spec), s.sealVars(jsonStr(in.Variables)), in.NodeID, ts(in.UpdatedAt), in.ID)); err != nil {
 			return err
 		}
 		return tx.syncDomainClaims(ctx, in.ID, old, in.Domains)
@@ -1021,7 +1059,7 @@ func (s *Store) ClearInstanceCurrent(ctx context.Context, id string) error {
 type DeployStatus string
 
 const (
-	DepWaiting        DeployStatus = "waiting" // wait_for_ci: CI 결과를 기다리는 중(큐에 넣지 않음)
+	DepWaiting        DeployStatus = "waiting" // CI, 승인, 정지 시간을 기다리는 중(큐에 넣지 않음). 이유는 DeployGate에 있다
 	DepQueued         DeployStatus = "queued"
 	DepInitializing   DeployStatus = "initializing"
 	DepBuilding       DeployStatus = "building"
@@ -1079,6 +1117,9 @@ type Deployment struct {
 	FinishedAt      *time.Time   `json:"finished_at"`
 
 	// 내부 필드
+	// Gate는 요청한 사람과 대기 이유다. deploy.DescribeGates가 채운다(다른 조회에서는 nil).
+	Gate *DeployGate `json:"gate,omitempty"`
+
 	Spec          Spec              `json:"-"` // 배포에 쓰인 설정(config-as-code 반영 후)
 	ReqSpec       Spec              `json:"-"` // 배포를 만들 때 요청한 설정(인스턴스 설정 스냅샷, pending_changes 비교용)
 	VarsRaw       map[string]string `json:"-"` // 사용자 변수 스냅샷(참조 포함). 롤백 시 복원한다
@@ -1134,7 +1175,7 @@ const depCols = `id, service_id, environment_id, instance_id, status, trigger, c
 	image, builder_used, error, spec, vars_raw, env, containers, source, changed_files, created_at, started_at, finished_at, req_spec, node_id, extra_containers,
 	build_cache_key, build_reused_from, force_build`
 
-func scanDep(r scanner) (*Deployment, error) {
+func (s *Store) scanDep(r scanner) (*Deployment, error) {
 	var d Deployment
 	var sha, msg, author, branch, image, builder, errS, started, finished, reused sql.NullString
 	var spec, varsRaw, env, containers, changed, created, reqSpec, extra string
@@ -1154,8 +1195,12 @@ func scanDep(r scanner) (*Deployment, error) {
 	json.Unmarshal([]byte(reqSpec), &d.ReqSpec)
 	d.ReqSpec.migrateGPUs()
 	d.ReqSpec.Defaults()
-	json.Unmarshal([]byte(varsRaw), &d.VarsRaw)
-	json.Unmarshal([]byte(env), &d.Env)
+	if err := s.openVarsJSON("variables of deployment "+d.ID, varsRaw, &d.VarsRaw); err != nil {
+		return nil, err
+	}
+	if err := s.openVarsJSON("environment of deployment "+d.ID, env, &d.Env); err != nil {
+		return nil, err
+	}
 	json.Unmarshal([]byte(containers), &d.Containers)
 	json.Unmarshal([]byte(changed), &d.ChangedFiles)
 	if d.VarsRaw == nil {
@@ -1194,9 +1239,9 @@ func (s *Store) createDeployment(ctx context.Context, d *Deployment) error {
 	}
 	_, err := s.q.ExecContext(ctx, `INSERT INTO deployments (`+depCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		d.ID, d.ServiceID, d.EnvironmentID, d.InstanceID, d.Status, d.Trigger, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Branch,
-		d.Image, d.BuilderUsed, d.Error, jsonStr(d.Spec), jsonStr(d.VarsRaw), jsonStr(d.Env), jsonStr(d.Containers), d.Source,
+		d.Image, d.BuilderUsed, d.Error, jsonStr(d.Spec), s.sealVars(jsonStr(d.VarsRaw)), s.sealVars(jsonStr(d.Env)), jsonStr(d.Containers), d.Source,
 		jsonStr(d.ChangedFiles), ts(d.CreatedAt), nullTS(d.StartedAt), nullTS(d.FinishedAt), jsonStr(d.ReqSpec), d.NodeID, extraJSON(d.Extra),
-		d.BuildCacheKey, d.BuildReusedFrom, d.ForceBuild)
+		s.secretDigest(digestBuildCache, d.BuildCacheKey), d.BuildReusedFrom, d.ForceBuild)
 	return err
 }
 
@@ -1212,8 +1257,8 @@ func (s *Store) UpdateDeployment(ctx context.Context, d *Deployment) error {
 		image=?, builder_used=?, error=?, spec=?, env=?, containers=?, started_at=?, finished_at=?, extra_containers=?,
 		build_cache_key=?, build_reused_from=?, force_build=? WHERE id=?`,
 		d.Status, d.CommitSHA, d.CommitMessage, d.CommitAuthor, d.Branch, d.Image, d.BuilderUsed, d.Error,
-		jsonStr(d.Spec), jsonStr(d.Env), jsonStr(d.Containers), nullTS(d.StartedAt), nullTS(d.FinishedAt), extraJSON(d.Extra),
-		d.BuildCacheKey, d.BuildReusedFrom, d.ForceBuild, d.ID)
+		jsonStr(d.Spec), s.sealVars(jsonStr(d.Env)), jsonStr(d.Containers), nullTS(d.StartedAt), nullTS(d.FinishedAt), extraJSON(d.Extra),
+		s.secretDigest(digestBuildCache, d.BuildCacheKey), d.BuildReusedFrom, d.ForceBuild, d.ID)
 	return err
 }
 
@@ -1237,7 +1282,7 @@ func (s *Store) SetDeploymentStatus(ctx context.Context, id string, st DeploySta
 }
 
 func (s *Store) GetDeployment(ctx context.Context, id string) (*Deployment, error) {
-	return scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments WHERE id=?`, id))
+	return s.scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments WHERE id=?`, id))
 }
 
 func (s *Store) queryDeps(ctx context.Context, where string, args ...any) ([]*Deployment, error) {
@@ -1248,7 +1293,7 @@ func (s *Store) queryDeps(ctx context.Context, where string, args ...any) ([]*De
 	defer rows.Close()
 	out := []*Deployment{}
 	for rows.Next() {
-		d, err := scanDep(rows)
+		d, err := s.scanDep(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1269,34 +1314,34 @@ func (s *Store) ListDeploymentsBefore(ctx context.Context, instanceID string, be
 // BuildCacheCandidates는 서비스의 같은 빌드 입력으로 만든 이미지를 최신 순으로 돌려준다.
 // 호출자는 실제 빌드 노드에 이미지가 남아 있는지 확인한다.
 func (s *Store) BuildCacheCandidates(ctx context.Context, serviceID, key string) ([]*Deployment, error) {
-	return s.queryDeps(ctx, `WHERE service_id=? AND build_cache_key=? AND image IS NOT NULL ORDER BY created_at DESC LIMIT 100`, serviceID, key)
+	return s.queryDeps(ctx, `WHERE service_id=? AND build_cache_key IN (?,?) AND image IS NOT NULL ORDER BY created_at DESC LIMIT 100`, serviceID, s.secretDigest(digestBuildCache, key), key)
 }
 
 func (s *Store) LatestDeployment(ctx context.Context, instanceID string) (*Deployment, error) {
-	return scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments WHERE instance_id=? ORDER BY created_at DESC LIMIT 1`, instanceID))
+	return s.scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments WHERE instance_id=? ORDER BY created_at DESC LIMIT 1`, instanceID))
 }
 
 // PendingServiceDeployment finds queued or running work in any environment of the service.
-// Enqueue supersedes an older deployment still waiting for CI.
+// Enqueue supersedes an older deployment that is still waiting (CI, approval, freeze window).
 func (s *Store) PendingServiceDeployment(ctx context.Context, serviceID string) (*Deployment, error) {
-	return scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments
+	return s.scanDep(s.q.QueryRowContext(ctx, `SELECT `+depCols+` FROM deployments
 		WHERE instance_id IN (SELECT id FROM instances WHERE service_id=?)
 		AND status NOT IN ('live','failed','crashed','cancelled','removed','skipped','waiting')
 		ORDER BY created_at DESC LIMIT 1`, serviceID))
 }
 
 // ListUnfinished는 서버 재시작 시 정리해야 할, 끝나지 않은 배포를 돌려준다.
-// waiting(CI 대기) 배포는 시작한 적이 없으므로 넣지 않는다: 재시작 후에도 CI 결과 webhook을 기다린다.
+// waiting 배포는 시작한 적이 없으므로 넣지 않는다: 재시작 후에도 이어서 기다린다(deploy.GateLoop).
 func (s *Store) ListUnfinished(ctx context.Context) ([]*Deployment, error) {
 	return s.queryDeps(ctx, `WHERE status NOT IN ('live','failed','crashed','cancelled','removed','skipped','waiting') ORDER BY created_at`)
 }
 
-// ListWaitingBySHA는 커밋 sha의 CI 결과를 기다리는 배포다.
+// ListWaitingBySHA는 커밋 sha의 대기 중인 배포다(CI를 기다리는지는 DeployGate로 본다).
 func (s *Store) ListWaitingBySHA(ctx context.Context, sha string) ([]*Deployment, error) {
 	return s.queryDeps(ctx, `WHERE status='waiting' AND commit_sha=? ORDER BY created_at`, sha)
 }
 
-// ListWaitingByInstance는 인스턴스의 CI 대기 배포다.
+// ListWaitingByInstance는 인스턴스의 대기 중인 배포다.
 func (s *Store) ListWaitingByInstance(ctx context.Context, instanceID string) ([]*Deployment, error) {
 	return s.queryDeps(ctx, `WHERE status='waiting' AND instance_id=? ORDER BY created_at`, instanceID)
 }
@@ -1330,7 +1375,12 @@ func (s *Store) GetSharedVars(ctx context.Context, envID string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-	json.Unmarshal([]byte(data), &out)
+	if err := s.openVarsJSON("shared variables of environment "+envID, data, &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = map[string]string{} // 저장된 값이 null
+	}
 	return out, nil
 }
 
@@ -1339,7 +1389,7 @@ func (s *Store) SetSharedVars(ctx context.Context, envID string, vars map[string
 		vars = map[string]string{}
 	}
 	_, err := s.q.ExecContext(ctx, `INSERT INTO shared_variables (environment_id, data) VALUES (?,?)
-		ON CONFLICT(environment_id) DO UPDATE SET data=excluded.data`, envID, jsonStr(vars))
+		ON CONFLICT(environment_id) DO UPDATE SET data=excluded.data`, envID, s.sealVars(jsonStr(vars)))
 	return err
 }
 

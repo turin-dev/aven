@@ -114,6 +114,8 @@ export type PREnvironmentSettings = {
   auto_delete: boolean;
   domain: boolean;
   focused: boolean;
+  /** Post one comment with status and preview links on the pull request (default false; absent on older servers). */
+  comment?: boolean;
 };
 
 export type EnvironmentKind = "standard" | "preview";
@@ -250,7 +252,7 @@ export type IACOwnershipChange = IACOwnership & { affected_resources: string[]; 
 
 /** v1.5: "function" = single-file Bun service whose code is edited in the dashboard. */
 export type SourceType = "repo" | "image" | "database" | "function";
-export type DatabaseKind = "postgres" | "mysql" | "redis" | "mongo" | "bucket";
+export type DatabaseKind = "postgres" | "mysql" | "mariadb" | "redis" | "mongo" | "bucket";
 
 export type Service = {
   id: ID;
@@ -337,8 +339,13 @@ export type Domain = {
   tls?: DomainTLS;
   trust_forwarded_proto?: boolean;
   redirect?: { to: string; permanent: boolean } | null;
+  /** has_password false: no usable password is stored, so the proxy blocks the host until one is saved. */
   basic_auth?: { username: string; has_password: boolean } | null;
+  /** Aven sign-in in front of the domain. Absent when off. */
+  login?: DomainLogin | null;
 };
+/** Only people who can view the project may open the domain. public_paths ("/x" or "/x/*") stay open without a login. */
+export type DomainLogin = { enabled: boolean; public_paths?: string[]; identity_headers?: boolean };
 export type DomainInput = {
   /** P3: rename a generated domain (same suffix). */
   host?: string;
@@ -348,6 +355,7 @@ export type DomainInput = {
   trust_forwarded_proto?: boolean;
   redirect?: { to: string; permanent: boolean } | null;
   basic_auth?: { username: string; password?: string } | null;
+  login?: DomainLogin | null;
 };
 
 export type ServiceInstance = {
@@ -666,7 +674,44 @@ export type DeploymentStatus =
   | "removed"
   | "skipped";
 
-export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template" | "self-update";
+export type DeploymentTrigger = "manual" | "redeploy" | "rollback" | "github" | "variables" | "cli" | "template" | "self-update" | GitProvider | "webhook";
+
+export type WaitReason = "ci" | "approval" | "dependency" | "freeze";
+
+/** Who asked for a deployment and what has to happen before it starts. */
+export type DeployGate = {
+  requested_by: string;
+  ci: "" | "pending" | "passed";
+  ci_detail: string;
+  approval: "" | "pending" | "approved" | "rejected";
+  decided_by: string;
+  decided_at: string | null;
+  comment: string;
+  freeze_exempt: boolean;
+  freeze_override_until: string | null;
+  freeze_override_by: string;
+  freeze_override_reason: string;
+  waiting_for: WaitReason[];
+  frozen_until: string | null;
+  /** Identifies the exact commit and settings; an approval must send it back. Only on waiting deployments. */
+  fingerprint?: string;
+};
+
+/** Weekly window. days = start days (0 = Sunday); end at or before start means the next day. */
+export type FreezeWindow = { name: string; days: number[]; start: string; end: string };
+
+export type EnvironmentProtection = {
+  environment_id: ID;
+  require_approval: boolean;
+  timezone: string;
+  freeze_windows: FreezeWindow[];
+  updated_at: string | null;
+  updated_by: string;
+  frozen: boolean;
+  frozen_until: string | null;
+};
+
+export type Approval = { deployment: Deployment; service_name: string; environment: string; first_deploy: boolean; changes: string[] };
 
 export type Replica = {
   name: string;
@@ -697,6 +742,7 @@ export type Deployment = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  gate?: DeployGate;
 };
 
 export type CronRun = {
@@ -726,17 +772,21 @@ export type AvenEvent = {
 
 /* ── v1.5: notifications, alert rules, usage ────────────────────────── */
 
-export type ChannelKind = "webhook" | "slack" | "discord" | "email";
+export type ChannelKind = "webhook" | "slack" | "discord" | "telegram" | "email";
 export type NotificationChannel = {
   id: ID;
   /** null = workspace-wide channel. */
   project_id: ID | null;
   kind: ChannelKind;
   name: string;
-  /** "•••" for project viewers; null for email channels. */
+  /** "•••" for project viewers; null for email and Telegram channels. */
   url: string | null;
   secret_set: boolean;
   recipients: string[];
+  /** Telegram: the bot token itself is never returned. */
+  bot_token_set: boolean;
+  chat_id: string | null;
+  topic_id: number | null;
   /** Exact kinds or globs ("deploy.*", "*"). */
   events: string[];
   enabled: boolean;
@@ -749,6 +799,11 @@ export type NotificationChannelInput = {
   /** "" removes the signing key. */
   secret?: string;
   recipients?: string[];
+  /** Telegram, write-only. Omit it to keep the saved token. */
+  bot_token?: string;
+  chat_id?: string;
+  /** 0 removes the topic. */
+  topic_id?: number;
   events?: string[];
   enabled?: boolean;
 };
@@ -1056,7 +1111,38 @@ export type OwnerSession = Omit<SessionInfo, "current"> & {
 /** GET /workspaces/{wsid}/tokens: a token bound to the workspace and who created it. */
 export type WorkspaceToken = ApiToken & { email: string; user_name: string; can_revoke: boolean };
 export type OwnerToken = ApiToken & { email: string; user_name: string; user_role: InstanceRole | "" };
-export type AvenBackup = { name: string; bytes: number; modified_at: string };
+export type AvenBackup = {
+  name: string; bytes: number; modified_at: string;
+  /** 변수를 암호화하기 전에 서버가 남긴 사본(변수가 평문). 이전 서버는 보내지 않는다. */
+  plaintext_variables?: boolean;
+};
+/** Encrypted off-host backups of the control plane (GET /owner/server-backups). */
+export type ServerBackupKeyMode = "passphrase" | "master_key";
+export type ServerBackupConfig = {
+  enabled: boolean; cron: string; retention: number; destination_id: ID; key_mode: ServerBackupKeyMode;
+  has_passphrase: boolean; master_key_saved_at: string | null;
+};
+export type ServerBackupConfigInput = Pick<ServerBackupConfig, "enabled" | "cron" | "retention" | "destination_id" | "key_mode"> & {
+  /** Empty keeps the current passphrase. */
+  passphrase?: string;
+  master_key_saved?: boolean;
+};
+export type ServerBackup = {
+  id: ID; status: "running" | "done" | "failed"; trigger: "schedule" | "manual"; destination_id: ID;
+  /** Key without and with the destination's prefix. */
+  object_key: string; object: string;
+  key_mode: ServerBackupKeyMode; master_key_id: string; sha256: string; size_bytes: number; files: string[];
+  warning: string; error: string; created_at: string; finished_at: string | null;
+};
+export type ServerBackups = {
+  config: ServerBackupConfig;
+  status: {
+    running: boolean; last_success_at: string | null; next_run_at: string | null;
+    stale: boolean; stale_reason: "" | "overdue" | "restored"; restored_at: string | null; master_key_id: string;
+  };
+  runs: ServerBackup[];
+  data_dir: string;
+};
 
 export type AuditEntry = { id: ID; actor_id: ID; actor: string; kind: string; target: string; message: string; ip: string; created_at: string };
 
@@ -1513,6 +1599,25 @@ export type RegistryInput = { host: string; username: string; password: string |
 /** archive: a tar.zst file on the Aven server. snapshot: a Kubernetes VolumeSnapshot kept in the volume's cluster. */
 export type BackupMethod = "archive" | "snapshot";
 export type BackupSchedule = { cron: string | null; keep: number; method?: BackupMethod };
+export type GitProvider = "gitlab" | "gitea" | "forgejo";
+/** A project's GitLab / Gitea / Forgejo instance. secret is only present right after creating or rotating it. */
+export type GitConnection = {
+  id: ID;
+  project_id: ID;
+  provider: GitProvider;
+  base_url: string;
+  /** host[:port] of SSH repository URLs when it differs from base_url. */
+  ssh_host: string;
+  created_by: string;
+  created_at: string;
+  rotated_at: string;
+  last_delivery_at: string | null;
+  last_delivery: string;
+  webhook_url: string;
+  secret?: string;
+};
+/** Secret deploy URL of one service in one environment. url is only present right after creating or rotating it. */
+export type DeployHook = { enabled: boolean; created_by?: string; created_at?: string; rotated_at?: string; last_used_at?: string | null; url?: string };
 export type DeployKey = { service_id: ID; public_key: string; fingerprint: string; created_at: string };
 export type DbBackup = {
   id: ID;
@@ -1529,8 +1634,53 @@ export type DbBackup = {
   created_at: string;
   finished_at: string | null;
 };
-export type DbBackupConfig = { enabled: boolean; cron: string; retention: number; destination_id: string };
-export type DbRestoreStatus = { status: "running" | "done" | "failed"; error?: string; target_instance_id: ID };
+export type DbBackupConfig = { enabled: boolean; cron: string; retention: number; destination_id: string; /** null: from the schedule, 0: off */ alert_after_hours: number | null };
+/** interrupted: the server restarted during the restore (status is "failed"). */
+export type DbRestoreStatus = { id: ID; status: "running" | "done" | "failed"; error?: string; interrupted?: boolean; target_instance_id: ID };
+export type DbRestoreJob = {
+  id: ID;
+  type: "backup" | "pitr";
+  backup_id?: ID;
+  source_instance_id: ID;
+  target_instance_id: ID;
+  target_service_id: ID;
+  target_time: string | null;
+  in_place: boolean;
+  status: "running" | "done" | "failed";
+  step?: string;
+  error: string | null;
+  interrupted: boolean;
+  started_at: string;
+  finished_at: string | null;
+};
+export type DbVerifyConfig = { enabled: boolean; cron: string };
+export type DbVerification = {
+  id: ID;
+  service_id: ID;
+  environment_id: ID;
+  instance_id: ID;
+  /** Empty when a scheduled run found no backup to verify. */
+  backup_id: ID;
+  kind: string;
+  trigger: string;
+  status: "queued" | "running" | "passed" | "failed" | "skipped" | "interrupted";
+  step: string;
+  error: string | null;
+  counts: Partial<Record<"databases" | "tables" | "rows" | "keys" | "collections" | "documents", number>>;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+};
+export type DbVerifications = { supported: boolean; reason?: string; config: DbVerifyConfig; runs: DbVerification[] };
+export type DbBackupFreshness = {
+  enabled: boolean;
+  alert_after_hours: number;
+  automatic: boolean;
+  last_success_at: string | null;
+  stale: boolean;
+  stale_since: string | null;
+};
 export type PitrConfig = {
   enabled: boolean;
   retention_days: number;
@@ -1542,7 +1692,9 @@ export type PitrConfig = {
   last_error?: string;
 };
 export type PitrRestore = {
+  id?: ID;
   status: "running" | "done" | "failed";
+  interrupted?: boolean;
   step?: string;
   error?: string;
   target_time: string;
@@ -2002,6 +2154,11 @@ export const api = {
   createAvenBackup: () => request<AvenBackup>("POST", "/owner/backups"),
   deleteAvenBackup: (name: string) => request<void>("DELETE", `/owner/backups/${enc(name)}`),
   avenBackupUrl: (name: string) => `/api/owner/backups/${enc(name)}`,
+  serverBackups: () => request<ServerBackups>("GET", "/owner/server-backups"),
+  setServerBackupConfig: (input: ServerBackupConfigInput) => request<ServerBackupConfig>("PUT", "/owner/server-backups/config", input),
+  startServerBackup: () => request<ServerBackup>("POST", "/owner/server-backups"),
+  deleteServerBackup: (id: ID) => request<void>("DELETE", `/owner/server-backups/${enc(id)}`),
+  serverBackupUrl: (id: ID) => `/api/owner/server-backups/${enc(id)}/download`,
   restartServer: () => request<{ restarting: boolean }>("POST", "/owner/restart"),
   resourceLimits: () => request<WorkspaceResources[]>("GET", "/instance/resource-limits"),
   workspaceResources: (wsid: ID) => request<WorkspaceResources>("GET", `/workspaces/${enc(wsid)}/resource-limits`),
@@ -2096,6 +2253,10 @@ export const api = {
   renameEnvironment: (eid: ID, name: string) => request<Environment>("PATCH", `/environments/${enc(eid)}`, { name }),
   updateEnvironment: (eid: ID, input: { name?: string; restricted?: boolean }) =>
     request<Environment>("PATCH", `/environments/${enc(eid)}`, input),
+  protection: (eid: ID) => request<EnvironmentProtection>("GET", `/environments/${enc(eid)}/protection`),
+  putProtection: (eid: ID, input: Pick<EnvironmentProtection, "require_approval" | "timezone" | "freeze_windows">) =>
+    request<EnvironmentProtection>("PUT", `/environments/${enc(eid)}/protection`, input),
+  pendingDeployments: (eid: ID) => request<Approval[]>("GET", `/environments/${enc(eid)}/pending-deployments`),
   deleteEnvironment: (eid: ID) => request<void>("DELETE", `/environments/${enc(eid)}`),
 
   // enterprise access controls (access groups, guardrails)
@@ -2216,6 +2377,10 @@ export const api = {
   redeploy: (did: ID, ifCurrent = false) => request<Deployment>("POST", `/deployments/${enc(did)}/redeploy${ifCurrent ? "?if_current=1" : ""}`),
   rollback: (did: ID) => request<Deployment>("POST", `/deployments/${enc(did)}/rollback`),
   cancel: (did: ID) => request<void>("POST", `/deployments/${enc(did)}/cancel`),
+  approval: (did: ID) => request<Approval>("GET", `/deployments/${enc(did)}/approval`),
+  approve: (did: ID, input: { fingerprint: string; comment?: string; override_freeze?: boolean }) =>
+    request<{ approved: boolean; freeze_overridden: boolean; released: boolean; deployment: Deployment }>("POST", `/deployments/${enc(did)}/approve`, input),
+  reject: (did: ID, comment = "") => request<{ rejected: boolean; deployment: Deployment }>("POST", `/deployments/${enc(did)}/reject`, { comment }),
   restart: (sid: ID, eid: ID) => request<void>("POST", `${inst(sid, eid)}/restart`),
   stop: (sid: ID, eid: ID) => request<void>("POST", `${inst(sid, eid)}/stop`),
   /** v1.5: change the running replica count now (no redeploy). 409 while autoscaling is on or nothing is live. */
@@ -2251,6 +2416,17 @@ export const api = {
   createDeployKey: (sid: ID, rotate = false) => request<DeployKey>("POST", `/services/${enc(sid)}/deploy-key${rotate ? "?rotate=1" : ""}`),
   deleteDeployKey: (sid: ID) => request<void>("DELETE", `/services/${enc(sid)}/deploy-key`),
 
+  // GitLab / Gitea / Forgejo connections and deploy webhooks
+  gitConnections: (pid: ID) => request<GitConnection[]>("GET", `/projects/${enc(pid)}/git-connections`),
+  createGitConnection: (pid: ID, input: { provider: GitProvider; base_url: string; ssh_host?: string }) =>
+    request<GitConnection>("POST", `/projects/${enc(pid)}/git-connections`, input),
+  rotateGitConnection: (pid: ID, id: ID) => request<GitConnection>("POST", `/projects/${enc(pid)}/git-connections/${enc(id)}/rotate`),
+  deleteGitConnection: (pid: ID, id: ID) => request<void>("DELETE", `/projects/${enc(pid)}/git-connections/${enc(id)}`),
+  deployHook: (sid: ID, eid: ID) => request<DeployHook>("GET", `${inst(sid, eid)}/deploy-hook`),
+  createDeployHook: (sid: ID, eid: ID) => request<DeployHook>("POST", `${inst(sid, eid)}/deploy-hook`),
+  rotateDeployHook: (sid: ID, eid: ID) => request<DeployHook>("POST", `${inst(sid, eid)}/deploy-hook/rotate`),
+  deleteDeployHook: (sid: ID, eid: ID) => request<void>("DELETE", `${inst(sid, eid)}/deploy-hook`),
+
   // database logical backups
   dbBackups: (sid: ID, eid: ID) => request<DbBackup[]>("GET", `${inst(sid, eid)}/db-backups`),
   createDbBackup: (sid: ID, eid: ID, destination_id?: string) =>
@@ -2261,6 +2437,13 @@ export const api = {
   restoreDbBackup: (id: ID, target?: { service_id?: ID; environment_id?: ID }) =>
     request<DbRestoreStatus>("POST", `/db-backups/${enc(id)}/restore`, target ?? {}),
   dbRestoreStatus: (id: ID) => request<DbRestoreStatus>("GET", `/db-backups/${enc(id)}/restore`),
+  dbBackupFreshness: (sid: ID, eid: ID) => request<DbBackupFreshness>("GET", `${inst(sid, eid)}/db-backups/freshness`),
+  dbVerifications: (sid: ID, eid: ID) => request<DbVerifications>("GET", `${inst(sid, eid)}/db-verifications`),
+  startDbVerification: (sid: ID, eid: ID, backup_id?: ID) =>
+    request<DbVerification>("POST", `${inst(sid, eid)}/db-verifications`, backup_id ? { backup_id } : {}),
+  setDbVerifyConfig: (sid: ID, eid: ID, input: Partial<DbVerifyConfig>) =>
+    request<DbVerifyConfig>("PUT", `${inst(sid, eid)}/db-verifications/config`, input),
+  dbRestores: (sid: ID, eid: ID) => request<DbRestoreJob[]>("GET", `${inst(sid, eid)}/db-restores`),
   deleteDbBackup: (id: ID) => request<void>("DELETE", `/db-backups/${enc(id)}`),
   dbBackupDownloadUrl: (id: ID) => `/api/db-backups/${enc(id)}/download`,
   // point-in-time recovery (continuous WAL / binlog archiving)

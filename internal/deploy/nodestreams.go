@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
+	"github.com/turin-dev/aven/internal/applogin"
 	"github.com/turin-dev/aven/internal/netlog"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
@@ -132,6 +133,18 @@ func (m *Manager) HandleAgentRequest(nodeID string, msg agentprotocol.Message) {
 			break
 		}
 		res, err := m.WakeNode(ctx, nodeID, req.Host)
+		if err != nil {
+			reply.Error = err.Error()
+			break
+		}
+		reply.Payload, _ = json.Marshal(res)
+	case agentprotocol.OpAppLogin:
+		var req applogin.Call
+		if err := json.Unmarshal(msg.Payload, &req); err != nil {
+			reply.Error = "invalid payload"
+			break
+		}
+		res, err := m.AppLoginNode(ctx, nodeID, req)
 		if err != nil {
 			reply.Error = err.Error()
 			break

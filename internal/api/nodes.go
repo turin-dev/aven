@@ -509,7 +509,7 @@ func (s *Server) refreshNodeInfo(ctx context.Context, nodeID string) {
 		p.RuntimeVersion = p.DockerVersion
 	}
 	info := store.NodeInfo{Version: p.AgentVersion, Runtime: p.Runtime, RuntimeVersion: p.RuntimeVersion, RuntimeNamespace: p.RuntimeNamespace, RuntimeCapabilities: p.Capabilities, StorageClasses: p.StorageClasses, IngressHostname: p.IngressHostname, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, CPUSockets: p.CPUSockets, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
-		GPUs: p.GPUs, MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams}
+		GPUs: p.GPUs, MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams, AppLogin: p.AppLogin}
 	if err := s.Store.SetNodeInfo(ctx, nodeID, addr, info); err != nil {
 		s.Log.Warn("node info", "node", nodeID, "err", err)
 	}

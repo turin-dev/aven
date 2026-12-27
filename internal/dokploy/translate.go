@@ -518,6 +518,7 @@ func setSetting(sp *ServicePlan, k string, v any) {
 
 var dbVars = map[string]struct{ host, port, password, url string }{
 	"postgres": {"PGHOST", "PGPORT", "POSTGRES_PASSWORD", "DATABASE_URL"},
+	"mariadb":  {"MYSQLHOST", "MYSQLPORT", "MARIADB_PASSWORD", "MYSQL_URL"},
 	"redis":    {"REDISHOST", "REDISPORT", "REDIS_PASSWORD", "REDIS_URL"},
 }
 
@@ -527,11 +528,15 @@ func (t *translator) database(sp *ServicePlan, db *Database) {
 	}
 	sp.Service = iac.Service{Name: sp.Name, SourceType: "database", DatabaseKind: db.Kind}
 	def, ok := catalog.Databases[db.Kind]
-	if !ok || (db.Kind != "postgres" && db.Kind != "redis") {
+	if !ok || (db.Kind != "postgres" && db.Kind != "redis" && db.Kind != "mariadb") {
 		sp.Status, sp.Reasons = Blocked, []string{db.Kind + " databases are not handled by the importer yet (none were in use when it was written)"}
 		return
 	}
-	vars := def.Variables(db.Password)
+	if db.Kind == "mariadb" && db.RootPassword == "" {
+		sp.Status, sp.Reasons = Blocked, []string{"Dokploy did not return the MariaDB root password"}
+		return
+	}
+	vars := def.Variables(adminPassword(db))
 	switch db.Kind {
 	case "postgres":
 		if db.DatabaseUser != "" {
@@ -539,6 +544,13 @@ func (t *translator) database(sp *ServicePlan, db *Database) {
 		}
 		if db.DatabaseName != "" {
 			vars["POSTGRES_DB"] = db.DatabaseName
+		}
+	case "mariadb":
+		if db.DatabaseName != "" {
+			vars["MARIADB_DATABASE"] = db.DatabaseName
+		}
+		if mariadbAppUser(db) {
+			vars["MARIADB_USER"], vars["MARIADB_PASSWORD"] = db.DatabaseUser, db.Password
 		}
 	}
 	for k, v := range parseEnv(db.Env) {
@@ -580,6 +592,8 @@ func (t *translator) database(sp *ServicePlan, db *Database) {
 	switch db.Kind {
 	case "postgres":
 		sp.Data = fmt.Sprintf("pg_dump -Fc from %s (%s) → aven db-backups restore", db.AppName, vol)
+	case "mariadb":
+		sp.Data = fmt.Sprintf("mariadb-dump --databases %s from %s (%s) → load it with the mariadb client", db.DatabaseName, db.AppName, vol)
 	case "redis":
 		if strings.HasPrefix(vol, "(") {
 			sp.Data = "nothing (Dokploy keeps no redis data on disk)"
@@ -933,6 +947,10 @@ func (t *translator) rewrite(pp *ProjectPlan, sp *ServicePlan, k, v string) (str
 					port == defPort && rest == "/"+tg.db.DatabaseName {
 					return t.ref(tg.name, dv.url)
 				}
+			case "mariadb":
+				if scheme == "mysql" && user == "root" && pass == tg.db.RootPassword && port == defPort && rest == "/"+tg.db.DatabaseName {
+					return t.ref(tg.name, dv.url)
+				}
 			case "redis":
 				if scheme == "redis" && (user == "" || user == "default") && pass == tg.db.Password && port == defPort && rest == "" {
 					return t.ref(tg.name, dv.url)
@@ -943,8 +961,8 @@ func (t *translator) rewrite(pp *ProjectPlan, sp *ServicePlan, k, v string) (str
 		if user != "" || pass != "" {
 			out += user
 			if pass != "" {
-				if pass == tg.db.Password {
-					out += ":" + t.ref(tg.name, dv.password)
+				if pv := dbPasswordVar(tg.db, user, pass); pv != "" {
+					out += ":" + t.ref(tg.name, pv)
 				} else {
 					out += ":" + pass
 					sp.Warnings = append(sp.Warnings, fmt.Sprintf("%s uses a password that is not %s's; check it after import", k, tg.name))

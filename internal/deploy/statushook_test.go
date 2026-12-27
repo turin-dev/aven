@@ -2,17 +2,17 @@ package deploy
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 // 수동 배포는 clone 전까지 SHA가 없어 initializing 알림이 commit status로 가지 못한다.
 // clone으로 SHA를 알게 되면 진행 중 상태를 한 번 알려야 GitHub에 pending → success 순서가 남는다(e2e에서 success만 올라가던 버그).
 func TestSetCommitNotifiesWhenSHAFirstKnown(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

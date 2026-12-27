@@ -2,14 +2,13 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestNetworkLogs(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := openMigratedCopy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

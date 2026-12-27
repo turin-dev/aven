@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"net/mail"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/store"
+	"github.com/turin-dev/aven/internal/store/storetest"
 )
 
 func TestMatchWildcards(t *testing.T) {
@@ -197,7 +197,7 @@ func TestPostRetriesWithBackoff(t *testing.T) {
 
 func testStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	st, err := storetest.Open(t)
 	if err != nil {
 		t.Fatal(err)
 	}

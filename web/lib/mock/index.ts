@@ -2,7 +2,9 @@
 
 import { handle, openStream } from "./server";
 import "./sandboxes";
+import "./serverBackups";
 import "./traces";
+import "./gitforges";
 
 const latency = () => 90 + Math.random() * 160;
 

@@ -97,9 +97,11 @@ func (l *limiter) gc(now time.Time) {
 
 // limits는 서버의 rate limiter 모음이다(처음 쓸 때 만든다; 테스트가 Server를 리터럴로 만들어도 동작한다).
 type limits struct {
-	loginIP   *limiter // IP당: 5번 틀리면 30초, 이후 두 배씩 최대 15분
-	loginAcct *limiter // 계정당(모든 IP 합산): 20번 틀리면 30초, 이후 두 배씩 최대 10분
-	agentIP   *limiter // 잘못된 Bearer / join token / agent 인증 시도: IP당 10번 이후 잠금
+	loginIP   *limiter       // IP당: 5번 틀리면 30초, 이후 두 배씩 최대 15분
+	loginAcct *limiter       // 계정당(모든 IP 합산): 20번 틀리면 30초, 이후 두 배씩 최대 10분
+	agentIP   *limiter       // 잘못된 Bearer / join token / agent 인증 시도: IP당 10번 이후 잠금
+	hookIP    *limiter       // 잘못된 Git 웹훅 서명·배포 웹훅 토큰: IP당 20번 이후 잠금(맞는 요청은 막지 않는다)
+	hook      *windowLimiter // 배포 웹훅: 서비스×환경당 분당 횟수
 }
 
 func (s *Server) lim() *limits {
@@ -108,6 +110,8 @@ func (s *Server) lim() *limits {
 			loginIP:   newLimiter(5, 30*time.Second, 15*time.Minute, time.Hour),
 			loginAcct: newLimiter(20, 30*time.Second, 10*time.Minute, time.Hour),
 			agentIP:   newLimiter(10, 30*time.Second, 15*time.Minute, time.Hour),
+			hookIP:    newLimiter(20, 30*time.Second, 15*time.Minute, time.Hour),
+			hook:      newWindowLimiter(deployHookPerMinute, time.Minute),
 		}
 	})
 	return s.limits

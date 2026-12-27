@@ -16,12 +16,20 @@
 
 Linux 安装需要支持 systemd 和 Docker 的 amd64 或 arm64 服务器。可先在本地运行，无需域名；公开提供 HTTPS 则需要配置 DNS，并确保相关端口可访问。[安装指南（英文）](docs/self-hosting.md)说明脚本会修改哪些内容，以及需要哪些权限。
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh -o install-server.sh
+less install-server.sh   # 先查看脚本内容
+sh install-server.sh
+```
+
+请以普通用户运行，脚本会自行请求 `sudo` 权限。
+
 [Linux 安装步骤](docs/quick-start.md) · [Windows 主机](docs/windows-native.md) · [CLI 参考](docs/cli.md)
 
 ## 文档
 
 - [平台对比](docs/comparison.md) · [功能稳定性](docs/feature-stability.md) · [常见问题](docs/faq.md)
-- [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [权限](docs/permissions.md)
+- [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [avenQL](docs/avenql.md) · [权限](docs/permissions.md)
 
 Aven 是独立项目，与 Railway 无关联，也不包含 Railway 的源代码。Aven 仍处于早期阶段；用于生产环境前请查看功能验证范围，并在升级前[备份数据和加密密钥](docs/self-hosting.md#8-backups-and-upgrades)。详细文档提供英语和部分韩语版本。
 
