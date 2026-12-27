@@ -649,6 +649,8 @@ type NodeStats struct {
 	CPUPercent    float64 `json:"cpu_percent"`
 	MemoryBytes   uint64  `json:"memory_bytes"`
 	DiskFreeBytes uint64  `json:"disk_free_bytes"`
+	// DiskFreeOK가 false면 재지 못했거나 이 필드를 모르는 옛 agent다.
+	DiskFreeOK bool `json:"disk_free_ok,omitempty"`
 	// Net*는 물리 인터페이스의 누적 받은/보낸 바이트다(부팅 이후). NetOK가 false면(옛 agent, Linux 아님) 모른다.
 	NetRxBytes uint64 `json:"net_rx_bytes,omitempty"`
 	NetTxBytes uint64 `json:"net_tx_bytes,omitempty"`

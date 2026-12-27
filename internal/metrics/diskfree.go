@@ -3,8 +3,6 @@ package metrics
 import (
 	"context"
 	"fmt"
-
-	"github.com/turin-dev/aven/internal/store"
 )
 
 // 노드 디스크 부족 알림. 여유 공간이 기준 아래로 내려가면 단계마다 한 번 알린다. 기준은 대시보드의 표시(web/lib/metrics.ts)와 같다.
@@ -38,31 +36,69 @@ func nextDiskLevel(prev int, free uint64) int {
 	return diskOK
 }
 
-// checkDiskFree는 노드의 여유 공간 표본 하나를 보고 더 나쁜 단계로 갔으면 알린다. 값을 한 번도 보고하지 않은 노드의
-// 0은 재지 못한다는 뜻이라 건너뛴다.
-func (c *Collector) checkDiskFree(ctx context.Context, nodeID string, free uint64) {
+// diskState는 노드 하나의 디스크 단계와, 그 단계의 알림을 아직 저장하지 못한 프로젝트를 다시 찾기 위한 기록이다.
+type diskState struct {
+	level   int
+	pending bool            // 알림을 끝내지 못했다. 다음 표본에서 이어서 보낸다
+	sent    map[string]bool // 이 단계의 알림을 저장한 프로젝트
+}
+
+// checkDiskFree는 노드의 여유 공간 표본 하나를 보고 더 나쁜 단계로 갔으면 알린다. ok가 false면 옛 agent일 수 있어서
+// 0이 아닌 값만 믿는다. 디스크가 가득 차면 이벤트 저장도 실패할 수 있으므로, 저장할 때까지 표본마다 다시 시도한다.
+func (c *Collector) checkDiskFree(ctx context.Context, nodeID string, free uint64, ok bool) {
+	if !ok && free == 0 {
+		return
+	}
 	c.mu.Lock()
-	prev, known := c.diskLevels[nodeID]
-	if free == 0 && !known {
-		c.mu.Unlock()
-		return
+	if c.disks == nil {
+		c.disks = map[string]*diskState{}
 	}
-	level := nextDiskLevel(prev, free)
-	if c.diskLevels == nil {
-		c.diskLevels = map[string]int{}
+	st := c.disks[nodeID]
+	if st == nil {
+		st = &diskState{}
+		c.disks[nodeID] = st
 	}
-	c.diskLevels[nodeID] = level
 	c.mu.Unlock()
-	if level <= prev {
-		return
+	// 표본은 한 goroutine이 차례로 처리한다(collectNodes).
+	if level := nextDiskLevel(st.level, free); level != st.level {
+		*st = diskState{level: level, pending: level > st.level, sent: map[string]bool{}}
 	}
-	n, err := c.Store.GetNode(ctx, nodeID)
+	if st.pending {
+		st.pending = !c.sendDiskAlert(ctx, nodeID, free, st)
+	}
+}
+
+// sendDiskAlert는 아직 받지 못한 프로젝트에 알리고, 모두 저장했는지 돌려준다.
+func (c *Collector) sendDiskAlert(ctx context.Context, nodeID string, free uint64, st *diskState) bool {
+	if c.Events == nil {
+		return true
+	}
+	projects, err := c.Store.ProjectsOnNode(ctx, nodeID)
 	if err != nil {
-		n = &store.Node{ID: nodeID, Name: nodeID}
+		return false
+	}
+	name := nodeID
+	if n, err := c.Store.GetNode(ctx, nodeID); err == nil {
+		name = n.Name
 	}
 	kind, what := "node.disk_low", "부족합니다"
-	if level == diskCritical {
+	if st.level == diskCritical {
 		kind, what = "node.disk_critical", "거의 없습니다. 배포와 데이터베이스 쓰기가 실패할 수 있습니다"
 	}
-	c.emitNode(ctx, n, kind, fmt.Sprintf("노드 %s의 디스크 여유 공간이 %.1fGB로 %s", n.Name, float64(free)/1e9, what))
+	if c.Log != nil && len(st.sent) == 0 {
+		c.Log.Warn("node disk space", "node", name, "kind", kind, "free_bytes", free)
+	}
+	msg := fmt.Sprintf("노드 %s의 디스크 여유 공간이 %.1fGB로 %s", name, float64(free)/1e9, what)
+	done := true
+	for _, p := range projects {
+		if st.sent[p] {
+			continue
+		}
+		if c.Events.TryEmitNamed(ctx, p, nil, nil, nil, kind, msg) != nil {
+			done = false
+			continue
+		}
+		st.sent[p] = true
+	}
+	return done
 }
