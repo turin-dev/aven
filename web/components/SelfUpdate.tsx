@@ -15,7 +15,7 @@ import { toast } from "@/lib/uiState";
 import { StatusBadge } from "./StatusBadge";
 import { Button, Dialog, ErrorBox, cx, errorMessage } from "./ui";
 
-function ReleaseInfo({ release, from }: { release: SelfUpdateRelease; from?: string }) {
+function ReleaseInfo({ release, from }: { release: SelfUpdateRelease; from?: string | undefined }) {
   const href = releasePageUrl(release.url);
   const name = release.name && release.name !== release.tag ? release.name + " (" + release.tag + ")" : release.tag;
   return (

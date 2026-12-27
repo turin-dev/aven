@@ -42,7 +42,7 @@ function Credentials({ svc, env }: { svc: CanvasService; env: Environment }) {
           <CenterSpinner />
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 [&>div]:min-w-0">
               <div>
                 <Label>Bucket</Label>
                 <CopyField value={d.bucket} label="Bucket" />
@@ -106,7 +106,7 @@ function Credentials({ svc, env }: { svc: CanvasService; env: Environment }) {
 function Breadcrumbs({ prefix, onGo }: { prefix: string; onGo: (p: string) => void }) {
   const parts = prefix.split("/").filter(Boolean);
   return (
-    <nav aria-label={t("경로")} className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+    <nav aria-label={t("버킷 경로")} className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
       <button type="button" className={cx("cursor-pointer rounded px-1 hover:text-foreground", parts.length ? "text-gray-600" : "text-foreground")} onClick={() => onGo("")}>
         /
       </button>
@@ -114,7 +114,7 @@ function Breadcrumbs({ prefix, onGo }: { prefix: string; onGo: (p: string) => vo
         const to = parts.slice(0, i + 1).join("/") + "/";
         const last = i === parts.length - 1;
         return (
-          <span key={to} className="flex items-center gap-1">
+          <span key={to} className="flex min-w-0 items-center gap-1">
             <ChevronRight className="size-3.5 text-gray-400" aria-hidden />
             <button
               type="button"
@@ -346,7 +346,7 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
   const pct = upload && upload.total ? Math.round((upload.loaded / upload.total) * 100) : 0;
   return (
     <Card
-      className="!max-w-none"
+      className="!max-w-none max-sm:[&>div:first-child>div:first-child]:basis-full"
       title={t("객체")}
       description={t("bucket 안의 파일입니다. 폴더는 키의 / 앞부분입니다.")}
       action={
@@ -368,7 +368,7 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
         </>
       }
     >
-      <div {...dropProps} className="relative">
+      <div {...dropProps} className="bucket-object-list relative">
         {drag && (
           <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-pink-400 bg-primary-surface/90 text-sm text-pink-600" aria-hidden>
             <Upload className="size-6" />
@@ -386,7 +386,7 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
         </div>
         {folder !== null && (
           <form
-            className="mb-4 flex gap-2"
+            className="mb-4 flex flex-wrap gap-2 sm:flex-nowrap"
             onSubmit={(e) => {
               e.preventDefault();
               goFolder();
@@ -400,7 +400,7 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
               value={folder}
               invalid={!!folder.trim() && !folderValid}
               onChange={(e) => setFolder(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setFolder(null))}
+              onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === "Escape" && (e.stopPropagation(), setFolder(null))}
             />
             <Button type="submit" variant="outline" className="h-[42px]" disabled={!folderValid}>
               {t("열기")}
@@ -440,13 +440,13 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
           </EmptyState>
         ) : (
           <div className="overflow-hidden rounded-lg border border-gray-200 bg-secondaryBg">
-            <table className="w-full table-fixed text-sm [&_td:first-child]:pl-4 [&_td:last-child]:pr-2 [&_th:first-child]:pl-4">
+            <table className="bucket-objects w-full table-fixed text-sm [&_td:first-child]:pl-4 [&_td:last-child]:pr-2 [&_th:first-child]:pl-4">
               <thead>
                 <tr className="h-9 border-b border-gray-200 bg-gray-50 text-left text-xs text-gray-600">
                   <th className="py-2 font-semibold">{t("이름")}</th>
-                  <th className="w-24 py-2 text-right font-semibold">{t("크기")}</th>
+                  <th className="hidden w-24 py-2 text-right font-semibold sm:table-cell">{t("크기")}</th>
                   <th className="hidden w-32 py-2 pl-4 font-semibold sm:table-cell">{t("수정|column")}</th>
-                  <th className="w-[108px] py-2" aria-label={t("작업")} />
+                  <th className="w-[116px] py-2"><span className="sr-only">{t("작업")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -462,7 +462,7 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
                 {prefixes.map((p) => (
                   <tr key={p} className="h-12 border-b border-gray-200 last:border-0 hover:bg-gray-100">
                     <td colSpan={4}>
-                      <button type="button" className="flex min-w-0 cursor-pointer items-center gap-2 hover:text-foreground" onClick={() => go(p)}>
+                      <button type="button" className="flex min-w-0 max-w-full cursor-pointer items-center gap-2 hover:text-foreground" onClick={() => go(p)}>
                         <Folder className="size-4 shrink-0 text-gray-400" aria-hidden />
                         <span className="truncate font-mono text-sm">{tail(p, prefix)}</span>
                       </button>
@@ -486,8 +486,9 @@ function Browser({ svc, env }: { svc: CanvasService; env: Environment }) {
                             </span>
                           )}
                         </div>
+                        <span className="bucket-object-size block pl-6 text-xs tabular-nums text-gray-500 sm:hidden">{fmtBytes(o.size)}</span>
                       </td>
-                      <td className="text-right tabular-nums text-gray-600">{fmtBytes(o.size)}</td>
+                      <td className="hidden text-right tabular-nums text-gray-600 sm:table-cell">{fmtBytes(o.size)}</td>
                       <td className="hidden pl-4 text-sm tabular-nums text-gray-500 sm:table-cell" title={o.last_modified ? new Date(o.last_modified).toLocaleString(dateLocale()) : undefined}>
                         {o.last_modified ? fmtRelative(o.last_modified) : ""}
                       </td>

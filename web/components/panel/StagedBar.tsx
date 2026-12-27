@@ -34,6 +34,7 @@ export const SETTING_LABEL: Record<string, string> = {
   healthcheck_type: t("헬스체크 방식"),
   healthcheck_path: t("헬스체크 경로"),
   healthcheck_timeout_s: t("헬스체크 제한 시간"),
+  liveness_check: t("실행 중 헬스체크"),
   restart_policy: t("재시작 정책"),
   restart_max_retries: t("최대 재시도"),
   replicas: t("레플리카"),
@@ -173,8 +174,9 @@ export function StagedBar({
 
   // Only variables changed on services built from source: the running image can be started again with the
   // new values instead of rebuilding. Railpack passes every variable to the build, so a rebuild is the safe
-  // default; this is the shortcut for values only read at runtime.
-  const reusable = items.length > 0 && items.every((it) => it.svc.source_type === "repo" && !!it.svc.instance.current_deployment_id && it.pend.all.every((k) => k.startsWith("variables.")));
+  // default; this is the shortcut for values only read at runtime. Not while a deploy runs: the live image is older than
+  // the settings on screen then. The server checks again (if_current).
+  const reusable = items.length > 0 && items.every((it) => it.svc.source_type === "repo" && !!it.svc.instance.current_deployment_id && it.svc.instance.status !== "deploying" && it.pend.all.every((k) => k.startsWith("variables.")));
 
   const run = async (deploy: boolean, reuse = false) => {
     if (running.current || busy || blocked || !canEdit) return;
@@ -193,7 +195,7 @@ export function StagedBar({
           } else if (!reuse) {
             await api.deploy(svc.id, envId);
           }
-          if (reuse && svc.instance.current_deployment_id) await api.redeploy(svc.instance.current_deployment_id);
+          if (reuse && svc.instance.current_deployment_id) await api.redeploy(svc.instance.current_deployment_id, true);
         } finally {
           qc.invalidateQueries({ queryKey: qk.deployments(svc.id, envId) });
           qc.invalidateQueries({ queryKey: qk.instance(svc.id, envId) });
@@ -203,16 +205,18 @@ export function StagedBar({
     );
     qc.invalidateQueries({ queryKey: qk.canvas(envId) });
     qc.invalidateQueries({ queryKey: ["events"] });
-    const failed = results.flatMap((r, i) =>
-      r.status === "rejected" ? [{ id: targets[i].svc.id, name: targets[i].svc.name, error: r.reason as unknown }] : [],
-    );
+    // Use the submitted targets, even if a live update has reordered cards.
+    const failed = targets.flatMap(({ svc }, i) => {
+      const result = results[i];
+      return result?.status === "rejected" ? [{ id: svc.id, name: svc.name, error: result.reason as unknown }] : [];
+    });
     setErrors(failed);
     setBusy(null);
     running.current = false;
     const ok = targets.length - failed.length;
     if (ok > 0) {
       toast(deploy ? t("서비스 {count}개에 배포를 시작했습니다", { count: ok }) : t("서비스 {count}개의 변경 사항을 저장했습니다", { count: ok }));
-      if (deploy && openSvc && targets.some((tg, i) => tg.svc.id === openSvc && results[i].status === "fulfilled")) go({ tab: "deployments", dep: null }, "replace");
+      if (deploy && openSvc && targets.some((tg, i) => tg.svc.id === openSvc && results[i]?.status === "fulfilled")) go({ tab: "deployments", dep: null }, "replace");
     }
     if (!failed.length) setDetails(false);
   };

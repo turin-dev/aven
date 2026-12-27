@@ -66,7 +66,7 @@ export function DomainForm({
   env: Environment;
   detected: DetectedPort[];
   servicePort: number;
-  baseDomain?: string | null;
+  baseDomain?: string | null | undefined;
   /** Hosts already on this service (duplicate check). */
   existing?: string[];
   onDone: () => void;

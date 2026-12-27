@@ -794,6 +794,14 @@ func (s *Server) iacSettings(ctx context.Context, svc *store.Service, cur *store
 	if err != nil {
 		return cur.Spec, "", err
 	}
+	target := *cur
+	target.Spec = next
+	if first != "" {
+		target.NodeID = first
+	}
+	if err := s.checkKubernetesGPU(ctx, &target); err != nil {
+		return cur.Spec, "", fmt.Errorf("settings: %w", err)
+	}
 	if first != "" && store.NormNode(first) != store.NormNode(cur.NodeID) {
 		if cur.ID != "" {
 			vols, err := s.Store.ListVolumesByInstance(ctx, cur.ID)

@@ -113,6 +113,7 @@ type Settings struct {
 	HealthcheckType     *string  `json:"healthcheck_type,omitempty"`
 	HealthcheckPath     *string  `json:"healthcheck_path,omitempty"`
 	HealthcheckTimeoutS *int     `json:"healthcheck_timeout_s,omitempty"`
+	LivenessCheck       *string  `json:"liveness_check,omitempty"`
 	RestartPolicy       *string  `json:"restart_policy,omitempty"`
 	RestartMaxRetries   *int     `json:"restart_max_retries,omitempty"`
 	Replicas            *int     `json:"replicas,omitempty"`
@@ -121,6 +122,9 @@ type Settings struct {
 	SleepAfterS         *int     `json:"sleep_after_s,omitempty"`
 	MemoryLimitMB       *int     `json:"memory_limit_mb,omitempty"`
 	CPULimit            *float64 `json:"cpu_limit,omitempty"`
+	GPUCount            *int     `json:"gpu_count,omitempty"`
+	GPUMemoryMB         *int     `json:"gpu_memory_mb,omitempty"`
+	GPUPercent          *int     `json:"gpu_percent,omitempty"`
 	BuildSecrets        []string `json:"build_secrets,omitempty"`
 	WaitForCI           *bool    `json:"wait_for_ci,omitempty"`
 	OverlapSeconds      *int     `json:"overlap_seconds,omitempty"`
@@ -452,8 +456,15 @@ func (st *Settings) validate(inputs map[string]*Input) []string {
 	if st.CPULimit != nil && (*st.CPULimit < 0.01 || *st.CPULimit > 256) {
 		bad("cpu_limit must be 0.01..256")
 	}
+	if !store.ValidGPUCount(st.GPUCount) {
+		bad("gpu_count must be 1..%d or -1 (all GPUs of the node)", store.MaxGPUs)
+	}
+	if err := store.CheckGPULimits(st.GPUCount, st.GPUMemoryMB, st.GPUPercent); err != nil {
+		bad("%s", err)
+	}
 	enum("builder", st.Builder, "auto", "dockerfile", "railpack")
 	enum("healthcheck_type", st.HealthcheckType, "http", "tcp", "none")
+	enum("liveness_check", st.LivenessCheck, "notify", "off", "restart")
 	enum("restart_policy", st.RestartPolicy, "always", "on_failure", "never")
 	if st.CronSchedule != nil && strings.TrimSpace(*st.CronSchedule) != "" {
 		if _, err := cronx.Parse(strings.TrimSpace(*st.CronSchedule)); err != nil {
@@ -1022,6 +1033,12 @@ func (st Settings) Apply(sp *store.Spec) {
 	set(&sp.HealthcheckType, st.HealthcheckType)
 	set(&sp.HealthcheckPath, st.HealthcheckPath)
 	seti(&sp.HealthcheckTimeoutS, st.HealthcheckTimeoutS)
+	if st.LivenessCheck != nil {
+		sp.LivenessCheck = *st.LivenessCheck
+		if sp.LivenessCheck == "notify" {
+			sp.LivenessCheck = store.LivenessNotify
+		}
+	}
 	set(&sp.RestartPolicy, st.RestartPolicy)
 	seti(&sp.RestartMaxRetries, st.RestartMaxRetries)
 	seti(&sp.Replicas, st.Replicas)
@@ -1044,6 +1061,18 @@ func (st Settings) Apply(sp *store.Spec) {
 	if st.CPULimit != nil {
 		v := *st.CPULimit
 		sp.CPULimit = &v
+	}
+	if st.GPUCount != nil {
+		v := *st.GPUCount
+		sp.GPUCount = &v
+	}
+	if st.GPUMemoryMB != nil {
+		v := *st.GPUMemoryMB
+		sp.GPUMemoryMB = &v
+	}
+	if st.GPUPercent != nil {
+		v := *st.GPUPercent
+		sp.GPUPercent = &v
 	}
 	if st.BuildSecrets != nil {
 		sp.BuildSecrets = append([]string{}, st.BuildSecrets...)

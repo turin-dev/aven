@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowLeft, Check, FileUp, Globe, HardDrive, Network, X }
 import { api, type ComposePreview, type ComposeRequest, type Environment } from "@/lib/api";
 import { qk } from "@/lib/queries";
 import { BrandIcon } from "./ServiceIcon";
-import { Button, ErrorBox, IconButton, Input, Segmented, Textarea, cx, useEscape } from "./ui";
+import { Button, ErrorBox, IconButton, Input, Segmented, Textarea, cx, useEscape, useFocusTrap, useScrollLock } from "./ui";
 import { t, tr } from "@/lib/i18n";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -33,6 +33,9 @@ export function ComposeImport({ pid, env, onBack, onClose }: { pid: string; env:
   const [expose, setExpose] = useState<Record<string, boolean>>({});
   const [prune, setPrune] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialog, true);
+  useScrollLock(true);
   // Escape steps back (preview -> form -> source picker) but never interrupts a running preview or apply.
   useEscape(() => {
     if (busy) return;
@@ -54,11 +57,10 @@ export function ComposeImport({ pid, env, onBack, onClose }: { pid: string; env:
 
   const request = (): ComposeRequest => ({
     source,
-    yaml: source === "yaml" ? yaml : undefined,
-    repo_url: source === "repo" ? repo.trim() : undefined,
-    branch: source === "repo" ? branch.trim() || "main" : undefined,
-    path: source === "repo" ? path.trim() : undefined,
-    name: name.trim() || undefined,
+    ...(source === "yaml" ? { yaml } : {
+      repo_url: repo.trim(), branch: branch.trim() || "main", path: path.trim(),
+    }),
+    ...(name.trim() && { name: name.trim() }),
     env: envText,
     allow_bind_mounts: allowBind,
   });
@@ -115,22 +117,23 @@ export function ComposeImport({ pid, env, onBack, onClose }: { pid: string; env:
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-black/[.45] px-4 pt-[6vh] dark:bg-black/80"
+      className="fixed inset-0 z-[70] flex animate-fade-in items-start justify-center bg-black/[.45] px-4 pt-[6dvh] dark:bg-black/80"
       onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={t("Docker Compose 가져오기")}
         onKeyDown={(e) => {
           // Cmd/Ctrl+Enter runs the primary action of the current step.
-          if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || busy) return;
+          if (e.nativeEvent.isComposing || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || busy) return;
           e.preventDefault();
           if (!preview) {
             if (ready) void runPreview();
           } else if (preview.ok) void apply();
         }}
-        className="flex max-h-[88vh] w-full max-w-[759px] animate-pop-in flex-col overflow-hidden rounded-lg border border-gray-200 bg-background shadow-[0_32px_80px_-16px_rgba(0,0,0,0.75)] dark:bg-secondaryBg"
+        className="flex max-h-[88dvh] w-full max-w-[759px] animate-pop-in flex-col overflow-hidden rounded-lg border border-gray-200 bg-background shadow-[0_32px_80px_-16px_rgba(0,0,0,0.75)] dark:bg-secondaryBg"
       >
         <div className="flex h-14 shrink-0 items-center gap-2 border-b border-gray-200 px-3">
           <IconButton label={t("뒤로")} size="sm" onClick={() => (preview ? setPreview(null) : onBack())}>
@@ -327,7 +330,7 @@ export function ComposeImport({ pid, env, onBack, onClose }: { pid: string; env:
                             )}
                           </div>
                         )}
-                        {s.domain_candidates.length > 0 && (
+                        {s.domain_candidates[0] && (
                           <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-gray-600">
                             <input
                               type="checkbox"

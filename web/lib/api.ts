@@ -373,6 +373,8 @@ export type ServiceInstance = {
   healthcheck_type: HealthcheckType;
   healthcheck_path: string;
   healthcheck_timeout_s: number;
+  /** Health checks of running replicas. Absent, null or "" = notify; stage null so that it equals the absent default. Applies immediately, never a pending change. */
+  liveness_check?: LivenessCheck | null;
   restart_policy: RestartPolicy;
   restart_max_retries: number;
   replicas: number;
@@ -384,8 +386,11 @@ export type ServiceInstance = {
   cpu_limit?: number | null;
   /** Physical CPU (socket) replicas are pinned to on Docker nodes; absent = all CPUs. */
   cpu_socket?: number | null;
-  /** GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes); absent = none. */
-  gpus?: number;
+  /** NVIDIA GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes): 1..16, -1 = every GPU of the node, null/absent = none. */
+  gpu_count?: number | null;
+  /** Limits per GPU: VRAM in MiB and share of the compute units (1..100). null/absent = unlimited. Enforced by NVIDIA MPS on the node. */
+  gpu_memory_mb?: number | null;
+  gpu_percent?: number | null;
   /** Kubernetes node labels and tolerations; only for services on clusters. */
   scheduling?: Scheduling | null;
   build_secrets?: string[];
@@ -427,6 +432,8 @@ export type ServiceInstance = {
   current_replicas?: number;
   /** v1.5: present only while autoscaling is enabled. */
   autoscale_status?: AutoscaleStatus | null;
+  /** Running replicas that fail their health check. */
+  unhealthy_replicas?: ReplicaHealth[];
   /** v1.5: sealed variable names; their `variables` value is always SEALED_VALUE. */
   sealed_variables?: string[];
   /** Present only when this service is aven-server itself (Aven on Aven, docs/aven-on-aven.md). */
@@ -502,6 +509,9 @@ export type AutoscaleStatus = {
 
 export type ScaleResult = { from: number; to: number; nodes: Placement[]; instance: ServiceInstance };
 
+export type LivenessCheck = "" | "off" | "restart";
+export type ReplicaHealth = { container: string; node_id: ID; since: string; detail: string; restarts: number };
+
 /** Fields a client may PATCH on an instance. */
 export type InstancePatch = Partial<
   Pick<
@@ -525,6 +535,7 @@ export type InstancePatch = Partial<
     | "healthcheck_type"
     | "healthcheck_path"
     | "healthcheck_timeout_s"
+    | "liveness_check"
     | "restart_policy"
     | "restart_max_retries"
     | "replicas"
@@ -534,7 +545,9 @@ export type InstancePatch = Partial<
     | "memory_limit_mb"
     | "cpu_limit"
     | "cpu_socket"
-    | "gpus"
+    | "gpu_count"
+    | "gpu_memory_mb"
+    | "gpu_percent"
     | "scheduling"
     | "build_secrets"
     | "skip_builds"
@@ -1040,6 +1053,8 @@ export type OwnerOverview = {
 export type OwnerSession = Omit<SessionInfo, "current"> & {
   current: boolean; saml_authenticated: boolean; email: string; name: string; user_role: InstanceRole; builtin: boolean; disabled: boolean;
 };
+/** GET /workspaces/{wsid}/tokens: a token bound to the workspace and who created it. */
+export type WorkspaceToken = ApiToken & { email: string; user_name: string; can_revoke: boolean };
 export type OwnerToken = ApiToken & { email: string; user_name: string; user_role: InstanceRole | "" };
 export type AvenBackup = { name: string; bytes: number; modified_at: string };
 
@@ -1347,6 +1362,8 @@ export type AvenNode = {
   cpu_plan?: NodeCPUPlan;
   memory_bytes: number;
   disk_free_bytes: number;
+  /** NVIDIA GPUs found on the node (absent: none, or an agent that does not report them). memory_mb 0 = unknown. */
+  gpus?: { name: string; memory_mb: number }[];
   labels: Record<string, string>;
   /** 공개 진입 방식: direct(공인 주소) | cloudflare_tunnel(공인 주소 없이 Cloudflare 터널). 로컬 노드는 AVEN_INGRESS_MODE가 우선. */
   ingress_mode?: NodeIngressMode;
@@ -1745,17 +1762,24 @@ function redirectToLogin() {
   window.location.href = `/login/?next=${encodeURIComponent(next)}`;
 }
 
+// Distinguish a bodyless request from an explicit JSON null. The latter
+// clears a server-side value and must keep its content type.
+export function jsonPayload(value: unknown): Pick<RequestInit, "headers" | "body"> {
+  if (value === undefined) return {};
+  return { headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
+}
+
 export async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  opts: { noRedirect?: boolean } = {},
+  opts: { noRedirect?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
+    ...(opts.signal && { signal: opts.signal }),
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (res.status === 401 && !opts.noRedirect) {
     redirectToLogin();
@@ -1995,6 +2019,8 @@ export const api = {
   createInvite: (input: { email: string; role?: InstanceRole; project_id?: ID; project_role?: ProjectRole; send_email?: boolean }) =>
     request<{ invite: Invite; token: string; url: string; email_sent?: boolean; email_error?: string }>("POST", "/invites", input),
   deleteInvite: (id: ID) => request<void>("DELETE", `/invites/${enc(id)}`),
+  workspaceTokens: (wsid: ID) => request<WorkspaceToken[]>("GET", `/workspaces/${enc(wsid)}/tokens`),
+  revokeWorkspaceToken: (wsid: ID, id: ID) => request<void>("DELETE", `/workspaces/${enc(wsid)}/tokens/${enc(id)}`),
   tokens: () => request<ApiToken[]>("GET", "/tokens"),
   createToken: (input: { name: string; scope?: TokenScope; workspace_id?: ID; project_id?: ID; environment_id?: ID; role?: ProjectRole; expires_in_days?: number | null }) =>
     request<ApiToken & { token: string }>("POST", "/tokens", input),
@@ -2022,7 +2048,7 @@ export const api = {
   // projects / environments
   listProjects: (workspace?: ID) => request<Project[]>("GET", `/projects${workspace ? `?workspace=${enc(workspace)}` : ""}`),
   createProject: (input: { name: string; description?: string; workspace_id?: ID }) => request<Project>("POST", "/projects", input),
-  getProject: (pid: ID) => request<ProjectDetail>("GET", `/projects/${enc(pid)}`),
+  getProject: (pid: ID, signal?: AbortSignal) => request<ProjectDetail>("GET", `/projects/${enc(pid)}`, undefined, signal ? { signal } : {}),
   updateProject: (pid: ID, input: Partial<Project>) => request<Project>("PATCH", `/projects/${enc(pid)}`, input),
   deleteProject: (pid: ID) => request<void>("DELETE", `/projects/${enc(pid)}`),
   /** v1.6: move a project to another workspace (project admin + member+ in target). */
@@ -2088,7 +2114,7 @@ export const api = {
     request<SyncResult>("POST", `/environments/${enc(eid)}/sync`, input),
 
   // canvas
-  canvas: (eid: ID) => request<CanvasData>("GET", `/environments/${enc(eid)}/canvas`),
+  canvas: (eid: ID, signal?: AbortSignal) => request<CanvasData>("GET", `/environments/${enc(eid)}/canvas`, undefined, signal ? { signal } : {}),
   composePreview: (pid: ID, eid: ID, input: ComposeRequest) =>
     request<ComposePreview>("POST", `/projects/${enc(pid)}/environments/${enc(eid)}/compose/preview`, input),
   composeApply: (pid: ID, eid: ID, input: ComposeRequest) =>
@@ -2116,7 +2142,7 @@ export const api = {
     request<{ restarted: ID[]; failed: Record<ID, string> }>("DELETE", `/services/${enc(sid)}/admin/holds/${scope}`),
   imageUpdates: (sid: ID, eid: ID) => request<ImageUpdate[]>("GET", `${inst(sid, eid)}/image-updates`),
   applyImageUpdate: (sid: ID, eid: ID, uid: ID) =>
-    request<Deployment>("POST", `${inst(sid, eid)}/image-updates/${enc(uid)}/apply`),
+    request<Deployment | { status: "backing_up" }>("POST", `${inst(sid, eid)}/image-updates/${enc(uid)}/apply`),
   skipImageUpdate: (sid: ID, eid: ID, uid: ID) =>
     request<ImageUpdate[]>("POST", `${inst(sid, eid)}/image-updates/${enc(uid)}/skip`),
   checkImageUpdates: (sid: ID, eid: ID) => request<ImageUpdate[]>("POST", `${inst(sid, eid)}/image-updates/check`),
@@ -2186,7 +2212,8 @@ export const api = {
   // deployments
   deploy: (sid: ID, eid: ID, forceBuild = false) =>
     request<Deployment>("POST", `${inst(sid, eid)}/deploy`, forceBuild ? { force_build: true } : undefined),
-  redeploy: (did: ID) => request<Deployment>("POST", `/deployments/${enc(did)}/redeploy`),
+  /** ifCurrent: refuse (409) unless did is the live deployment, nothing else is in flight and only variables changed. */
+  redeploy: (did: ID, ifCurrent = false) => request<Deployment>("POST", `/deployments/${enc(did)}/redeploy${ifCurrent ? "?if_current=1" : ""}`),
   rollback: (did: ID) => request<Deployment>("POST", `/deployments/${enc(did)}/rollback`),
   cancel: (did: ID) => request<void>("POST", `/deployments/${enc(did)}/cancel`),
   restart: (sid: ID, eid: ID) => request<void>("POST", `${inst(sid, eid)}/restart`),

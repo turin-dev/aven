@@ -155,12 +155,14 @@ type Manager struct {
 	instMu      sync.Mutex
 	instLocks   map[string]*sync.Mutex // instanceID → 상태 확인·변경 직렬화(instLock)
 	autoscale   autoscaleState
+	imageUpdMu  sync.Mutex  // 데이터베이스 이미지 업데이트의 시작과 HA 전환을 직렬화한다(LockImageUpdates)
 	egressSt    egressState // 아웃바운드 IPv6 상태 캐시와 차단 규칙 동기화(egress.go)
 	tcpAllocMu  sync.Mutex
 	tcpReserved map[int]time.Time // AllocateTCPPortFor가 막 고른 공개 포트(저장되기 전)
 	meshKick    coalescer         // syncMeshAsync: 전체 mesh 동기화를 몰아서 한 번씩
 	egressKick  coalescer         // syncEgressAsync: 전체 egress 동기화를 몰아서 한 번씩
 	ipv6St      ipv6State         // 도메인별 공개 IPv6 반영 상태(ipv6addr.go)
+	liveness    livenessState     // 실행 중 헬스체크 기록(liveness.go)
 	cfSt        cloudflareState   // Cloudflare 연동(cloudflare.go)
 
 	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
@@ -207,6 +209,9 @@ func (m *Manager) Init(ctx context.Context) error {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
+	}
+	if err := m.Store.ReleaseImageUpdates(ctx); err != nil {
+		return err
 	}
 	m.loadSelfService(ctx)
 	// self 배포의 교체 결과를 먼저 반영한다(새 aven-server로 바뀌었으면 그 배포는 실패가 아니라 live다).
@@ -926,6 +931,7 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 		b.Printf("원격 노드 %s(%s)에 배포합니다", n.Name, n.ID)
 	}
 	m.warnPublicNode(ctx, t.Instance, d.NodeID, b)
+	m.warnGPU(ctx, d, b)
 	// function 소스는 배포 스냅샷 코드로 빌드 컨텍스트(tar.gz)를 만들어 업로드 빌드 경로를 그대로 쓴다(DB의 source는 그대로 "").
 	if d.Image == nil && t.Service.SourceType == "function" && d.Source == "" {
 		p, err := m.functionUpload(ctx, d, b)
@@ -1585,7 +1591,15 @@ func (m *Manager) runSpecNamed(t *Target, d *store.Deployment, name string, i in
 	if d.Spec.CPULimit != nil && *d.Spec.CPULimit > 0 {
 		s.CPUs = strconv.FormatFloat(*d.Spec.CPULimit, 'f', -1, 64)
 	}
-	s.GPUs = d.Spec.GPUs
+	if d.Spec.GPUCount != nil {
+		s.GPUs = *d.Spec.GPUCount
+		if d.Spec.GPUMemoryMB != nil {
+			s.GPUMemoryMB = *d.Spec.GPUMemoryMB
+		}
+		if d.Spec.GPUPercent != nil {
+			s.GPUPercent = *d.Spec.GPUPercent
+		}
+	}
 	if !kubernetesRuntime {
 		s.CPUSocket = d.Spec.CPUSocket
 		s.CPUSet = m.CPUPlan(context.Background(), d.NodeID).Services

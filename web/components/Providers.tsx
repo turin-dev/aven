@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
-import { getLocale } from "@/lib/i18n";
+import { englishUnavailable, getLocale, LOCALES } from "@/lib/i18n";
 import { AvenMark } from "./ui";
 import { ThemeProvider } from "./ThemeProvider";
 
@@ -41,11 +41,31 @@ function MockGate({ children }: { children: ReactNode }) {
 // (대시보드는 어차피 API 응답을 받아야 내용이 나온다).
 function LocaleGate({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
+  const [continueInKorean, setContinueInKorean] = useState(false);
   useEffect(() => {
     document.documentElement.lang = getLocale();
     setMounted(true);
   }, []);
-  return mounted ? children : <BootSplash />;
+  if (!mounted) return <BootSplash />;
+  // A stale cached page can point at a removed chunk after an upgrade.
+  // Offer a retry without changing the account or its language preference.
+  if (englishUnavailable && !continueInKorean) {
+    return (
+      <main lang="en" className="grid min-h-dvh place-items-center bg-background px-5 text-foreground">
+        <section className="max-w-sm space-y-4">
+          <AvenMark className="!size-8" />
+          <h1 className="text-xl font-semibold">English translations couldn’t load</h1>
+          <div className="flex flex-wrap gap-2 text-sm">
+            <button type="button" className="rounded-md bg-pink-500 px-4 py-2 text-white" onClick={() => window.location.reload()}>Retry</button>
+            <button type="button" className="rounded-md border border-gray-200 px-4 py-2" onClick={() => setContinueInKorean(true)}>
+              Continue in {LOCALES.find(locale => locale.value === "ko")?.label}
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+  return children;
 }
 
 export function Providers({ children }: { children: ReactNode }) {

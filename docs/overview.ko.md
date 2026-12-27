@@ -25,4 +25,6 @@
 
 ## 프로젝트 정책
 
+- [콘솔 디자인과 동작 검증](design-system.ko.md)
+
 [기여](../CONTRIBUTING.md) · [행동 강령](../CODE_OF_CONDUCT.md) · [보안 신고](../SECURITY.md) · [라이선스](../LICENSE) · [제3자 고지](../THIRD_PARTY_NOTICES.md)

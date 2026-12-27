@@ -88,6 +88,30 @@ func (s *Server) loadDeployment(w http.ResponseWriter, r *http.Request) (*store.
 	return d, true
 }
 
+// imageReuseBlocked는 변수만 바꿔 target의 이미지를 다시 띄우면 안 되는 이유다(되면 ""). target이 지금 배포가 아니거나 다른 배포가
+// 진행 중이거나 빌드가 필요한 설정이 바뀌었으면, 옛 이미지와 설정이 새 것을 되돌린다.
+func (s *Server) imageReuseBlocked(ctx context.Context, in *store.Instance, target *store.Deployment) (string, error) {
+	const saved = " 변경 사항은 저장되어 있습니다. 일반 배포를 사용하세요"
+	if in.CurrentDeploymentID == nil || *in.CurrentDeploymentID != target.ID {
+		return "그사이 다른 배포가 적용되어 이 이미지를 다시 쓸 수 없습니다." + saved, nil
+	}
+	recent, err := s.Store.ListDeployments(ctx, in.ID, 20)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range recent {
+		if d.ID != target.ID && !d.Status.Terminal() {
+			return "다른 배포가 진행 중이라 지금 이미지를 다시 쓸 수 없습니다." + saved, nil
+		}
+	}
+	for _, k := range PendingChanges(in, target) {
+		if !strings.HasPrefix(k, "variables.") {
+			return "변수가 아닌 설정도 바뀌어 지금 이미지를 다시 쓸 수 없습니다." + saved, nil
+		}
+	}
+	return "", nil
+}
+
 func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	target, ok := s.loadDeployment(w, r)
@@ -102,6 +126,17 @@ func (s *Server) redeploy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.storeErr(w, err)
 		return
+	}
+	if r.URL.Query().Get("if_current") == "1" {
+		reason, err := s.imageReuseBlocked(ctx, in, target)
+		if err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		if reason != "" {
+			writeErr(w, 409, reason)
+			return
+		}
 	}
 	d, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "redeploy", Image: target.Image, Spec: &target.Spec, ReqSpec: &target.ReqSpec,
 		Commit: deploy.CommitOf(target), Branch: target.Branch, BuilderUsed: target.BuilderUsed})

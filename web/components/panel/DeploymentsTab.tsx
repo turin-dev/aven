@@ -1,5 +1,7 @@
 "use client";
 
+import { canRollback } from "@/lib/serviceActions";
+
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -91,10 +93,15 @@ export function Stepper({
   if (stopped) idx = Math.max(reached, 0);
   const endMs = end ? Date.parse(end) : NaN;
   const span = (i: number): string | null => {
-    const start = times?.[steps[i].id as StageId];
-    if (start === undefined || steps[i].id === "live") return null;
+    const stage = steps[i];
+    if (!stage || stage.id === "live") return null;
+    const start = times?.[stage.id as StageId];
+    if (start === undefined) return null;
     let stop: number | undefined;
-    for (let j = i + 1; j < steps.length && stop === undefined; j++) stop = times?.[steps[j].id as StageId];
+    for (const next of steps.slice(i + 1)) {
+      stop = times?.[next.id as StageId];
+      if (stop !== undefined) break;
+    }
     if (stop === undefined) stop = i === idx && !stopped && !end ? Date.now() : Number.isNaN(endMs) ? undefined : endMs;
     return stop === undefined ? null : fmtSpan(stop - start);
   };
@@ -135,9 +142,6 @@ export function Stepper({
   );
 }
 /* ── Helpers ─────────────────────────────────────────────────────────── */
-export function canRollback(d: Deployment, currentId: string | null) {
-  return !!d.image && d.id !== currentId && (d.status === "live" || d.status === "removed");
-}
 export function useTicker(on: boolean) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -147,7 +151,7 @@ export function useTicker(on: boolean) {
   }, [on]);
 }
 export function depTitle(d: Deployment): string {
-  if (d.commit_message) return d.commit_message.split("\n")[0];
+  if (d.commit_message) return d.commit_message.split("\n")[0] ?? d.commit_message;
   if (d.image) return d.image;
   if (d.trigger === "variables") return t("변수 변경 적용");
   return TRIGGER_LABEL[d.trigger] ?? d.trigger;
@@ -198,8 +202,8 @@ const TONES: Record<CardTone, { bg: string; border: string; ring: string; within
     border: "border-green-200",
     ring: "focus-visible:ring-green-500",
     within: "[&:has([data-card-link]:focus-visible)]:ring-green-500",
-    btn: "border-green-200 text-green-500 dark:text-green-700 hover:bg-green-100 focus-visible:ring-green-600 focus-visible:bg-green-100",
-    text: "text-green-500",
+    btn: "border-green-200 text-green-700 hover:bg-green-100 focus-visible:ring-green-600 focus-visible:bg-green-100",
+    text: "text-green-700",
   },
   blue: {
     bg: "bg-blue-50",
@@ -289,7 +293,7 @@ function Avatar({ d }: { d: Deployment }) {
   return (
     <div className="relative h-9 w-9 shrink-0" aria-hidden="true" title={who}>
       <span className="absolute left-0 top-0 inline-block size-6 overflow-hidden rounded-full">
-        <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold uppercase text-white">
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-pink-500 text-xs font-semibold uppercase text-white">
           {who.slice(0, 1)}
         </span>
       </span>
@@ -829,12 +833,12 @@ function HistoryRow(p: RowProps) {
   const tone = cardTone(d.status);
   const T = TONES[tone];
   return (
-    <div className={cx("group relative select-none rounded-md border", tone === "gray" ? "border-gray-200" : T.border)}>
+    <div className={cx("group relative select-none border-b border-gray-200 hover:bg-gray-50", tone === "red" && "border-red-200")}>
       <CardLink d={d} onLogs={onLogs} className={cx("rounded-md focus-visible:ring-2", T.ring)} />
-      <div className={cx(PASS_THROUGH, "m-1")}>
+      <div className={PASS_THROUGH}>
         <CardRow
           d={d}
-          className={T.bg}
+          className="bg-transparent"
           badge={<StatusBadge status={d.status} />}
           note={
             skipped ? (
@@ -1056,7 +1060,7 @@ export function DeploymentsTab({
             </>
           ) : (
             <>
-              <span className="icon-container icon-sm shrink-0 text-lg text-gray-300">
+              <span className="icon-container icon-sm shrink-0 text-lg text-gray-500">
                 <Lock aria-hidden />
               </span>
               <span className="truncate text-gray-500" title={t("비공개 도메인")}>
@@ -1067,7 +1071,7 @@ export function DeploymentsTab({
                 <button
                   type="button"
                   onClick={() => {
-                    openSettingsAt("networking");
+                    openSettingsAt(svc.id, "networking");
                     onTab("settings");
                   }}
                   className={cx(INFO_LINK, "shrink-0 text-pink-500")}
@@ -1080,7 +1084,7 @@ export function DeploymentsTab({
         </div>
         <div className="flex items-center gap-4">
           {nodeName && (
-            <div className="flex min-w-0 items-center gap-x-2 text-gray-300">
+            <div className="flex min-w-0 items-center gap-x-2 text-gray-500">
               <span className="icon-container icon-sm shrink-0 text-lg text-current">
                 <MapPin aria-hidden />
               </span>
@@ -1089,7 +1093,7 @@ export function DeploymentsTab({
               </button>
             </div>
           )}
-          <div className="flex items-center gap-x-2 text-gray-300">
+          <div className="flex items-center gap-x-2 text-gray-500">
             <span className="icon-container icon-sm -rotate-90 text-lg text-current">
               <Layers aria-hidden />
             </span>
@@ -1099,6 +1103,19 @@ export function DeploymentsTab({
           </div>
         </div>
       </div>
+      )}
+
+      {(inst.unhealthy_replicas?.length ?? 0) > 0 && (
+        <div role="status" className="rounded-lg bg-warn-surface px-4 py-3 text-sm text-warn">
+          <p className="font-medium">{t("레플리카 {count}개가 헬스체크에 응답하지 않습니다.", { count: inst.unhealthy_replicas!.length })}</p>
+          <ul className="mt-1 space-y-0.5">
+            {inst.unhealthy_replicas!.map((r) => (
+              <li key={r.container} className="break-all font-mono text-xs">
+                {r.container} · {r.detail}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {staged > 0 && (

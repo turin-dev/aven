@@ -82,7 +82,7 @@ function Section({ title, description, action, children }: { title: ReactNode; d
     <section className="min-w-0 [&+&]:border-t [&+&]:border-gray-200 [&+&]:pt-8">
       <div className={cx("flex flex-wrap items-start gap-x-6 gap-y-3", !!children && "mb-4")}>
         <div className="min-w-0 flex-1">
-          <h3 className="text-[17px] font-semibold leading-6">{title}</h3>
+          <h2 className="text-[17px] font-semibold leading-6">{title}</h2>
           {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
         </div>
         {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
@@ -141,7 +141,7 @@ function SandboxDialog({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!mode) return;
-    if (parsed.bad.length) {
+    if (parsed.bad[0] !== undefined) {
       setError(new Error(t("KEY=VALUE 형식이 아닌 줄: {line}", { line: parsed.bad[0] })));
       return;
     }
@@ -163,10 +163,10 @@ function SandboxDialog({
     }
     const opts: SandboxOptions = {
       idle_timeout_minutes: idleMin,
-      memory_mb: mem,
-      cpu_cores: cores,
+      ...(mem !== undefined && { memory_mb: mem }),
+      ...(cores !== undefined && { cpu_cores: cores }),
       network: priv ? "private" : "isolated",
-      variables: Object.keys(parsed.vars).length ? parsed.vars : undefined,
+      ...(Object.keys(parsed.vars).length && { variables: parsed.vars }),
     };
     setBusy(true);
     setError(null);
@@ -175,7 +175,7 @@ function SandboxDialog({
         ? await sandboxApi.fork(mode.source.id, opts)
         : await sandboxApi.create(eid, {
             ...opts,
-            ...(source === "checkpoint" ? { checkpoint } : { image: image.trim() || undefined, node_id: node || undefined }),
+            ...(source === "checkpoint" ? { checkpoint } : { ...(image.trim() && { image: image.trim() }), ...(node && { node_id: node }) }),
           });
       onCreated(s);
     } catch (err) {
@@ -294,7 +294,7 @@ function CommandRunner({ s, canEdit }: { s: Sandbox; canEdit: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const r = await sandboxApi.exec(s.id, { command: cmd, cwd: cwd.trim() || undefined });
+      const r = await sandboxApi.exec(s.id, { command: cmd, ...(cwd.trim() && { cwd: cwd.trim() }) });
       setResult({ ...r, command: cmd });
       qc.invalidateQueries({ queryKey: sbxKeys.list(s.environment_id) });
     } catch (err) {
@@ -647,7 +647,7 @@ function SandboxDetail({
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3.5 text-sm sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-gray-200 px-4 py-3.5 text-sm sm:grid-cols-4">
         {[
           [t("노드"), s.node_id],
           [t("네트워크"), s.network_mode === "private" ? t("비공개 네트워크") : t("격리")],
@@ -977,7 +977,7 @@ export function SandboxesView({
               onDestroyed={() => onSelect(null)}
             />
           ) : (
-            <div className="flex items-center justify-center rounded-lg border border-dashed border-gray-200 p-10 text-sm text-gray-500">
+            <div className="flex items-center justify-center border-y border-gray-200 p-10 text-sm text-gray-500">
               {t("왼쪽에서 샌드박스를 고르세요.")}
             </div>
           )}

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +23,7 @@ type ItemCopy = { title: string; body: ReactNode; action?: (s: SetupStatus) => R
 
 const Env = ({ children }: { children: ReactNode }) => <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-xs">{children}</code>;
 const Go = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Link href={href}><Button size="sm">{children}</Button></Link>
+  <IntentLink href={href}><Button size="sm">{children}</Button></IntentLink>
 );
 
 /** A/AAAA records to create for a host, pointing at this server's public addresses (GET /system). */
@@ -299,8 +300,9 @@ export function FirstRunOnboarding({ me }: { me: Me | undefined }) {
         description={t("운영을 시작하기 전에 필수 항목 {remaining}개만 마치면 됩니다.", { remaining: todo.length })}
         footer={
           <>
+            <Button loading={dismiss.busy} onClick={async () => { if (await dismiss.set(true)) close(); }}>{t("다시 보지 않기")}</Button>
             <Button variant="ghost" onClick={close}>{t("나중에")}</Button>
-            <Link href="/admin/?section=setup" onClick={close}><Button variant="primary">{t("초기 설정 열기")}<ArrowRight className="size-3.5" /></Button></Link>
+            <IntentLink href="/admin/?section=setup" onClick={close}><Button variant="primary">{t("초기 설정 열기")}<ArrowRight className="size-3.5" /></Button></IntentLink>
           </>
         }
       >

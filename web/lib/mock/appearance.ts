@@ -6,6 +6,7 @@ export function parseMockAppearance(value: unknown): Appearance | undefined {
   if ((theme === "classic" || theme === "railway") && (mode === "system" || mode === "light" || mode === "dark")) {
     return { theme, mode };
   }
+  return undefined;
 }
 
 export function createMockAppearances(storage = () => window.localStorage) {

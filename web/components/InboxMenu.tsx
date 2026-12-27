@@ -1,9 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { useLeaveGuard } from "@/lib/leaveGuard";
+import { toast } from "@/lib/uiState";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, CheckCheck, SlidersHorizontal } from "lucide-react";
 import { api, type UserNotification } from "@/lib/api";
@@ -35,6 +37,7 @@ export function notificationHref(n: Pick<UserNotification, "project_id" | "envir
  */
 export function InboxMenu({ className }: { className?: string }) {
   const router = useRouter();
+  const { guard } = useLeaveGuard();
   const qc = useQueryClient();
   const inbox = useNotifications(useInboxStream());
   const projects = useProjects();
@@ -64,7 +67,8 @@ export function InboxMenu({ className }: { className?: string }) {
 
   const markRead = async (input: { ids: string[] } | { all: true }) => {
     // Optimistic: the dot and the badge go away at once; the refetch below settles the real state.
-    qc.setQueryData<{ notifications: UserNotification[]; unread: number }>(qk.notifications, (d) => {
+    const previous = qc.getQueryData(qk.notifications);
+    const optimistic = qc.setQueryData<{ notifications: UserNotification[]; unread: number }>(qk.notifications, (d) => {
       if (!d) return d;
       const now = new Date().toISOString();
       const hit = (n: UserNotification) => !n.read_at && ("all" in input || input.ids.includes(n.id));
@@ -73,6 +77,13 @@ export function InboxMenu({ className }: { className?: string }) {
     });
     try {
       await api.readNotifications(input);
+    } catch {
+      // A live inbox event can arrive while the request is pending. Only
+      // undo this exact optimistic update, then reconcile with the server.
+      if (previous && qc.getQueryData(qk.notifications) === optimistic) {
+        qc.setQueryData(qk.notifications, previous);
+      }
+      toast(t("알림을 읽음으로 표시하지 못했습니다. 다시 시도하세요."), "error");
     } finally {
       qc.invalidateQueries({ queryKey: qk.notifications });
     }
@@ -85,7 +96,7 @@ export function InboxMenu({ className }: { className?: string }) {
     if (!items.length) return;
     e.preventDefault();
     const i = items.indexOf(document.activeElement as HTMLElement);
-    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   };
 
   return (
@@ -97,7 +108,6 @@ export function InboxMenu({ className }: { className?: string }) {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? id : undefined}
-        aria-label={unread ? t("알림 (읽지 않음 {count}개)", { count: unread }) : t("알림")}
         title={t("알림")}
         className={cx(
           "relative flex min-h-[28px] cursor-pointer items-center gap-1 rounded-md border border-transparent p-1.5 text-neutral-secondary hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-pink-500",
@@ -105,7 +115,8 @@ export function InboxMenu({ className }: { className?: string }) {
           className,
         )}
       >
-        <span className="relative">
+        <span className="sr-only">{unread ? t("알림 (읽지 않음 {count}개)", { count: unread }) : t("알림")}</span>
+        <span aria-hidden="true" className="relative">
           <span className="icon-container icon-sm text-lg text-current">
             <Bell />
           </span>
@@ -160,8 +171,10 @@ export function InboxMenu({ className }: { className?: string }) {
                       data-inbox-item
                       onClick={() => {
                         close();
-                        if (!n.read_at) void markRead({ ids: [n.id] });
-                        router.push(notificationHref(n));
+                        guard(() => {
+                          if (!n.read_at) void markRead({ ids: [n.id] });
+                          router.push(notificationHref(n));
+                        });
                       }}
                       className="flex w-full cursor-pointer items-start gap-2 rounded px-2 py-2 text-left hover:bg-neutral-surface-hover focus:bg-neutral-surface-hover focus:outline-none"
                     >

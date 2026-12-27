@@ -12,7 +12,7 @@ var KnownKinds = []string{
 	"project.created",
 	"environment.created", "environment.deleted", "environment.synced", "environment.preview_created", "environment.preview_deleted",
 	"service.created", "service.updated", "service.deleted", "service.restarted", "service.stopped", "service.offline",
-	"service.sleeping", "service.woke", "service.exec", "service.scaled",
+	"service.unhealthy", "service.recovered", "service.sleeping", "service.woke", "service.exec", "service.scaled",
 	"variables.updated", "domain.added", "tcp_proxy.enabled", "deploykey.created", "template.deployed",
 	"stack.applied", "stack.deleted", "stack.redeploy",
 	"member.added", "member.removed",
@@ -26,7 +26,7 @@ var KnownKinds = []string{
 	"postgres.upgrade.reverted", "postgres.upgrade.revert_failed",
 	"alert.firing", "alert.resolved", "usage.threshold_reached",
 	"usage.limit_reached", "usage.unsuspended", "usage.resumed",
-	"node.unavailable", "node.data_cap_warning", "node.data_cap_reached",
+	"node.unavailable", "node.disk_low", "node.disk_critical", "node.data_cap_warning", "node.data_cap_reached",
 	"image.updated", "image.update_failed",
 	"notification.test",
 }

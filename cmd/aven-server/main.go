@@ -494,6 +494,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		log.Info("mesh gateway enabled", "listen", mgr.LocalMesh.Listen)
 	}
 	goLoop(&bg, ctx, log, "reconcile", func() { mgr.ReconcileLoop(ctx, 30*time.Second) })
+	goLoop(&bg, ctx, log, "liveness", func() { mgr.LivenessLoop(ctx, deploy.LivenessInterval) }) // live replica의 계속되는 헬스체크
 	goLoop(&bg, ctx, log, "kubernetes-stacks", func() { mgr.KubernetesStackLoop(ctx, time.Minute) })
 	goLoop(&bg, ctx, log, "egress", func() { mgr.EgressLoop(ctx, 30*time.Second) })       // 아웃바운드 IPv6 차단 규칙(outbound_ipv6=false)을 컨테이너 주소에 맞춘다
 	goLoop(&bg, ctx, log, "domain-ipv6", func() { mgr.DomainIPv6Loop(ctx, time.Minute) }) // 도메인별 공개 IPv6(노드 풀이 있을 때만): 시작할 때, 도메인 변경 때, 60초마다
@@ -537,7 +538,7 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 			id := id
 			out = append(out, metrics.NodeSource{ID: id, Stats: func(ctx context.Context) (metrics.NodeStat, error) {
 				s, err := mgr.NodeStats(ctx, id)
-				return metrics.NodeStat{CPUPercent: s.CPUPercent, MemoryBytes: s.MemoryBytes, DiskFreeBytes: s.DiskFreeBytes,
+				return metrics.NodeStat{CPUPercent: s.CPUPercent, MemoryBytes: s.MemoryBytes, DiskFreeBytes: s.DiskFreeBytes, DiskFreeOK: s.DiskFreeOK,
 					NetRx: s.NetRxBytes, NetTx: s.NetTxBytes, NetOK: s.NetOK}, err
 			}})
 		}

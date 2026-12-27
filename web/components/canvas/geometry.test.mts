@@ -75,6 +75,7 @@ test("alignSnap snaps to the nearest edge or centre within the threshold", () =>
   assert.equal(r.dx, -4);
   assert.equal(r.dy, 0);
   assert.equal(r.guides.length, 1);
+  assert.ok(r.guides[0]);
   assert.equal(r.guides[0].axis, "x");
   assert.equal(r.guides[0].at, 0);
   assert.equal(r.guides[0].from, 0);

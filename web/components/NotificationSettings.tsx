@@ -3,7 +3,7 @@
 import { toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
 import { useState } from "react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { useCtxHref } from "@/lib/nav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Mail, Pencil, Plus, Send, Trash2, Webhook } from "lucide-react";
@@ -14,12 +14,13 @@ import { useUnsavedGuard } from "./SettingsGuard";
 import { Button, Card, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "./ui";
 
 const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Slack", discord: "Discord", email: t("이메일") };
-const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"];
+const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "service.unhealthy", "alert.*", "volume.limit_exceeded", "node.disk_critical", "usage.threshold_reached"];
 
 /** Common subscriptions offered as one-click chips; the textarea still accepts any kind or pattern. */
 const EVENT_PRESETS: { value: string; label: string }[] = [
   { value: "deploy.failed", label: t("배포 실패") },
   { value: "deploy.crashed", label: t("크래시") },
+  { value: "service.unhealthy", label: t("헬스체크 응답 없음") },
   { value: "deploy.live", label: t("배포 성공") },
   { value: "alert.*", label: t("지표 알림") },
   { value: "volume.limit_exceeded", label: t("볼륨 상한 초과") },
@@ -29,6 +30,7 @@ const EVENT_PRESETS: { value: string; label: string }[] = [
   { value: "usage.threshold_reached", label: t("사용량 기준 도달") },
   { value: "usage.limit_reached", label: t("사용량 한도 도달") },
   { value: "node.unavailable", label: t("노드 연결 끊김") },
+  { value: "node.disk_*", label: t("노드 디스크 부족") },
   { value: "node.data_cap_*", label: t("노드 월 데이터 상한") },
   { value: "*", label: t("모든 이벤트") },
 ];
@@ -430,7 +432,6 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
   const [egress, setEgress] = useState(cur.egress_gb?.toString() ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
   const parse = (s: string) => (s.trim() === "" ? undefined : Number(s));
   const vals = [parse(cpu), parse(mem), parse(egress)];
   const valid = vals.every((v) => v === undefined || (Number.isFinite(v) && v > 0));
@@ -441,7 +442,7 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
     const bad = n !== undefined && !(Number.isFinite(n) && n > 0);
     return (
       <Field label={label} hint={bad ? <span className="text-danger">{t("0보다 큰 값을 입력하거나 비워 두세요.")}</span> : unit}>
-        <Input type="number" min={0} step="any" value={v} invalid={bad} disabled={!canEdit} onChange={(e) => (set(e.target.value), setSaved(false))} placeholder={t("없음")} />
+        <Input type="number" min={0} step="any" value={v} invalid={bad} disabled={!canEdit} onChange={(e) => set(e.target.value)} placeholder={t("없음")} />
       </Field>
     );
   };
@@ -458,7 +459,6 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
         try {
           await api.updateProject(project.id, { usage_alert: Object.keys(ua).length ? ua : null });
           await qc.invalidateQueries({ queryKey: qk.project(project.id) });
-          setSaved(true);
           toast(t("저장했습니다."));
         } catch (err) {
           setError(err);
@@ -471,7 +471,7 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
         title={t("사용량 알림 기준")}
         description={tr("월간 사용량이 기준에 닿으면 알림을 보냅니다. 현재 사용량은 {link}에서 봅니다.", {
           link: (
-            <Link href={href("/usage/")} className="text-pink-600 hover:underline">
+            <Link href={href("/usage/")} className="text-pink-600 underline underline-offset-2">
               {t("사용량")}
             </Link>
           ),

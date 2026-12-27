@@ -24,6 +24,27 @@ func TestImageUpdateSettingsAndRBAC(t *testing.T) {
 		t.Fatalf("repo service image updates: %d", w.Code)
 	}
 
+	kind := "mysql"
+	dbSvc := &store.Service{ProjectID: f.p.ID, Name: "mysql", SourceType: "database", DatabaseKind: &kind}
+	if err := f.st.CreateService(ctx, dbSvc); err != nil {
+		t.Fatal(err)
+	}
+	dbIn, dbImage := &store.Instance{ServiceID: dbSvc.ID, EnvironmentID: f.prod.ID}, "mysql:8.4"
+	dbIn.Image = &dbImage
+	if err := f.st.CreateInstance(ctx, dbIn); err != nil {
+		t.Fatal(err)
+	}
+	dbInst := "/api/services/" + dbSvc.ID + "/instances/" + f.prod.ID
+	for body, want := range map[string]int{
+		`{"image_update_policy":"patch"}`:                        200,
+		`{"image_update_policy":"minor"}`:                        400,
+		`{"image_update_policy":"patch","image":"mysql:latest"}`: 400,
+	} {
+		if w := req(h, "PATCH", dbInst, body, owner); w.Code != want {
+			t.Errorf("database %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+
 	svc := &store.Service{ProjectID: f.p.ID, Name: "img", SourceType: "image"}
 	if err := f.st.CreateService(ctx, svc); err != nil {
 		t.Fatal(err)

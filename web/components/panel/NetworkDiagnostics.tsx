@@ -79,7 +79,7 @@ export function NetworkDiagnostics({ sid, eid }: { sid: ID; eid: ID }) {
     () =>
       (canvas.data?.services ?? [])
         .filter((s) => s.id !== sid && s.instance)
-        .map((s) => ({ host: s.instance.private_domain || s.name, port: s.instance.port ?? (Number(s.instance.variables?.PORT) || 0) })),
+        .map((s) => ({ host: s.instance.private_domain || s.name, port: s.instance.port ?? (Number(s.instance.variables?.["PORT"]) || 0) })),
     [canvas.data, sid],
   );
 

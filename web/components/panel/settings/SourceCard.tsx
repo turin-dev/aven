@@ -15,7 +15,7 @@ import { CARD } from "./primitives";
    and the pink update strip under it. */
 
 const tagOf = (image: string) => {
-  const noDigest = image.split("@")[0];
+  const [noDigest = ""] = image.split("@");
   const i = noDigest.lastIndexOf(":");
   return i > noDigest.lastIndexOf("/") ? noDigest.slice(i + 1) : "latest";
 };
@@ -37,8 +37,8 @@ export function updateKind(u: ImageUpdate) {
 }
 
 function imageHref(image: string) {
-  const name = image.split("@")[0].replace(/:[^/:]+$/, "");
-  const first = name.split("/")[0];
+  const name = (image.split("@")[0] ?? "").replace(/:[^/:]+$/, "");
+  const [first = ""] = name.split("/");
   if (name.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost")) return null; // private / other registry
   return name.includes("/") ? `https://hub.docker.com/r/${name}` : `https://hub.docker.com/_/${name}`;
 }
@@ -200,7 +200,7 @@ export function ImageSourceCard({
   env: Environment;
   image: string;
   onImage: (v: string) => void;
-  onConfigure?: () => void;
+  onConfigure?: (() => void) | undefined;
   configureOpen?: boolean;
   hint?: ReactNode;
 }) {
@@ -378,7 +378,7 @@ export function BranchCard({
 }) {
   const [editing, setEditing] = useState(false);
   // Pushes only deploy through the repo webhook, which Aven can add only with a GitHub connection.
-  // Without one, saying "deploys on push" sent people waiting for a deploy that never came.
+  // Someone else may have added it already, so this suggests the connection and claims nothing about deliveries.
   const conn = useQuery({ queryKey: qk.githubConnection, queryFn: api.githubConnection, staleTime: 30_000 });
   const noGitHub = autoDeploy && conn.data != null && !conn.data.connected && conn.data.source !== "env";
   if (editing)
@@ -402,7 +402,7 @@ export function BranchCard({
       sub={
         noGitHub ? (
           <p className="text-xs text-warn">
-            {t("GitHub가 연결되지 않아 push해도 배포되지 않습니다.")}{" "}
+            {t("GitHub 계정을 연결하면 Aven이 push 웹훅을 추가할 수 있습니다. 이미 웹훅이 있으면 연결하지 않아도 됩니다.")}{" "}
             <Link className="underline" href="/account/">
               {t("GitHub 연결")}
             </Link>

@@ -15,7 +15,7 @@ export function createSSEParser(onMessage: (m: SSEMessage) => void) {
   let pendingCR = false;
 
   const dispatch = () => {
-    if (data.length) onMessage({ event: event || "message", data: data.join("\n"), id });
+    if (data.length) onMessage({ event: event || "message", data: data.join("\n"), ...(id !== undefined && { id }) });
     event = "";
     data = [];
   };

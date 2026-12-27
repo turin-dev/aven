@@ -30,7 +30,8 @@ export function reviewSelfUpdate(u: SelfUpdate | undefined, version: string, pan
   if (panelInstanceId !== undefined && panelInstanceId !== u.instance_id) return null;
   return {
     target: { instance_id: u.instance_id, channel: u.channel, tag: u.release.tag, sha: u.latest.sha },
-    release: { ...u.release }, repo: u.repo, version: u.current_tag || version, currentSha: u.current_sha,
+    release: { ...u.release }, repo: u.repo, version: u.current_tag || version,
+    ...(u.current_sha !== undefined && { currentSha: u.current_sha }),
   };
 }
 

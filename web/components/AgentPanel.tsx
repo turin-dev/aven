@@ -117,7 +117,7 @@ function RunTimeline({ items }: { items: WorkspaceItem[] }) {
             </div>
           ) : (
             <>
-              {(index === 0 || items[index - 1].kind === "user") && <h3 className="mb-2 text-xs font-semibold text-gray-500">{t("실행 단계")}</h3>}
+              {(index === 0 || items[index - 1]?.kind === "user") && <h3 className="mb-2 text-xs font-semibold text-gray-500">{t("실행 단계")}</h3>}
               {item.kind === "tool" ? <ToolStep item={item} /> : <div className="text-sm leading-6 text-foreground"><Markdown text={item.text} /></div>}
             </>
           )}
@@ -297,6 +297,15 @@ function AgentLauncher({ ws }: { ws: Workspace }) {
   const serviceId = useSearchParams().get("svc") ?? undefined;
   const projectId = ws.pid ?? undefined;
   const environmentId = ws.env?.id;
+  function contextFor(detail: OpenDetail | null): AgentContext {
+    const env = detail?.environmentId ?? environmentId;
+    const service = detail?.serviceId ?? serviceId;
+    return {
+      ...(projectId && { project_id: projectId }),
+      ...(env && { environment_id: env }),
+      ...(service && { service_id: service }),
+    };
+  }
   useEffect(() => () => workspace.dispose(), [workspace]);
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -306,7 +315,7 @@ function AgentLauncher({ ws }: { ws: Workspace }) {
         workspace.newThread();
         setOverrides(detail);
         void workspace.attach();
-        void workspace.start(detail.prompt, { project_id: projectId, environment_id: detail.environmentId ?? environmentId, service_id: detail.serviceId ?? serviceId });
+        void workspace.start(detail.prompt, contextFor(detail));
       } else void workspace.attach();
     };
     window.addEventListener(OPEN_EVENT, onOpen);
@@ -332,7 +341,7 @@ function AgentLauncher({ ws }: { ws: Workspace }) {
         <span className="icon-container icon-sm text-lg text-current"><MessageSquare /></span><span className="hidden sm:inline">{t("에이전트")}</span>
       </button>
       {open && createPortal(<AgentPanel ws={ws} workspace={workspace} clearContext={() => setOverrides(null)} onClose={close}
-        context={{ project_id: projectId, environment_id: overrides?.environmentId ?? environmentId, service_id: overrides?.serviceId ?? serviceId }} />, document.body)}
+        context={contextFor(overrides)} />, document.body)}
     </>
   );
 }

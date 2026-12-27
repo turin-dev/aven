@@ -202,11 +202,11 @@ func WriteSupportFiles(dir string) error {
 // friendly is FIELDS in aven-iac.mjs reversed: setting → option name.
 var friendly = map[string]string{
 	"start_command": "start", "pre_deploy_command": "preDeploy", "healthcheck_path": "healthcheck",
-	"healthcheck_type": "healthcheckType", "healthcheck_timeout_s": "healthcheckTimeout", "replicas": "replicas",
+	"healthcheck_type": "healthcheckType", "healthcheck_timeout_s": "healthcheckTimeout", "liveness_check": "livenessCheck", "replicas": "replicas",
 	"placement": "placement", "port": "port", "builder": "builder", "dockerfile_path": "dockerfilePath",
 	"watch_paths": "watchPaths", "auto_deploy": "autoDeploy", "restart_policy": "restartPolicy",
 	"restart_max_retries": "restartMaxRetries", "cron_schedule": "cron", "sleep_when_idle": "sleepWhenIdle",
-	"sleep_after_s": "sleepAfter", "memory_limit_mb": "memoryLimitMB", "cpu_limit": "cpuLimit",
+	"sleep_after_s": "sleepAfter", "memory_limit_mb": "memoryLimitMB", "cpu_limit": "cpuLimit", "gpu_count": "gpuCount", "gpu_memory_mb": "gpuMemoryMB", "gpu_percent": "gpuPercent",
 	"build_secrets": "buildSecrets", "wait_for_ci": "waitForCI", "overlap_seconds": "overlapSeconds",
 	"draining_seconds": "drainingSeconds", "private_ports": "privatePorts", "autoscale": "autoscale",
 }

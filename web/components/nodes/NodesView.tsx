@@ -14,6 +14,7 @@ import { diskLevel, fmtPct, nodeUsage } from "@/lib/metrics";
 import { t, tr } from "@/lib/i18n";
 import { Button, CopyButton, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, RowList, Select, Spinner, Textarea, Toggle, cx, errorMessage } from "../ui";
 import { Gauge } from "./Gauge";
+import { NodeGpus } from "./NodeGpus";
 import { drainNode, invalidatePlacements, useNodePlacements, type DrainResult, type Placement } from "./nodeApi";
 import { NodeCpuPlanDialog } from "./NodeCpuPlan";
 import { draftToTraits, NodeTraitsBadges, NodeTraitsDialog, NodeTraitsFields, NodeUsageLine, traitsToDraft } from "./NodeTraits";
@@ -166,7 +167,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
       const snapshot = await api.nodes();
       known.current = new Set(snapshot.map((n) => n.id));
       qc.setQueryData(qk.nodes, snapshot);
-      setTok(await api.createJoinToken({ name: name.trim() || undefined, runtime, traits: parsed }));
+      setTok(await api.createJoinToken({ ...(name.trim() && { name: name.trim() }), runtime, ...(parsed && { traits: parsed }) }));
     } catch (e) {
       setError(e);
     } finally {
@@ -300,7 +301,8 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
                           addr: <span className="font-mono text-xs">{addr(joined)}</span>,
                         })}
                       </div>
-                      <div className="mt-1.5">
+                      <div className="mt-1.5 space-y-1.5">
+                        <NodeGpus n={joined} />
                         <NodeTraitsBadges n={joined} />
                       </div>
                     </div>
@@ -545,7 +547,7 @@ function IngressNode({ node, onClose }: { node: AvenNode | null; onClose: () => 
     for (const v of [h, tcpHost]) if (v && !HOST_RE.test(v)) return setError(t("\"{host}\": 올바른 호스트 이름이 아닙니다.", { host: v }));
     const p = pool.trim().toLowerCase();
     const pm = /^([0-9a-f:]+)\/(\d{1,3})$/.exec(p);
-    if (p && (!pm || !pm[1].includes(":") || +pm[2] < 64 || +pm[2] > 120)) return setError(t("\"{pool}\": IPv6 풀은 /64 ~ /120 IPv6 CIDR이어야 합니다.", { pool: p }));
+    if (p && (!pm?.[1]?.includes(":") || !pm[2] || +pm[2] < 64 || +pm[2] > 120)) return setError(t("\"{pool}\": IPv6 풀은 /64 ~ /120 IPv6 CIDR이어야 합니다.", { pool: p }));
     setBusy(true);
     try {
       // 풀은 바뀐 경우에만 보낸다(서버가 노드의 주소와 겹치는지 확인한다).
@@ -623,7 +625,7 @@ function IPv6PoolStatus({ st }: { st: NodeIPv6Status }) {
 }
 
 /** Type-to-confirm removal. Nodes with services need a drain first or an explicit force (services go offline). */
-function RemoveNode({ node, placed, onClose, onDrain }: { node: AvenNode | null; placed?: number; onClose: () => void; onDrain: (n: AvenNode) => void }) {
+function RemoveNode({ node, placed, onClose, onDrain }: { node: AvenNode | null; placed?: number | undefined; onClose: () => void; onDrain: (n: AvenNode) => void }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -720,7 +722,7 @@ function RemoveNode({ node, placed, onClose, onDrain }: { node: AvenNode | null;
 }
 
 /** Drain: stop new deploys on the node and redeploy its services on other nodes (POST /nodes/{nid}/drain). */
-function DrainNodeDialog({ node, placements, onClose }: { node: AvenNode | null; placements?: Placement[]; onClose: () => void }) {
+function DrainNodeDialog({ node, placements, onClose }: { node: AvenNode | null; placements?: Placement[] | undefined; onClose: () => void }) {
   const qc = useQueryClient();
   const nodes = useNodes();
   const [target, setTarget] = useState("");
@@ -890,6 +892,7 @@ function PlacedList({ list }: { list: Placement[] }) {
 function NodeRow({
   n,
   placed,
+  partial = false,
   scope,
   placements,
   placementsLoading,
@@ -905,10 +908,12 @@ function NodeRow({
   onRemove,
 }: {
   n: AvenNode;
-  placed?: number;
+  placed?: number | undefined;
+  /** Some environments could not be read, so the count is not a total. */
+  partial?: boolean;
   /** "project": `placed` counts this project only; "all": every project the caller can open. */
   scope: "project" | "all";
-  placements?: Placement[];
+  placements?: Placement[] | undefined;
   placementsLoading?: boolean;
   admin: boolean;
   onRename: () => void;
@@ -983,9 +988,9 @@ function NodeRow({
   };
   const diskFree = usage?.diskFree ?? n.disk_free_bytes;
   const dl = diskLevel(diskFree);
-  const count = placements ? placements.length : placed;
+  const count = placed;
   return (
-    <li className="px-5 py-4">
+    <li className="node-record py-5">
       <div className="flex items-center gap-3">
         <span className="relative flex size-9 shrink-0 items-center justify-center rounded-md bg-gray-100 text-gray-600">
           <Server className="size-4" />
@@ -1120,7 +1125,7 @@ function NodeRow({
         </p>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 sm:ml-12 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="node-metrics mt-4 grid grid-cols-2 gap-y-4 sm:ml-12 xl:grid-cols-4">
         <div className="min-w-0">
           <Gauge
             icon={<Cpu className="size-3.5" />}
@@ -1160,13 +1165,14 @@ function NodeRow({
               type="button"
               onClick={() => setOpen((v) => !v)}
               aria-expanded={open}
+              aria-label={count === undefined ? t("{name} 배치된 서비스", { name: n.name }) : t("{name} 배치된 서비스 {count}개", { name: n.name, count })}
               className="mt-1 inline-flex items-center gap-1 rounded text-sm tabular-nums text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-pink-500"
             >
-              {placementsLoading && count === undefined ? <Loader2 className="size-3.5 animate-spin" /> : t("{count}개", { count: count ?? 0 })}
+              {placementsLoading && count === undefined ? <Loader2 className="size-3.5 animate-spin" /> : count === undefined ? "—" : t("{count}개", { count })}
               <ChevronDown className={cx("size-3.5 text-gray-500 transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
             </button>
           ) : (
-            <div className="mt-1 text-sm tabular-nums">{count === undefined ? "—" : t("{count}개", { count })}</div>
+            <div className="mt-1 text-sm tabular-nums">{count === undefined ? "—" : partial ? t("확인된 서비스 {count}개", { count }) : t("{count}개", { count })}</div>
           )}
         </div>
       </div>
@@ -1178,6 +1184,7 @@ function NodeRow({
       )}
 
       <div className="mt-4 space-y-2 sm:ml-12">
+        <NodeGpus n={n} />
         <NodeTraitsBadges n={n} />
         <NodeUsageLine n={n} />
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
@@ -1231,9 +1238,9 @@ function NodeRow({
 
 /**
  * Node list with add/rename/labels/drain/remove. `placedCount` maps node id → instances placed there in the
- * current project; without it (어드민 › 서버 노드) the view counts services across every project the caller can open.
+ * current project (partial when some environments could not be read); without it (어드민 › 서버 노드) the view counts services across every project the caller can open.
  */
-export function NodesView({ placedCount, titled = true }: { placedCount?: Record<string, number>; titled?: boolean }) {
+export function NodesView({ placedCount, partial = false, titled = true }: { placedCount?: Record<string, number> | null; partial?: boolean; titled?: boolean }) {
   const nodes = useNodes();
   const admin = useMe().data?.instance_admin === true;
   const [adding, setAdding] = useState(false);
@@ -1246,20 +1253,24 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
   const [helmNode, setHelmNode] = useState<AvenNode | null>(null);
   const [draining, setDraining] = useState<AvenNode | null>(null);
   const [removing, setRemoving] = useState<AvenNode | null>(null);
-  const scope = placedCount ? "project" : "all";
+  const scope = placedCount !== undefined ? "project" : "all";
   const placements = useNodePlacements(scope === "all" && admin && !!nodes.data);
   const list = [...(nodes.data ?? [])].sort((a, b) => Number(b.is_local) - Number(a.is_local) || a.name.localeCompare(b.name));
-  const placedOf = (id: string) => (placedCount ? placedCount[id] ?? 0 : placements.data ? placements.data[id]?.length ?? 0 : undefined);
+  const byNode = placements.data?.byNode;
+  const placedOf = (id: string) => {
+    if (scope === "project") return placedCount ? placedCount[id] ?? 0 : undefined;
+    return byNode && !placements.data?.incomplete ? byNode[id]?.length ?? 0 : undefined;
+  };
   const offline = list.filter((n) => n.status === "offline").length;
   return (
     <section className="min-w-0">
       <div className="mb-4 flex flex-wrap items-start gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[17px] font-semibold leading-6">
+          <h2 className="text-[17px] font-semibold leading-6">
             {titled ? t("노드") : nodes.data ? t("노드 {count}개", { count: list.length }) : t("노드")}
             {titled && nodes.data ? <span className="ml-2 font-normal tabular-nums text-gray-500">{list.length}</span> : null}
             {offline > 0 && <span className="ml-2 text-sm font-normal text-danger">{t("연결 끊김 {count}개", { count: offline })}</span>}
-          </h3>
+          </h2>
           <p className="mt-1 text-sm text-gray-600">
             {t("서비스를 배포할 수 있는 서버입니다.")}
           </p>
@@ -1268,8 +1279,17 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
           <Plus className="size-3.5" /> {t("노드 추가")}
         </Button>
       </div>
+      {scope === "all" && (placements.isError || placements.data?.incomplete) && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+          {t("배치 정보를 불러오지 못했습니다.")}
+          <Button loading={placements.isFetching} onClick={() => void placements.refetch()}>{t("다시 시도")}</Button>
+        </div>
+      )}
       {nodes.error ? (
-        <ErrorBox error={nodeError(nodes.error)} />
+        <div className="space-y-3">
+          <ErrorBox error={nodeError(nodes.error)} />
+          <Button loading={nodes.isFetching} onClick={() => void nodes.refetch()}>{t("다시 시도")}</Button>
+        </div>
       ) : nodes.isPending ? (
         <Spinner />
       ) : list.length === 0 ? (
@@ -1282,7 +1302,8 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
               n={n}
               scope={scope}
               placed={placedOf(n.id)}
-              placements={scope === "all" && placements.data ? placements.data[n.id] ?? [] : undefined}
+              partial={partial}
+              placements={scope === "all" && byNode && !placements.data?.incomplete ? byNode[n.id] ?? [] : undefined}
               placementsLoading={placements.isFetching}
               admin={admin}
               onRename={() => setRenaming(n)}
@@ -1309,8 +1330,8 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
       <IngressNode node={ingressing} onClose={() => setIngressing(null)} />
       <KubernetesStacksDialog node={kubernetesNode} onClose={() => setKubernetesNode(null)} />
       <KubernetesHelmDialog node={helmNode} onClose={() => setHelmNode(null)} />
-      <DrainNodeDialog node={draining} placements={draining ? placements.data?.[draining.id] : undefined} onClose={() => setDraining(null)} />
-      <RemoveNode node={removing} placed={removing ? placedOf(removing.id) : undefined} onClose={() => setRemoving(null)} onDrain={(n) => setDraining(n)} />
+      <DrainNodeDialog node={draining} placements={draining && !placements.data?.incomplete ? byNode?.[draining.id] : undefined} onClose={() => setDraining(null)} />
+      <RemoveNode node={removing} placed={removing && !partial ? placedOf(removing.id) : undefined} onClose={() => setRemoving(null)} onDrain={(n) => setDraining(n)} />
     </section>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { IntentLink } from "@/components/IntentLink";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { ChartColumn, ChevronDown, Gauge } from "lucide-react";
 import type { UsageGroupBy, UsageSeriesPoint, UsageTotals } from "@/lib/api";
 import { useCaps, useProjectUsage, useWorkspaceUsage } from "@/lib/queries";
@@ -88,7 +88,7 @@ const money = (v: number) => (v < 0.01 && v > 0 ? v.toFixed(4) : v.toFixed(2));
 
 function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-5">
+    <div className="min-w-0">
       <div className="text-sm text-gray-600">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums leading-8">{value}</div>
       {sub && <div className="mt-0.5 text-xs text-gray-500">{sub}</div>}
@@ -135,12 +135,12 @@ function UsageTable({ head, rows, cost }: { head: string; rows: ({ key: string; 
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-gray-200 bg-secondaryBg">
-      <header className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-3">
+    <section className="border-y border-gray-200">
+      <header className="flex flex-wrap items-center gap-2 py-4">
         <h2 className="text-sm font-semibold">{title}</h2>
         <span className="ml-auto">{aside}</span>
       </header>
-      <div className="p-4">{children}</div>
+      <div className="pb-5">{children}</div>
     </section>
   );
 }
@@ -155,12 +155,6 @@ function UsageInner() {
   const { from, to } = useMemo(() => rangeDates(rk), [rk]);
   const usage = useProjectUsage(ws.pid, from, to, group);
   const wsUsage = useWorkspaceUsage(from, to, caps.instanceAdmin);
-  useEffect(() => {
-    document.title = `${t("사용량")} · aven`;
-    return () => {
-      document.title = "aven";
-    };
-  }, []);
   const u = usage.data;
   const hasCost = !!u?.totals.estimated_cost;
   const m = METRICS.find((x) => x.value === metric)!;
@@ -171,7 +165,7 @@ function UsageInner() {
   const alert = u?.usage_alert;
   const limit = u?.usage_limit;
   const projected = rk === "month" && u?.totals.estimated_cost ? monthEndProjection(u.totals.estimated_cost.total) : null;
-  const meters: { label: string; used: number; lim?: number; kind: "alert" | "limit" }[] = u
+  const meters: { label: string; used: number; lim: number | undefined; kind: "alert" | "limit" }[] = u
     ? [
         { label: t("CPU 알림 기준"), used: u.totals.cpu_core_hours, lim: alert?.cpu_core_hours, kind: "alert" as const },
         { label: t("메모리 알림 기준"), used: u.totals.memory_gb_hours, lim: alert?.memory_gb_hours, kind: "alert" as const },
@@ -185,12 +179,11 @@ function UsageInner() {
   const [detail, setDetail] = useState(false);
   const [openP, setOpenP] = useState<string | null>(null);
   const rangeLabel = RANGES.find((r) => r.value === rk)?.label ?? "";
-  const rowCls = "flex items-center justify-between border-b border-gray-200 py-3 text-sm last:border-0";
   return (
     <div className="min-h-full">
-      <div className="mx-auto flex min-h-full max-w-[1120px] flex-col px-6 pt-12 sm:px-12">
-        <div className="flex items-center gap-4 border-b border-gray-200 pb-8">
-          <h1 className="flex-1 text-h2 font-normal">{t("사용량")}</h1>
+      <div className="console-content">
+        <div className="console-heading">
+          <h1 className="flex-1">{t("사용량")}</h1>
           <Select aria-label={t("기간")} value={rk} onChange={(e) => setRk(e.target.value as RangeKey)} className="w-[160px]">
             {RANGES.map((r) => (
               <option key={r.value} value={r.value}>
@@ -199,7 +192,7 @@ function UsageInner() {
             ))}
           </Select>
         </div>
-        <div className="space-y-8 py-8">
+        <div className="space-y-5 pt-5">
           <div className="flex items-center">
             <h2 className="text-[17px] font-semibold leading-6">{t("{range} 사용량", { range: rangeLabel })}</h2>
             <button type="button" aria-expanded={detail} onClick={() => setDetail((d) => !d)} className="ml-auto cursor-pointer text-sm font-medium text-pink-600 hover:underline">
@@ -216,80 +209,60 @@ function UsageInner() {
             ) : null
           ) : (
             <>
-              <div className="grid gap-6 rounded-lg border border-gray-200 p-6 lg:grid-cols-2">
-                <div className="flex flex-col justify-end">
-                  <div className={rowCls}>
-                    <span className="text-gray-600">CPU</span>
-                    <span className="tabular-nums">{t("{value} 코어·시간", { value: num(u.totals.cpu_core_hours) })}</span>
-                  </div>
-                  <div className={rowCls}>
-                    <span className="text-gray-600">{t("메모리")}</span>
-                    <span className="tabular-nums">{t("{value} GB·시간", { value: num(u.totals.memory_gb_hours) })}</span>
-                  </div>
-                  <div className={rowCls}>
-                    <span className="text-gray-600">{t("송신 트래픽")}</span>
-                    <span className="tabular-nums">{t("{value} GB", { value: num(u.totals.net_egress_gb) })}</span>
-                  </div>
-                  <div className={rowCls}>
-                    <span className="text-gray-600">{t("디스크")}</span>
-                    <span className="tabular-nums">{t("{value} GB·시간", { value: num(u.totals.disk_gb_hours) })}</span>
-                  </div>
-                </div>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    {hasCost ? (
-                      <Tile
-                        label={t("추정 비용")}
-                        value={`$ ${money(u.totals.estimated_cost!.total)}`}
-                        sub={projected !== null ? t("이대로면 월말 약 ${amount}", { amount: money(projected) }) : `${from} ~ ${to}`}
-                      />
-                    ) : (
-                      <Tile label="CPU" value={num(u.totals.cpu_core_hours)} sub={t("코어·시간")} />
-                    )}
-                    <Tile label={t("메모리")} value={num(u.totals.memory_gb_hours)} sub={t("GB·시간")} />
-                  </div>
-                  {meters.map((x) => {
-                    const ratio = x.used / x.lim!;
-                    return (
-                      <div key={x.label}>
-                        <div className="mb-1 flex justify-between text-xs">
-                          <span className="font-medium">{x.label}</span>
-                          <span className={cx("tabular-nums", ratio >= 1 ? "text-red-500" : "text-gray-500")}>
-                            {num(x.used)} / {num(x.lim!)} · {Math.round(ratio * 100)}%
-                          </span>
-                        </div>
-                        <div
-                          className="h-2 rounded-full bg-gray-100"
-                          role="meter"
-                          aria-label={x.label}
-                          aria-valuemin={0}
-                          aria-valuemax={x.lim}
-                          aria-valuenow={Math.min(x.used, x.lim!)}
-                        >
-                          <div
-                            className={cx("h-full rounded-full", ratio >= 1 ? "bg-red-500" : ratio >= 0.8 && x.kind === "limit" ? "bg-yellow-500" : "bg-pink-500")}
-                            style={{ width: `${Math.min(100, ratio * 100)}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {caps.canAdmin && (
-                    <Link
-                      href={href("/settings/", { section: "usage" })}
-                      className="flex h-[34px] items-center justify-center gap-2 rounded-md border border-gray-200 bg-gray-100 text-sm font-medium hover:border-gray-300 hover:bg-gray-200"
-                    >
-                      <Gauge className="size-4" />{t("사용량 한도 설정")}
-                    </Link>
-                  )}
-                </div>
+              <div className="console-totals border-t border-gray-200">
+                {METRICS.map(({ label, unit, value }) => (
+                  <Tile key={value} label={value === "net_egress_gb" ? t("송신 트래픽") : label} value={num(u.totals[value])} sub={unit} />
+                ))}
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-pink-200 px-6 py-5">
+              <div className="usage-detail">
+                {u.totals.estimated_cost && (
+                  <Tile
+                    label={t("추정 비용")}
+                    value={`$ ${money(u.totals.estimated_cost.total)}`}
+                    sub={projected !== null ? t("이대로면 월말 약 ${amount}", { amount: money(projected) }) : `${from} ~ ${to}`}
+                  />
+                )}
+                {meters.map((x) => {
+                  const ratio = x.used / x.lim!;
+                  return (
+                    <div key={x.label}>
+                      <div className="mb-1 flex justify-between text-xs">
+                        <span className="font-medium">{x.label}</span>
+                        <span className={cx("tabular-nums", ratio >= 1 ? "text-red-500" : "text-gray-500")}>
+                          {num(x.used)} / {num(x.lim!)} · {Math.round(ratio * 100)}%
+                        </span>
+                      </div>
+                      <div
+                        className="h-2 rounded-full bg-gray-100"
+                        role="meter"
+                        aria-label={x.label}
+                        aria-valuemin={0}
+                        aria-valuemax={x.lim}
+                        aria-valuenow={Math.min(x.used, x.lim!)}
+                      >
+                        <div
+                          className={cx("h-full rounded-full", ratio >= 1 ? "bg-red-500" : ratio >= 0.8 && x.kind === "limit" ? "bg-yellow-500" : "bg-pink-500")}
+                          style={{ width: `${Math.min(100, ratio * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                {caps.canAdmin && (
+                  <IntentLink
+                    href={href("/settings/", { section: "usage" })}
+                    className="ml-auto flex h-[34px] items-center justify-center gap-2 rounded-md border border-gray-300 px-3 text-[13px] font-medium hover:bg-gray-50"
+                  >
+                    <Gauge className="size-4" />{t("사용량 한도 설정")}
+                  </IntentLink>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-base font-medium">aven {t("셀프호스팅")}</div>
+                  <div className="text-sm font-semibold">Aven {t("셀프호스팅")}</div>
                   <div className="text-xs text-gray-500">{t("서버 자원 기준 사용량입니다.")}</div>
                 </div>
-                <div className="text-sm tabular-nums text-pink-600">{ws.detail?.name ?? t("프로젝트")} · {from} ~ {to} (UTC)</div>
+                <div className="text-xs tabular-nums text-gray-600">{ws.detail?.name ?? t("프로젝트")} · {from} ~ {to} (UTC)</div>
               </div>
               <Section
                 title={t("일별 사용량")}
@@ -328,15 +301,15 @@ function UsageInner() {
           )}
           {caps.instanceAdmin && (
             <div>
-              <h2 className="mb-4 text-[17px] font-semibold leading-6">{t("프로젝트별 사용량")}</h2>
+              <h2 className="mb-4 text-[17px] font-semibold leading-6">{t("서버 전체 프로젝트 사용량")}</h2>
               <ErrorBox error={wsUsage.error} />
               {wsUsage.isPending ? (
                 <CenterSpinner />
               ) : wsUsage.data && wsUsage.data.projects.length > 0 ? (
-                <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-secondaryBg">
+                <ul className="divide-y divide-gray-200 border-y border-gray-200">
                   {wsUsage.data.projects.map((p) => (
                     <li key={p.key}>
-                      <button type="button" onClick={() => setOpenP((o) => (o === p.key ? null : p.key))} className="flex w-full cursor-pointer items-center px-4 py-3 text-left hover:bg-gray-100/50">
+                      <button type="button" aria-expanded={openP === p.key} onClick={() => setOpenP((o) => (o === p.key ? null : p.key))} className="flex w-full cursor-pointer items-center px-4 py-3 text-left hover:bg-gray-100/50">
                         <span className="flex-1 truncate text-base font-medium">{p.name || p.key}</span>
                         <span className="mr-4 text-right">
                           <span className="block text-xs text-gray-500">{p.estimated_cost ? t("추정 비용") : t("CPU 코어·시간")}</span>

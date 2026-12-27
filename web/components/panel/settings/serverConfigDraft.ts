@@ -54,6 +54,7 @@ export function afterConfigSave(current: ConfigDraft, submitted: ConfigDraft): C
 }
 
 // selfUpdateInterval accepts Go durations of at least a minute, or case-insensitive "off".
+const minuteNanos = 60_000_000_000n;
 const nanos: Record<string, bigint> = {
   ns: 1n,
   us: 1000n,
@@ -61,7 +62,7 @@ const nanos: Record<string, bigint> = {
   μs: 1000n,
   ms: 1_000_000n,
   s: 1_000_000_000n,
-  m: 60_000_000_000n,
+  m: minuteNanos,
   h: 3_600_000_000_000n,
 };
 function validInterval(value: string) {
@@ -69,12 +70,16 @@ function validInterval(value: string) {
   const duration = value.replace(/^\+/, "");
   const parts = Array.from(duration.matchAll(/(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/g));
   if (parts.map((part) => part[0]).join("") !== duration) return false;
-  const total = parts.reduce((sum, [, amount, unit]) => {
+  let total = 0n;
+  for (const [, amount, unit] of parts) {
+    if (!amount || !unit) return false;
+    const scale = nanos[unit];
+    if (scale === undefined) return false;
     const [whole, fraction = ""] = amount.split(".");
-    const fractionalNanos = fraction ? (BigInt(fraction) * nanos[unit]) / 10n ** BigInt(fraction.length) : 0n;
-    return sum + BigInt(whole || "0") * nanos[unit] + fractionalNanos;
-  }, 0n);
-  return total >= nanos.m && total <= 0x7fff_ffff_ffff_ffffn;
+    const fractionalNanos = fraction ? (BigInt(fraction) * scale) / 10n ** BigInt(fraction.length) : 0n;
+    total += BigInt(whole || "0") * scale + fractionalNanos;
+  }
+  return total >= minuteNanos && total <= 0x7fff_ffff_ffff_ffffn;
 }
 
 function validPublicUrl(value: string) {
@@ -107,7 +112,7 @@ export function configError(entry: ServerConfigEntry, value: string | null): str
     }
     case "AVEN_LISTEN": {
       const address = /^(?:\[[^\]\s]+\]|[^:\s]*):(\d+)$/.exec(value);
-      return address && isPort(address[1]) ? null : t("host:port 형식으로 입력하세요 (예: 127.0.0.1:7070).");
+      return address?.[1] && isPort(address[1]) ? null : t("host:port 형식으로 입력하세요 (예: 127.0.0.1:7070).");
     }
     case "AVEN_TRUSTED_PROXIES":
       return value

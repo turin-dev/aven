@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Unplug, Webhook } from "lucide-react";
@@ -168,7 +168,7 @@ export function RepoWebhookForm() {
       <p className="text-sm text-gray-600">
         {tr("{link}에서 GitHub를 연결하면 저장소 웹훅을 자동으로 만들 수 있습니다.", {
           link: (
-            <Link href="/account/?section=integrations" className="text-pink-600 hover:underline">
+            <Link href="/account/?section=integrations" className="text-pink-600 underline underline-offset-2">
               {t("계정 설정")}
             </Link>
           ),

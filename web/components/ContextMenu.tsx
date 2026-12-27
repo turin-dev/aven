@@ -28,7 +28,9 @@ const isItem = (e: MenuEntry): e is Item => e.kind === undefined || e.kind === "
 function itemsAt(root: MenuEntry[], path: number[], level: number): MenuEntry[] {
   let list = root;
   for (let i = 0; i < level; i++) {
-    const it = list[path[i]];
+    const index = path[i];
+    if (index === undefined) return [];
+    const it = list[index];
     if (!it || !isItem(it) || !it.children) return [];
     list = it.children;
   }
@@ -199,14 +201,15 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     const level = path.length - 1;
     const list = itemsAt(items, path, level);
     const idxs = list.map((it, i) => (isItem(it) ? i : -1)).filter((i) => i >= 0);
-    const cur = path[level];
+    const cur = path[level] ?? -1;
     const move = (dir: 1 | -1) => {
       if (!idxs.length) return;
       const pos = idxs.indexOf(cur);
-      const next = idxs[(pos + dir + idxs.length) % idxs.length] ?? idxs[0];
+      const next = idxs[(pos + dir + idxs.length) % idxs.length] ?? -1;
       setPath([...path.slice(0, level), next]);
     };
-    const cur_item = list[cur] && isItem(list[cur]) ? (list[cur] as Item) : null;
+    const entry = list[cur];
+    const cur_item = entry && isItem(entry) ? entry : null;
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();

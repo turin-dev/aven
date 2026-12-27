@@ -87,7 +87,7 @@ function Connection({ s }: { s: Settings }) {
       <div className="space-y-3">
         <Field label={t("API 토큰")}
           hint={tr("필요한 권한: Zone · DNS · Edit, Zone · Load Balancers · Edit, Account · Load Balancing: Monitors and Pools · Edit. 토큰은 서버에 암호화해 저장하고 다시 보여 주지 않습니다. {guide}", {
-            guide: <a href={GUIDE} target="_blank" rel="noreferrer" className="text-pink-600 hover:underline">{t("설정 안내")}</a>,
+            guide: <a href={GUIDE} target="_blank" rel="noreferrer" className="text-pink-600 underline underline-offset-2">{t("설정 안내")}</a>,
           })}>
           <Input mono type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
             placeholder={s.has_token ? t("저장됨 {hint} · 바꾸려면 새 토큰 입력", { hint: s.token_hint }) : t("Cloudflare API 토큰")} />

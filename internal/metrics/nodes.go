@@ -14,6 +14,7 @@ type NodeStat struct {
 	CPUPercent    float64
 	MemoryBytes   uint64
 	DiskFreeBytes uint64
+	DiskFreeOK    bool // false면 모른다(옛 agent는 0이 아닌 값만 믿는다)
 	// NetRx/NetTx는 물리 인터페이스의 누적 바이트(부팅 이후)다. NetOK가 false면 모른다.
 	NetRx, NetTx uint64
 	NetOK        bool
@@ -33,10 +34,11 @@ func (c *Collector) collectNodes(ctx context.Context) {
 		return store.NodeMetricRow{T: now, Resolution: int(Interval.Seconds()), CPU: s.CPUPercent, Mem: int64(s.MemoryBytes), DiskFree: int64(s.DiskFreeBytes)}
 	}
 	ls := c.sampler.Sample(c.DataDir)
-	local := NodeStat{CPUPercent: ls.CPUPercent, MemoryBytes: ls.MemoryBytes, DiskFreeBytes: ls.DiskFreeBytes}
+	local := NodeStat{CPUPercent: ls.CPUPercent, MemoryBytes: ls.MemoryBytes, DiskFreeBytes: ls.DiskFreeBytes, DiskFreeOK: ls.DiskFreeOK}
 	local.NetRx, local.NetTx, local.NetOK = sysstat.NetBytes()
 	c.Store.InsertNodeMetrics(ctx, store.LocalNodeID, []store.NodeMetricRow{row(local)})
 	c.recordTraffic(ctx, store.LocalNodeID, local)
+	c.checkDiskFree(ctx, store.LocalNodeID, local.DiskFreeBytes, local.DiskFreeOK)
 	if c.RemoteNodes == nil {
 		return
 	}
@@ -52,6 +54,7 @@ func (c *Collector) collectNodes(ctx context.Context) {
 		}
 		c.Store.InsertNodeMetrics(ctx, src.ID, []store.NodeMetricRow{row(st)})
 		c.recordTraffic(ctx, src.ID, st)
+		c.checkDiskFree(ctx, src.ID, st.DiskFreeBytes, st.DiskFreeOK)
 	}
 }
 

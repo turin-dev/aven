@@ -37,6 +37,8 @@ type instanceView struct {
 	CurrentReplicas int `json:"current_replicas"`
 	// AutoscaleStatus는 자동 확장이 켜져 있을 때만 있다.
 	AutoscaleStatus *deploy.AutoscaleStatus `json:"autoscale_status"`
+	// UnhealthyReplicas는 실행 중 헬스체크에 실패하고 있는 replica다.
+	UnhealthyReplicas []deploy.ReplicaHealth `json:"unhealthy_replicas"`
 	// SealedVariables는 봉인된 변수 이름이다(variables의 값은 SealedValue).
 	SealedVariables []string `json:"sealed_variables"`
 	// Self는 이 서비스가 aven-server 자신일 때만 있다(지금 도는 서버의 방식과 버전).
@@ -46,7 +48,7 @@ type instanceView struct {
 }
 
 func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *store.Environment, in *store.Instance) *instanceView {
-	v := &instanceView{Instance: in, Domains: []domainView{}, PendingChanges: []string{}}
+	v := &instanceView{Instance: in, Domains: []domainView{}, PendingChanges: []string{}, UnhealthyReplicas: []deploy.ReplicaHealth{}}
 	_, v.PrivateDomain, _ = privateDNS(in, svc, env)
 	for _, d := range in.Domains {
 		v.Domains = append(v.Domains, s.domainView(ctx, in, d))
@@ -68,6 +70,7 @@ func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *stor
 	}
 	if s.Deploy != nil {
 		v.AutoscaleStatus = s.Deploy.AutoscaleStatusOf(in)
+		v.UnhealthyReplicas = s.Deploy.UnhealthyReplicas(in)
 		if s.Deploy.IsSelfService(svc.ID) {
 			v.Self = s.selfInfo()
 			u := s.selfUpdateView(ctx)
@@ -132,9 +135,9 @@ func PendingChanges(in *store.Instance, d *store.Deployment) []string {
 		all[k] = true
 	}
 	for k := range all {
-		// wait_for_ci는 다음 push부터, private_ports는 mesh에, autoscale은 자동 확장 루프에, outbound_ipv6는 노드 ip6tables에 바로 적용된다
+		// wait_for_ci는 다음 push부터, private_ports는 mesh에, autoscale은 자동 확장 루프에, outbound_ipv6는 노드 ip6tables에, liveness_check는 검사 루프에 바로 적용된다
 		if k == "domains" || k == "tcp_proxy" || k == "wait_for_ci" || k == "skip_builds" || k == "build_node" || k == "private_ports" || k == "autoscale" ||
-			k == "outbound_ipv6" || strings.HasPrefix(k, "image_update_") {
+			k == "outbound_ipv6" || k == "liveness_check" || strings.HasPrefix(k, "image_update_") {
 			continue
 		}
 		if string(snap[k]) != string(cur[k]) {
@@ -630,12 +633,12 @@ var specKeys = map[string]bool{
 	"image_update_policy": true, "image_update_window": true, "image_update_days": true,
 	"image_update_start_hour": true, "image_update_end_hour": true,
 	"watch_paths": true, "auto_deploy": true, "start_command": true, "pre_deploy_command": true, "port": true,
-	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "restart_policy": true,
+	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "liveness_check": true, "restart_policy": true,
 	"restart_max_retries": true, "replicas": true, "cron_schedule": true, "sleep_when_idle": true, "sleep_after_s": true, "domains": true,
-	"memory_limit_mb": true, "cpu_limit": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
+	"memory_limit_mb": true, "cpu_limit": true, "gpu_count": true, "gpu_memory_mb": true, "gpu_percent": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
 	"private_dns_name": true, // 다음 배포 때 반영된다(pending_changes에 보인다)
-	"gpus":             true, "scheduling": true, "cpu_socket": true,
+	"scheduling":       true, "cpu_socket": true,
 }
 
 func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
@@ -646,6 +649,10 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	var patch map[string]json.RawMessage
 	if !decode(w, r, &patch) {
+		return
+	}
+	if _, ok := patch["gpus"]; ok { // 0.6.0 후보 버전의 이름. 모르는 키처럼 조용히 무시하면 바뀐 줄 안다.
+		writeErr(w, 400, "gpus was renamed: use gpu_count (1 or more, or null for none)")
 		return
 	}
 	in := c.in
@@ -705,6 +712,15 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, err.Error())
 			return
 		}
+		if _, ok := patch["image_update_policy"]; ok && c.svc.SourceType == "database" && imageupdate.Enabled(sp.ImageUpdatePolicy) {
+			if _, err := s.Store.GetHAClusterForService(ctx, c.svc.ID, c.env.ID); err == nil {
+				writeErr(w, 409, deploy.ErrImageUpdateHA.Error())
+				return
+			} else if !errors.Is(err, store.ErrNotFound) {
+				s.storeErr(w, err)
+				return
+			}
+		}
 		if _, ok := patch["private_dns_name"]; ok {
 			sp.PrivateDNSName = normalizePrivateDNSName(c.svc, sp.PrivateDNSName)
 			if reason, err := s.privateDNSUnavailable(ctx, c.env.ID, c.svc, sp.PrivateDNSName); err != nil {
@@ -756,6 +772,10 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.checkScheduling(ctx, in); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.checkKubernetesGPU(ctx, in); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -895,6 +915,9 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 	sp.Defaults()
+	if sp.LivenessCheck == "notify" { // 기본값은 비워서 저장한다
+		sp.LivenessCheck = store.LivenessNotify
+	}
 	switch {
 	case sp.RepoURL != nil && *sp.RepoURL != "" && !s.validRepoURL(*sp.RepoURL):
 		return errors.New("repo_url must be an https://, ssh:// or git@ URL")
@@ -904,8 +927,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("invalid image")
 	case sp.ImageUpdatePolicy != "" && sp.ImageUpdatePolicy != "disabled" && sp.ImageUpdatePolicy != "patch" && sp.ImageUpdatePolicy != "minor":
 		return errors.New("image_update_policy must be disabled, patch or minor")
-	case imageupdate.Enabled(sp.ImageUpdatePolicy) && svc.SourceType != "image":
-		return errors.New("image auto updates are available for image services only")
+	case imageupdate.Enabled(sp.ImageUpdatePolicy) && !deploy.ImageUpdatable(svc):
+		return deploy.ErrImageUpdateNotImage
 	case imageupdate.Enabled(sp.ImageUpdatePolicy) && (sp.Image == nil || *sp.Image == ""):
 		return errors.New("set an image before enabling image auto updates")
 	case sp.Builder != "auto" && sp.Builder != "dockerfile" && sp.Builder != "railpack":
@@ -916,6 +939,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("healthcheck_type must be http, tcp or none")
 	case sp.HealthcheckTimeoutS < 1 || sp.HealthcheckTimeoutS > 3600:
 		return errors.New("healthcheck_timeout_s must be 1..3600")
+	case sp.LivenessCheck != store.LivenessNotify && sp.LivenessCheck != store.LivenessOff && sp.LivenessCheck != store.LivenessRestart:
+		return errors.New("liveness_check must be notify, off or restart")
 	case sp.RestartPolicy != "always" && sp.RestartPolicy != "on_failure" && sp.RestartPolicy != "never":
 		return errors.New("restart_policy must be always, on_failure or never")
 	case sp.RestartMaxRetries < 0 || sp.RestartMaxRetries > 100:
@@ -928,8 +953,10 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("cpu_limit must be 0.01..256 or null")
 	case sp.CPUSocket != nil && *sp.CPUSocket < 0:
 		return errors.New("cpu_socket must be a socket ID (0 or greater) or null")
-	case sp.GPUs < 0 || sp.GPUs > node.MaxGPUs:
-		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+	case !store.ValidGPUCount(sp.GPUCount):
+		return fmt.Errorf("gpu_count must be 1..%d, -1 (all GPUs of the node) or null", store.MaxGPUs)
+	case sp.GPUCount == nil && (sp.GPUMemoryMB != nil || sp.GPUPercent != nil):
+		return errors.New("gpu_memory_mb and gpu_percent need gpu_count")
 	case sp.BuildNode != "" && sp.BuildNode != store.BuildNodeLocal:
 		return errors.New(`build_node must be "local" (build on the aven-server node) or empty (build on the deployment node)`)
 	case !validSecretNames(sp.BuildSecrets):
@@ -946,8 +973,16 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 	if err := validHealthcheckPath(sp.HealthcheckPath); err != nil {
 		return err
 	}
+	if err := store.CheckGPULimits(sp.GPUCount, sp.GPUMemoryMB, sp.GPUPercent); err != nil {
+		return err
+	}
 	if err := validateAutoscale(sp.Autoscale); err != nil {
 		return err
+	}
+	if sp.Image != nil {
+		if err := deploy.CheckImageUpdatePolicy(svc, *sp.Image, sp.ImageUpdatePolicy); err != nil {
+			return err
+		}
 	}
 	if err := imageupdate.ValidateWindow(sp.ImageUpdateWindow, sp.ImageUpdateDays, sp.ImageUpdateStartHour, sp.ImageUpdateEndHour); err != nil {
 		return err
@@ -1235,6 +1270,31 @@ func (s *Server) checkCPUSocket(ctx context.Context, in *store.Instance) error {
 		}
 		if !slices.ContainsFunc(n.CPUSockets, func(c sysstat.CPUSocket) bool { return c.ID == *in.Spec.CPUSocket }) {
 			return fmt.Errorf("node %s has no CPU socket %d", n.Name, *in.Spec.CPUSocket)
+		}
+	}
+	return nil
+}
+
+// checkKubernetesGPU refuses GPU settings that Kubernetes nodes cannot apply: a Pod requests a fixed
+// number of GPUs, and the VRAM and usage limits need the NVIDIA MPS daemon of a Docker node.
+func (s *Server) checkKubernetesGPU(ctx context.Context, in *store.Instance) error {
+	if in.GPUCount == nil || (*in.GPUCount != store.GPUAll && in.GPUMemoryMB == nil && in.GPUPercent == nil) {
+		return nil
+	}
+	nodes := []string{in.NodeID}
+	for _, p := range in.Placement {
+		nodes = append(nodes, p.NodeID)
+	}
+	for _, id := range nodes {
+		if store.NormNode(id) == store.LocalNodeID {
+			continue
+		}
+		n, err := s.Store.GetNode(ctx, id)
+		if err != nil {
+			return err
+		}
+		if n.Runtime == node.RuntimeKubernetes {
+			return fmt.Errorf("node %s runs Kubernetes, which needs a gpu_count of 1 or more and does not support gpu_memory_mb or gpu_percent", n.Name)
 		}
 	}
 	return nil

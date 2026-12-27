@@ -71,9 +71,9 @@ const ROLLOUT_RE = new RegExp(`^bucket\\((${IDENT})\\)\\s*<\\s*(\\d*\\.?\\d+)$`)
 export function parseCond(when: string): Cond {
   const w = when.trim();
   const r = ROLLOUT_RE.exec(w);
-  if (r) return { kind: "rollout", key: r[1], percent: String(Math.round(Number(r[2]) * 10000) / 100) };
+  if (r?.[1] && r[2]) return { kind: "rollout", key: r[1], percent: String(Math.round(Number(r[2]) * 10000) / 100) };
   const a = ATTR_RE.exec(w);
-  if (a) {
+  if (a?.[1] && a[2] && a[3] !== undefined) {
     let value = a[3];
     if (value.startsWith('"')) {
       try {

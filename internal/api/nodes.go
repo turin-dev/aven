@@ -50,6 +50,7 @@ func (s *Server) localNode(w http.ResponseWriter, r *http.Request) (*store.Node,
 	}
 	n.CPUCores = runtime.NumCPU()
 	n.CPUSockets = sysstat.CPUSockets()
+	n.GPUs = sysstat.GPUs(r.Context())
 	applyLocalIngressEnv(&n.NodeIngress, s.localTCPProxyDomain()) // AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN
 	if s.Deploy.LocalIPv6PoolFromEnv() {
 		n.IPv6Pool = strings.TrimSpace(s.Deploy.Cfg.IPv6Pool) // AVEN_IPV6_POOL
@@ -508,7 +509,7 @@ func (s *Server) refreshNodeInfo(ctx context.Context, nodeID string) {
 		p.RuntimeVersion = p.DockerVersion
 	}
 	info := store.NodeInfo{Version: p.AgentVersion, Runtime: p.Runtime, RuntimeVersion: p.RuntimeVersion, RuntimeNamespace: p.RuntimeNamespace, RuntimeCapabilities: p.Capabilities, StorageClasses: p.StorageClasses, IngressHostname: p.IngressHostname, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, CPUSockets: p.CPUSockets, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
-		MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams}
+		GPUs: p.GPUs, MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams}
 	if err := s.Store.SetNodeInfo(ctx, nodeID, addr, info); err != nil {
 		s.Log.Warn("node info", "node", nodeID, "err", err)
 	}
