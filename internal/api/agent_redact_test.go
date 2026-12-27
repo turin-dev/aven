@@ -259,7 +259,12 @@ func TestAgentPromptIsSavedRedacted(t *testing.T) {
 		t.Fatalf("thread = %q %s", thread.Title, thread.Messages)
 	}
 
-	// Without the secrets, the run does not start and nothing is saved.
+	// Without the secrets, the run does not start and nothing is saved. The first run may still be writing through the
+	// store's connection, so wait for it like the store does.
+	f.db.SetMaxOpenConns(1)
+	if _, err := f.db.ExecContext(t.Context(), "PRAGMA busy_timeout=5000"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.db.ExecContext(t.Context(), "ALTER TABLE shared_variables RENAME TO unavailable"); err != nil {
 		t.Fatal(err)
 	}

@@ -57,7 +57,9 @@ func newVerifyFixture(t *testing.T, kind, image string) *verifyFixture {
 		t.Fatal(err)
 	}
 	t.Setenv("AVEN_FAKE_DOCKER", f.dir)
+	verifyJobs.cleanup.Lock() // Init already started cleanVerifications, which reads m.Docker
 	f.m.Docker = &node.Docker{Bin: bin}
+	verifyJobs.cleanup.Unlock()
 	f.m.Events = &events.Bus{Store: f.st}
 	svc := &store.Service{ProjectID: f.env.ProjectID, Name: "maindb", SourceType: "database", DatabaseKind: &kind}
 	if err := f.st.CreateService(ctx, svc); err != nil {

@@ -334,10 +334,13 @@ func (m *Manager) removeVerifyResources(ctx context.Context, id string) error {
 
 // cleanVerifications는 전에 지우지 못한 임시 자원을 지운다.
 func (m *Manager) cleanVerifications(ctx context.Context) {
-	if m.Docker == nil || !verifyJobs.cleanup.TryLock() {
+	if !verifyJobs.cleanup.TryLock() {
 		return
 	}
 	defer verifyJobs.cleanup.Unlock()
+	if m.Docker == nil {
+		return
+	}
 	vs, err := m.Store.ListDBVerificationsToClean(ctx)
 	if err != nil {
 		return
