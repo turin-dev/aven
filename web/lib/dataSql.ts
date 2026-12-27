@@ -80,11 +80,13 @@ export function compareCells(a: Cell, b: Cell): number {
 }
 
 /** Indexes of rows sorted by one column (stable). desc keeps NULLs last. */
-export function sortRows(rows: Cell[][], col: number, desc: boolean): number[] {
-  const idx = rows.map((_, i) => i);
+export function sortRows(rows: Cell[][], col: number, desc: boolean, indices?: readonly number[]): number[] {
+  // A filtered sort must still return the source indices that identify staged
+  // edits. Avoid copying rows and then mapping a second set of indices back.
+  const idx = indices ? [...indices] : rows.map((_, i) => i);
   idx.sort((x, y) => {
-    const a = rows[x][col];
-    const b = rows[y][col];
+    const a = rows[x]?.[col];
+    const b = rows[y]?.[col];
     const an = a === null || a === undefined;
     const bn = b === null || b === undefined;
     if (an || bn) return an === bn ? x - y : an ? 1 : -1;

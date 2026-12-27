@@ -153,7 +153,7 @@ export function ServerConfigSettings({ svc, env, canEdit }: { svc: CanvasService
           data-setting-note=""
           aria-label={t("서버 설정 분류")}
           className={cx(
-            styles.navigation,
+            styles["navigation"],
             "mb-4 grid grid-cols-3 gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1 @min-[32rem]:grid-cols-6 dark:bg-secondaryBg",
           )}
         >
@@ -203,9 +203,9 @@ export function ServerConfigSettings({ svc, env, canEdit }: { svc: CanvasService
             id={id + key}
             aria-label={label}
             data-current={(cfg ? category : "general") === key}
-            className={cx(styles.category, "min-w-0")}
+            className={cx(styles["category"], "min-w-0")}
           >
-            <h3 className={cx(styles.searchHeading, "mt-3 text-base font-semibold")}>{label}</h3>
+            <h3 className={cx(styles["searchHeading"], "mt-3 text-base font-semibold")}>{label}</h3>
             {advanced && cfg && (
               <>
                 <div
@@ -217,7 +217,7 @@ export function ServerConfigSettings({ svc, env, canEdit }: { svc: CanvasService
                   <span data-setting-head="">{t("설정 파일")}</span>
                   <code className="min-w-0 break-all">{cfg.file}</code>
                 </div>
-                <div className={styles.fieldGroup}>
+                <div className={styles["fieldGroup"]}>
                   {canWrite && <NewConfigKey entries={entries} onAdd={stage} onOpen={openField} />}
                   {custom.length > 0 && (
                     <div className={card}>
@@ -228,7 +228,7 @@ export function ServerConfigSettings({ svc, env, canEdit }: { svc: CanvasService
               </>
             )}
             {groups.map((group, index) => (
-              <div key={group.title ?? index} className={styles.fieldGroup}>
+              <div key={group.title ?? index} className={styles["fieldGroup"]}>
                 {group.title && <h4 className={groupTitle}>{group.title}</h4>}
                 <div className={card}>
                   {Object.entries(group.fields).map(([name, field]) => {
@@ -250,7 +250,7 @@ export function ServerConfigSettings({ svc, env, canEdit }: { svc: CanvasService
               </div>
             )}
             {advanced && fixed.length > 0 && (
-              <div className={styles.fieldGroup}>
+              <div className={styles["fieldGroup"]}>
                 <h4 className={groupTitle}>{t("고정 설정 (읽기 전용)")}</h4>
                 <div className={card}>
                   {fixed.map((entry) =>

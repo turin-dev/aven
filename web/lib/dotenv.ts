@@ -84,7 +84,7 @@ function scan(input: string, errors: DotenvError[] | null): [string, string][] {
     if (eof() || s[pos] !== "=") throw new DotenvError(at, `expected KEY=VALUE, got "${trunc(head)}"`);
     pos++;
     const ex = /^export[ \t]+(.+)$/.exec(head);
-    if (ex) head = ex[1].trim();
+    if (ex?.[1] !== undefined) head = ex[1].trim();
     if (!KEY_RE.test(head)) throw new DotenvError(at, `invalid variable name "${trunc(head)}"`);
     const before = pos;
     skipSpaces();
@@ -148,7 +148,7 @@ export function quoteEnv(v: string): string {
 export function marshalEnv(m: Record<string, string>): string {
   return Object.keys(m)
     .sort()
-    .map((k) => `${k}=${quoteEnv(m[k])}\n`)
+    .map((k) => `${k}=${quoteEnv(m[k] ?? "")}\n`)
     .join("");
 }
 

@@ -63,6 +63,8 @@ const en: Record<string, string> = {
   "이 프로젝트의 서비스": "Services in this project",
   "배치된 서비스": "Placed services",
   "배치 정보를 불러오지 못했습니다.": "Could not load placements.",
+  "접근 권한이 없는 환경 {count}개의 서비스는 노드별 개수에 포함되지 않습니다.": "Service counts exclude {count} {count|environment|environments} you can't access.",
+  "확인된 서비스 {count}개": "{count} visible {count|service|services}",
   "지표 {time}": "metrics {time}",
   "노드 지표를 가져오지 못했습니다: {error}": "Could not load node metrics: {error}",
   "배치된 서비스는 내가 열 수 있는 프로젝트를 기준으로 셉니다.": "Placed services are counted across the projects you can open.",

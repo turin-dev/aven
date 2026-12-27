@@ -26,7 +26,7 @@ function defaultWidth(name: string, type: string | null | undefined, rows: DataC
   const sample = rows.slice(0, 30).map((r) => Math.min(48, cellText(r[col]).length));
   if (sample.length) {
     sample.sort((a, b) => a - b);
-    len = Math.max(len, sample[Math.floor(sample.length * 0.75)]);
+    len = Math.max(len, sample[Math.floor(sample.length * 0.75)] ?? 0);
   }
   return Math.max(MIN_W + 16, Math.min(360, Math.round(len * 7.4 + 28)));
 }
@@ -43,8 +43,8 @@ type Props = {
   columns: string[];
   rows: DataCell[][];
   caption: string;
-  types?: (string | null)[] | null;
-  primaryKey?: string[];
+  types?: (string | null)[] | null | undefined;
+  primaryKey?: string[] | undefined;
   /** Number shown for the first row (offset + 1). */
   firstRow?: number;
   /** Page-local search text (rows that do not match are hidden). */
@@ -56,7 +56,7 @@ type Props = {
   pending?: (row: number) => PendingRow | undefined;
   onStage?: (row: number, column: string, value: string | null) => void;
   onUnstage?: (row: number, column: string) => void;
-  rowActions?: (row: number) => ReactNode;
+  rowActions?: ((row: number) => ReactNode) | undefined;
   className?: string;
 };
 
@@ -90,16 +90,20 @@ export function DataGrid({
   const pk = useMemo(() => new Set(primaryKey ?? []), [primaryKey]);
 
   const order = useMemo(() => {
-    let idx = rows.map((_, i) => i);
-    if (search.trim()) idx = idx.filter((i) => rowMatches(rows[i], search));
-    if (sort && sort.col < columns.length) {
-      const sorted = sortRows(idx.map((i) => rows[i]), sort.col, sort.desc);
-      idx = sorted.map((k) => idx[k]);
-    }
-    return idx;
+    const visible: number[] = [];
+    const query = search.trim();
+    rows.forEach((row, i) => {
+      if (!query || rowMatches(row, query)) visible.push(i);
+    });
+    return sort && sort.col < columns.length ? sortRows(rows, sort.col, sort.desc, visible) : visible;
   }, [rows, search, sort, columns.length]);
 
-  const width = (c: number) => widths[columns[c]] ?? defaultWidth(columns[c], types?.[c], rows, c);
+  // Sampling column widths is independent of drag position or keyboard focus.
+  const defaults = useMemo(() => columns.map((name, c) => defaultWidth(name, types?.[c], rows, c)), [columns, types, rows]);
+  const width = (c: number) => {
+    const name = columns[c];
+    return name === undefined ? MIN_W : widths[name] ?? defaults[c] ?? MIN_W;
+  };
   const total = ROWNUM_W + columns.reduce((n, _, c) => n + width(c), 0);
 
   // Keep the active cell inside the grid when the page or filter changes.
@@ -112,9 +116,10 @@ export function DataGrid({
   };
 
   const valueAt = (row: number, col: number): DataCell => {
-    const p = pending?.(row)?.set;
-    if (p && columns[col] in p) return p[columns[col]];
-    return rows[row][col];
+    const name = columns[col];
+    if (name === undefined) return null;
+    const value = pending?.(row)?.set[name];
+    return value !== undefined ? value : rows[row]?.[col] ?? null;
   };
 
   const startEdit = (row: number, col: number) => {
@@ -127,10 +132,13 @@ export function DataGrid({
   };
 
   const stage = (row: number, col: number, value: string | null) => {
-    const orig = rows[row][col];
+    const name = columns[col];
+    const source = rows[row];
+    if (!editable || !source || name === undefined) return;
+    const orig = source[col];
     const same = value === null ? isNull(orig) : !isNull(orig) && cellText(orig) === value;
-    if (same) onUnstage?.(row, columns[col]);
-    else onStage?.(row, columns[col], value);
+    if (same) onUnstage?.(row, name);
+    else onStage?.(row, name, value);
   };
 
   const commitEditor = (move?: "down" | "right") => {
@@ -138,6 +146,7 @@ export function DataGrid({
     stage(editing.row, editing.col, editing.isNull ? null : editing.value);
     setEditing(null);
     const vr = order.indexOf(editing.row);
+    if (vr < 0) return;
     if (move === "down") focusCell(Math.min(order.length - 1, vr + 1), editing.col);
     else if (move === "right") focusCell(vr, Math.min(columns.length - 1, editing.col + 1));
     else focusCell(vr, editing.col);
@@ -145,15 +154,18 @@ export function DataGrid({
 
   const onCellKey = (e: KeyboardEvent<HTMLElement>, vr: number, c: number) => {
     const row = order[vr];
+    const name = columns[c];
+    if (row === undefined || name === undefined || e.nativeEvent.isComposing) return;
     const moves: Record<string, [number, number]> = {
       ArrowUp: [-1, 0],
       ArrowDown: [1, 0],
       ArrowLeft: [0, -1],
       ArrowRight: [0, 1],
     };
-    if (moves[e.key]) {
+    const motion = moves[e.key];
+    if (motion) {
       e.preventDefault();
-      const [dr, dc] = moves[e.key];
+      const [dr, dc] = motion;
       focusCell(Math.max(0, Math.min(order.length - 1, vr + dr)), Math.max(0, Math.min(columns.length - 1, c + dc)));
     } else if (e.key === "Home") {
       e.preventDefault();
@@ -170,10 +182,10 @@ export function DataGrid({
     } else if (e.key === "Enter") {
       e.preventDefault();
       setInspect({ row, col: c });
-    } else if ((e.key === "Delete" || e.key === "Backspace") && editable && pending?.(row)?.set && columns[c] in pending(row)!.set) {
+    } else if ((e.key === "Delete" || e.key === "Backspace") && editable && pending?.(row)?.set[name] !== undefined) {
       // Delete on a pending cell drops that change.
       e.preventDefault();
-      onUnstage?.(row, columns[c]);
+      onUnstage?.(row, name);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
       const v = valueAt(row, c);
       void navigator.clipboard?.writeText(isNull(v) ? "" : cellText(v)).catch(() => {});
@@ -186,23 +198,28 @@ export function DataGrid({
     const startX = e.clientX;
     const startW = width(c);
     const name = columns[c];
+    if (name === undefined) return;
     const move = (ev: PointerEvent) => setWidths((w) => ({ ...w, [name]: Math.max(MIN_W, Math.min(MAX_W, startW + ev.clientX - startX)) }));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       document.body.style.removeProperty("cursor");
     };
     document.body.style.cursor = "col-resize";
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
   const resizeKey = (e: KeyboardEvent, c: number) => {
     const step = e.shiftKey ? 64 : 16;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     e.stopPropagation();
+    const name = columns[c];
+    if (name === undefined) return;
     const w = width(c) + (e.key === "ArrowRight" ? step : -step);
-    setWidths((x) => ({ ...x, [columns[c]]: Math.max(MIN_W, Math.min(MAX_W, w)) }));
+    setWidths((x) => ({ ...x, [name]: Math.max(MIN_W, Math.min(MAX_W, w)) }));
   };
 
   const toggleSort = (c: number) => {
@@ -211,6 +228,8 @@ export function DataGrid({
     else setSort(null);
   };
 
+  const inspectedColumn = inspect ? columns[inspect.col] : undefined;
+  const inspectedRow = inspect ? rows[inspect.row] : undefined;
   if (columns.length === 0) return <div className="px-4 py-6 text-center text-sm text-gray-500">{t("행이 없습니다.")}</div>;
 
   const help = editable
@@ -307,8 +326,9 @@ export function DataGrid({
                       </span>
                     </th>
                     {columns.map((name, c) => {
-                      const changed = !!p && name in p.set;
-                      const v = changed ? p!.set[name] : rows[row][c];
+                      const staged = p?.set[name];
+                      const changed = staged !== undefined;
+                      const v = changed ? staged : rows[row]?.[c] ?? null;
                       const isActive = vr === r0 && c === c0;
                       if (editing && editing.row === row && editing.col === c)
                         return (
@@ -392,12 +412,12 @@ export function DataGrid({
           </tbody>
         </table>
       </div>
-      {inspect && (
+      {inspect && inspectedRow && inspectedColumn !== undefined && (
         <CellInspector
           key={`${inspect.row}:${inspect.col}`}
-          column={columns[inspect.col]}
+          column={inspectedColumn}
           type={types?.[inspect.col] ?? null}
-          original={rows[inspect.row][inspect.col]}
+          original={inspectedRow[inspect.col] ?? null}
           value={valueAt(inspect.row, inspect.col)}
           editable={!!editable}
           onClose={() => {

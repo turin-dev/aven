@@ -90,20 +90,24 @@ export function draftToTraits(d: TraitsDraft): NodeTraits {
     out.power_price_per_kwh = +price;
     out.power_currency = cur;
   }
-  out.idle_watts = int(d.idleW, t("대기 전력"));
-  out.max_watts = int(d.maxW, t("최대 전력"));
+  const idleW = int(d.idleW, t("대기 전력"));
+  if (idleW !== undefined) out.idle_watts = idleW;
+  const maxW = int(d.maxW, t("최대 전력"));
+  if (maxW !== undefined) out.max_watts = maxW;
   if (out.idle_watts && out.max_watts && out.idle_watts > out.max_watts) throw new Error(t("대기 전력이 최대 전력보다 클 수 없습니다."));
   if (d.ups) out.ups = true;
   if (d.connection) out.connection = d.connection;
-  out.downlink_mbps = int(d.down, t("다운로드"));
-  out.uplink_mbps = int(d.up, t("업로드"));
-  out.data_cap_gb = int(d.cap, t("월 데이터 상한"));
+  const down = int(d.down, t("다운로드"));
+  if (down !== undefined) out.downlink_mbps = down;
+  const up = int(d.up, t("업로드"));
+  if (up !== undefined) out.uplink_mbps = up;
+  const cap = int(d.cap, t("월 데이터 상한"));
+  if (cap !== undefined) out.data_cap_gb = cap;
   if (d.dynamicIP) out.dynamic_ip = true;
   if (d.cgnat) out.cgnat = true;
   const note = d.note.trim();
   if ([...note].length > 200) throw new Error(t("메모는 200자 이하로 적으세요."));
   if (note) out.note = note;
-  for (const k of Object.keys(out) as (keyof NodeTraits)[]) if (out[k] === undefined) delete out[k];
   return out;
 }
 

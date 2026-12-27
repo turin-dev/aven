@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { useLogout } from "@/lib/useLogout";
+import { IntentLink } from "@/components/IntentLink";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -30,26 +31,29 @@ import {
 } from "lucide-react";
 import { api, type Environment } from "@/lib/api";
 import { qk, useCanvas, useCaps, useMe, useSystem } from "@/lib/queries";
-import { ActivityPanel } from "./canvas/ActivityPanel";
-import { SHELL_NAV, canvasHref, useCtxHref, type ShellNavItem } from "@/lib/nav";
+import dynamic from "next/dynamic";
+import { SHELL_NAV, withCtx, useCtxHref, type ShellNavItem } from "@/lib/nav";
 import { Toaster } from "./Toaster";
 import { MfaSetupGate } from "./MfaSetupGate";
+import { UnsavedChangesProvider } from "./SettingsGuard";
+import { useLeaveGuard } from "@/lib/leaveGuard";
 import { InstanceNotice } from "./InstanceNotice";
 import { FirstRunOnboarding } from "./SetupChecklist";
-import { SyncEnvironmentDialog } from "./SyncEnvironmentDialog";
-import { PublishTemplateDialog } from "./TemplateParts";
 import { setActivityOpen, useActivityOpen } from "@/lib/uiState";
 import { envColor, useWorkspace, type Workspace } from "@/lib/workspace";
 import { useProjectEvents } from "@/lib/useProjectEvents";
 import { NO_PERM } from "./Perm";
 import { AgentButton } from "./AgentPanel";
 import { BootSplash } from "./Providers";
-import { useTheme } from "./ThemeProvider";
 import { InboxMenu } from "./InboxMenu";
 import { CommandPalette, openCommandPalette } from "./CommandPalette";
 import { Button, BottomSheet, Dialog, ErrorBox, Field, Input, AvenMark, Menu, MenuItem, Select, Spinner, Textarea, Tooltip, cx, errorMessage } from "./ui";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { t, tr } from "@/lib/i18n";
+
+const ActivityPanel = dynamic(() => import("./canvas/ActivityPanel").then(m => m.ActivityPanel));
+const PublishTemplateDialog = dynamic(() => import("./TemplateParts").then(m => m.PublishTemplateDialog));
+export const SyncEnvironmentDialog = dynamic(() => import("./SyncEnvironmentDialog").then(m => m.SyncEnvironmentDialog));
 
 function useHealth() {
   const { data, error, isPending } = useSystem();
@@ -71,7 +75,7 @@ const NAME_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 
 /* ── dialogs ─────────────────────────────────────────────────────────── */
-export function NewProjectDialog({ open, onClose, onCreated, workspaceId, workspaceName }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; workspaceId?: string | null; workspaceName?: string }) {
+export function NewProjectDialog({ open, onClose, onCreated, workspaceId, workspaceName }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; workspaceId?: string | null; workspaceName?: string | undefined }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
@@ -82,7 +86,7 @@ export function NewProjectDialog({ open, onClose, onCreated, workspaceId, worksp
     setBusy(true);
     setError(null);
     try {
-      const p = await api.createProject({ name: name.trim(), description: desc.trim() || undefined, workspace_id: workspaceId ?? undefined });
+      const p = await api.createProject({ name: name.trim(), ...(desc.trim() && { description: desc.trim() }), ...(workspaceId != null && { workspace_id: workspaceId }) });
       await qc.invalidateQueries({ queryKey: qk.projects });
       setName("");
       setDesc("");
@@ -213,7 +217,7 @@ export function NewEnvironmentDialog({
     setBusy(true);
     setError(null);
     try {
-      const env = await api.createEnvironment(ws.pid, { name: n, copy_from: mode === "copy" ? source : undefined });
+      const env = await api.createEnvironment(ws.pid, { name: n, ...(mode === "copy" && { copy_from: source }) });
       await qc.invalidateQueries({ queryKey: qk.project(ws.pid) });
       setName("");
       onClose();
@@ -506,6 +510,7 @@ function ProjectList({ ws, close }: { ws: Workspace; close: () => void }) {
 }
 
 function ProjectMenu({ ws }: { ws: Workspace }) {
+  const { guard } = useLeaveGuard();
   const router = useRouter();
   const health = useHealth();
   const href = useCtxHref();
@@ -529,13 +534,14 @@ function ProjectMenu({ ws }: { ws: Workspace }) {
         align="start"
         label={t("프로젝트")}
         trigger={(p) => (
-          <button type="button" {...p} className={cx(crumbBtn, "select-project max-md:!h-[24px] max-md:!px-1.5 max-md:text-[15px] max-md:font-semibold")} aria-label={t("프로젝트: {name}. 프로젝트 바꾸기", { name })}>
+          <button type="button" {...p} className={cx(crumbBtn, "select-project max-md:!h-[24px] max-md:!px-1.5 max-md:text-[15px] max-md:font-semibold")} title={t("프로젝트: {name}. 프로젝트 바꾸기", { name })}>
             <span className="hidden size-4 shrink-0 overflow-hidden rounded-full sm:inline-block" aria-hidden>
-              <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-[9px] font-semibold leading-none text-white">
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-pink-500 text-[9px] font-semibold leading-none text-white">
                 {(user ?? "?").slice(0, 1).toUpperCase()}
               </span>
             </span>
             <span className="project-name max-w-[46vw] truncate whitespace-nowrap text-left font-medium text-sm max-md:text-[15px] max-md:font-semibold sm:max-w-[240px]">{name}</span>
+            <span className="sr-only">{t("프로젝트 바꾸기")}</span>
             {!health.ok && <span className="size-2 shrink-0 rounded-full bg-red-600" title={health.label} />}
             {crumbChevron}
           </button>
@@ -549,7 +555,7 @@ function ProjectMenu({ ws }: { ws: Workspace }) {
               icon={<LayoutTemplate />}
               onSelect={() => {
                 close();
-                router.push("/projects/");
+                guard(() => router.push(withCtx("/projects/", { ws: ws.wsid })));
               }}
             >
               {t("모든 프로젝트")}
@@ -569,7 +575,7 @@ function ProjectMenu({ ws }: { ws: Workspace }) {
               icon={<Settings className="size-3.5" />}
               onSelect={() => {
                 close();
-                router.push(href("/settings/"));
+                guard(() => router.push(href("/settings/")));
               }}
             >
               {t("프로젝트 설정")}
@@ -672,7 +678,8 @@ function EnvMenu({ ws }: { ws: Workspace }) {
             <div className="px-3 py-1 text-xs font-medium text-gray-600">{t("환경")}</div>
             {sortEnvs(ws.envs).flatMap((e, i, all) => {
               const def = e.id === ws.detail?.default_environment_id;
-              const firstPreview = isPreview(e) && (i === 0 || !isPreview(all[i - 1]));
+              const previous = all[i - 1];
+              const firstPreview = isPreview(e) && (!previous || !isPreview(previous));
               const heading = firstPreview ? (
                 <div key="pr-heading" className="px-3 py-1 text-xs font-medium text-gray-600">
                   {t("PR 미리보기")}
@@ -775,8 +782,8 @@ function EnvMenu({ ws }: { ws: Workspace }) {
         )}
       </Menu>
       <NewEnvironmentDialog ws={ws} open={creating} onClose={() => setCreating(false)} onCreated={(e) => ws.switchEnv(e.name)} />
-      <SyncEnvironmentDialog target={env} envs={ws.envs} open={syncing} onClose={() => setSyncing(false)} />
-      <PublishTemplateDialog pid={ws.pid} env={env} open={publishing} onClose={() => setPublishing(false)} />
+      {syncing && <SyncEnvironmentDialog target={env} envs={ws.envs} open={syncing} onClose={() => setSyncing(false)} />}
+      {publishing && <PublishTemplateDialog pid={ws.pid} env={env} open={publishing} onClose={() => setPublishing(false)} />}
       <RenameEnvironmentDialog
         env={renaming}
         onClose={() => setRenaming(null)}
@@ -798,24 +805,17 @@ function EnvMenu({ ws }: { ws: Workspace }) {
   );
 }
 const ROLE_LABEL: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member", viewer: "Viewer" };
-function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom" | "right" }) {
-  const qc = useQueryClient();
+function AccountMenu({ user }: { user: string }) {
+  const { guard } = useLeaveGuard();
   const router = useRouter();
   const href = useCtxHref();
   const me = useMe().data;
-  const logout = async () => {
-    try {
-      await api.logout();
-    } finally {
-      qc.clear();
-      window.location.href = "/login/";
-    }
-  };
+  const logout = useLogout();
   const initial = (user ?? "?").slice(0, 1).toUpperCase();
   return (
     <Menu
       label={t("계정")}
-      side={side}
+      side="bottom"
       trigger={(p) => (
         <button
           type="button"
@@ -826,7 +826,7 @@ function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom"
           <span className="relative flex items-center">
             <span
               title={user}
-              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold text-white"
+              className="inline-flex size-6 items-center justify-center overflow-hidden rounded-full bg-foreground text-xs font-semibold text-background"
             >
               {initial}
             </span>
@@ -849,17 +849,17 @@ function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom"
             icon={<UserRound className="size-3.5" />}
             onSelect={() => {
               close();
-              router.push(href("/account/"));
+              guard(() => router.push(href("/account/")));
             }}
           >
             {t("계정 설정")}
           </MenuItem>
           {me?.instance_admin && (
-            <MenuItem icon={<ShieldCheck className="size-3.5" />} onSelect={() => { close(); router.push("/admin/"); }}>
+            <MenuItem icon={<ShieldCheck className="size-3.5" />} onSelect={() => { close(); guard(() => router.push("/admin/")); }}>
               {t("어드민")}
             </MenuItem>
           )}
-          <MenuItem icon={<LogOut className="size-3.5" />} onSelect={logout}>
+          <MenuItem icon={<LogOut className="size-3.5" />} onSelect={() => { close(); logout(); }}>
             {t("로그아웃")}
           </MenuItem>
         </>
@@ -877,13 +877,12 @@ export function SearchButton() {
     <button
       type="button"
       onClick={openCommandPalette}
-      aria-label={t("검색 및 명령")}
       aria-keyshortcuts={mac ? "Meta+K" : "Control+K"}
       title={t("검색 및 명령")}
-      className={cx(barBtn, "lg:gap-2 lg:border-gray-200 lg:px-2 lg:py-1 lg:text-sm dark:lg:border-white/10")}
+      className={cx(barBtn, "console-search lg:gap-2 lg:border-gray-200 lg:px-2 lg:py-1 lg:text-sm dark:lg:border-white/10")}
     >
       <span className="icon-container icon-sm text-lg text-current"><Search /></span>
-      <span className="hidden lg:inline">{t("검색")}</span>
+      <span className="max-lg:sr-only">{t("검색 및 명령")}</span>
       <span className="hidden items-center gap-0.5 lg:flex" aria-hidden>
         <kbd className="rounded border border-gray-200 bg-gray-100 px-1 font-sans text-xs text-gray-500">{mac ? "⌘" : "Ctrl"}</kbd>
         <kbd className="rounded border border-gray-200 bg-gray-100 px-1 font-sans text-xs text-gray-500">K</kbd>
@@ -892,6 +891,7 @@ export function SearchButton() {
   );
 }
 function ActivityButton() {
+  const { guard } = useLeaveGuard();
   const pathname = usePathname() || "/";
   const router = useRouter();
   const href = useCtxHref();
@@ -904,8 +904,10 @@ function ActivityButton() {
       title={t("활동")}
       onClick={() => {
         if (pathname !== "/") {
-          setActivityOpen(true);
-          router.push(href("/"));
+          guard(() => {
+            setActivityOpen(true);
+            router.push(href("/"));
+          });
         } else setActivityOpen((o) => !o);
       }}
       className={cx(barBtn, open && "bg-gray-100 text-gray-800")}
@@ -916,7 +918,6 @@ function ActivityButton() {
 }
 const EXTRA_PAGES: { prefix: string; label: string }[] = [
   { prefix: "/account", label: t("계정 설정") },
-  { prefix: "/deployments", label: t("배포") },
   { prefix: "/apps", label: t("앱") },
 ];
 /** Last breadcrumb segment: the page you are on, when it is not the canvas. */
@@ -932,16 +933,14 @@ function PageCrumb() {
     </div>
   );
 }
-function TopBar({ user, ws, admin, railway }: { user?: string; ws: Workspace; admin: boolean; railway: boolean }) {
+function TopBar({ user, ws, admin }: { user: string; ws: Workspace; admin: boolean }) {
   return (
-    <div className="pt-safe relative z-10 bg-transparent px-3 md:px-4">
+    <div className="console-top pt-safe relative z-10 px-3 md:px-5">
       <header className="flex h-[56px] items-center justify-between py-2 md:py-3">
         <div className="flex min-w-0 flex-1 items-center">
-          <Link href="/projects/" aria-label={t("모든 프로젝트")} title={t("모든 프로젝트")} className="mr-2 flex shrink-0 items-center md:mr-3">
-            <div className="relative">
-              <AvenMark className="logo !size-6" />
-            </div>
-          </Link>
+          <IntentLink href={withCtx("/projects/", { ws: ws.wsid })} aria-label={t("Aven 모든 프로젝트")} title={t("모든 프로젝트")} className="mr-2 flex shrink-0 items-center md:mr-3">
+            <span className="console-brand"><AvenMark /><span className="hidden md:inline">Aven</span></span>
+          </IntentLink>
           {admin ? (
             <div className="flex items-center gap-2 text-sm font-medium"><ShieldCheck className="size-4" />{t("서버 관리")}</div>
           ) : <nav aria-label={t("경로")} className="flex min-w-0 flex-nowrap items-center gap-1 max-md:flex-col max-md:items-start max-md:gap-0">
@@ -968,7 +967,7 @@ function TopBar({ user, ws, admin, railway }: { user?: string; ws: Workspace; ad
               <InboxMenu />
               <div className="mx-1 hidden h-5 w-0.5 rounded-full bg-black/[0.05] lg:block dark:bg-white/10" />
               {!admin && <AgentButton ws={ws} />}
-              {railway && <div className="hidden md:block"><AccountMenu user={user} /></div>}
+              <div className="hidden md:block"><AccountMenu user={user} /></div>
             </div>
           </div>
         </nav>
@@ -976,12 +975,12 @@ function TopBar({ user, ws, admin, railway }: { user?: string; ws: Workspace; ad
     </div>
   );
 }
-function Rail({ user, railway }: { user?: string; railway: boolean }) {
+function Rail() {
   const pathname = usePathname() || "/";
   const href = useCtxHref();
   const me = useMe().data;
   const [collapsed, setCollapsed] = useState(false);
-  const expanded = railway && !collapsed;
+  const expanded = !collapsed;
   const nav = SHELL_NAV.filter((n) => n.href !== "/admin/" || me?.instance_admin);
   const collapseLabel = expanded ? t("사이드바 접기") : t("사이드바 펼치기");
   // Settings and admin sit at the bottom of the rail, above the account menu.
@@ -990,43 +989,41 @@ function Rail({ user, railway }: { user?: string; railway: boolean }) {
     const Icon = n.icon;
     return (
       <Tooltip key={n.href} side="right" delay={150} content={expanded ? null : n.label} className="flex">
-        <Link
+        <IntentLink
           href={n.href === "/admin/" ? n.href : href(n.href)}
           aria-label={n.label}
           aria-current={active ? "page" : undefined}
           className={cx(
-            "flex h-10 items-center rounded-lg transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
+            "flex h-9 items-center rounded-md transition-colors hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-600",
             expanded ? "w-full gap-3 px-3 text-sm" : "w-10 justify-center",
             active ? "bg-gray-100 font-medium text-foreground dark:bg-white/10" : "text-gray-600",
           )}
         >
           <Icon aria-hidden="true" className={cx("size-4 shrink-0", active && "text-pink-600")} />
           {expanded && <span className="truncate">{n.label}</span>}
-        </Link>
+        </IntentLink>
       </Tooltip>
     );
   };
   return (
     <nav
       aria-label={t("주 메뉴")}
-      className={cx("hidden min-h-0 flex-shrink-0 flex-col px-2 pb-3 pt-4 md:flex", expanded ? "w-40 lg:w-52" : "w-14")}
+      className={cx("console-sidebar hidden min-h-0 flex-shrink-0 flex-col px-2 pb-3 pt-3 md:flex", expanded ? "w-40 lg:w-[212px]" : "w-14")}
     >
-      <div className="scrollbar-hide flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+      <div className="rail-groups scrollbar-hide flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {nav.filter((n) => !n.bottom).map(renderLink)}
       </div>
       <div className="mt-2 flex shrink-0 flex-col gap-1 border-t border-gray-200 pt-2">
         {nav.filter((n) => n.bottom).map(renderLink)}
       </div>
-      {railway ? (
-        <button
-          type="button" aria-label={collapseLabel} title={collapseLabel} aria-expanded={expanded}
-          className={cx("mt-2 flex h-10 shrink-0 cursor-pointer items-center rounded-lg text-sm text-gray-600 hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:outline-pink-600", expanded ? "gap-3 px-3" : "w-10 justify-center")}
-          onClick={() => setCollapsed(!collapsed)}
-        >
-          {expanded ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
-          {expanded && collapseLabel}
-        </button>
-      ) : <AccountMenu user={user} side="right" />}
+      <button
+        type="button" aria-label={collapseLabel} title={collapseLabel} aria-expanded={expanded}
+        className={cx("mt-2 flex h-10 shrink-0 cursor-pointer items-center rounded-lg text-sm text-gray-600 hover:bg-gray-100 hover:text-foreground focus-visible:outline-2 focus-visible:outline-pink-600", expanded ? "gap-3 px-3" : "w-10 justify-center")}
+        onClick={() => setCollapsed(!collapsed)}
+      >
+        {expanded ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+        {expanded && collapseLabel}
+      </button>
     </nav>
   );
 }
@@ -1117,7 +1114,7 @@ function MobileTab({ label, icon, active, href, onClick, badge }: { label: strin
       <span
         className={cx(
           "relative flex h-8 w-14 items-center justify-center rounded-full transition-[background-color,transform] duration-200 ease-out group-active:scale-90 [&_svg]:size-[20px]",
-          active ? "bg-pink-500/15 text-pink-600 dark:bg-pink-500/20 dark:text-pink-700" : "text-gray-500",
+          active ? "text-pink-600 dark:text-pink-700" : "text-gray-500",
         )}
         aria-hidden
       >
@@ -1129,9 +1126,9 @@ function MobileTab({ label, icon, active, href, onClick, badge }: { label: strin
   );
   const cls = "group flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pink-500 rounded-2xl";
   return href ? (
-    <Link href={href} aria-label={label} aria-current={active ? "page" : undefined} className={cls}>
+    <IntentLink href={href} aria-label={label} aria-current={active ? "page" : undefined} className={cls}>
       {inner}
-    </Link>
+    </IntentLink>
   ) : (
     <button type="button" aria-label={label} aria-expanded={active} onClick={onClick} className={cls}>
       {inner}
@@ -1159,10 +1156,10 @@ function MobileTabBar({ user, ws, admin }: { user?: string; ws: Workspace; admin
   const link = (n: ShellNavItem) => (n.href === "/admin/" ? n.href : href(n.href));
   return (
     <>
-      <div className="relative z-20 shrink-0 px-3 pb-[max(env(safe-area-inset-bottom),10px)] pt-2 md:hidden">
+      <div className="relative z-20 shrink-0 border-t border-gray-200 bg-background pb-safe md:hidden">
         <nav
           aria-label={t("주 메뉴")}
-          className="project-tabbar glass flex h-[62px] items-stretch rounded-[22px] border border-black/[0.06] px-1 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/[0.08] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
+          className="project-tabbar flex h-[58px] items-stretch px-1"
         >
           {primary.map((n) => {
             const Icon = n.icon;
@@ -1199,7 +1196,7 @@ function MoreSheetBody({
   onActivity,
   close,
 }: {
-  user?: string;
+  user?: string | undefined;
   items: ShellNavItem[];
   link: (n: ShellNavItem) => string;
   pathname: string;
@@ -1207,23 +1204,15 @@ function MoreSheetBody({
   onActivity: () => void;
   close: () => void;
 }) {
-  const qc = useQueryClient();
   const href = useCtxHref();
   const me = useMe().data;
-  const logout = async () => {
-    try {
-      await api.logout();
-    } finally {
-      qc.clear();
-      window.location.href = "/login/";
-    }
-  };
+  const logout = useLogout();
   const row =
     "flex min-h-[50px] w-full items-center gap-3 rounded-xl px-3.5 text-left text-[15px] font-medium text-foreground transition-colors active:bg-gray-100 dark:active:bg-white/[0.06]";
   return (
     <div className="px-1 pb-1">
-      <Link href={href("/account/")} onClick={close} className="mb-3 mt-1 flex items-center gap-3 rounded-2xl border border-gray-200 bg-secondaryBg p-3 active:scale-[0.99] dark:border-white/[0.08] dark:bg-white/[0.03]">
-        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-base font-semibold text-white">
+      <IntentLink href={href("/account/")} onClick={close} className="mb-3 mt-1 flex items-center gap-3 rounded-2xl border border-gray-200 bg-secondaryBg p-3 active:scale-[0.99] dark:border-white/[0.08] dark:bg-white/[0.03]">
+        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-pink-500 text-base font-semibold text-white">
           {(user ?? "?").slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">
@@ -1235,13 +1224,13 @@ function MoreSheetBody({
           )}
         </span>
         <ChevronRight className="size-4 shrink-0 text-gray-400" aria-hidden />
-      </Link>
+      </IntentLink>
       <div className="grid grid-cols-4 gap-2">
         {items.map((n) => {
           const Icon = n.icon;
           const active = n.match(pathname);
           return (
-            <Link
+            <IntentLink
               key={n.href}
               href={link(n)}
               onClick={close}
@@ -1255,7 +1244,7 @@ function MoreSheetBody({
             >
               <Icon className={cx("size-[22px]", active ? "text-pink-600 dark:text-pink-700" : "text-gray-500")} aria-hidden />
               {n.label}
-            </Link>
+            </IntentLink>
           );
         })}
       </div>
@@ -1278,7 +1267,7 @@ function MoreSheetBody({
           </button>
         )}
         <div className="mx-3.5 my-1 h-px bg-gray-100 dark:bg-white/[0.06]" />
-        <button type="button" className={cx(row, "text-danger")} onClick={logout}>
+        <button type="button" className={cx(row, "text-danger")} onClick={() => { close(); logout(); }}>
           <LogOut className="size-[18px]" aria-hidden />
           {t("로그아웃")}
         </button>
@@ -1291,6 +1280,7 @@ function MoreSheetBody({
 function MobileActivitySheet({ ws, open, onClose }: { ws: Workspace; open: boolean; onClose: () => void }) {
   const router = useRouter();
   const href = useCtxHref();
+  const { guard } = useLeaveGuard();
   const canvas = useCanvas(ws.env?.id, false);
   if (!ws.pid || !ws.env) return null;
   return (
@@ -1304,7 +1294,7 @@ function MobileActivitySheet({ ws, open, onClose }: { ws: Workspace; open: boole
           onOpen={(ev) => {
             if (!ev.service_id) return;
             onClose();
-            router.push(href("/", { svc: ev.service_id }), { scroll: false });
+            guard(() => router.push(href("/", { svc: ev.service_id }), { scroll: false }));
           }}
         />
       </div>
@@ -1312,12 +1302,71 @@ function MobileActivitySheet({ ws, open, onClose }: { ws: Workspace; open: boole
   );
 }
 
+// A disabled query stays pending even when there is no project to fetch. Keep the
+// rail and workspace switcher usable while routing the user to a valid target.
+const ENV_PAGES = new Set(["observability", "logs", "traces", "query", "sandboxes"]);
+
+function WorkspaceContent({ ws, pathname, children }: { ws: Workspace; pathname: string; children: ReactNode }) {
+  const route = pathname.split("/")[1] ?? "";
+  const required = ENV_PAGES.has(route);
+  const canvas = route === "";
+  const invalid = ws.missingEnvironment && (required || canvas || route === "settings" || route === "templates");
+  if (!required && !invalid && !(canvas && ws.error)) return children;
+  if (ws.isPending) return <div className="grid h-full place-items-center"><Spinner /></div>;
+  if (ws.env && !ws.error) return children;
+  return <WorkspaceNotice ws={ws} />;
+}
+
+function WorkspaceNotice({ ws }: { ws: Workspace }) {
+  const caps = useCaps(ws.pid, ws.wsid);
+  const failed = [ws.workspaces, ws.allProjects, ws.project].filter(q => q.isError);
+  const missing = ws.missingEnvironment || (!!ws.pid && !ws.error);
+  const title = ws.error ? t("작업 공간을 열 수 없습니다") : missing ? t("환경을 찾을 수 없습니다") : t("프로젝트가 없습니다");
+  return (
+    <div className="grid min-h-full place-items-center px-5 py-10">
+      <section className="max-w-md text-center" role={ws.error || missing ? "alert" : "status"}>
+        <h1 className="text-xl font-semibold">{title}</h1>
+        <p className="mt-2 break-words text-sm text-gray-600">
+          {ws.error ? errorMessage(ws.error) : missing
+            ? t("환경이 삭제되었거나 이름이 바뀌었을 수 있습니다. 사용할 환경을 다시 선택하세요.")
+            : t("이 화면을 사용하려면 프로젝트가 있는 작업 공간으로 전환하거나 프로젝트를 먼저 만드세요.")}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {failed.length > 0 && (
+            <Button loading={failed.some(q => q.isFetching)} onClick={() => failed.forEach(q => void q.refetch())}>
+              <RotateCw />{t("다시 시도")}
+            </Button>
+          )}
+          {!ws.pid && !ws.error && caps.canCreateProjects && (
+            <IntentLink href={withCtx("/projects/", { ws: ws.wsid }, { new: "project" })} className="inline-flex h-[34px] items-center gap-2 rounded-md bg-pink-500 px-3 text-sm font-medium text-white">
+              <Plus className="size-4" />{t("새 프로젝트")}
+            </IntentLink>
+          )}
+          {missing && ws.envs.map(e => (
+            <Button key={e.id} onClick={() => ws.switchEnv(e.name)}>{e.name}</Button>
+          ))}
+          <IntentLink href={withCtx("/projects/", { ws: ws.wsid })} className="inline-flex h-[34px] items-center rounded-md border border-gray-300 px-3 text-sm hover:bg-gray-100">
+            {t("모든 프로젝트")}
+          </IntentLink>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function ShellInner({ children }: { children: ReactNode }) {
-  const railway = useTheme().appearance.theme === "railway";
   const me = useQuery({ queryKey: qk.me, queryFn: api.me, staleTime: 60_000 });
   const ws = useWorkspace();
   const pathname = usePathname() || "/";
   const admin = pathname.startsWith("/admin");
+  useEffect(() => {
+    // Reuse rail labels so multiple monitoring tabs can be distinguished
+    // without copying a log filter or query into the document title.
+    if (admin || pathname.startsWith("/settings") || pathname.startsWith("/account")) return;
+    const page = SHELL_NAV.find(item => item.match(pathname));
+    const scoped = ENV_PAGES.has(pathname.split("/")[1] ?? "") || pathname === "/";
+    document.title = [page?.label, scoped && ws.detail?.name, scoped && ws.env?.name, "Aven"].filter(Boolean).join(" · ");
+  }, [pathname, admin, ws.detail?.name, ws.env?.name]);
   useProjectEvents(me.data && !admin ? ws.pid : null);
   const frameColor = !admin && ws.env && !ws.isDefaultEnv ? `${envColor(ws.env.name)}80` : undefined;
   const [panelOpen, setPanelOpen] = useState(false);
@@ -1332,16 +1381,15 @@ function ShellInner({ children }: { children: ReactNode }) {
       <div className="absolute inset-0 flex flex-col">
         <Toaster shifted={activityShown} />
         {me.data && <CommandPalette ws={ws} />}
-        <TopBar user={me.data?.user} ws={ws} admin={admin} railway={railway} />
+        <TopBar user={me.data?.user ?? "?"} ws={ws} admin={admin} />
         <div className="flex min-h-0 flex-1 flex-row">
-          <Rail user={me.data?.user} railway={railway} />
+          <Rail />
           <div className="flex min-h-0 min-w-0 flex-1 flex-row">
             <div className="relative min-h-0 min-w-0 flex-1">
               <div className="absolute inset-0 overflow-hidden bg-transparent">
                 <div className="absolute inset-0 grid grid-cols-1 grid-rows-[minmax(0,1fr)]">
                   <div
-                    role="region"
-                    className="stack-container relative z-0 col-start-1 row-start-1 grid overflow-hidden rounded-xl md:pb-2"
+                    className="stack-container relative z-0 col-start-1 row-start-1 grid overflow-hidden"
                     style={{ transformOrigin: "center top" }}
                   >
                     <div
@@ -1350,11 +1398,10 @@ function ShellInner({ children }: { children: ReactNode }) {
                         panelOpen && "sm:grid-cols-[0px_100%] lg:grid-cols-[1fr_70%] xl:grid-cols-[1fr_minmax(auto,_919px)] 2xl:grid-cols-[1fr_minmax(auto,_1023px)] 3xl:grid-cols-[1fr_minmax(auto,_1199px)]",
                       )}
                     >
-                      <div className="absolute inset-0 flex pr-2">
-                        <div className="w-2 flex-shrink-0 md:hidden" />
+                      <div className="absolute inset-0 flex">
                         <main
-                          className="canvas-container relative grid flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-xl border border-neutral bg-secondaryBg dark:bg-background"
-                          style={frameColor ? { borderColor: frameColor } : undefined}
+                          className="canvas-container relative grid flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-background"
+                          style={frameColor ? { border: `1px solid ${frameColor}` } : undefined}
                         >
                           {!admin && <EnvTab ws={ws} />}
                           <div id="aven-scroll" data-page-scroll className="h-full min-h-0 overflow-y-auto">
@@ -1375,17 +1422,22 @@ function ShellInner({ children }: { children: ReactNode }) {
                             ) : (
                               <PanelCtx.Provider value={ctxVal}>
                                 <InstanceNotice />
-                                <MfaSetupGate me={me.data}>{children}</MfaSetupGate>
+                                <MfaSetupGate me={me.data}>
+                                  <WorkspaceContent ws={ws} pathname={pathname}>{children}</WorkspaceContent>
+                                </MfaSetupGate>
                                 {!admin && <FirstRunOnboarding me={me.data} />}
                               </PanelCtx.Provider>
                             )}
                           </div>
                         </main>
                       </div>
+                      {/* A detail stacks above the service. Its scroll region must
+                          follow the available viewport, even when the service
+                          underneath contains thousands of pixels of settings. */}
                       {panelOpen && (
                         <div
                           ref={setSlot}
-                          className="metro-pane-wrapper relative inset-0 z-[30] col-start-2 row-start-2 grid min-h-full w-auto min-w-full justify-items-end overflow-hidden px-0 sm:row-start-1 sm:h-full md:mx-5 md:min-w-[initial] lg:mx-0 lg:w-[calc(100%+8px)] lg:-translate-x-[17px]"
+                          className="metro-pane-wrapper relative inset-0 z-[30] col-start-2 row-start-2 grid h-full min-h-[520px] w-auto min-w-full grid-rows-[minmax(0,1fr)] justify-items-end overflow-hidden px-0 sm:row-start-1 md:min-w-[initial]"
                         />
                       )}
                     </div>
@@ -1396,7 +1448,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             {!admin && <ActivityColumn ws={ws} open={activityShown} />}
           </div>
         </div>
-        <MobileTabBar user={me.data?.user} ws={ws} admin={admin} />
+        <MobileTabBar user={me.data?.user ?? "?"} ws={ws} admin={admin} />
       </div>
     </div>
   );
@@ -1405,7 +1457,7 @@ function ShellInner({ children }: { children: ReactNode }) {
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<BootSplash />}>
-      <ShellInner>{children}</ShellInner>
+      <UnsavedChangesProvider><ShellInner>{children}</ShellInner></UnsavedChangesProvider>
     </Suspense>
   );
 }

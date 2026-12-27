@@ -15,7 +15,7 @@ type Props = {
   keywords: string;
   rawName?: boolean;
   draft: string | null | undefined;
-  error?: string;
+  error?: string | undefined;
   canWrite: boolean;
   saving: boolean;
   onChange: (value: string | null) => void;
@@ -178,9 +178,9 @@ export function ServerConfigField({ entry, field, id, form, keywords, rawName, d
     <div
       data-setting=""
       data-keywords={[entry.name, entry.name.replace(/^AVEN_/, "").replaceAll("_", " "), field.aliases, keywords].join(" ")}
-      className={cx(styles.field, "min-w-0 px-4 py-4 @min-[30rem]:px-5")}
+      className={cx(styles["field"], "min-w-0 px-4 py-4 @min-[30rem]:px-5")}
     >
-      <div data-setting-head="" className={cx(styles.description, "grid min-w-0 gap-1")}>
+      <div data-setting-head="" className={cx(styles["description"], "grid min-w-0 gap-1")}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {entry.fixed && <LockKeyhole aria-hidden className="size-3.5 text-gray-500" />}
           <label
@@ -198,9 +198,9 @@ export function ServerConfigField({ entry, field, id, form, keywords, rawName, d
             {field.hint}
           </p>
         )}
-        {field.label !== entry.name && <code className={cx("break-all text-xs text-gray-500", !rawName && styles.rawName)}>{entry.name}</code>}
+        {field.label !== entry.name && <code className={cx("break-all text-xs text-gray-500", !rawName && styles["rawName"])}>{entry.name}</code>}
       </div>
-      <div className={cx(styles.control, "min-w-0")}>
+      <div className={cx(styles["control"], "min-w-0")}>
         {control()}
         {error && (
           <p id={id + "-error"} className="mt-1 text-xs text-red-600">
@@ -209,7 +209,7 @@ export function ServerConfigField({ entry, field, id, form, keywords, rawName, d
         )}
       </div>
       {(canUnset || dirty) && (
-        <div className={cx(styles.actions, "flex max-w-28 flex-wrap justify-end gap-x-2 @min-[30rem]:max-w-none")}>
+        <div className={cx(styles["actions"], "flex max-w-28 flex-wrap justify-end gap-x-2 @min-[30rem]:max-w-none")}>
           {dirty && (
             <button
               type="button"

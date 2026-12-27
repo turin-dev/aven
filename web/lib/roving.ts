@@ -24,8 +24,8 @@ export function rovingKeyDown(role: "radio" | "tab") {
     e.preventDefault();
     // A second click on the current item would clear a selection that can be toggled off.
     if (to === from) return;
-    items[to].focus();
-    items[to].click();
+    items[to]?.focus();
+    items[to]?.click();
   };
 }
 

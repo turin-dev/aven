@@ -1,19 +1,20 @@
 "use client";
 
+import { useLogout } from "@/lib/useLogout";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import { Building2, CornerDownLeft, FolderKanban, Languages, LayoutGrid, LogOut, Monitor, Moon, Palette, Plus, Search, Sparkles, Sun, UserRound } from "lucide-react";
-import { api } from "@/lib/api";
+import type { ServiceTarget } from "@/lib/projectOverview";
 import { useCanvas, useCaps, useMe } from "@/lib/queries";
 import { SHELL_NAV, canvasHref, withCtx } from "@/lib/nav";
+import { useLeaveGuard } from "@/lib/leaveGuard";
 import { useTheme } from "./ThemeProvider";
 import type { Workspace } from "@/lib/workspace";
 import { LOCALES, getLocale, setLocale, t } from "@/lib/i18n";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { ServiceIcon } from "./ServiceIcon";
 import { openAvenAgent } from "./AgentPanel";
-import { cx, useEscape } from "./ui";
+import { cx, useEscape, useFocusTrap, useScrollLock } from "./ui";
 
 const OPEN_EVENT = "aven:command-palette";
 /** Opens the command palette from anywhere (top bar search button, other components). */
@@ -28,7 +29,7 @@ type Command = {
   icon: ReactNode;
   /** Extra words matched by the search (ids, kinds, English names). */
   keywords?: string;
-  hint?: string;
+  hint?: string | undefined;
   run: () => void;
 };
 
@@ -51,7 +52,7 @@ export function scoreCommand(query: string, c: Pick<Command, "label" | "keywords
  * Cmd/Ctrl+K command palette: jump to a page, service, project or workspace and run common actions.
  * Mounted once by the shell and once by the projects dashboard. On the canvas, "Add service" opens the create palette.
  */
-export function CommandPalette({ ws }: { ws: Workspace }) {
+export function CommandPalette({ ws, targets = [] }: { ws: Workspace; targets?: ServiceTarget[] }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const h = () => setOpen(true);
@@ -64,18 +65,26 @@ export function CommandPalette({ ws }: { ws: Workspace }) {
     setOpen((o) => !o);
   } }]);
   if (!open) return null;
-  return <PaletteDialog ws={ws} onClose={() => setOpen(false)} />;
+  return <PaletteDialog ws={ws} targets={targets} onClose={() => setOpen(false)} />;
 }
 
-function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) {
+function PaletteDialog({ ws, targets, onClose }: { ws: Workspace; targets: ServiceTarget[]; onClose: () => void }) {
   const router = useRouter();
+  const { guard, guardExit } = useLeaveGuard();
+  const logout = useLogout();
   const pathname = usePathname() || "/";
-  const qc = useQueryClient();
   const me = useMe().data;
   const caps = useCaps(ws.pid, ws.wsid);
   const { change, canSave, saving } = useTheme();
-  // Read the canvas cache only; the palette never triggers its own fetch.
-  const canvas = useCanvas(ws.env?.id, false);
+  // The dashboard already has each project's default canvas. Other pages may
+  // not have opened the current environment yet, so fetch it on demand. Stay
+  // subscribed when it is cached, or old services would never be refreshed.
+  const inShell = !pathname.startsWith("/projects");
+  const canRead = inShell && !!ws.env && (!ws.env.restricted || caps.canAdmin);
+  const canvas = useCanvas(ws.env?.id, canRead);
+  const dialog = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialog, true);
+  useScrollLock(true);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -91,7 +100,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
   const commands = useMemo(() => {
     const out: Command[] = [];
     const ctx = { project: ws.pid, env: ws.env && !ws.isDefaultEnv ? ws.env.name : null };
-    const go = (href: string) => () => router.push(href);
+    const go = (href: string) => () => guard(() => router.push(href));
     const G_ACTIONS = t("작업");
     // Same rule as the canvas page: restricted environments are editable by project admins only.
     const canAddService = pathname === "/" && !!ws.pid && !!ws.env && caps.canEdit && !(ws.env.restricted && !caps.canAdmin);
@@ -99,19 +108,27 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
       out.push({ id: "add-service", label: t("서비스 추가"), group: G_ACTIONS, icon: <Plus />, keywords: "new service create add database template", run: go(canvasHref({ isNew: "1" }, ctx)) });
     if (caps.canCreateProjects) out.push({ id: "new-project", label: t("새 프로젝트"), group: G_ACTIONS, icon: <Plus />, keywords: "new project create", run: go(withCtx("/projects/", { ws: ws.wsid }, { new: "project" })) });
     // The projects dashboard has no agent panel and no current environment.
-    const inShell = !pathname.startsWith("/projects");
-    if (ws.pid && inShell) out.push({ id: "agent", label: t("Aven 에이전트에게 묻기"), group: G_ACTIONS, icon: <Sparkles />, keywords: "ai agent assistant chat", run: () => openAvenAgent() });
+    if (ws.pid && inShell && !pathname.startsWith("/admin")) out.push({ id: "agent", label: t("Aven 에이전트에게 묻기"), group: G_ACTIONS, icon: <Sparkles />, keywords: "ai agent assistant chat", run: () => openAvenAgent() });
 
-    if (inShell)
-      for (const s of canvas.data?.services ?? [])
+    const services = inShell ? (canRead && !canvas.isError ? canvas.data?.services ?? [] : []) : [];
+    for (const s of services) {
       out.push({
-        id: `svc-${s.id}`,
-        label: s.name,
+        id: `svc-${s.id}`, label: s.name,
         group: ws.env ? t("서비스 · {env}", { env: ws.env.name }) : t("서비스"),
         icon: <ServiceIcon service={s} className="size-4" />,
-        keywords: `service ${s.source_type ?? ""} ${s.database_kind ?? ""}`,
+        keywords: `service ${s.source_type} ${s.database_kind ?? ""} ${s.instance.domains.map(d => d.host).join(" ")}`,
         run: go(canvasHref({ svc: s.id }, ctx)),
       });
+    }
+    for (const { service, project, environment } of targets) {
+      out.push({
+        id: `svc-${service.id}`, label: service.name,
+        group: t("서비스"), hint: `${project.name} · ${environment}`,
+        icon: <ServiceIcon service={service} className="size-4" />,
+        keywords: `service ${project.name} ${service.source_type} ${service.database_kind ?? ""} ${service.instance.domains.map(d => d.host).join(" ")}`,
+        run: go(canvasHref({ svc: service.id }, { project: project.id, env: project.default_environment_id })),
+      });
+    }
 
     const G_PAGES = t("페이지");
     out.push({ id: "page-projects", label: t("모든 프로젝트"), group: G_PAGES, icon: <LayoutGrid />, keywords: "projects dashboard home", run: go(withCtx("/projects/", { ws: ws.wsid })) });
@@ -158,7 +175,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
       group: G_PREFS,
       icon: <Languages />,
       keywords: `language locale english korean ${t("언어")}`,
-      run: () => setLocale(getLocale() === "ko" ? "en" : "ko"),
+      run: () => guardExit(() => setLocale(getLocale() === "ko" ? "en" : "ko")),
     });
     out.push({
       id: "logout",
@@ -166,17 +183,10 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
       group: G_PREFS,
       icon: <LogOut />,
       keywords: "logout sign out",
-      run: async () => {
-        try {
-          await api.logout();
-        } finally {
-          qc.clear();
-          window.location.href = "/login/";
-        }
-      },
+      run: logout,
     });
     return out;
-  }, [ws, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, canSave, saving, change, qc]);
+  }, [ws, guard, targets, canRead, inShell, canvas.isError, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, canSave, saving, change, guardExit, logout]);
 
   const shown = useMemo(() => {
     if (!q.trim()) return commands;
@@ -228,12 +238,13 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={t("명령 팔레트")}
-        className="w-full max-w-[559px] animate-pop-in overflow-hidden rounded-lg border border-gray-200 bg-white text-sm shadow-[0px_13px_29px_0px_rgba(20,17,29,0.15),0px_53px_53px_0px_rgba(20,17,29,0.13)] motion-reduce:animate-none dark:border-white/5 dark:bg-secondaryBg"
+        className="w-full max-w-[559px] animate-pop-in overflow-hidden rounded-lg border border-gray-200 bg-background text-sm shadow-dialog motion-reduce:animate-none dark:border-white/5 dark:bg-secondaryBg"
       >
-        <div className="relative p-1.5 pb-1">
+        <div className="relative border-b border-gray-200 px-1.5 py-1.5">
           <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-gray-400" aria-hidden />
           <input
             ref={input}
@@ -252,19 +263,19 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
             aria-activedescendant={shown[idx] ? `cmd-${shown[idx].id}` : undefined}
             spellCheck={false}
             autoComplete="off"
-            className="w-full rounded-md border border-gray-200 bg-secondaryBg p-3 pl-9 text-sm text-foreground outline-none placeholder:text-gray-400 focus:border-pink-400 dark:border-white/20"
+            className="w-full rounded-md bg-background p-3 pl-9 text-sm text-foreground outline-none placeholder:text-gray-500 focus-visible:ring-1 focus-visible:ring-pink-500"
           />
         </div>
         <div ref={list} id="command-list" role="listbox" aria-label={t("명령")} className="max-h-[min(440px,60dvh)] overflow-y-auto overflow-x-hidden py-1.5">
           {shown.length === 0 ? (
-            <div className="px-3 py-8 text-center text-sm text-gray-500">{t("‘{query}’와 일치하는 항목이 없습니다.", { query: q })}</div>
+            <div className="px-3 py-8 text-center text-sm text-gray-500">{canRead && canvas.isPending ? t("검색 결과를 불러오는 중") : t("‘{query}’와 일치하는 항목이 없습니다.", { query: q })}</div>
           ) : (
             shown.map((c, i) => {
               const header = !seen.has(c.group) ? c.group : null;
               seen.add(c.group);
               return (
-                <div key={c.id}>
-                  {header && <div className="px-5 pb-1 pt-2.5 text-xs font-medium text-gray-500">{header}</div>}
+                <div role="presentation" key={c.id}>
+                  {header && <div aria-hidden="true" className="px-5 pb-1 pt-2.5 text-xs font-medium text-gray-500">{header}</div>}
                   <button
                     type="button"
                     id={`cmd-${c.id}`}
@@ -275,7 +286,7 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
                     onMouseMove={() => i !== idx && setActive(i)}
                     onClick={() => choose(c)}
                     className={cx(
-                      "mx-2 grid w-[calc(100%-1rem)] cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-3 rounded-lg px-3 py-2.5 text-left",
+                      "mx-2 grid w-[calc(100%-1rem)] cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-3 py-2.5 text-left",
                       i === idx ? "bg-gray-100 text-foreground" : "text-gray-600",
                     )}
                   >
@@ -283,8 +294,8 @@ function PaletteDialog({ ws, onClose }: { ws: Workspace; onClose: () => void }) 
                       {c.icon}
                     </span>
                     <span className="min-w-0 truncate">{c.label}</span>
-                    <span className="flex items-center gap-2 text-xs text-gray-400">
-                      {c.hint && <span>{c.hint}</span>}
+                    <span className="flex max-w-[min(42vw,220px)] items-center gap-2 text-xs text-gray-500">
+                      {c.hint && <span className="truncate">{c.hint}</span>}
                       {i === idx && <CornerDownLeft className="size-3.5" aria-hidden />}
                     </span>
                   </button>

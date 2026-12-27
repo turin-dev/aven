@@ -19,8 +19,10 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { t } from "@/lib/i18n";
+import { copyText } from "@/lib/format";
+import { toast } from "@/lib/uiState";
 import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Loader2, X } from "lucide-react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -32,9 +34,9 @@ export function cx(...c: (string | false | null | undefined)[]) {
 const escStack: { current: () => void }[] = [];
 let escBound = false;
 function onEscKey(e: KeyboardEvent) {
-  if (e.key !== "Escape" || escStack.length === 0) return;
+  if (e.isComposing || e.defaultPrevented || e.key !== "Escape" || escStack.length === 0) return;
   e.preventDefault();
-  escStack[escStack.length - 1].current();
+  escStack.at(-1)?.current();
 }
 export function useEscape(handler: () => void, enabled = true) {
   const ref = useRef(handler);
@@ -60,9 +62,9 @@ type Variant = "primary" | "default" | "danger" | "danger-outline" | "ghost" | "
 // Every variant uses the accent focus ring except the red ones, so keyboard focus looks the same everywhere.
 const variants: Record<Variant, string> = {
   primary:
-    "bg-pink-500 border-pink-500 text-white shadow-raised hover:bg-(--primary-hover) hover:border-(--primary-hover) disabled:bg-pink-500 disabled:border-pink-500 focus-visible:ring-pink-600",
+    "bg-pink-500 border-pink-500 text-white font-semibold hover:bg-(--primary-hover) hover:border-(--primary-hover) disabled:bg-pink-500 disabled:border-pink-500 focus-visible:ring-pink-600",
   default:
-    "bg-gray-100 border-gray-200 text-foreground hover:bg-gray-200 hover:border-gray-300 disabled:bg-gray-100 disabled:border-gray-200 focus-visible:ring-pink-500",
+    "bg-background border-gray-300 text-foreground hover:bg-gray-50 hover:border-gray-400 disabled:bg-gray-100 disabled:border-gray-200 focus-visible:ring-pink-500",
   danger:
     "bg-red-500 border-red-500 text-white shadow-raised hover:bg-(--danger-hover) hover:border-(--danger-hover) disabled:bg-red-500 disabled:border-red-500 focus-visible:ring-red-600",
   "danger-outline":
@@ -81,12 +83,12 @@ const OUTLINE_GRAY =
   "bg-transparent border-gray-200 text-foreground hover:bg-gray-100 hover:border-gray-300 disabled:bg-transparent disabled:border-gray-200 disabled:text-foreground focus-visible:ring-pink-500 focus-visible:bg-gray-100";
 
 const BUTTON_BASE =
-  "group/button flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap border transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 ease-out active:scale-[0.97] focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:active:scale-100 aria-disabled:active:scale-100 aria-busy:cursor-progress motion-reduce:active:scale-100";
+  "group/button flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap border transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 ease-out active:scale-[0.99] focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:active:scale-100 aria-disabled:active:scale-100 aria-busy:cursor-progress motion-reduce:active:scale-100";
 
 const BUTTON_SIZES = {
   lg: "h-[42px] py-2 px-3 rounded-md text-base leading-6 gap-3",
-  md: "h-[34px] py-1.5 px-3 rounded-md text-sm leading-5 gap-2",
-  sm: "h-[26px] py-1 px-1.5 rounded-md text-xs leading-4 gap-1.5",
+  md: "h-[34px] py-1.5 px-3 rounded-md text-[13px] font-medium leading-5 gap-2",
+  sm: "h-7 py-1 px-2 rounded-md text-xs font-medium leading-4 gap-1.5",
 };
 const BUTTON_ICON_SIZES = {
   lg: "[&_svg]:!size-5 [&_svg]:shrink-0",
@@ -98,7 +100,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant | "outline";
   size?: "sm" | "md" | "lg";
   /** Disables the button and shows a spinner before the label; announced as busy. */
-  loading?: boolean;
+  loading?: boolean | undefined;
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -153,9 +155,9 @@ export const IconButton = forwardRef<
 
 
 const inputCls =
-  "min-w-0 rounded-md text-foreground bg-transparent border border-gray-200 placeholder-gray-500 transition-[border-color,box-shadow] duration-150 focus:outline-none relative z-10 hover:border-gray-400 focus:border-pink-400 focus:glow-accent disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed disabled:hover:border-gray-200 read-only:text-gray-600 aria-[invalid=true]:border-red-500 aria-[invalid=true]:focus:glow-danger";
+  "min-w-0 rounded-md text-foreground bg-background border border-gray-300 placeholder-gray-500 transition-[border-color,box-shadow] duration-150 focus:outline-none relative z-10 hover:border-gray-400 focus:border-pink-400 focus:glow-accent disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed disabled:hover:border-gray-200 read-only:text-gray-600 aria-[invalid=true]:border-red-500 aria-[invalid=true]:focus:glow-danger";
 const INPUT_SIZES = {
-  md: "text-base leading-6 px-3 py-2",
+  md: "text-base sm:text-sm leading-5 px-3 py-2",
   sm: "text-sm leading-5 px-1.5 py-1.5",
 };
 
@@ -241,7 +243,7 @@ export function Field({
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-export function ErrorBox({ error, className }: { error: unknown; className?: string }) {
+export function ErrorBox({ error, className }: { error: unknown; className?: string | undefined }) {
   if (!error) return null;
   return (
     <div
@@ -294,10 +296,10 @@ export function CenterSpinner() {
 const FOCUSABLE =
   'a[href],area[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),iframe,summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
 
-/** Focusable, visible descendants of `root` in tab order (positive tabindex is not used in this app). */
+/** Tabbable, visible descendants of `root` in tab order (positive tabindex is not used in this app). */
 export function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => !el.closest("[inert]") && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
+    (el) => el.tabIndex >= 0 && !el.closest("[inert]") && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
   );
 }
 
@@ -317,12 +319,15 @@ function onTrapKey(e: KeyboardEvent) {
   const last = items[items.length - 1];
   const active = document.activeElement as HTMLElement | null;
   const inside = !!active && root.contains(active);
-  if (e.shiftKey && (!inside || active === first || active === root)) {
+  // A clicked option can hold focus without being a tab stop, so check whether
+  // any tab stop remains in the direction of travel.
+  const remains = (direction: number) => !!active && active !== root && items.some(el => el !== active && active.compareDocumentPosition(el) & direction);
+  if (e.shiftKey && (!inside || !remains(Node.DOCUMENT_POSITION_PRECEDING))) {
     e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && (!inside || active === last)) {
+    last?.focus();
+  } else if (!e.shiftKey && (!inside || !remains(Node.DOCUMENT_POSITION_FOLLOWING))) {
     e.preventDefault();
-    first.focus();
+    first?.focus();
   }
 }
 
@@ -417,7 +422,7 @@ export function Dialog({
   if (!open || typeof document === "undefined") return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex animate-modal-overlay-in items-end justify-stretch bg-black/[.45] backdrop-blur-[2px] dark:bg-black/75 sm:items-center sm:justify-center sm:px-5"
+      className="fixed inset-0 z-[70] flex animate-modal-overlay-in items-end justify-stretch bg-black/35 dark:bg-black/65 sm:items-center sm:justify-center sm:px-5"
       onMouseDown={(e) => {
         downOnBackdrop.current = e.target === e.currentTarget;
       }}
@@ -440,7 +445,7 @@ export function Dialog({
         )}
       >
         <div className={cx("pr-10", description ? "pb-4" : "pb-5")}>
-          <h2 id={`${id}-t`} className="text-left text-xl font-semibold leading-7 text-foreground">
+          <h2 id={`${id}-t`} className="text-left text-[19px] font-bold tracking-tight leading-7 text-foreground">
             {title}
           </h2>
           {description && (
@@ -485,15 +490,15 @@ export function useConfirm() {
       title={state?.title ?? ""}
       footer={
         <>
-          <Button variant="outline" onClick={() => setState(null)} disabled={busy}>
+          <Button variant="outline" autoFocus={!!state?.danger} onClick={() => setState(null)} disabled={busy}>
             {t("취소")}
           </Button>
           <Button
             variant={state?.danger ? "danger" : "primary"}
             loading={busy}
-            autoFocus
+            autoFocus={!state?.danger}
             onClick={async () => {
-              if (!state) return;
+              if (!state || busy) return;
               setBusy(true);
               try {
                 await state.run();
@@ -718,13 +723,13 @@ export function MenuItem({
   icon,
   className,
 }: {
-  className?: string;
+  className?: string | undefined;
   children: ReactNode;
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;
   /** When set with `disabled`, the item stays focusable (aria-disabled) and shows this as a tooltip. */
-  reason?: string;
+  reason?: string | undefined;
   icon?: ReactNode;
 }) {
   const soft = !!(disabled && reason);
@@ -753,17 +758,17 @@ export function MenuItem({
 }
 
 
-/** The Aven logo mark (website/public/img/mark.svg), centred in a square box. The olive leg and LED keep the brand colour; the rest follows the text colour. */
+/** The Aven logo mark (website/public/img/mark.svg), centred in a square box. The leg and LED take the console accent when present; the rest follows the text colour. */
 export function AvenMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 -26.5 153 153" aria-hidden="true" className={cx("size-6 text-foreground", className)}>
-      <path fill="#608426" d="M1.03 98.29L56.4 6Q60 0 67 0L93 0L40.2 88Q33 100 19 100L2 100Q0 100 1.03 98.29Z" />
+      <path fill="var(--mark-accent, #608426)" d="M1.03 98.29L56.4 6Q60 0 67 0L93 0L40.2 88Q33 100 19 100L2 100Q0 100 1.03 98.29Z" />
       <path
         fill="currentColor"
         fillRule="evenodd"
         d="M76.5 27.5L92.23 1.29Q93 0 93.77 1.29L119.23 43.71Q121.8 48 116.8 48L91.3 48Q88.8 48 87.51 45.86L76.5 27.5ZM75 74L75 56L122.6 56Q126.6 56 128.66 59.43L135.34 70.57Q137.4 74 133.4 74L75 74A9.0 9.0 0 0 1 75 56ZM75 100L75 82L138.2 82Q142.2 82 144.26 85.43L150.94 96.57Q153 100 149 100L75 100A9.0 9.0 0 0 1 75 82ZM71.6 65a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0 -6.8 0Z"
       />
-      <circle fill="#608426" cx="75" cy="91" r="3.4" />
+      <circle fill="var(--mark-accent, #608426)" cx="75" cy="91" r="3.4" />
     </svg>
   );
 }
@@ -771,6 +776,12 @@ export function AvenMark({ className }: { className?: string }) {
 
 /* ── Select / Toggle / Segmented ────────────────────────────────────── */
 type SelOpt = { value: string; label: ReactNode; disabled?: boolean; group?: string };
+
+function optionText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(optionText).join("");
+  return isValidElement<{ children?: ReactNode }>(node) ? optionText(node.props.children) : "";
+}
 function flattenOptions(children: ReactNode, group?: string): SelOpt[] {
   const out: SelOpt[] = [];
   Children.forEach(children, (c) => {
@@ -780,7 +791,7 @@ function flattenOptions(children: ReactNode, group?: string): SelOpt[] {
     else if (el.type === Fragment) out.push(...flattenOptions(el.props.children, group));
     else if (el.type === "option") {
       const label = el.props.children ?? el.props.value;
-      out.push({ value: String(el.props.value ?? (typeof label === "string" ? label : "")), label, disabled: el.props.disabled, group });
+      out.push({ value: String(el.props.value ?? (typeof label === "string" ? label : "")), label, disabled: !!el.props.disabled, ...(group !== undefined && { group }) });
     }
   });
   return out;
@@ -813,7 +824,12 @@ export function Select({
   const list = useRef<HTMLDivElement>(null);
   const lid = useId();
   const cur = opts.find((o) => o.value === String(value ?? ""));
-  const shown = q ? opts.filter((o) => String(typeof o.label === "string" ? o.label : o.value).toLowerCase().includes(q.toLowerCase())) : opts;
+  // A button-only key listener cannot accept Korean IME, paste or a phone
+  // keyboard. Long lists use a real input in the trigger while open.
+  const searchable = opts.length >= 8;
+  const editing = searchable && open;
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? opts.filter(o => optionText(o.label).toLowerCase().includes(needle)) : opts;
   const hiOpt = shown[hi];
   const close = () => {
     setOpen(false);
@@ -821,25 +837,25 @@ export function Select({
   };
   const pick = (o: SelOpt) => {
     if (o.disabled) return;
-    onChange?.({ target: { value: o.value, name }, currentTarget: { value: o.value } });
+    onChange?.({ target: { value: o.value, ...(name !== undefined && { name }) }, currentTarget: { value: o.value } });
     close();
     btn.current?.focus();
   };
   const openList = () => {
     if (disabled) return;
     setRect(btn.current?.getBoundingClientRect() ?? null);
-    setHi(Math.max(0, opts.findIndex((o) => o.value === String(value ?? ""))));
+    setHi(Math.max(0, cur && !cur.disabled ? opts.indexOf(cur) : opts.findIndex(o => !o.disabled)));
     setOpen(true);
   };
   /** Next enabled option from `from` in direction `dir`, staying put at the ends. */
   const step = (from: number, dir: 1 | -1) => {
-    for (let i = from + dir; i >= 0 && i < shown.length; i += dir) if (!shown[i].disabled) return i;
+    for (let i = from + dir; i >= 0 && i < shown.length; i += dir) if (!shown[i]?.disabled) return i;
     return from;
   };
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => {
-      if (!btn.current?.contains(e.target as Node) && !list.current?.contains(e.target as Node)) close();
+      if (!btn.current?.parentElement?.contains(e.target as Node) && !list.current?.contains(e.target as Node)) close();
     };
     // Scrolling the list itself must not close it.
     const move = (e: Event) => {
@@ -857,8 +873,9 @@ export function Select({
   }, [open]);
   useEffect(() => {
     if (open) list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [hi, open]);
+  }, [hi, open, q]);
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.key === "Process") return;
     if (!open) {
       if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
         e.preventDefault();
@@ -872,27 +889,34 @@ export function Select({
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setHi((h) => step(h, -1));
-    } else if (e.key === "Home") {
+    } else if (!editing && e.key === "Home") {
       e.preventDefault();
       setHi(step(-1, 1));
-    } else if (e.key === "End") {
+    } else if (!editing && e.key === "End") {
       e.preventDefault();
       setHi(step(shown.length, -1));
-    } else if (e.key === "Enter" || (e.key === " " && !q)) {
+    } else if (e.key === "Enter" || (e.key === " " && !q && !editing)) {
       e.preventDefault();
       if (hiOpt) pick(hiOpt);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       close();
+      btn.current?.focus();
+    } else if (e.key === "Tab") {
+      close();
+      if (editing) btn.current?.focus();
+    } else if (editing) {
+      return;
     } else if (e.key === "Backspace") {
+      e.preventDefault();
       setQ((x) => x.slice(0, -1));
       setHi(0);
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       setQ((x) => x + e.key);
       setHi(0);
-    } else if (e.key === "Tab") close();
+    }
   };
   // Open upwards when there is clearly more room above the trigger than below.
   const view = typeof window === "undefined" ? 0 : window.innerHeight;
@@ -908,6 +932,7 @@ export function Select({
         id={id}
         type="button"
         role="combobox"
+        tabIndex={editing ? -1 : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? lid : undefined}
@@ -932,6 +957,29 @@ export function Select({
         <span className={cx("min-w-0 flex-1 truncate", !cur && "text-gray-500")}>{cur ? cur.label : t("선택…")}</span>
         <ChevronDown aria-hidden="true" className={cx("size-4 shrink-0 text-gray-500 transition-transform duration-150", open && "rotate-180")} />
       </button>
+      {editing && (
+        <input
+          type="search"
+          autoFocus
+          autoComplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          aria-label={t("옵션 검색")}
+          aria-controls={lid}
+          aria-activedescendant={hiOpt ? optId(hi) : undefined}
+          placeholder={t("옵션 검색")}
+          onKeyDown={onKey}
+          value={q}
+          onChange={e => {
+            const text = e.currentTarget.value;
+            setQ(text);
+            const term = text.trim().toLowerCase();
+            setHi(Math.max(0, opts.filter(o => optionText(o.label).toLowerCase().includes(term)).findIndex(o => !o.disabled)));
+          }}
+          className="absolute inset-0 z-10 min-w-0 w-full rounded-md border border-pink-500 bg-background px-3 text-sm text-foreground outline-none"
+        />
+      )}
       {open &&
         rect &&
         createPortal(
@@ -953,15 +1001,15 @@ export function Select({
               up ? "origin-bottom" : "origin-top",
             )}
           >
-            {q && (
+            {!editing && q && (
               <div className="mb-1 border-b border-gray-200 px-2 pb-1.5 pt-1 text-xs text-gray-500" aria-live="polite">
                 {q}
               </div>
             )}
-            {shown.length === 0 && <div className="px-2 py-2 text-sm text-gray-500">{t("일치하는 항목이 없습니다")}</div>}
+            {shown.length === 0 && <div role="status" className="px-2 py-2 text-sm text-gray-500">{t("일치하는 항목이 없습니다")}</div>}
             {shown.map((o, i) => {
               const selected = o.value === String(value ?? "");
-              const groupStart = !!o.group && (i === 0 || shown[i - 1].group !== o.group);
+              const groupStart = !!o.group && (i === 0 || shown[i - 1]?.group !== o.group);
               return (
                 <Fragment key={o.value + i}>
                   {groupStart && (
@@ -1012,11 +1060,11 @@ export function Toggle({
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   id?: string;
   className?: string;
   /** id of the text that explains the switch (the setting's description). */
-  describedBy?: string;
+  describedBy?: string | undefined;
 }) {
   return (
     <button
@@ -1046,7 +1094,7 @@ export function Toggle({
 }
 
 /** Switch of a setting that is on or off, drawn at the end of the setting's title row. */
-export type HeaderToggle = { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean };
+export type HeaderToggle = { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean | undefined };
 
 /** Small note under a setting or a control: what a value means, or a warning that only applies in the current state. */
 export function Hint({ children, tone, className }: { children: ReactNode; tone?: "warn" | "danger"; className?: string }) {
@@ -1079,13 +1127,13 @@ export function SettingHead({
 }: {
   title: ReactNode;
   description?: ReactNode;
-  toggle?: HeaderToggle;
+  toggle?: HeaderToggle | undefined;
   /** Accessible name of the switch. */
   label: string;
-  danger?: boolean;
+  danger?: boolean | undefined;
   /** Space under the header, when something follows it. */
   gap?: boolean;
-  dense?: boolean;
+  dense?: boolean | undefined;
 }) {
   const descId = useId();
   return (
@@ -1134,10 +1182,10 @@ export function ToggleRow({
   description?: ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   /** Small badge after the title (scope, status). */
   badge?: ReactNode;
-  dense?: boolean;
+  dense?: boolean | undefined;
   className?: string;
   children?: ReactNode;
 }) {
@@ -1236,7 +1284,8 @@ export function Segmented<T extends string>({
     const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
     let next: T | undefined;
     const i = enabled.findIndex((o) => o.value === value);
-    if (e.key in keys) next = enabled[(i + keys[e.key] + enabled.length) % enabled.length]?.value;
+    const delta = keys[e.key];
+    if (delta !== undefined && enabled.length) next = enabled[(i + delta + enabled.length) % enabled.length]?.value;
     else if (e.key === "Home") next = enabled[0]?.value;
     else if (e.key === "End") next = enabled[enabled.length - 1]?.value;
     if (next === undefined) return;
@@ -1262,8 +1311,8 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               "relative -ml-px flex cursor-pointer items-center justify-center border transition-colors duration-100 first:ml-0 first:rounded-l-md last:rounded-r-md hover:z-50 hover:border-gray-300 hover:bg-secondaryBg focus:outline-none focus-visible:z-[100] focus-visible:ring-2 focus-visible:ring-pink-500 disabled:cursor-not-allowed disabled:opacity-50",
-              size === "sm" ? "h-[26px] px-2 py-1 text-xs" : "h-[34px] px-3 py-2 text-sm",
-              on ? "z-50 border-gray-300 bg-secondaryBg font-medium text-pink-500 dark:text-pink-600" : "border-gray-200 text-gray-500 hover:text-gray-700",
+              size === "sm" ? "h-7 px-2 py-1 text-xs" : "h-[34px] px-3 py-2 text-[13px]",
+              on ? "z-50 border-gray-300 bg-gray-50 font-semibold text-pink-600" : "border-gray-200 text-gray-500 hover:text-gray-700",
             )}
           >
             {o.label}
@@ -1275,27 +1324,35 @@ export function Segmented<T extends string>({
 }
 
 /* ── Copy helpers ───────────────────────────────────────────────────── */
-export function CopyButton({ value, label = t("복사"), className }: { value: string; label?: string; className?: string }) {
+// Only acknowledge a successful clipboard write. Reset feedback when a
+// re-used row displays a different value, including after a failed retry.
+export function useCopyFeedback(value: string) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
+  useEffect(() => {
+    setCopied(false);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [value]);
+  const copy = async () => {
+    const ok = await copyText(value);
+    setCopied(ok);
     if (timer.current) clearTimeout(timer.current);
-  }, []);
+    if (ok) timer.current = setTimeout(() => setCopied(false), 1400);
+    else toast(t("클립보드에 복사하지 못했습니다"), "error");
+  };
+  return { copied, copy };
+}
+
+export function CopyButton({ value, label = t("복사"), className }: { value: string; label?: string; className?: string }) {
+  const { copied, copy } = useCopyFeedback(value);
   return (
     <button
       type="button"
       aria-label={copied ? t("복사됨") : label}
       title={copied ? t("복사됨") : label}
-      onClick={async (e) => {
+      onClick={(e) => {
         e.stopPropagation();
-        try {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => setCopied(false), 1400);
-        } catch {
-          /* clipboard blocked */
-        }
+        void copy();
       }}
       className={cx(
         "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded text-gray-600 transition-colors hover:bg-gray-200 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500",
@@ -1376,7 +1433,7 @@ export function Card({
   description?: ReactNode;
   action?: ReactNode;
   /** On/off switch at the end of the title row, for a card that is one setting (drawn like a ToggleRow). */
-  toggle?: HeaderToggle & { label: string };
+  toggle?: HeaderToggle & { label: string } | undefined;
   /** Right-aligned buttons in the tinted footer. */
   footer?: ReactNode;
   /** Left-aligned hint in the footer. */
@@ -1393,7 +1450,7 @@ export function Card({
       <section className={cx("rounded-lg border border-red-200 bg-transparent", className)}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
           <div className="min-w-0 flex-1">
-            {title && <h3 className="text-sm font-semibold">{title}</h3>}
+            {title && <h2 className="text-sm font-semibold">{title}</h2>}
             {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
           </div>
           {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
@@ -1402,11 +1459,11 @@ export function Card({
       </section>
     );
   return (
-    <section className={cx("max-w-3xl [&+&]:mt-8 [&+&]:border-t [&+&]:border-gray-200 [&+&]:pt-8", className)}>
+    <section className={cx("console-section-body max-w-3xl [&+&]:mt-6 [&+&]:border-t [&+&]:border-gray-200 [&+&]:pt-6", className)}>
       {(title || action || toggle) && (
         <div className={cx("flex flex-wrap items-center gap-x-4 gap-y-2", !!children && "mb-4")}>
           <div className="min-w-0 flex-1">
-            {title && <h3 className="text-[17px] font-semibold leading-6">{title}</h3>}
+            {title && <h2 className="text-base font-semibold leading-6">{title}</h2>}
             {description && (
               <p id={descId} className="mt-1 text-sm text-gray-600">
                 {description}
@@ -1423,7 +1480,7 @@ export function Card({
           )}
         </div>
       )}
-      {children && <div className={flush ? "overflow-hidden rounded-lg border border-gray-200" : ""}>{children}</div>}
+      {children && <div className={flush ? "overflow-x-auto border-y border-gray-200" : ""}>{children}</div>}
       {(footer || footerNote) && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {footer && <div className="flex items-center gap-2">{footer}</div>}
@@ -1434,9 +1491,9 @@ export function Card({
   );
 }
 /** A list inside / instead of a card body: bordered rows separated by dividers. */
-export function RowList({ children, className, bare }: { children: ReactNode; className?: string; bare?: boolean }) {
+export function RowList({ children, className, bare }: { children: ReactNode; className?: string | undefined; bare?: boolean }) {
   return (
-    <ul className={cx("divide-y divide-gray-200", bare ? "border-t border-gray-200" : "rounded-lg border border-gray-200 bg-secondaryBg", className)}>{children}</ul>
+    <ul className={cx("divide-y divide-gray-200", bare ? "border-t border-gray-200" : "console-rows border-y border-gray-200", className)}>{children}</ul>
   );
 }
 
@@ -1470,11 +1527,11 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cx("flex animate-fade-in flex-col items-center gap-2 rounded-lg border border-dashed border-gray-200 px-6 py-10 text-center", className)}>
+    <div className={cx("flex animate-fade-in flex-col items-center gap-2 border-y border-gray-200 px-6 py-10 text-center", className)}>
       {icon && (
         <div
           aria-hidden="true"
-          className="mb-2 flex size-10 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-gray-500 shadow-raised [&_svg]:size-5"
+          className="mb-1 flex size-8 items-center justify-center text-gray-500 [&_svg]:size-5"
         >
           {icon}
         </div>
@@ -1600,7 +1657,7 @@ export function Tooltip({
     return () => window.removeEventListener("scroll", hide, true);
   }, [rect]);
   if (content === null || content === undefined || content === "" || content === false) return <>{children}</>;
-  const only = Children.count(children) === 1 && isValidElement(children) ? (children as ReactElement<{ "aria-describedby"?: string }>) : null;
+  const only = Children.count(children) === 1 && isValidElement(children) ? (children as ReactElement<{ "aria-describedby"?: string | undefined }>) : null;
   const child = only
     ? cloneElement(only, { "aria-describedby": cx(only.props["aria-describedby"], rect ? id : undefined) || undefined })
     : children;
@@ -1716,7 +1773,7 @@ export function Tabs<T extends string>({
               variant === "underline"
                 ? cx(
                     "-mb-px h-10 border-b-2 focus-visible:bg-gray-100",
-                    on ? "border-foreground font-medium text-foreground" : "border-transparent text-gray-500 hover:text-foreground",
+                    on ? "border-pink-600 font-semibold text-foreground" : "border-transparent text-gray-500 hover:text-foreground",
                   )
                 : cx(
                     "h-7 rounded-md px-2.5 focus-visible:ring-2 focus-visible:ring-pink-500",
@@ -1765,14 +1822,14 @@ export function PageShell({
 }) {
   return (
     <div className="flex h-full min-h-full flex-col">
-      <div className="flex min-h-full shrink-0 flex-col bg-background md:rounded-t-xl dark:bg-secondaryBg">
-        <header className="flex items-center justify-between gap-4 border-b border-gray-100 px-6 py-8 md:border-gray-200 md:px-12">
-          <h1 className="min-w-0 flex-1 truncate text-h3 font-semibold">{title}</h1>
+      <div className="console-content flex min-h-full shrink-0 flex-col bg-background">
+        <header className="console-heading">
+          <h1 className="min-w-0 flex-1 truncate">{title}</h1>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
           {close && (
-            <Link href={close.href} aria-label={close.label} className="flex size-8 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-foreground">
+            <IntentLink href={close.href} aria-label={close.label} className="flex size-8 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-foreground">
               <X className="size-4" />
-            </Link>
+            </IntentLink>
           )}
         </header>
         {children}
@@ -1783,5 +1840,5 @@ export function PageShell({
 
 /** Plain body of a PageShell (no side nav). */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx("min-w-0 px-6 pb-16 pt-8 md:px-12 md:pt-12", className)}>{children}</div>;
+  return <div className={cx("console-body min-w-0 pt-6", className)}>{children}</div>;
 }

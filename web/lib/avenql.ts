@@ -82,8 +82,9 @@ function binaryBytes(b: number) {
 
 /** Formats a value in the result's unit (bytes are scaled, counts keep their {unit}). */
 export function formatValue(v: number, unit = ""): string {
-  const [num, per] = unit.split("/");
-  if (num in BYTES) return binaryBytes(v * BYTES[num]) + (per ? `/${per}` : "");
+  const [num = "", per] = unit.split("/");
+  const factor = BYTES[num];
+  if (typeof factor === "number") return binaryBytes(v * factor) + (per ? `/${per}` : "");
   if (unit === "%") return `${+v.toPrecision(3)}%`;
   if (!unit) return compact(v);
   return `${compact(v)} ${unit.replace(/[{}]/g, "")}`;

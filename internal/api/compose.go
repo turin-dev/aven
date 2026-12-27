@@ -386,7 +386,30 @@ func (s *Server) loadCompose(ctx context.Context, p *store.Project, env *store.E
 	}
 	// 같은 환경의 다른 서비스와 이름/별칭이 겹치면 DNS가 섞인다.
 	s.checkDNSConflicts(ctx, env, l, svcs)
+	s.checkComposeGPU(ctx, env, l)
 	return l, nil
+}
+
+// checkComposeGPU는 가져온 뒤의 GPU 설정을 대상 노드에서 쓸 수 있는지 본다.
+func (s *Server) checkComposeGPU(ctx context.Context, env *store.Environment, l *composeLoaded) {
+	for _, sp := range l.plan.Services {
+		sim := store.Instance{}
+		if sv := l.stackSvc[sp.ComposeName]; sv != nil {
+			if in, err := s.Store.GetInstanceFor(ctx, sv.ID, env.ID); err == nil {
+				sim = *in
+				sim.Variables = copyMap(in.Variables)
+			}
+		}
+		limited := sim.GPUMemoryMB != nil
+		sp.ApplyTo(&sim)
+		sim.NodeID = l.nodeID
+		if limited && sim.GPUMemoryMB == nil {
+			l.plan.AddIssue(compose.Issue{Severity: "warning", Service: sp.ComposeName, Code: "gpu_memory_cleared", Message: "the saved VRAM limit is removed, because it cannot be combined with all GPUs"})
+		}
+		if err := s.checkKubernetesGPU(ctx, &sim); err != nil {
+			l.plan.AddIssue(compose.Issue{Severity: "error", Service: sp.ComposeName, Code: "gpu_kubernetes", Message: err.Error()})
+		}
+	}
 }
 
 func (s *Server) checkDNSConflicts(ctx context.Context, env *store.Environment, l *composeLoaded, svcs []*store.Service) {

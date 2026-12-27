@@ -40,7 +40,7 @@ export function iconKey(s: Pick<Service, "icon" | "database_kind" | "source_type
   return s.icon ?? s.database_kind ?? (s.source_type === "repo" ? "github" : s.source_type === "function" ? "function" : "docker");
 }
 
-export function BrandIcon({ name, className, mono }: { name: string; className?: string; mono?: boolean }) {
+export function BrandIcon({ name, className, mono }: { name: string; className?: string | undefined; mono?: boolean }) {
   const si = ICONS[name];
   if (name === "volume") return <HardDrive aria-hidden="true" className={cx("size-5 text-gray-600", className)} />;
   if (name === "bucket") return <Archive aria-hidden="true" className={cx("size-5 text-yellow-500", className)} />;

@@ -665,7 +665,10 @@ func validateWorkload(namespace, ownerID string, spec node.RunSpec) error {
 		return errors.New("workload image is required")
 	}
 	if spec.GPUs < 0 || spec.GPUs > node.MaxGPUs {
-		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+		return fmt.Errorf("gpu_count must be 1..%d on Kubernetes", node.MaxGPUs)
+	}
+	if spec.GPUMemoryMB != 0 || spec.GPUPercent != 0 {
+		return errors.New("gpu_memory_mb and gpu_percent are not supported on Kubernetes")
 	}
 	if err := spec.Scheduling.Validate(); err != nil {
 		return err

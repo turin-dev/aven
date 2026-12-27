@@ -100,3 +100,11 @@ test("pushHistory de-duplicates and bounds", () => {
   assert.deepEqual(pushHistory(["a"], "   "), ["a"]);
   assert.equal(pushHistory(Array.from({ length: 40 }, (_, i) => String(i)), "x").length, 30);
 });
+
+test("filtering and sorting keep the source index of each edited row", () => {
+  const rows = [["skip", 3], ["one", 4], ["skip", 1], ["two", 2], ["empty"]];
+  const visible = [1, 3, 4];
+  assert.deepEqual(sortRows(rows, 1, false, visible), [3, 1, 4]);
+  assert.deepEqual(sortRows(rows, 1, true, visible), [1, 3, 4]);
+  assert.deepEqual(visible, [1, 3, 4]);
+});

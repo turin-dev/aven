@@ -94,6 +94,9 @@ func SettingsDiff(base, cur store.Spec) Settings {
 		v := *cur.CPULimit
 		st.CPULimit = &v
 	}
+	st.GPUCount = ip(base.GPUCount, cur.GPUCount)
+	st.GPUMemoryMB = ip(base.GPUMemoryMB, cur.GPUMemoryMB)
+	st.GPUPercent = ip(base.GPUPercent, cur.GPUPercent)
 	if len(cur.BuildSecrets) > 0 {
 		st.BuildSecrets = append([]string{}, cur.BuildSecrets...)
 	}

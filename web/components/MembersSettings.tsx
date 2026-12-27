@@ -144,7 +144,7 @@ function PendingInvites({ filter, roleOf }: { filter: (i: Invite) => boolean; ro
   );
 }
 
-function InviteRow({ invite: i, role, onCancel }: { invite: Invite; role?: string | null; onCancel: () => void }) {
+function InviteRow({ invite: i, role, onCancel }: { invite: Invite; role?: string | null | undefined; onCancel: () => void }) {
   const old = expired(i);
   return (
     <li className={cx("flex items-center gap-3 px-4 py-3", old && "opacity-60")}>
@@ -180,7 +180,7 @@ function PeopleSection({
   children,
 }: {
   tab: string;
-  count?: number;
+  count?: number | undefined;
   action?: ReactNode;
   desc?: ReactNode;
   cols: [string, string, string?];
@@ -298,7 +298,7 @@ export function ProjectMembers({ pid }: { pid: ID }) {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{m.name || m.email}</div>
                   <div className="truncate text-xs text-gray-500">
-                    {m.email} · {t("작업 공간 {role}", { role: ROLE_LABEL[m.workspace_role] })}
+                    {m.email} · {t("작업 공간 {role}", { role: ROLE_LABEL[m.workspace_role] ?? m.workspace_role })}
                   </div>
                 </div>
                 {caps.canAdmin ? (
@@ -855,7 +855,6 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
               <ul className="divide-y divide-gray-200">
                 {members.data.map((m) => {
                   const self = m.user_id === me?.id;
-                  const lockRole = m.role === "owner" || (!canManage && !self);
                   return (
                     <li key={m.user_id} className="flex items-center gap-3 px-4 py-3">
                       <Avatar name={m.name || m.email} />

@@ -83,23 +83,29 @@ function decodeEvent(id: number, event: string, raw: string): AgentRunEvent {
   const { call_id, name } = data;
   switch (event) {
     case "message":
-      if (typeof data.text !== "string") throw invalid();
-      return { id, event, data: { text: data.text } };
+      if (typeof data["text"] !== "string") throw invalid();
+      return { id, event, data: { text: data["text"] } };
     case "tool": {
-      if (typeof call_id !== "string" || !call_id || typeof name !== "string" || !name || typeof data.is_error !== "boolean") throw invalid();
-      if (data.arguments !== undefined && !isObject(data.arguments)) throw invalid();
-      if (data.declined !== undefined && typeof data.declined !== "boolean") throw invalid();
-      return { id, event, data: { call_id, name, arguments: data.arguments, result: data.result, is_error: data.is_error, declined: data.declined } };
+      if (typeof call_id !== "string" || !call_id || typeof name !== "string" || !name || typeof data["is_error"] !== "boolean") throw invalid();
+      if (data["arguments"] !== undefined && !isObject(data["arguments"])) throw invalid();
+      if (data["declined"] !== undefined && typeof data["declined"] !== "boolean") throw invalid();
+      return {
+        id, event, data: {
+          call_id, name, result: data["result"], is_error: data["is_error"],
+          ...(data["arguments"] !== undefined && { arguments: data["arguments"] }),
+          ...(data["declined"] !== undefined && { declined: data["declined"] }),
+        },
+      };
     }
     case "confirmation_required":
-      if (typeof call_id !== "string" || !call_id || typeof name !== "string" || !name || !isObject(data.arguments) || typeof data.summary !== "string") throw invalid();
-      return { id, event, data: { call_id, name, arguments: data.arguments, summary: data.summary } };
+      if (typeof call_id !== "string" || !call_id || typeof name !== "string" || !name || !isObject(data["arguments"]) || typeof data["summary"] !== "string") throw invalid();
+      return { id, event, data: { call_id, name, arguments: data["arguments"], summary: data["summary"] } };
     case "done":
-      if (typeof data.response !== "string") throw invalid();
-      return { id, event, data: { response: data.response } };
+      if (typeof data["response"] !== "string") throw invalid();
+      return { id, event, data: { response: data["response"] } };
     case "error":
-      if (typeof data.message !== "string") throw invalid();
-      return { id, event, data: { message: data.message } };
+      if (typeof data["message"] !== "string") throw invalid();
+      return { id, event, data: { message: data["message"] } };
     case "cancelled":
       return { id, event, data: {} };
     default:

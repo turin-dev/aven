@@ -1,21 +1,20 @@
 "use client";
 
-import Link from "next/link";
+import { useLogout } from "@/lib/useLogout";
+import { IntentLink } from "@/components/IntentLink";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import { BarChart2, Bell, Check, ChevronDown, Layout, LayoutGrid, LogOut, MoreHorizontal, MoreVertical, Plus, ShieldCheck, SquareTerminal, UserRound, Users } from "lucide-react";
-import { api, type Workspace } from "@/lib/api";
+import type { Workspace } from "@/lib/api";
 import { useMe } from "@/lib/queries";
 import { withCtx } from "@/lib/nav";
 import { rememberSelection } from "@/lib/workspaceSelection";
-import { Avatar, AvenMark, Menu, MenuItem, cx } from "@/components/ui";
+import { Menu, MenuItem, cx } from "@/components/ui";
 import { NewWorkspaceDialog } from "@/components/Shell";
 import { t, tr } from "@/lib/i18n";
 
-const DIVIDER = "border-t border-black/[0.08] dark:border-white/[0.08]";
 const ITEM = "flex items-center gap-3 px-3 py-2 h-9 rounded-lg text-sm overflow-hidden whitespace-nowrap";
-const IDLE = "text-neutral-secondary hover:bg-black/[0.02] dark:hover:bg-white/[0.03]";
+const IDLE = "text-foreground hover:bg-black/[0.02] dark:hover:bg-white/[0.03]";
 
 export function workspaceKind(w: Pick<Workspace, "default" | "personal">) {
   return w.default ? t("기본") : w.personal ? t("개인") : t("팀");
@@ -32,7 +31,7 @@ export function useSwitchWorkspace() {
 
 function NavLink({ href, icon, children, active, strokeThin }: { href: string; icon: React.ReactNode; children: React.ReactNode; active?: boolean; strokeThin?: boolean }) {
   return (
-    <Link className={cx("block", active && "active")} href={href} aria-current={active ? "page" : undefined}>
+    <IntentLink className={cx("block", active && "active")} href={href} aria-current={active ? "page" : undefined}>
       <div className={cx(ITEM, "cursor-pointer", active ? "bg-black/[0.03] font-medium text-foreground dark:bg-white/[0.06]" : IDLE)}>
         <div
           className={cx("icon-container icon-sm shrink-0 text-lg", active ? "text-pink-500 dark:text-pink-600" : "text-neutral-secondary", strokeThin && "[&_svg]:stroke-[1.5]")}
@@ -42,14 +41,14 @@ function NavLink({ href, icon, children, active, strokeThin }: { href: string; i
         </div>
         <span>{children}</span>
       </div>
-    </Link>
+    </IntentLink>
   );
 }
 function SubLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link className="block" href={href}>
+    <IntentLink className="block" href={href}>
       <div className={cx("flex h-8 items-center rounded-lg pl-10 pr-3 text-sm whitespace-nowrap", IDLE)}>{children}</div>
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -66,7 +65,7 @@ function CogIcon() {
   );
 }
 
-function ScopeMenu({ wsList, cur, wsid }: { wsList: Workspace[]; cur: Workspace | null; wsid: string | null }) {
+export function ScopeMenu({ wsList, cur, wsid }: { wsList: Workspace[]; cur: Workspace | null; wsid: string | null }) {
   const [creating, setCreating] = useState(false);
   const switchWs = useSwitchWorkspace();
   const name = cur?.name ?? t("작업 공간");
@@ -83,20 +82,8 @@ function ScopeMenu({ wsList, cur, wsid }: { wsList: Workspace[]; cur: Workspace 
             aria-label={t("작업 공간: {name}. 작업 공간 바꾸기", { name })}
             className="flex h-[42px] w-full cursor-pointer items-center rounded-md border-none p-0 hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400"
           >
-            <div className="flex min-w-0 items-center gap-1.5 pl-2 pr-1">
-              <span className="relative flex shrink-0" title={name}>
-                <Avatar name={name} size={24} />
-              </span>
-              <div className="grid min-w-0 flex-1 justify-items-start gap-y-0.5">
-                <span className="max-w-full truncate text-left text-sm font-semibold">{name}</span>
-                <div className="flex items-center gap-1">
-                  <span className="text-[10px] font-medium uppercase text-blue-700">{cur ? workspaceKind(cur) : "aven"}</span>
-                </div>
-              </div>
-              <div className="icon-container mt-1 shrink-0 self-start text-gray-500 [&_svg]:size-3" aria-hidden="true">
-                <ChevronDown />
-              </div>
-            </div>
+            <span className="truncate text-[13px] font-medium">{name}</span>
+            <ChevronDown className="ml-1 size-3.5 shrink-0 text-gray-600" />
           </button>
         )}
       >
@@ -134,29 +121,22 @@ function ScopeMenu({ wsList, cur, wsid }: { wsList: Workspace[]; cur: Workspace 
   );
 }
 
-function UserMenu({ user }: { user: string }) {
-  const qc = useQueryClient();
+export function UserMenu({ user }: { user: string }) {
   const router = useRouter();
   const me = useMe().data;
-  const logout = async () => {
-    try {
-      await api.logout();
-    } finally {
-      qc.clear();
-      window.location.href = "/login/";
-    }
-  };
+  const logout = useLogout();
   return (
     <Menu
       label={t("계정")}
-      side="right"
+      side="bottom"
+      align="end"
       trigger={(trig) => (
-        <button type="button" {...trig} aria-label={t("계정 메뉴")} className="group flex h-[42px] w-full cursor-pointer items-center rounded-lg border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500">
+        <button type="button" {...trig} title={t("{user} 계정 메뉴", { user })} className="group flex h-[42px] w-full cursor-pointer items-center rounded-lg border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500">
           <div className="flex w-full cursor-pointer items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-2 py-2 transition-colors hover:bg-black/[0.02] group-data-[state=open]:bg-black/[0.03] dark:hover:bg-white/[0.03] dark:group-data-[state=open]:bg-white/[0.06]">
-            <span className="flex shrink-0 overflow-hidden rounded-full" title={user}>
-              <Avatar name={user || "?"} size={24} />
+            <span aria-hidden="true" className="flex shrink-0 overflow-hidden rounded-full" title={user}>
+              <span className="grid size-6 place-items-center rounded-full bg-foreground text-xs font-semibold text-background">{user.slice(0, 1).toUpperCase() || "?"}</span>
             </span>
-            <p className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-tight">{user}</p>
+            <p className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-tight">{user}<span className="sr-only"> {t("계정 메뉴")}</span></p>
             <div className="icon-container icon-sm shrink-0 text-lg text-neutral-secondary" aria-hidden="true">
               <MoreVertical />
             </div>
@@ -183,7 +163,7 @@ function UserMenu({ user }: { user: string }) {
             </MenuItem>
           )}
           <div className="my-2 h-px w-full bg-gray-100" />
-          <MenuItem icon={<LogOut />} onSelect={logout}>
+          <MenuItem icon={<LogOut />} onSelect={() => { close(); logout(); }}>
             {t("로그아웃")}
           </MenuItem>
         </>
@@ -192,44 +172,22 @@ function UserMenu({ user }: { user: string }) {
   );
 }
 
-export function DashboardSidebar({
-  wsList,
-  cur,
-  wsid,
-  workspaceAdmin,
-}: {
-  wsList: Workspace[];
-  cur: Workspace | null;
-  wsid: string | null;
-  workspaceAdmin: boolean;
-}) {
+export function DashboardSidebar({ wsid, workspaceAdmin }: { wsid: string | null; workspaceAdmin: boolean }) {
   const me = useMe().data;
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const user = me?.user ?? "";
   const ws = (path: string, extra: Record<string, string> = {}) => withCtx(path, { ws: wsid }, extra);
   return (
-    <aside className="group/sidebar relative hidden h-full flex-col bg-background sm:flex" style={{ width: 219, minWidth: 219 }}>
-      <div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden pb-3 pt-4">
-        <div className="px-2">
-          <Link className="active flex items-center px-2" href="/projects/" aria-current="page" style={{ marginBottom: 32 }} aria-label="aven">
-            <div className="relative">
-              <AvenMark className="logo rounded-full" />
-            </div>
-          </Link>
-          <div className="mb-2">
-            <ScopeMenu wsList={wsList} cur={cur} wsid={wsid} />
-          </div>
-        </div>
-        <div className={cx("my-3", DIVIDER)} />
-        <div className="px-2">
+    <aside className="console-sidebar hidden h-full w-[212px] shrink-0 flex-col sm:flex">
+      <div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden pb-3 pt-3">
+        <div className="px-2.5">
           <nav className="flex flex-col gap-1">
             <NavLink href={ws("/projects/")} icon={<LayoutGrid />} active>
               {t("프로젝트|plural")}
             </NavLink>
-            <NavLink href="/templates/" icon={<Layout />} strokeThin>
+            <NavLink href={ws("/templates/")} icon={<Layout />} strokeThin>
               {t("템플릿")}
             </NavLink>
-            <div className={cx("-mx-2 my-2", DIVIDER)} />
+            <h2 className="console-section">{t("작업 공간")}</h2>
             <NavLink href={ws("/usage/")} icon={<BarChart2 />}>
               {t("사용량")}
             </NavLink>
@@ -257,7 +215,7 @@ export function DashboardSidebar({
             )}
           </nav>
         </div>
-        <div className={cx("my-3", DIVIDER)} />
+        <h2 className="console-section mx-2.5">{t("관리")}</h2>
         <div className="px-2">
           <div className="flex flex-col gap-1">
             {me?.instance_admin && (
@@ -272,17 +230,14 @@ export function DashboardSidebar({
         </div>
         <div className="flex-1" />
       </div>
-      <div className={cx("px-2 py-2", DIVIDER)}>
-        <UserMenu user={user} />
-      </div>
     </aside>
   );
 }
 
 function SecondaryLink({ href, icon, children }: { href: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <Link href={href} className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700">
-      <div className="flex h-9 items-center gap-3 overflow-hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-gray-400 transition-colors hover:bg-black/[0.02] hover:text-neutral-secondary dark:hover:bg-white/[0.03]">
+    <IntentLink href={href} className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700">
+      <div className="flex h-9 items-center gap-3 overflow-hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-foreground transition-colors hover:bg-black/[0.02] hover:text-neutral-secondary dark:hover:bg-white/[0.03]">
         <span className="relative shrink-0">
           <div aria-hidden="true" className="icon-container icon-sm text-current text-lg">
             {icon}
@@ -290,7 +245,7 @@ function SecondaryLink({ href, icon, children }: { href: string; icon: React.Rea
         </span>
         <span>{children}</span>
       </div>
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -298,39 +253,38 @@ export function MobileNav({ wsid }: { wsid: string | null }) {
   const ws = (path: string, extra: Record<string, string> = {}) => withCtx(path, { ws: wsid }, extra);
   const items = [
     { href: ws("/projects/"), label: t("프로젝트|plural"), icon: <LayoutGrid />, active: true },
-    { href: "/templates/", label: t("템플릿"), icon: <Layout /> },
+    { href: ws("/templates/"), label: t("템플릿"), icon: <Layout /> },
     { href: ws("/usage/"), label: t("사용량"), icon: <BarChart2 /> },
     { href: ws("/settings/", { section: "workspace-members" }), label: t("멤버"), icon: <Users /> },
     { href: ws("/settings/"), label: t("설정"), icon: <CogIcon /> },
   ];
   return (
     <div
-      className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center pb-4 sm:hidden"
-      style={{ background: "linear-gradient(to bottom, transparent 0%, var(--background) 50%)", height: 160 }}
+      className="pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex flex-col items-center sm:hidden"
     >
       <nav
-        className="pointer-events-auto mt-auto flex max-w-[calc(100%-40px)] items-center rounded-2xl border border-transparent bg-background px-2 dark:border-white/[0.08] dark:bg-secondaryBg"
-        style={{ height: 56, boxShadow: "rgba(0, 0, 0, 0.08) 0px 2px 16px, rgba(0, 0, 0, 0.06) 0px 0px 0px 1px" }}
+        className="pointer-events-auto mt-auto flex w-full items-center border-t border-gray-200 bg-background px-2 dark:border-white/[0.08] dark:bg-secondaryBg"
+        style={{ height: "calc(58px + env(safe-area-inset-bottom))", paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         {items.map((it) => (
-          <Link
+          <IntentLink
             key={it.label}
             href={it.href}
-            className={cx("flex h-full flex-1 flex-col items-center justify-center gap-1", it.active ? "active text-foreground" : "text-neutral-secondary")}
-            style={{ minWidth: 56, maxWidth: 72 }}
+            className={cx("flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1", it.active ? "active text-foreground" : "text-neutral-secondary")}
+            style={{ minWidth: 0, maxWidth: 84 }}
           >
             <div className={cx("icon-container icon-sm text-lg", it.active ? "text-pink-500 dark:text-pink-600" : "text-current")} aria-hidden="true">
               {it.icon}
             </div>
-            <span className={cx("text-[10px] leading-tight", it.active && "font-medium")}>{it.label}</span>
-          </Link>
+            <span className={cx("max-w-full truncate text-[10px] leading-tight", it.active && "font-medium")}>{it.label}</span>
+          </IntentLink>
         ))}
         <div className="mx-1 h-5 w-0.5 rounded-full bg-black/[0.05] dark:bg-white/10" />
-        <Link href="/account/" aria-label={t("계정")}className="rounded-lg px-4 py-3 text-neutral-secondary">
+        <IntentLink href="/account/" aria-label={t("계정")} className="rounded-lg px-2 py-3 text-neutral-secondary">
           <div aria-hidden="true" className="icon-container icon-sm text-current text-lg">
             <MoreHorizontal />
           </div>
-        </Link>
+        </IntentLink>
       </nav>
     </div>
   );

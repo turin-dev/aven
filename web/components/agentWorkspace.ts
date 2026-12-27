@@ -72,7 +72,7 @@ export class AgentWorkspace {
   attach() {
     if (this.attached) return;
     this.attached = true;
-    if ((this.view.threadId || this.view.requestedRunId) && !writing(this.view.phase)) return this.reconnect();
+    return (this.view.threadId || this.view.requestedRunId) && !writing(this.view.phase) ? this.reconnect() : undefined;
   }
   detach() {
     this.attached = false;
@@ -111,7 +111,7 @@ export class AgentWorkspace {
         id: thread.active_run_id,
         thread_id: id,
         status: latest?.status ?? (pending ? "requires_action" : "running"),
-        pending_action: pending,
+        ...(pending !== undefined && { pending_action: pending }),
       };
       this.update({ items, run });
       if (run.status === "requires_action" && !pending) this.update({ phase: "disconnected", issue: t("승인할 작업을 불러오지 못했습니다.") });
@@ -144,7 +144,7 @@ export class AgentWorkspace {
     this.update({ items: [...history, { kind: "user", text }], run: null, requestedRunId: runId, phase: "starting", issue: null });
     let run: AgentRun;
     try {
-      run = await agentApi.start({ ...context, run_id: runId, thread_id: threadId ?? undefined, prompt: text });
+      run = await agentApi.start({ ...context, run_id: runId, ...(threadId != null && { thread_id: threadId }), prompt: text });
     } catch (err) {
       if (signal.aborted) return;
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
@@ -219,7 +219,7 @@ export class AgentWorkspace {
       this.update({ items: [...this.view.items, { kind: "assistant", text: event.data.text }] });
     } else if (event.event === "tool") {
       const tool = event.data;
-      this.update({ items: [...this.view.items, { kind: "tool", name: tool.name, args: tool.arguments, result: tool.result, isError: tool.is_error, declined: tool.declined ?? false }] });
+      this.update({ items: [...this.view.items, { kind: "tool", name: tool.name, ...(tool.arguments && { args: tool.arguments }), result: tool.result, isError: tool.is_error, declined: tool.declined ?? false }] });
       if (!tool.is_error && !tool.declined) this.toolCompleted(tool.name);
     }
   }

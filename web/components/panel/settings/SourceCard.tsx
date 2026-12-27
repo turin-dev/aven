@@ -14,7 +14,7 @@ import { CARD } from "./primitives";
    and the pink update strip under it. */
 
 const tagOf = (image: string) => {
-  const noDigest = image.split("@")[0];
+  const [noDigest = ""] = image.split("@");
   const i = noDigest.lastIndexOf(":");
   return i > noDigest.lastIndexOf("/") ? noDigest.slice(i + 1) : "latest";
 };
@@ -36,8 +36,8 @@ export function updateKind(u: ImageUpdate) {
 }
 
 function imageHref(image: string) {
-  const name = image.split("@")[0].replace(/:[^/:]+$/, "");
-  const first = name.split("/")[0];
+  const name = (image.split("@")[0] ?? "").replace(/:[^/:]+$/, "");
+  const [first = ""] = name.split("/");
   if (name.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost")) return null; // private / other registry
   return name.includes("/") ? `https://hub.docker.com/r/${name}` : `https://hub.docker.com/_/${name}`;
 }
@@ -199,7 +199,7 @@ export function ImageSourceCard({
   env: Environment;
   image: string;
   onImage: (v: string) => void;
-  onConfigure?: () => void;
+  onConfigure?: (() => void) | undefined;
   configureOpen?: boolean;
   hint?: ReactNode;
 }) {

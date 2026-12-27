@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { ChevronDown, List, Search, X } from "lucide-react";
 import { cx } from "@/components/ui";
 import { t } from "@/lib/i18n";
+import { useLeaveGuard } from "@/lib/leaveGuard";
 
 export type NavItem<T extends string> = { id: T; label: string; icon: ReactNode; danger?: boolean };
 export type NavGroup<T extends string> = { label: string | null; items: NavItem<T>[] };
@@ -46,7 +47,7 @@ export function focusHeading(root: HTMLElement | null, title: string) {
   if (!needle) return false;
   const targets = [...root.querySelectorAll<HTMLElement>("[data-settings-target], h1, h2, h3, h4")]
     .filter((el) => el.getBoundingClientRect().height > 0);
-  const name = (el: HTMLElement) => normalize(el.dataset.settingsTarget ?? el.textContent ?? "");
+  const name = (el: HTMLElement) => normalize(el.dataset["settingsTarget"] ?? el.textContent ?? "");
   const target = targets.find((el) => name(el) === needle) ?? targets.find((el) => name(el).includes(needle));
   if (!target) return false;
   target.tabIndex = -1;
@@ -89,9 +90,14 @@ export function SettingsNav<T extends string>({
     setActiveIndex(0);
   }
 
+  const { guard } = useLeaveGuard();
   function choose(destination: Destination<T>) {
-    setRequested(destination);
-    onChange(destination.section, destination.title);
+    const navigate = () => {
+      setRequested(destination);
+      onChange(destination.section, destination.title);
+    };
+    if (destination.section === value) navigate();
+    else guard(navigate);
   }
 
   // Only close the picker and move focus after the caller has actually switched sections.
@@ -189,7 +195,7 @@ export function SettingsNav<T extends string>({
   }, [optionId, needle, value, expanded]);
 
   return (
-    <div className="min-w-0 w-full flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="settings-frame min-w-0 w-full flex-1 lg:grid lg:grid-cols-[212px_minmax(0,1fr)]">
       <nav
         ref={navRef}
         aria-label={label}
@@ -211,7 +217,7 @@ export function SettingsNav<T extends string>({
           event.preventDefault();
           event.stopPropagation();
         }}
-        className="sticky top-0 z-10 min-w-0 self-start border-b border-border bg-background px-4 pb-2 pt-[var(--settings-nav-top,0.5rem)] dark:bg-secondaryBg lg:flex lg:max-h-[var(--settings-nav-height,calc(100dvh-5rem))] lg:flex-col lg:border-0 lg:bg-transparent lg:px-5 lg:py-6"
+        className="sticky top-0 z-10 min-w-0 self-start border-b border-border bg-background px-4 pb-2 pt-[var(--settings-nav-top,0.5rem)] dark:bg-secondaryBg lg:flex lg:max-h-[var(--settings-nav-height,calc(100dvh-5rem))] lg:flex-col lg:border-0 lg:bg-transparent lg:px-2.5 lg:py-5"
       >
         <button type="button" onClick={() => contentRef.current?.focus()} className="sr-only z-10 rounded-md bg-background text-sm text-foreground focus:not-sr-only focus:absolute focus:p-2">
           {t("섹션 내용으로 건너뛰기")}
@@ -237,11 +243,11 @@ export function SettingsNav<T extends string>({
                 if (!results.length || event.nativeEvent.isComposing) return;
                 if (event.key === "ArrowDown") setActiveIndex(Math.min(active + 1, results.length - 1));
                 else if (event.key === "ArrowUp") setActiveIndex(Math.max(active - 1, 0));
-                else if (event.key === "Enter") choose(results[active]);
+                else if (event.key === "Enter" && results[active]) choose(results[active]);
                 else return;
                 event.preventDefault();
               }}
-              className="h-10 w-full rounded-md border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted hover:border-border-hover focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-search-cancel-button]:hidden"
+              className="h-9 w-full rounded-md border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted hover:border-border-hover focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (
               <button type="button" aria-label={t("검색어 지우기")} onClick={() => { search(""); inputRef.current?.focus(); }} className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-md text-muted hover:text-foreground">
@@ -277,8 +283,8 @@ export function SettingsNav<T extends string>({
                   <button
                     key={item.id} type="button" onClick={() => choose({ section: item.id })} aria-current={value === item.id ? "page" : undefined}
                     className={cx(
-                      "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm leading-snug hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-accent lg:min-h-8",
-                      value === item.id ? "bg-gray-100 font-semibold text-foreground" : "text-muted",
+                      "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] leading-snug hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-accent lg:min-h-8",
+                      value === item.id ? "bg-pink-50 font-semibold text-pink-700" : "text-muted",
                       item.danger && "text-danger",
                     )}
                   >
@@ -293,7 +299,7 @@ export function SettingsNav<T extends string>({
       </nav>
       <section
         ref={contentRef} tabIndex={-1} aria-label={activeItem?.label ?? label}
-        className="min-w-0 scroll-mt-20 px-4 pb-14 pt-5 outline-none sm:px-6 lg:scroll-mt-0 lg:border-l lg:border-border lg:px-8 lg:pt-7 xl:px-10 [&_:is(h1,h2,h3,h4,[data-settings-target])]:scroll-mt-20 lg:[&_:is(h1,h2,h3,h4,[data-settings-target])]:scroll-mt-5 max-sm:[&_section>div:first-child.flex>div.flex-1]:basis-full"
+        className="settings-content min-w-0 scroll-mt-20 px-4 pb-14 pt-5 outline-none sm:px-6 lg:scroll-mt-0 lg:border-l lg:border-border lg:px-8 lg:pt-7 xl:px-10 [&_:is(h1,h2,h3,h4,[data-settings-target])]:scroll-mt-20 lg:[&_:is(h1,h2,h3,h4,[data-settings-target])]:scroll-mt-5 max-sm:[&_section>div:first-child.flex>div.flex-1]:basis-full"
       >
         {children}
       </section>

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Star } from "lucide-react";
+import { Layers, Star } from "lucide-react";
 import type { CanvasService, Project } from "@/lib/api";
+import { HEALTHY, isBucket, isFailed, type CanvasResult } from "@/lib/projectOverview";
 import { isTerminal } from "@/lib/api";
-import { useCanvas } from "@/lib/queries";
+import { memo } from "react";
 import { relTime } from "@/components/InboxMenu";
 import { withCtx } from "@/lib/nav";
 import { cx } from "@/components/ui";
@@ -21,19 +22,13 @@ export function BucketIcon({ className }: { className?: string }) {
   );
 }
 
-const isBucket = (s: CanvasService) => s.database_kind === "bucket";
-
-// Sleeping (app sleeping) and scheduled (cron between runs) services are fine, not "down".
-const HEALTHY = new Set(["online", "sleeping", "scheduled"]);
-
 /** Live status of a project's default environment, read from the (polled) canvas query. */
-export function useProjectStatus(p: Project) {
-  const canvas = useCanvas(p.default_environment_id);
-  const all = canvas.data?.services ?? [];
+function projectStatus(p: Project, canvas: CanvasResult | undefined) {
+  const all = canvas?.isError ? [] : canvas?.data?.services ?? [];
   const services = all.filter((s) => !isBucket(s));
   const buckets = all.length - services.length;
   const healthy = services.filter((s) => HEALTHY.has(s.instance.status)).length;
-  const crashed = services.filter((s) => s.instance.status === "crashed" || s.instance.status === "failed").length;
+  const crashed = services.filter(isFailed).length;
   const deploying = services.filter((s) => s.instance.status === "deploying" || (s.latest_deployment && !isTerminal(s.latest_deployment.status))).length;
   const deployed = services.some((s) => s.instance.status !== "idle" || s.latest_deployment);
   let lastDeploy: string | null = null;
@@ -42,8 +37,8 @@ export function useProjectStatus(p: Project) {
     if (at && (!lastDeploy || at > lastDeploy)) lastDeploy = at;
   }
   return {
-    pending: canvas.isPending && !!p.default_environment_id,
-    error: canvas.isError,
+    pending: !canvas?.data && !canvas?.isError && !!p.default_environment_id,
+    error: !p.default_environment_id || !!canvas?.isError,
     all,
     services,
     buckets,
@@ -52,22 +47,28 @@ export function useProjectStatus(p: Project) {
     deploying,
     deployed,
     lastDeploy,
-    envName: canvas.data?.environment.name ?? "production",
+    envName: canvas?.data?.environment.name ?? "",
   };
 }
 
-type Status = ReturnType<typeof useProjectStatus>;
+type Status = ReturnType<typeof projectStatus>;
+type ProjectProps = {
+  p: Project;
+  canvas: CanvasResult | undefined;
+  favorite: boolean;
+  onFavorite: (id: string) => void;
+};
 
 function statusTone(s: Status): { dot: string; label: string; text?: string } {
   const n = s.services.length;
-  if (s.crashed > 0) return { dot: "bg-red-500", label: t("서비스 {crashed}/{n} 크래시", { crashed: s.crashed, n }), text: "text-red-600" };
+  if (s.crashed > 0) return { dot: "bg-red-500", label: t("서비스 {crashed}/{n} 실패·크래시", { crashed: s.crashed, n }), text: "text-red-600" };
   if (s.deploying > 0) return { dot: "bg-yellow-500 motion-safe:animate-pulse", label: t("{count}개 배포 중", { count: s.deploying }), text: "text-warn" };
   if (!s.deployed) return { dot: "bg-gray-400", label: t("배포 안 됨") };
-  if (s.healthy === n) return { dot: "bg-green-500", label: t("서비스 {online}/{n} 온라인", { online: s.healthy, n }) };
-  return { dot: "bg-gray-400", label: t("서비스 {online}/{n} 온라인", { online: s.healthy, n }) };
+  if (s.healthy === n) return { dot: "bg-green-500", label: t("서비스 {online}/{n} 정상", { online: s.healthy, n }) };
+  return { dot: "bg-gray-400", label: t("서비스 {online}/{n} 정상", { online: s.healthy, n }) };
 }
 
-function StatusLine({ status }: { status: Status }) {
+function StatusLine({ status, showTime = true }: { status: Status; showTime?: boolean }) {
   const { pending, error, services, buckets, envName, lastDeploy } = status;
   const n = services.length;
   if (pending) return <span className="h-3 w-40 animate-pulse rounded bg-gray-100" aria-label={t("불러오는 중")} />;
@@ -88,7 +89,7 @@ function StatusLine({ status }: { status: Status }) {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap tabular-nums">
       <div className={cx("h-1.5 w-1.5 shrink-0 rounded-full", tone.dot)} aria-hidden />
-      <span className="shrink-0">{envName}</span>
+      <span className="max-w-[42%] truncate" title={envName}>{envName}</span>
       <span aria-hidden>·</span>
       <span className={cx("min-w-0 truncate", tone.text)}>{tone.label}</span>
       {buckets > 0 && (
@@ -97,7 +98,7 @@ function StatusLine({ status }: { status: Status }) {
           <span className="shrink-0">{t("버킷 {count}개", { count: buckets })}</span>
         </>
       )}
-      {lastDeploy && (
+      {showTime && lastDeploy && (
         <time dateTime={lastDeploy} title={t("마지막 배포: {time}", { time: new Date(lastDeploy).toLocaleString(dateLocale()) })} className="ml-auto shrink-0 pl-2 text-gray-500">
           {relTime(lastDeploy)}
         </time>
@@ -156,7 +157,7 @@ function ServiceTile({ p, s }: { p: Project; s: CanvasService }) {
     <Link
       title={s.name}
       aria-label={t("{name} 열기", { name: s.name })}
-      href={withCtx("/", { project: p.id }, { svc: s.id })}
+      prefetch={false} href={withCtx("/", { project: p.id, env: p.default_environment_id }, { svc: s.id })}
       className="pointer-events-auto rounded-xl group/icon focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black/[0.08] bg-background transition-colors group-hover/icon:bg-gray-100 dark:border-white/[0.1] dark:bg-gray-100">
@@ -168,13 +169,13 @@ function ServiceTile({ p, s }: { p: Project; s: CanvasService }) {
   );
 }
 
-export function ProjectCard({ p, favorite, onFavorite }: { p: Project; favorite: boolean; onFavorite: () => void }) {
-  const status = useProjectStatus(p);
+export const ProjectCard = memo(function ProjectCard({ p, canvas, favorite, onFavorite }: ProjectProps) {
+  const status = projectStatus(p, canvas);
   const tiles = status.all.slice(0, MAX_TILES);
   return (
     <div className="h-full" data-project-id={p.id}>
       <div className={cx(CARD, "h-full")}>
-        <Link className="absolute inset-0" href={withCtx("/", { project: p.id })}>
+        <Link prefetch={false} className="absolute inset-0 focus-visible:outline-2 focus-visible:outline-pink-600" href={withCtx("/", { project: p.id })}>
           <span className="sr-only">{t("{name} 프로젝트 열기", { name: p.name })}</span>
         </Link>
         <div className="pointer-events-none relative z-10 flex h-full flex-col">
@@ -182,7 +183,7 @@ export function ProjectCard({ p, favorite, onFavorite }: { p: Project; favorite:
             <div className="flex items-center gap-1.5">
               <span className="truncate text-sm font-semibold">{p.name}</span>
               <div className="ml-auto flex h-[26px] items-center">
-                <FavoriteButton p={p} favorite={favorite} onFavorite={onFavorite} />
+                <FavoriteButton p={p} favorite={favorite} onFavorite={() => onFavorite(p.id)} />
               </div>
             </div>
             {p.description && (
@@ -217,32 +218,38 @@ export function ProjectCard({ p, favorite, onFavorite }: { p: Project; favorite:
       </div>
     </div>
   );
-}
+});
 
-export function ProjectRow({ p, favorite, onFavorite }: { p: Project; favorite: boolean; onFavorite: () => void }) {
-  const status = useProjectStatus(p);
-  const tiles = status.all.slice(0, 4);
+export const ProjectRow = memo(function ProjectRow({ p, canvas, favorite, onFavorite }: ProjectProps) {
+  const status = projectStatus(p, canvas);
+  const tiles = status.all.slice(0, 6);
   const more = status.all.length - tiles.length;
   return (
     <div className="group/card relative transition-colors hover:bg-secondaryBg dark:hover:bg-gray-100" data-project-id={p.id}>
-      <Link className="absolute inset-0" href={withCtx("/", { project: p.id })}>
+      <Link prefetch={false} className="absolute inset-0 focus-visible:outline-2 focus-visible:outline-pink-600" href={withCtx("/", { project: p.id })}>
         <span className="sr-only">{t("{name} 프로젝트 열기", { name: p.name })}</span>
       </Link>
-      <div className="pointer-events-none relative z-10 flex min-h-[60px] items-center gap-4 px-4 py-2.5">
-        <div className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{p.name}</span>
-          {p.description && <p className="truncate text-sm text-gray-500">{p.description}</p>}
+      <div className="project-line console-record pointer-events-none relative z-10">
+        <div className="flex min-w-0 items-center gap-3">
+          <Layers className="size-5 shrink-0 text-pink-600" />
+          <div className="min-w-0">
+            <strong className="block truncate">{p.name}</strong>
+            <small className="block truncate">{p.description || status.envName}</small>
+          </div>
         </div>
-        <div className="hidden shrink-0 items-center gap-1.5 md:flex">
+        <div className="min-w-0">
+          <StatusLine status={status} showTime={false} />
+        </div>
+        <div className="flex items-center gap-1">
           {tiles.map((s) => (
             <Link
               key={s.id}
               title={s.name}
               aria-label={t("{name} 열기", { name: s.name })}
-              href={withCtx("/", { project: p.id }, { svc: s.id })}
+              prefetch={false} href={withCtx("/", { project: p.id, env: p.default_environment_id }, { svc: s.id })}
               className="pointer-events-auto rounded-lg group/icon focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <div className="flex h-7 w-7 items-center justify-center rounded-md border border-black/[0.08] bg-background transition-colors group-hover/icon:bg-gray-100 dark:border-white/[0.1] dark:bg-gray-100">
+              <div className="flex size-6 items-center justify-center rounded group-hover/icon:bg-gray-100">
                 <div aria-hidden="true" className="icon-container icon-sm text-current text-lg">
                   {isBucket(s) ? <BucketIcon /> : <ServiceIcon service={s} className="size-4" />}
                 </div>
@@ -251,16 +258,16 @@ export function ProjectRow({ p, favorite, onFavorite }: { p: Project; favorite: 
           ))}
           {more > 0 && <span className="text-xs text-neutral-secondary">+{more}</span>}
         </div>
-        <div className="hidden w-[300px] shrink-0 items-center text-xs text-neutral-secondary sm:flex">
-          <StatusLine status={status} />
-        </div>
-        <FavoriteButton p={p} favorite={favorite} onFavorite={onFavorite} />
+        {status.lastDeploy ? (
+          <time dateTime={status.lastDeploy} title={new Date(status.lastDeploy).toLocaleString(dateLocale())}>{relTime(status.lastDeploy)}</time>
+        ) : <span>—</span>}
+        <FavoriteButton p={p} favorite={favorite} onFavorite={() => onFavorite(p.id)} />
       </div>
     </div>
   );
-}
+});
 
-export const LIST_FRAME = cx(CARD.replace(" group/card", ""), "divide-y divide-black/[0.06] dark:divide-white/[0.06]");
+export const LIST_FRAME = "project-list";
 
 export function ProjectSkeleton({ view }: { view: "grid" | "list" }) {
   if (view === "list")

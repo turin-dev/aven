@@ -392,8 +392,11 @@ export type ServiceInstance = {
   cpu_limit?: number | null;
   /** Physical CPU (socket) replicas are pinned to on Docker nodes; absent = all CPUs. */
   cpu_socket?: number | null;
-  /** GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes); absent = none. */
-  gpus?: number;
+  /** NVIDIA GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes): 1..16, -1 = every GPU of the node, null/absent = none. */
+  gpu_count?: number | null;
+  /** Limits per GPU: VRAM in MiB and share of the compute units (1..100). null/absent = unlimited. Enforced by NVIDIA MPS on the node. */
+  gpu_memory_mb?: number | null;
+  gpu_percent?: number | null;
   /** Kubernetes node labels and tolerations; only for services on clusters. */
   scheduling?: Scheduling | null;
   build_secrets?: string[];
@@ -542,7 +545,9 @@ export type InstancePatch = Partial<
     | "memory_limit_mb"
     | "cpu_limit"
     | "cpu_socket"
-    | "gpus"
+    | "gpu_count"
+    | "gpu_memory_mb"
+    | "gpu_percent"
     | "scheduling"
     | "build_secrets"
     | "skip_builds"
@@ -1433,6 +1438,8 @@ export type AvenNode = {
   cpu_plan?: NodeCPUPlan;
   memory_bytes: number;
   disk_free_bytes: number;
+  /** NVIDIA GPUs found on the node (absent: none, or an agent that does not report them). memory_mb 0 = unknown. */
+  gpus?: { name: string; memory_mb: number }[];
   labels: Record<string, string>;
   /** 공개 진입 방식: direct(공인 주소) | cloudflare_tunnel(공인 주소 없이 Cloudflare 터널). 로컬 노드는 AVEN_INGRESS_MODE가 우선. */
   ingress_mode?: NodeIngressMode;
@@ -1897,17 +1904,24 @@ function redirectToLogin() {
   window.location.href = `/login/?next=${encodeURIComponent(next)}`;
 }
 
+// Distinguish a bodyless request from an explicit JSON null. The latter
+// clears a server-side value and must keep its content type.
+export function jsonPayload(value: unknown): Pick<RequestInit, "headers" | "body"> {
+  if (value === undefined) return {};
+  return { headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
+}
+
 export async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  opts: { noRedirect?: boolean } = {},
+  opts: { noRedirect?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
+    ...(opts.signal && { signal: opts.signal }),
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (res.status === 401 && !opts.noRedirect) {
     redirectToLogin();
@@ -2179,7 +2193,7 @@ export const api = {
   // projects / environments
   listProjects: (workspace?: ID) => request<Project[]>("GET", `/projects${workspace ? `?workspace=${enc(workspace)}` : ""}`),
   createProject: (input: { name: string; description?: string; workspace_id?: ID }) => request<Project>("POST", "/projects", input),
-  getProject: (pid: ID) => request<ProjectDetail>("GET", `/projects/${enc(pid)}`),
+  getProject: (pid: ID, signal?: AbortSignal) => request<ProjectDetail>("GET", `/projects/${enc(pid)}`, undefined, signal ? { signal } : {}),
   updateProject: (pid: ID, input: Partial<Project>) => request<Project>("PATCH", `/projects/${enc(pid)}`, input),
   deleteProject: (pid: ID) => request<void>("DELETE", `/projects/${enc(pid)}`),
   /** v1.6: move a project to another workspace (project admin + member+ in target). */
@@ -2249,7 +2263,7 @@ export const api = {
     request<SyncResult>("POST", `/environments/${enc(eid)}/sync`, input),
 
   // canvas
-  canvas: (eid: ID) => request<CanvasData>("GET", `/environments/${enc(eid)}/canvas`),
+  canvas: (eid: ID, signal?: AbortSignal) => request<CanvasData>("GET", `/environments/${enc(eid)}/canvas`, undefined, signal ? { signal } : {}),
   composePreview: (pid: ID, eid: ID, input: ComposeRequest) =>
     request<ComposePreview>("POST", `/projects/${enc(pid)}/environments/${enc(eid)}/compose/preview`, input),
   composeApply: (pid: ID, eid: ID, input: ComposeRequest) =>

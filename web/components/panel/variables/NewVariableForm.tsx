@@ -110,7 +110,8 @@ export function NewVariableForm({
                 }
                 if (e.key === "Enter" || e.key === "Tab") {
                   e.preventDefault();
-                  pick(list[idx]);
+                  const option = list[idx];
+              if (option) pick(option);
                   return;
                 }
               }
@@ -130,7 +131,7 @@ export function NewVariableForm({
               const { pairs, errors } = parseEnvLoose(text);
               if (!pairs.length) return; // not .env text (a URL with "=", say): paste as usual
               e.preventDefault();
-              if (pairs.length === 1 && !errors.length) {
+              if (pairs.length === 1 && pairs[0] && !errors.length) {
                 setK(pairs[0][0]);
                 setV(pairs[0][1]);
                 requestAnimationFrame(() => valRef.current?.focus());

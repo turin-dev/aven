@@ -81,7 +81,7 @@ function badgeCls(status: S): string {
 }
 
 /** Tinted badge used in deployment rows. */
-export function StatusBadge({ status, className, label }: { status: S; className?: string; label?: string }) {
+export function StatusBadge({ status, className, label }: { status: S; className?: string; label?: string | undefined }) {
   return (
     <span
       className={cx(

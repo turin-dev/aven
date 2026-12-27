@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { memo, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueries } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useProjectDetails, useCanvasList } from "@/lib/listQueries";
+import { replaceListParams } from "@/lib/listNavigation";
+import { useListSearch } from "@/lib/useListSearch";
 import { GitCommitHorizontal, Rocket, Search } from "lucide-react";
 import { api, isTerminal, type CanvasData, type Deployment, type ID, type ProjectDetail } from "@/lib/api";
 import { qk } from "@/lib/queries";
@@ -14,7 +17,7 @@ import { t } from "@/lib/i18n";
 import { BrandIcon, iconKey } from "@/components/ServiceIcon";
 import { StatusBadge, TRIGGER_LABEL } from "@/components/StatusBadge";
 import { RedirectNotice } from "@/components/Redirect";
-import { CenterSpinner, EmptyState, ErrorBox, Input, PageBody, PageShell, Segmented, Select, errorMessage } from "@/components/ui";
+import { Button, CenterSpinner, EmptyState, Input, PageBody, PageShell, Segmented, Select, errorMessage } from "@/components/ui";
 
 // /deployments/?id=D redirects to the deployment on its canvas (legacy links, notifications).
 // /deployments/ without an id lists the latest deployment of every service across all projects the user can see.
@@ -22,18 +25,30 @@ import { CenterSpinner, EmptyState, ErrorBox, Input, PageBody, PageShell, Segmen
 /** Find the project and environment of a deployment, then open it on the canvas. */
 function Go({ id }: { id: string }) {
   const router = useRouter();
+  const client = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const d = await api.getDeployment(id);
-        const projects = await api.listProjects();
-        // Look the environment up in all projects at once; one inaccessible project must not hide the others.
-        const details = await Promise.all(projects.map((p) => api.getProject(p.id).catch(() => null)));
+        const d = await client.fetchQuery({ queryKey: qk.deployment(id), queryFn: () => api.getDeployment(id), staleTime: 2000 });
+        const projects = await client.fetchQuery({ queryKey: qk.projects, queryFn: () => api.listProjects(), staleTime: 10_000 });
+        // Most notification links target a default environment. For the rest, stop
+        // reading project details as soon as the target is known.
+        let owner = projects.find(p => p.default_environment_id === d.environment_id);
+        for (let start = 0; !owner && start < projects.length && !cancelled; start += 6) {
+          const group = projects.slice(start, start + 6);
+          const details = await Promise.all(group.map(p => client.fetchQuery({
+            queryKey: qk.project(p.id), queryFn: () => api.getProject(p.id), staleTime: 10_000,
+          }).catch(() => null)));
+          owner = details.find(p => p?.environments.some(e => e.id === d.environment_id)) ?? undefined;
+        }
         if (cancelled) return;
-        const hit = details.flatMap((p) => (p ? p.environments.filter((e) => e.id === d.environment_id).map((e) => ({ p, e })) : []))[0];
-        router.replace(hit ? canvasHref({ svc: d.service_id, dep: d.id }, { project: hit.p.id, env: hit.e.name }) : canvasHref({ svc: d.service_id, dep: d.id }));
+        if (!owner) {
+          setError(t("배포의 프로젝트 또는 환경을 찾을 수 없습니다."));
+          return;
+        }
+        router.replace(canvasHref({ svc: d.service_id, dep: d.id }, { project: owner.id, env: d.environment_id }));
       } catch (e) {
         if (!cancelled) setError(t("배포 {id}를 찾지 못했습니다 ({err}). 삭제된 서비스의 배포일 수 있습니다.", { id, err: errorMessage(e) }));
       }
@@ -41,7 +56,7 @@ function Go({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id, router]);
+  }, [client, id, router]);
   return <RedirectNotice error={error} />;
 }
 
@@ -57,17 +72,18 @@ function matches(r: Row, f: StatusFilter): boolean {
   return true;
 }
 
-function DeploymentRow({ r }: { r: Row }) {
+const DeploymentRow = memo(function DeploymentRow({ r }: { r: Row }) {
   const d = r.dep;
   const title = d.commit_message?.split("\n")[0] || d.image || TRIGGER_LABEL[d.trigger] || d.trigger;
   return (
     <li>
       <Link
+        prefetch={false}
         href={canvasHref({ svc: d.service_id, dep: d.id }, { project: r.project.id, env: r.env.name })}
         className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-gray-100/50 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] focus-visible:bg-gray-100/50 focus-visible:outline-none"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-gray-50">
+          <span className="flex size-7 shrink-0 items-center justify-center">
             <BrandIcon name={iconKey(r.service)} className="size-4" />
           </span>
           <span className="min-w-0">
@@ -106,57 +122,56 @@ function DeploymentRow({ r }: { r: Row }) {
       </Link>
     </li>
   );
-}
+});
 
 function DeploymentsList() {
   const ws = useWorkspace();
   const href = useCtxHref();
   const projects = useMemo(() => ws.allProjects.data ?? [], [ws.allProjects.data]);
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [pid, setPid] = useState("");
-  const [q, setQ] = useState("");
+  const params = useSearchParams();
+  // "project" is the shell context, not a filter on this all-projects list.
+  const pid = params.get("filterProject") ?? "";
+  const requested = params.get("status");
+  const status: StatusFilter = requested === "active" || requested === "failed" || requested === "live" ? requested : "all";
+  const { text: q, change: setQ } = useListSearch();
+  const reset = () => {
+    setQ("");
+    replaceListParams({ filterProject: null, status: null });
+  };
 
-  useEffect(() => {
-    document.title = `${t("배포|plural")} · aven`;
-    return () => {
-      document.title = "aven";
-    };
-  }, []);
 
-  const details = useQueries({
-    queries: projects.map((p) => ({ queryKey: qk.project(p.id), queryFn: () => api.getProject(p.id), staleTime: 5_000 })),
-  });
-  const envs = details.flatMap((d) => (d.data ? d.data.environments.map((e) => ({ project: d.data!, env: e })) : []));
-  const canvases = useQueries({
-    queries: envs.map(({ env }) => ({
-      queryKey: qk.canvas(env.id),
-      queryFn: () => api.canvas(env.id),
-      staleTime: 10_000,
-      retry: false,
-      refetchInterval: (query: { state: { data?: CanvasData } }) =>
-        query.state.data?.services.some((s) => s.latest_deployment && !isTerminal(s.latest_deployment.status)) ? 3000 : 20_000,
-    })),
-  });
-
-  const rows: Row[] = [];
-  canvases.forEach((c, i) => {
-    for (const s of c.data?.services ?? []) {
-      if (s.latest_deployment) rows.push({ dep: s.latest_deployment, project: envs[i].project, env: envs[i].env, service: s });
-    }
-  });
-  rows.sort((a, b) => Date.parse(b.dep.created_at) - Date.parse(a.dep.created_at));
+  const ids = useMemo(() => projects.filter(p => !pid || p.id === pid).map(p => p.id), [projects, pid]);
+  const details = useProjectDetails(ids);
+  const envs = useMemo(() => details.flatMap(({ data }) =>
+    data ? data.environments.map(env => ({ project: data, env })) : []), [details]);
+  const canvases = useCanvasList(useMemo(() => envs.map(({ env }) => env.id), [envs]));
+  const rows = useMemo(() => {
+    const result: Row[] = [];
+    canvases.forEach((c, index) => {
+      const scope = envs[index];
+      if (!scope || c.restricted) return;
+      for (const service of c.data?.services ?? []) {
+        if (service.latest_deployment) result.push({ ...scope, dep: service.latest_deployment, service });
+      }
+    });
+    return result.sort((a, b) => Date.parse(b.dep.created_at) - Date.parse(a.dep.created_at));
+  }, [canvases, envs]);
   const needle = q.trim().toLowerCase();
-  const shown = rows.filter(
-    (r) =>
-      matches(r, status) &&
-      (!pid || r.project.id === pid) &&
-      (!needle ||
-        [r.service.name, r.project.name, r.env.name, r.dep.commit_message, r.dep.commit_sha, r.dep.branch, r.dep.image, r.dep.commit_author].some((v) => v?.toLowerCase().includes(needle))),
-  );
-  const counts = { active: rows.filter((r) => matches(r, "active")).length, failed: rows.filter((r) => matches(r, "failed")).length };
-  const loading = ws.isPending || details.some((d) => d.isPending) || canvases.some((c) => c.isPending);
-  // Restricted environments answer 403 to non-admins; only surface an error when nothing could be read.
-  const firstError = details.find((d) => d.error)?.error ?? canvases.find((c) => c.error)?.error;
+  const filtered = useMemo(() => !needle ? rows : rows.filter(r =>
+    [r.service.name, r.project.name, r.env.name, r.dep.commit_message, r.dep.commit_sha, r.dep.branch, r.dep.image, r.dep.commit_author]
+      .some(v => v?.toLowerCase().includes(needle))), [rows, needle]);
+  const shown = filtered.filter(r => matches(r, status));
+  const counts = { active: filtered.filter(r => matches(r, "active")).length, failed: filtered.filter(r => matches(r, "failed")).length };
+  const results = [...details, ...canvases];
+  const loading = ws.allProjects.isPending || results.some(r => r.isPending);
+  const failed = results.filter(r => r.isError && !r.restricted);
+  const restrictedOnly = !rows.length && results.some(r => r.restricted) && !canvases.some(r => !!r.data && !r.restricted);
+  const unavailable = !!pid && !ids.length && !ws.allProjects.isPending && !ws.allProjects.error;
+  const error = ws.allProjects.error || failed.length > 0 || restrictedOnly;
+  const retry = () => {
+    if (ws.allProjects.error) void ws.allProjects.refetch();
+    for (const query of results) if (query.isError && (!query.restricted || restrictedOnly)) void query.refetch();
+  };
 
   return (
     <PageShell title={t("배포|plural")} close={{ href: href("/"), label: t("닫기") }}>
@@ -175,7 +190,7 @@ function DeploymentsList() {
             />
           </div>
           {projects.length > 1 && (
-            <Select aria-label={t("프로젝트")} value={pid} onChange={(e) => setPid(e.target.value)} className="w-[200px]">
+            <Select aria-label={t("프로젝트")} value={pid} onChange={(e) => replaceListParams({ filterProject: e.target.value })} className="w-[200px]">
               <option value="">{t("모든 프로젝트")}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -187,7 +202,7 @@ function DeploymentsList() {
           <Segmented
             label={t("상태")}
             value={status}
-            onChange={setStatus}
+            onChange={(value) => replaceListParams({ status: value === "all" ? null : value })}
             options={[
               { value: "all", label: t("전체") },
               { value: "active", label: counts.active ? t("진행 중 {n}", { n: counts.active }) : t("진행 중") },
@@ -196,13 +211,22 @@ function DeploymentsList() {
             ]}
           />
         </div>
-        {!rows.length && firstError ? <ErrorBox error={ws.error ?? firstError} /> : ws.error ? <ErrorBox error={ws.error} /> : null}
-        {loading && !rows.length ? (
+        {(pid || needle || status !== "all") && (
+          <button type="button" onClick={reset} className="cursor-pointer text-sm font-medium text-pink-600 hover:underline">{t("필터 지우기")}</button>
+        )}
+        {unavailable && <p role="alert" className="text-sm text-gray-600">{t("해당 프로젝트를 더 이상 볼 수 없습니다.")}</p>}
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-y border-gray-200 py-3 text-sm">
+            <span>{rows.length ? t("일부 배포 정보를 불러오지 못했습니다.") : t("배포 정보를 불러오지 못했습니다.")}</span>
+            <Button onClick={retry}>{t("다시 시도")}</Button>
+          </div>
+        )}
+        {loading && !shown.length ? (
           <CenterSpinner />
         ) : shown.length === 0 ? (
-          <EmptyState icon={<Rocket className="size-5" />} title={rows.length ? t("조건에 맞는 배포가 없습니다") : t("아직 배포가 없습니다")} />
+          !unavailable && !error && <EmptyState icon={<Rocket className="size-5" />} title={rows.length ? t("조건에 맞는 배포가 없습니다") : t("아직 배포가 없습니다")} />
         ) : (
-          <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-secondaryBg" aria-label={t("최근 배포")} aria-busy={loading}>
+          <ul className="console-rows divide-y divide-gray-200 border-y border-gray-200" aria-label={t("최근 배포")} aria-busy={loading}>
             {shown.map((r) => (
               <DeploymentRow key={`${r.env.id}:${r.dep.id}`} r={r} />
             ))}

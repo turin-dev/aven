@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useRef, useState, type ReactNode } from "react";
 import { Clock, Pause, Play } from "lucide-react";
 import { METRIC_RANGES, type CanvasService, type Environment, type MetricRange, type ServiceMetrics } from "@/lib/api";
@@ -11,12 +12,12 @@ import { Button, ErrorBox, Menu, cx } from "../ui";
 import { onRadioKeyDown } from "@/lib/roving";
 
 /** Short range names (also used by the observability page and dashboards). */
-export const RANGE_LABEL: Record<MetricRange, string> = { "1h": t("1시간"), "6h": t("6시간"), "24h": t("24시간"), "7d": t("7일") };
+
 const TRIGGER_LABEL: Record<MetricRange, string> = { "1h": t("최근 1시간"), "6h": t("최근 6시간"), "24h": t("최근 하루"), "7d": t("최근 일주일") };
 const QUICK_LABEL: Record<MetricRange, string> = { "1h": t("1시간"), "6h": t("6시간"), "24h": t("1일"), "7d": t("7일") };
 
 const CHART_H = 300;
-const CARD = "flex flex-col group p-4 pb-3 transition-colors ease-out bg-background dark:bg-secondaryBg border border-gray-200 rounded-lg";
+const CARD = "flex flex-col group min-w-0 py-4 transition-colors ease-out bg-background border-t border-gray-200";
 
 export function ChartCard({
   title,
@@ -89,10 +90,11 @@ function SumLegend({ replicas }: { replicas: number }) {
 
 /** Last and highest value of a series, formatted. */
 function summarize(points: { v: number }[], format: (v: number) => string): { now: string; peak: string } | null {
-  if (!points.length) return null;
-  let peak = points[0].v;
+  const latest = points.at(-1);
+  if (!latest) return null;
+  let peak = latest.v;
   for (const p of points) if (p.v > peak) peak = p.v;
-  return { now: format(points[points.length - 1].v), peak: format(peak) };
+  return { now: format(latest.v), peak: format(peak) };
 }
 
 const fmtVcpu = (v: number) => `${v.toFixed(v !== 0 && Math.abs(v) < 0.1 ? 2 : 1)} vCPU`;
@@ -134,9 +136,13 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
   const cpu = pts(ps, (p) => p.cpu_percent / 100);
   const mem = pts(ps, (p) => p.memory_bytes);
   const disk = pts(ps, (p) => p.disk_bytes);
-  const netSummary = net[0].points.length
-    ? { now: `↑ ${fmtRate(net[0].points[net[0].points.length - 1].v)}  ↓ ${fmtRate(net[1].points[net[1].points.length - 1]?.v ?? 0)}`, peak: fmtRate(Math.max(...net.flatMap((s) => s.points.map((p) => p.v)))) }
-    : null;
+  const tx = net[0]?.points.at(-1);
+  const rx = net[1]?.points.at(-1);
+  const netSummary = tx && rx ? {
+    now: `↑ ${fmtRate(tx.v)}  ↓ ${fmtRate(rx.v)}`,
+    peak: fmtRate(net.reduce((highest, series) =>
+      series.points.reduce((peak, point) => Math.max(peak, point.v), highest), 0)),
+  } : null;
   const step = data ? (data.step_s >= 60 ? t("{n}분", { n: Math.round(data.step_s / 60) }) : t("{n}초", { n: data.step_s })) : null;
   const offline = svc.instance.status === "offline" || !svc.instance.current_deployment_id;
   const emptyMsg = offline ? t("서비스가 실행되면 지표가 여기에 나옵니다") : t("이 기간에 수집된 지표가 없습니다");
@@ -227,7 +233,7 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
         {m.error ? (
           <ErrorBox error={m.error} />
         ) : (
-          <div className={cx("grid grid-cols-1 gap-4 pb-10 md:gap-6", layout === "2up" && "md:grid-cols-2")} aria-busy={m.isPending || undefined}>
+          <div className={cx("grid grid-cols-1 gap-x-7 pb-10", layout === "2up" && "md:grid-cols-2")} aria-busy={m.isPending || undefined}>
             {m.isPending ? (
               [0, 1, 2, 3].map((i) => <div key={i} className="animate-pulse rounded-lg border border-gray-200 bg-gray-100/50" style={{ height: CHART_H + 62 }} />)
             ) : ps.length === 0 ? (

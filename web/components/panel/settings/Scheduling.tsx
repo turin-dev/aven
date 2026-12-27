@@ -46,7 +46,7 @@ function parseTolerations(text: string): Toleration[] {
     });
 }
 
-export function SchedulingFields({ value, onChange }: { value?: Scheduling | null; onChange: (v: Scheduling | null) => void }) {
+export function SchedulingFields({ value, onChange }: { value?: Scheduling | null | undefined; onChange: (v: Scheduling | null) => void }) {
   const [selector, setSelector] = useState(() => formatSelector(value));
   const [tolerations, setTolerations] = useState(() => formatTolerations(value));
   useEffect(() => {

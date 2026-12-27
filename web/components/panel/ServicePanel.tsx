@@ -1,30 +1,34 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ban, Loader2, Pencil, X } from "lucide-react";
 import { api, type CanvasService, type Environment, type OwnerHold } from "@/lib/api";
 import { PANEL_TABS, type DepTab, type PanelTab } from "@/lib/nav";
 import { useServiceActions } from "@/lib/useServiceActions";
 import { qk, useCaps } from "@/lib/queries";
-import { Button, IconButton, cx, errorMessage, useEscape } from "../ui";
+import { Button, CenterSpinner, IconButton, cx, errorMessage, useEscape } from "../ui";
 import { HeaderTabs, escCloses, tabId, tabPanelId } from "./deployments/HeaderTabs";
 import { ServiceIcon } from "../ServiceIcon";
 import { PanelPortal } from "../Shell";
-import { DeploymentsTab } from "./DeploymentsTab";
-import { DeploymentPanel } from "./DeploymentPanel";
-import { VariablesTab } from "./VariablesTab";
-import { MetricsTab } from "./MetricsTab";
-import { SettingsTab } from "./SettingsTab";
-import { BackupsTab, hasDumps } from "./BackupsTab";
-import { DataTab } from "./DataTab";
-import { BucketTab } from "./BucketTab";
-import { ShellTab } from "./ShellTab";
-import { FunctionTab } from "./FunctionTab";
-import { AdminTab } from "./AdminTab";
+import { hasDumps } from "@/lib/serviceActions";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { SelfServiceNotice } from "@/components/SelfService";
 import { t, tr } from "@/lib/i18n";
+
+// Keep the panel title, focus and close action mounted while a tab loads.
+const DeploymentsTab = dynamic(() => import("./DeploymentsTab").then(mod => mod.DeploymentsTab), { loading: CenterSpinner });
+const DeploymentPanel = dynamic(() => import("./DeploymentPanel").then(mod => mod.DeploymentPanel), { loading: CenterSpinner });
+const VariablesTab = dynamic(() => import("./VariablesTab").then(mod => mod.VariablesTab), { loading: CenterSpinner });
+const MetricsTab = dynamic(() => import("./MetricsTab").then(mod => mod.MetricsTab), { loading: CenterSpinner });
+const SettingsTab = dynamic(() => import("./SettingsTab").then(mod => mod.SettingsTab), { loading: CenterSpinner });
+const BackupsTab = dynamic(() => import("./BackupsTab").then(mod => mod.BackupsTab), { loading: CenterSpinner });
+const DataTab = dynamic(() => import("./DataTab").then(mod => mod.DataTab), { loading: CenterSpinner });
+const BucketTab = dynamic(() => import("./BucketTab").then(mod => mod.BucketTab), { loading: CenterSpinner });
+const ShellTab = dynamic(() => import("./ShellTab").then(mod => mod.ShellTab), { loading: CenterSpinner });
+const FunctionTab = dynamic(() => import("./FunctionTab").then(mod => mod.FunctionTab), { loading: CenterSpinner });
+const AdminTab = dynamic(() => import("./AdminTab").then(mod => mod.AdminTab), { loading: CenterSpinner });
 
 const TAB_LABEL: Record<PanelTab, string> = {
   deployments: t("배포"),
@@ -160,7 +164,7 @@ function ServiceName({ svc, env, canEdit }: { svc: CanvasService; env: Environme
 function Header({ svc, env, onClose }: { svc: CanvasService; env: Environment; onClose: () => void }) {
   const canEdit = useCaps(svc.project_id).canEdit;
   return (
-    <div className="mb-6 flex w-full items-center justify-between space-x-4 px-5 md:px-0">
+    <div className="mb-4 flex w-full items-center justify-between gap-3 px-4 md:px-0">
       <div className="flex min-w-0 items-center gap-4">
         <div className="flex min-w-0 items-center space-x-4">
           <span className="icon-container icon-xl shrink-0 rounded-full text-2xl text-foreground">
@@ -189,11 +193,8 @@ export function ServicePanel({
   onTab,
   onDep,
   onDtab,
-  leaving,
   enter = true,
 }: {
-  /** true while the pane plays its exit animation (the page unmounts it afterwards). */
-  leaving?: boolean;
   /** false when the pane moves straight from another service: it is already on screen, so it does not slide in again. */
   enter?: boolean;
   svc: CanvasService | undefined;
@@ -209,12 +210,14 @@ export function ServicePanel({
 }) {
   const sid = svc?.id ?? "";
   const actions = useServiceActions(sid, env.id);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // The portal can attach a render after this component's effects have run.
+  const attach = useCallback((element: HTMLElement | null) => {
+    panel.current = element;
+    element?.focus({ preventScroll: true });
+  }, []);
   // Esc closes the pane; the first Esc only leaves a focused field (and never fires from the shell's terminal).
   useEscape(() => escCloses(panel.current) && onClose(), !dep);
-  useEffect(() => {
-    panel.current?.focus({ preventScroll: true });
-  }, [sid]);
   // Closing deployment details returns focus to the card that opened it (or the pane), not to <body>.
   const lastDep = useRef<string | null>(null);
   useEffect(() => {
@@ -257,16 +260,16 @@ export function ServicePanel({
     { keys: "g s", label: t("설정 탭으로 이동"), group: t("서비스"), enabled: tabs.includes("settings"), onTrigger: () => onTab("settings") },
   ]);
   const header = svc && (
-    <div className="z-50 flex min-w-0 flex-col border-b !border-gray-100 pt-5 md:px-12 md:pt-12 md:!border-gray-200">
+    <div className="z-50 flex min-w-0 flex-col border-b border-gray-200 pt-5 md:px-8 md:pt-7">
       <Header svc={svc} env={env} onClose={onClose} />
-      <div className="mb-[-2px] px-5 md:px-0">
+      <div className="px-4 md:px-0">
         <HeaderTabs
           tabs={tabs.map((tb) => ({ id: tb, label: TAB_LABEL[tb] }))}
           value={cur}
           onChange={onTab}
           label={t("서비스 탭")}
           idPrefix="svc"
-          className="border-b border-gray-100 pb-3 md:border-transparent md:pb-0"
+          className="border-transparent"
         />
       </div>
     </div>
@@ -274,14 +277,15 @@ export function ServicePanel({
   return (
     <PanelPortal>
       <aside
-        ref={panel}
+        ref={attach}
         tabIndex={-1}
         aria-labelledby="panel-title"
+        inert={stacked || undefined}
         data-noscroll
         onPointerDown={(e) => e.stopPropagation()}
         className={cx(
-          "metro-pane bottom-0 right-0 top-0 z-[30] w-full overflow-hidden shadow-md outline-none md:mt-6 md:rounded-t-xl md:border lg:rounded-none lg:rounded-br-xl lg:rounded-tl-xl lg:border-r-0 lg:border-l lg:border-t xl:w-[calc(100%-24px)]",
-          leaving ? "pointer-events-none animate-metro-out" : enter && "animate-metro-in",
+          "metro-pane bottom-0 right-0 top-0 z-[30] w-full overflow-hidden border-gray-200 outline-none md:border-l",
+          enter && "animate-metro-in",
           "transition-[translate,filter] duration-200",
           stacked && "md:-translate-x-6 md:translate-y-6 md:mb-6 lg:rounded-tr-xl lg:border-r",
         )}
@@ -310,10 +314,11 @@ export function ServicePanel({
             </div>
           )
         ) : (
-          <div className="service-tabs grid min-h-full w-full grid-cols-[minmax(0px,_1fr)] grid-rows-[auto_minmax(0px,_1fr)] bg-background sm:h-full sm:overflow-auto dark:bg-secondaryBg">
+          <div className="service-tabs grid h-full w-full grid-cols-[minmax(0px,_1fr)] grid-rows-[auto_minmax(0px,_1fr)] overflow-hidden bg-background">
             {header}
-            <div className="metro-pane-content sm:overflow-auto sm:[scrollbar-gutter:stable]">
-              <div role="tabpanel" id={tabPanelId("svc")} aria-labelledby={tabId("svc", cur)} className="h-full px-5 pt-8 md:px-12">
+            <div className="metro-pane-content min-h-0 overflow-auto sm:[scrollbar-gutter:stable]">
+              <div role="tabpanel" id={tabPanelId("svc")} aria-labelledby={tabId("svc", cur)} className="h-full px-4 pt-6 md:px-8">
+                {(cur === "admin" || cur === "data") && <h2 className="sr-only">{TAB_LABEL[cur]}</h2>}
                 {svc.instance.admin_hold && cur !== "admin" && <AdminHoldNotice hold={svc.instance.admin_hold} />}
                 {svc.instance.self && cur === "deployments" && <SelfServiceNotice self={svc.instance.self} svcId={svc.id} envId={env.id} instanceId={svc.instance.id} />}
                 {/* Tabs are keyed by instance so local state (paging, spinners, paused metrics) never leaks into another service. */}

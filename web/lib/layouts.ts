@@ -1,7 +1,7 @@
 /* v1.5 API clients for canvas groups, observability dashboards, usage limits and function code.
    See docs/api-v1.md "### Canvas service groups", "### Observability dashboards", "### Hard usage limits", "### Functions". */
 
-import { ApiError, type CanvasGroup, type ID, type MetricRange, type UsageLimit, type UsageSuspension, type UsageTotals } from "./api";
+import { ApiError, jsonPayload, type CanvasGroup, type ID, type MetricRange, type UsageLimit, type UsageSuspension, type UsageTotals } from "./api";
 import { t } from "@/lib/i18n";
 
 const enc = encodeURIComponent;
@@ -10,8 +10,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
@@ -59,7 +58,7 @@ const GROUP_HEX: Record<string, string> = {
   pink: "#d6409f",
 };
 /** CSS color of a group color name or #rrggbb. */
-export const groupHex = (c: string) => GROUP_HEX[c] ?? (/^#[0-9a-f]{6}$/i.test(c) ? c : GROUP_HEX.gray);
+export const groupHex = (c: string) => GROUP_HEX[c] ?? (/^#[0-9a-f]{6}$/i.test(c) ? c : GROUP_HEX["gray"]);
 
 export type GroupInput = { name?: string; color?: string; service_ids?: ID[]; rect?: CanvasGroup["rect"] };
 

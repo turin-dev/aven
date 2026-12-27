@@ -39,7 +39,11 @@ export function lock(allowed: boolean): LockProps {
 /** Context menu entries: disable with the permission reason when not allowed (separators and labels pass through). */
 export function lockItems(allowed: boolean, items: MenuEntry[]): MenuEntry[] {
   if (allowed) return items;
-  return items.map((e) => (e.kind === "sep" || e.kind === "label" ? e : { ...e, disabled: true, reason: NO_PERM, children: undefined }));
+  return items.map(e => {
+    if (e.kind === "sep" || e.kind === "label") return e;
+    const { children: _children, ...item } = e;
+    return { ...item, disabled: true, reason: NO_PERM };
+  });
 }
 
 /** Disables every form control inside when `readOnly` (role without edit permission) and explains why. */

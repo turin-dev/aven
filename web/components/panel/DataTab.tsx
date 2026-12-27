@@ -91,7 +91,7 @@ export function DataTab({ svc, env }: { svc: CanvasService; env: Environment }) 
     setBusy(true);
     setError(null);
     try {
-      await api.addTcpProxy(svc.id, env.id, svc.instance.port ?? Number(v[spec.fields[1][1]] ?? 0));
+      await api.addTcpProxy(svc.id, env.id, svc.instance.port ?? Number(v[spec.fields[1]?.[1] ?? ""] ?? 0));
       await qc.invalidateQueries({ queryKey: qk.canvas(env.id) });
       await qc.invalidateQueries({ queryKey: qk.resolved(svc.id, env.id) });
     } catch (e) {
@@ -172,7 +172,7 @@ export function DataTab({ svc, env }: { svc: CanvasService; env: Environment }) 
               ) : (
                 <div className="text-sm text-gray-500">
                   {tr("공개 주소 {addr} → 컨테이너 포트 {port}", {
-                    addr: <span className="font-mono text-gray-600">{`${v.AVEN_TCP_PROXY_DOMAIN ?? t("서버")}:${tcp?.public_port}`}</span>,
+                    addr: <span className="font-mono text-gray-600">{`${v["AVEN_TCP_PROXY_DOMAIN"] ?? t("서버")}:${tcp?.public_port}`}</span>,
                     port: <span className="font-mono text-gray-600">{tcp?.container_port}</span>,
                   })}
                 </div>
@@ -181,7 +181,7 @@ export function DataTab({ svc, env }: { svc: CanvasService; env: Environment }) 
                 {spec.fields.map(([label, key]) => {
                   let value = v[key] ?? "";
                   if (net === "public" && tcp) {
-                    if (label === t("호스트")) value = v.AVEN_TCP_PROXY_DOMAIN ?? value;
+                    if (label === t("호스트")) value = v["AVEN_TCP_PROXY_DOMAIN"] ?? value;
                     if (label === t("포트")) value = String(tcp.public_port);
                   }
                   return (
@@ -208,9 +208,10 @@ export function DataTab({ svc, env }: { svc: CanvasService; env: Environment }) 
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const n = subs.length;
     const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
-    if (to < 0) return;
+    const target = subs[to];
+    if (!target) return;
     e.preventDefault();
-    setSub(subs[to][0]);
+    setSub(target[0]);
     tabRefs.current[to]?.focus();
   };
   return (

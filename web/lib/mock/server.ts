@@ -95,7 +95,14 @@ const ago = (min: number) => iso(now() - min * 60_000);
 let seq = 1000;
 const rid = (p: string) => `${p}_${(seq++).toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const sha = () => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+// Seed data is deterministic for a given offset. An empty set means a
+// broken fixture, never a valid event with missing fields.
+export function sampleAt<T>(items: readonly T[], offset: number): T {
+  const value = items[offset % items.length];
+  if (value === undefined) throw new Error("empty fixture sample");
+  return value;
+}
+const pick = <T,>(a: readonly T[]) => sampleAt(a, Math.floor(Math.random() * a.length));
 const hms = (t: number) => new Date(t).toISOString().slice(11, 19);
 
 function hash(s: string) {
@@ -105,13 +112,14 @@ function hash(s: string) {
 }
 
 export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    /** Extra fields merged into the error body (structured errors such as template input problems). */
-    public extra?: Record<string, unknown>,
-  ) {
+  readonly status: number;
+  /** Structured fields such as per-input validation errors. */
+  readonly extra: Record<string, unknown> | undefined;
+
+  constructor(status: number, message: string, extra?: Record<string, unknown>) {
     super(message);
+    this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -185,6 +193,7 @@ const NODES: AvenNode[] = [
     cpu_cores: 4,
     memory_bytes: 16e9,
     disk_free_bytes: 71.2e9,
+    gpus: [{ name: "NVIDIA GeForce RTX 4090", memory_mb: 24564 }, { name: "NVIDIA GeForce RTX 4090", memory_mb: 24564 }],
     labels: { region: "region-a", disk: "nvme" },
     last_seen_at: new Date().toISOString(),
     created_at: new Date(Date.now() - 9 * 864e5).toISOString(),
@@ -229,7 +238,8 @@ NODES.push({
   created_at: new Date(Date.now() - 30 * 864e5).toISOString(),
 });
 /** P2 node ingress (mock): direct nodes get `<node>.edge.<base>`, tunnel nodes a cfargotunnel CNAME. */
-const NODE_INGRESS: Record<string, { mode: "direct" | "cloudflare_tunnel"; hostname: string }> = {
+type Ingress = { mode: "direct" | "cloudflare_tunnel"; hostname: string };
+const NODE_INGRESS: Record<string, Ingress> & { node_local: Ingress; node_remote: Ingress } = {
   node_local: { mode: "direct", hostname: "node-one.edge.example.com" },
   node_database: { mode: "direct", hostname: "node-two.edge.example.com" },
   node_edge: { mode: "direct", hostname: "node-three.edge.example.com" },
@@ -372,7 +382,7 @@ function forkMockEnv(pid: string, env: Environment, from: string | undefined, pr
     const domains = !src
       ? []
       : preview
-        ? src.domains.length && p.pr_environments?.domain !== false
+        ? src.domains[0] && p.pr_environments?.domain !== false
           ? [genDomain(generatedHost(svc.name, env, p), src.domains[0].target_port)]
           : []
         : src.domains.filter((d) => d.kind === "generated").map(() => genDomain(generatedHost(svc.name, env, p)));
@@ -437,7 +447,7 @@ function newInstance(svc: Service, env: Environment, over: Partial<ServiceInstan
 }
 
 /** v1.5: 자동 확장 상태(모의): 레플리카당 CPU를 그럴듯하게 만들어 목표와 비교한다. */
-function mockAutoscaleStatus(inst: ServiceInstance): ServiceInstance["autoscale_status"] {
+function mockAutoscaleStatus(inst: ServiceInstance): Exclude<ServiceInstance["autoscale_status"], undefined> {
   const a = inst.autoscale;
   if (!a?.enabled) return null;
   const cur = inst.current_replicas ?? inst.replicas;
@@ -550,7 +560,7 @@ function buildLogFor(svc: Service, inst: ServiceInstance, d: Deployment, failed?
   return L;
 }
 
-const RUNTIME: Record<string, string[]> = {
+const RUNTIME: Record<string, string[]> & { whoami: string[] } = {
   hello: [
     "GET / 200 3.1ms",
     "GET /api/me 200 11.4ms",
@@ -593,10 +603,10 @@ function runtimeFor(svc: Service, d: Deployment, n = 60) {
   const reps = d.replicas.length ? d.replicas.map((r) => r.name) : [`${svc.name}-1`];
   const span = Math.max(60_000, Math.min(now() - start, 3 * 3600_000));
   for (let i = 0; i < n; i++) {
-    const msg = lines[(i * 7 + (hash(d.id) % 5)) % lines.length];
+    const msg = sampleAt(lines, i * 7 + (hash(d.id) % 5));
     out.push({
       t: iso(now() - span + (span * i) / n),
-      replica: reps[i % reps.length],
+      replica: sampleAt(reps, i),
       stream: /error|warn/.test(msg) ? "stderr" : "stdout",
       msg,
     });
@@ -861,7 +871,7 @@ function seed() {
       let ci = hash(def.name + env.name) % COMMITS.length;
       deps.forEach((dd, i) => {
         const created = now() - dd.min * 60_000;
-        const [msg, author] = COMMITS[ci++ % COMMITS.length];
+        const [msg, author] = sampleAt(COMMITS, ci++);
         const isRepo = def.source_type === "repo";
         const d: Deployment = {
           id: `dep_${def.name.replace(/-/g, "").slice(0, 6)}${env.name.slice(0, 1)}${i}`,
@@ -1159,16 +1169,16 @@ function injected(inst: ServiceInstance): Record<string, string> {
     AVEN_PROJECT_ID: p.id,
     AVEN_PRIVATE_DOMAIN: inst.private_domain,
   };
-  if (inst.port) out.PORT = String(inst.port);
-  if (inst.domains[0]) out.AVEN_PUBLIC_DOMAIN = inst.domains[0].host;
-  if (cur) out.AVEN_DEPLOYMENT_ID = cur.id;
-  if (cur?.commit_sha) out.AVEN_GIT_COMMIT_SHA = cur.commit_sha;
-  if (cur?.branch) out.AVEN_GIT_BRANCH = cur.branch;
+  if (inst.port) out["PORT"] = String(inst.port);
+  if (inst.domains[0]) out["AVEN_PUBLIC_DOMAIN"] = inst.domains[0].host;
+  if (cur) out["AVEN_DEPLOYMENT_ID"] = cur.id;
+  if (cur?.commit_sha) out["AVEN_GIT_COMMIT_SHA"] = cur.commit_sha;
+  if (cur?.branch) out["AVEN_GIT_BRANCH"] = cur.branch;
   if (inst.tcp_proxy) {
-    out.AVEN_TCP_PROXY_DOMAIN = BASE;
-    out.AVEN_TCP_PROXY_PORT = String(inst.tcp_proxy.public_port);
+    out["AVEN_TCP_PROXY_DOMAIN"] = BASE;
+    out["AVEN_TCP_PROXY_PORT"] = String(inst.tcp_proxy.public_port);
   }
-  if (vol) out.AVEN_VOLUME_MOUNT_PATH = vol.mount_path;
+  if (vol) out["AVEN_VOLUME_MOUNT_PATH"] = vol.mount_path;
   return out;
 }
 
@@ -1182,8 +1192,10 @@ function resolveTyped(inst: ServiceInstance): Record<string, RV> {
   const crossNode = (raw: string | undefined) =>
     !!raw &&
     [...raw.matchAll(REF)].some((m) => {
-      const ns = m[1].split(".")[0];
-      if (!m[1].includes(".") || ns === "shared") return false;
+      const ref = m[1];
+      if (!ref?.includes(".")) return false;
+      const ns = ref.split(".")[0];
+      if (ns === "shared") return false;
       const o = S.services.find((x) => x.name === ns && x.project_id === svcProject);
       const oi = o && S.instances.find((i) => i.service_id === o.id && i.environment_id === inst.environment_id);
       return !!oi && oi.node_id !== inst.node_id;
@@ -1204,11 +1216,12 @@ function resolveAll(inst: ServiceInstance, depth = 0): Record<string, string> {
   const own = { ...injected(inst), ...inst.variables };
   const shared = S.shared[inst.environment_id] ?? {};
   const resolveOne = (v: string, seen: Set<string>): string =>
-    v.replace(REF, (m, ref: string) => {
+    v.replace(REF, (_, ref: string) => {
       const dot = ref.indexOf(".");
       if (dot < 0) {
-        if (seen.has(ref) || !(ref in own)) return "";
-        return resolveOne(own[ref], new Set([...seen, ref]));
+        const value = own[ref];
+        if (seen.has(ref) || typeof value !== "string") return "";
+        return resolveOne(value, new Set([...seen, ref]));
       }
       const ns = ref.slice(0, dot);
       const key = ref.slice(dot + 1);
@@ -1228,8 +1241,9 @@ function resolveAll(inst: ServiceInstance, depth = 0): Record<string, string> {
 /* ── deployment simulation ───────────────────────────────────────────── */
 
 function pushLog(d: Deployment, line: string) {
-  (S.buildLogs[d.id] ??= []).push(`${hms(now())} ${line}`);
-  depListeners.get(d.id)?.forEach((fn) => fn(d, S.buildLogs[d.id][S.buildLogs[d.id].length - 1]));
+  const entry = `${hms(now())} ${line}`;
+  (S.buildLogs[d.id] ??= []).push(entry);
+  depListeners.get(d.id)?.forEach(fn => fn(d, entry));
 }
 function setStatus(d: Deployment, st: DeploymentStatus) {
   d.status = st;
@@ -1352,7 +1366,7 @@ function runDeployment(d: Deployment, inst: ServiceInstance) {
     if (!d.image) d.image = isRepo ? `aven/${svc.name}:${d.commit_sha?.slice(0, 7)}` : inst.image;
     const nodesOf = (inst.placement ?? [{ node_id: inst.node_id, replicas: inst.replicas }]).flatMap((p) => Array.from({ length: p.replicas }, () => p.node_id));
     const count = inst.autoscale?.enabled ? Math.min(inst.autoscale.max_replicas, Math.max(inst.autoscale.min_replicas, inst.current_replicas || inst.replicas)) : inst.replicas;
-    d.replicas = Array.from({ length: count }, (_, k) => ({ name: `${svc.name}-${k + 1}`, status: "starting" as const, restarts: 0, node_id: nodesOf[k % nodesOf.length] }));
+    d.replicas = Array.from({ length: count }, (_, k) => ({ name: `${svc.name}-${k + 1}`, status: "starting" as const, restarts: 0, node_id: nodesOf.length ? sampleAt(nodesOf, k) : inst.node_id }));
     pushLog(d, `==> starting ${inst.replicas} replica${inst.replicas > 1 ? "s" : ""}`);
   });
   if (inst.healthcheck_type !== "none")
@@ -1451,15 +1465,32 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /* ── routes ──────────────────────────────────────────────────────────── */
 
 type Req = { method: string; path: string; query: URLSearchParams; body: unknown };
-export type Handler = (m: string[], r: Req) => unknown;
+type Params<Path extends string> = string extends Path ? string[]
+  : Path extends `${string}{${string}}${infer Rest}` ? [string, ...Params<Rest>] : [];
+export type Handler<Path extends string = string> = (m: Params<Path>, r: Req) => unknown;
 const routes: [string, RegExp, Handler][] = [];
-export const route = (method: string, pattern: string, h: Handler) =>
-  routes.push([method, new RegExp("^" + pattern.replace(/\{[a-z]+\}/g, "([^/]+)") + "$"), h]);
+
+// One required capture per named segment. Keep the HTTP matcher's runtime
+// check at this boundary so each handler can rely on its declared parameters.
+export function route<Path extends string>(method: string, pattern: Path, handler: Handler<Path>) {
+  let count = 0;
+  const expression = pattern.replace(/\{[a-z]+\}/g, () => {
+    count++;
+    return "([^/]+)";
+  });
+  function matches(values: string[]): values is Params<Path> {
+    return values.length === count;
+  }
+  routes.push([method, new RegExp("^" + expression + "$"), (values, req) => {
+    if (!matches(values)) throw new HttpError(400, "invalid route parameters");
+    return handler(values, req);
+  }]);
+}
 
 function nameFrom(input: { repo_url?: string; image?: string; database_kind?: DatabaseKind }): string {
   if (input.database_kind) return input.database_kind;
   if (input.repo_url) return (input.repo_url.replace(/\.git$/, "").split("/").pop() ?? "app").toLowerCase();
-  if (input.image) return (input.image.split("/").pop() ?? "image").split(":")[0].toLowerCase();
+  if (input.image) return (input.image.split("/").pop()?.split(":")[0] ?? "image").toLowerCase();
   return "service";
 }
 function uniqueName(pid: string, base: string) {
@@ -1584,7 +1615,7 @@ function githubAccountFor(userID: string | null): ProjectGithubAccount | null {
   if (!userID) return null;
   const u = USERS.find((x) => x.id === userID);
   const conn = GITHUB_CONN[userID];
-  return { user_id: userID, user_name: u?.name ?? userID, login: conn?.login, connected: !!conn };
+  return { user_id: userID, user_name: u?.name ?? userID, ...(conn && { login: conn.login }), connected: !!conn };
 }
 
 const INVITES: Invite[] = [];
@@ -1596,7 +1627,7 @@ const SESSIONS: SessionInfo[] = [
   { id: "ses_cli", user_id: "usr_admin", created_at: ago(60 * 24), expires_at: iso(now() + 29 * 86400_000), last_seen: ago(300), ip: "127.0.0.1", user_agent: "Go-http-client/1.1", current: false },
 ];
 let pendingTotp: string | null = null;
-const me = () => USERS[0];
+const me = () => getUser("usr_admin");
 const audit = (kind: string, target: string, message: string) =>
   AUDIT.unshift({ id: rid("aud"), actor_id: me().id, actor: me().name, kind, target, message, ip: "127.0.0.1", created_at: iso(now()) });
 const getUser = (id: string) => {
@@ -1616,7 +1647,7 @@ route("GET", "/auth/me", () => {
     role: u.role,
     totp_enabled: u.totp_enabled,
     builtin: u.builtin,
-    appearance: appearances.get(u.id),
+    appearance: appearances.get(u.id) ?? null,
     auth: "session",
     token: null,
     instance_admin: true,
@@ -1707,7 +1738,7 @@ route("DELETE", "/users/{uid}", ([uid]) => {
   const u = getUser(uid);
   if (u.builtin) throw new HttpError(400, "기본 admin 계정은 지울 수 없습니다(비활성화는 할 수 있습니다)");
   USERS.splice(USERS.indexOf(u), 1);
-  for (let i = MEMBERS.length - 1; i >= 0; i--) if (MEMBERS[i].user_id === uid) MEMBERS.splice(i, 1);
+  for (let i = MEMBERS.length - 1; i >= 0; i--) if (MEMBERS[i]?.user_id === uid) MEMBERS.splice(i, 1);
   audit("user.deleted", uid, `${u.email} 삭제`);
   return 204;
 });
@@ -1767,8 +1798,9 @@ route("POST", "/tokens", (_, r) => {
 });
 route("DELETE", "/tokens/{id}", ([id]) => {
   const i = TOKENS.findIndex((x) => x.id === id);
-  if (i < 0) throw new HttpError(404, "not found");
-  audit("token.revoked", id, `토큰 ${TOKENS[i].name} 폐기`);
+  const token = TOKENS[i];
+  if (!token) throw new HttpError(404, "not found");
+  audit("token.revoked", id, `토큰 ${token.name} 폐기`);
   TOKENS.splice(i, 1);
   return 204;
 });
@@ -2022,11 +2054,11 @@ route("DELETE", "/workspaces/{wsid}", ([wsid]) => {
   if (S.projects.some((p) => p.workspace_id === wsid)) throw new HttpError(409, "workspace still has projects; move or delete them first");
   const i = WORKSPACES.findIndex((x) => x.id === wsid);
   WORKSPACES.splice(i, 1);
-  for (let j = WS_MEMBERS.length - 1; j >= 0; j--) if (WS_MEMBERS[j].workspace_id === wsid) WS_MEMBERS.splice(j, 1);
+  for (let j = WS_MEMBERS.length - 1; j >= 0; j--) if (WS_MEMBERS[j]?.workspace_id === wsid) WS_MEMBERS.splice(j, 1);
   return 204;
 });
 route("GET", "/workspaces/{wsid}/members", ([wsid]) => {
-  const w = getWorkspace(wsid);
+  getWorkspace(wsid);
   return WS_MEMBERS.filter((m) => m.workspace_id === wsid).map((m) => {
     const u = getUser(m.user_id);
     return { ...m, email: u.email, name: u.name, disabled: u.disabled } satisfies WorkspaceMember;
@@ -2270,44 +2302,44 @@ route("DELETE", "/services/{sid}/admin/holds/{scope}", ([sid, scope]) => {
 route("PATCH", "/services/{sid}/instances/{eid}", ([sid, eid], r) => {
   const inst = getInstance(sid, eid);
   const b = { ...(r.body as Record<string, unknown>) };
-  const vp = b.variables_patch as Record<string, string | null> | undefined;
-  delete b.variables_patch;
+  const vp = b["variables_patch"] as Record<string, string | null> | undefined;
+  delete b["variables_patch"];
   // 봉인(sealed) 변수: mock은 값을 "<sealed>"로만 들고 있는다(서버처럼 다시 읽을 수 없다).
-  const sealAdd = b.sealed_variables as string[] | undefined;
-  delete b.sealed_variables;
+  const sealAdd = b["sealed_variables"] as string[] | undefined;
+  delete b["sealed_variables"];
   if (sealAdd !== undefined) {
     if (!Array.isArray(sealAdd)) throw new HttpError(400, "sealed_variables must be an array of variable names");
-    const nextKeys = new Set(Object.keys((b.variables as Record<string, string> | undefined) ?? inst.variables));
+    const nextKeys = new Set(Object.keys((b["variables"] as Record<string, string> | undefined) ?? inst.variables));
     for (const [k, v] of Object.entries(vp ?? {})) v === null ? nextKeys.delete(k) : nextKeys.add(k);
     for (const k of sealAdd) if (!nextKeys.has(k)) throw new HttpError(400, `cannot seal ${k}: no such variable`);
   }
   const settingsChanged = Object.keys(b).some((k) => k !== "variables");
-  if (b.replicas !== undefined && (Number(b.replicas) < 1 || Number(b.replicas) > 10)) throw new HttpError(400, "replicas must be between 1 and 10");
-  if (b.sleep_after_s !== undefined && (!Number.isInteger(b.sleep_after_s) || Number(b.sleep_after_s) < 10 || Number(b.sleep_after_s) > 604800))
+  if (b["replicas"] !== undefined && (Number(b["replicas"]) < 1 || Number(b["replicas"]) > 10)) throw new HttpError(400, "replicas must be between 1 and 10");
+  if (b["sleep_after_s"] !== undefined && (!Number.isInteger(b["sleep_after_s"]) || Number(b["sleep_after_s"]) < 10 || Number(b["sleep_after_s"]) > 604800))
     throw new HttpError(400, "sleep_after_s must be 10..604800");
-  if (b.overlap_seconds !== undefined && (!Number.isInteger(b.overlap_seconds) || Number(b.overlap_seconds) < 0 || Number(b.overlap_seconds) > 600))
+  if (b["overlap_seconds"] !== undefined && (!Number.isInteger(b["overlap_seconds"]) || Number(b["overlap_seconds"]) < 0 || Number(b["overlap_seconds"]) > 600))
     throw new HttpError(400, "overlap_seconds must be 0..600");
-  if (b.draining_seconds !== undefined && b.draining_seconds !== null && (!Number.isInteger(b.draining_seconds) || Number(b.draining_seconds) < 0 || Number(b.draining_seconds) > 300))
+  if (b["draining_seconds"] !== undefined && b["draining_seconds"] !== null && (!Number.isInteger(b["draining_seconds"]) || Number(b["draining_seconds"]) < 0 || Number(b["draining_seconds"]) > 300))
     throw new HttpError(400, "draining_seconds must be 0..300 or null");
-  if (b.node_id !== undefined && b.node_id !== inst.node_id) {
-    const n = NODES.find((x) => x.id === b.node_id);
+  if (b["node_id"] !== undefined && b["node_id"] !== inst.node_id) {
+    const n = NODES.find((x) => x.id === b["node_id"]);
     if (!n) throw new HttpError(400, "unknown node");
     if (!n.schedulable) throw new HttpError(400, `${n.name} 노드는 새 배포를 받지 않습니다`);
     if (S.volumes.some((v) => v.service_instance_id === inst.id) && r.query.get("move_volumes") !== "1")
       throw new HttpError(400, "attached volumes would be orphaned; pass move_volumes=1");
   }
   // v1.5: autoscale(바로 적용)과 placement(다음 배포부터) 검증 — 서버와 같은 규칙.
-  if (b.autoscale !== undefined && b.autoscale !== null) {
-    const a = { scale_up_cooldown_s: 60, scale_down_cooldown_s: 300, target_cpu_percent: null, target_memory_percent: null, target_rps_per_replica: null, ...(b.autoscale as object) } as NonNullable<ServiceInstance["autoscale"]>;
+  if (b["autoscale"] !== undefined && b["autoscale"] !== null) {
+    const a = { scale_up_cooldown_s: 60, scale_down_cooldown_s: 300, target_cpu_percent: null, target_memory_percent: null, target_rps_per_replica: null, ...(b["autoscale"] as object) } as NonNullable<ServiceInstance["autoscale"]>;
     if (!a.min_replicas) a.min_replicas = 1;
     if (a.min_replicas < 1 || a.min_replicas > 10) throw new HttpError(400, "autoscale.min_replicas must be 1..10");
     if (a.max_replicas < a.min_replicas || a.max_replicas > 10) throw new HttpError(400, "autoscale.max_replicas must be min_replicas..10");
     if (a.enabled && a.target_cpu_percent == null && a.target_memory_percent == null && a.target_rps_per_replica == null)
       throw new HttpError(400, "autoscale needs at least one of target_cpu_percent, target_memory_percent, target_rps_per_replica");
-    b.autoscale = a;
+    b["autoscale"] = a;
   }
-  if (b.placement !== undefined) {
-    const ps = (b.placement as { node_id: string; replicas: number }[] | null) ?? [];
+  if (b["placement"] !== undefined) {
+    const ps = (b["placement"] as { node_id: string; replicas: number }[] | null) ?? [];
     const seen = new Set<string>();
     for (const p of ps) {
       if (!NODES.some((n) => n.id === p.node_id)) throw new HttpError(400, `node ${p.node_id} does not exist`);
@@ -2319,29 +2351,29 @@ route("PATCH", "/services/{sid}/instances/{eid}", ([sid, eid], r) => {
     if (total > 10) throw new HttpError(400, `placement replicas add up to ${total} (max 10)`);
     if (ps.length > 1 && S.volumes.some((v) => v.service_instance_id === inst.id))
       throw new HttpError(400, "services with volumes cannot be placed on several nodes");
-    if (ps.length > 1 && (b.cron_schedule ?? inst.cron_schedule)) throw new HttpError(400, "cron services cannot be placed on several nodes");
-    if (ps.length > 1 && (b.sleep_when_idle ?? inst.sleep_when_idle)) throw new HttpError(400, "sleep_when_idle cannot be used with a multi-node placement");
-    b.placement = ps.length ? ps : null;
-    if (ps.length) {
-      b.replicas = total;
-      b.node_id = ps[0].node_id;
+    if (ps.length > 1 && (b["cron_schedule"] ?? inst.cron_schedule)) throw new HttpError(400, "cron services cannot be placed on several nodes");
+    if (ps.length > 1 && (b["sleep_when_idle"] ?? inst.sleep_when_idle)) throw new HttpError(400, "sleep_when_idle cannot be used with a multi-node placement");
+    b["placement"] = ps.length ? ps : null;
+    if (ps[0]) {
+      b["replicas"] = total;
+      b["node_id"] = ps[0].node_id;
     }
   }
-  if (b.private_dns_name !== undefined && b.private_dns_name !== null && b.private_dns_name !== "") {
-    const err = privateNameError(inst, String(b.private_dns_name));
-    if (err && b.private_dns_name !== getService(sid).name) throw new HttpError(400, `private_dns_name: ${err}`);
+  if (b["private_dns_name"] !== undefined && b["private_dns_name"] !== null && b["private_dns_name"] !== "") {
+    const err = privateNameError(inst, String(b["private_dns_name"]));
+    if (err && b["private_dns_name"] !== getService(sid).name) throw new HttpError(400, `private_dns_name: ${err}`);
   }
-  if (b.outbound_ipv6 !== undefined && b.outbound_ipv6 !== null && typeof b.outbound_ipv6 !== "boolean") throw new HttpError(400, "outbound_ipv6 must be a boolean");
+  if (b["outbound_ipv6"] !== undefined && b["outbound_ipv6"] !== null && typeof b["outbound_ipv6"] !== "boolean") throw new HttpError(400, "outbound_ipv6 must be a boolean");
   Object.assign(inst, b);
-  if (b.autoscale !== undefined) inst.autoscale_status = mockAutoscaleStatus(inst);
+  if (b["autoscale"] !== undefined) inst.autoscale_status = mockAutoscaleStatus(inst);
   if (vp) for (const [k, v] of Object.entries(vp)) v === null ? delete inst.variables[k] : (inst.variables[k] = v);
   applySeal(inst, sealAdd ?? []);
   const keys = [...Object.keys(b).filter((k) => k !== "variables" && k !== "autoscale" && k !== "outbound_ipv6"), ...Object.keys(vp ?? {}).map((k) => `variables.${k}`)];
   if (inst.current_deployment_id) inst.pending_changes = [...new Set([...inst.pending_changes, ...keys])];
   inst.updated_at = iso(now());
   const svc = getService(sid);
-  if (vp || b.variables)
-    emit({ project_id: svc.project_id, environment_id: eid, service_id: sid, kind: "variables.updated", message: `변수 ${Object.keys(vp ?? b.variables ?? {}).length}개 변경` });
+  if (vp || b["variables"])
+    emit({ project_id: svc.project_id, environment_id: eid, service_id: sid, kind: "variables.updated", message: `변수 ${Object.keys(vp ?? b["variables"] ?? {}).length}개 변경` });
   if (r.query.get("deploy") === "1") {
     const cur = inst.current_deployment_id ? S.deployments.find((d) => d.id === inst.current_deployment_id) : undefined;
     startDeployment(inst, settingsChanged ? "manual" : "variables", !settingsChanged ? cur : undefined);
@@ -2383,7 +2415,10 @@ route("PUT", "/services/{sid}/instances/{eid}/variables/raw", ([sid, eid], r) =>
     throw new HttpError(400, (e as Error).message);
   }
   // 편집기에 나오지 않는 봉인 변수는 그대로 남는다.
-  for (const k of inst.sealed_variables ?? []) if (!(k in next) || next[k] === SEALED_VALUE) next[k] = inst.variables[k];
+  for (const k of inst.sealed_variables ?? []) {
+      const existing = inst.variables[k];
+      if (existing !== undefined && (!(k in next) || next[k] === SEALED_VALUE)) next[k] = existing;
+    }
   const changed = new Set([...Object.keys(next), ...Object.keys(inst.variables)].filter((k) => next[k] !== inst.variables[k]));
   inst.variables = next;
   applySeal(inst, []);
@@ -2399,7 +2434,7 @@ route("PUT", "/services/{sid}/instances/{eid}/variables/raw", ([sid, eid], r) =>
 const SYNC_FIELDS = [
   "repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy", "start_command",
   "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s", "restart_policy",
-  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit", "cpu_socket",
+  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit", "cpu_socket", "gpu_count", "gpu_memory_mb", "gpu_percent",
   "build_secrets", "overlap_seconds", "draining_seconds", "wait_for_ci",
 ] as const;
 const DB_CREDENTIALS = new Set([
@@ -2412,7 +2447,7 @@ function diffVarsMock(src: Record<string, string>, dst: Record<string, string>, 
   const out: SyncVarChange[] = [];
   for (const [k, v] of Object.entries(src)) {
     if (prot.has(k)) continue;
-    if (!(k in dst)) out.push({ key: k, action: "added", from: null, to: maskVar(v) });
+    if (dst[k] === undefined) out.push({ key: k, action: "added", from: null, to: maskVar(v) });
     else if (dst[k] !== v) out.push({ key: k, action: "changed", from: maskVar(dst[k]), to: maskVar(v) });
   }
   for (const [k, v] of Object.entries(dst)) if (!(k in src) && !prot.has(k)) out.push({ key: k, action: "removed", from: maskVar(v), to: null });
@@ -2442,7 +2477,7 @@ function syncPlanMock(eid: string, from: string | null): SyncPlan {
     const have = new Set(S.volumes.filter((v) => v.service_instance_id === b.id).map((v) => v.mount_path));
     const volumes = S.volumes
       .filter((v) => v.service_instance_id === a.id && !have.has(v.mount_path))
-      .map((v) => ({ mount_path: v.mount_path, size_limit_mb: v.size_limit_mb ?? null, storage_class: v.storage_class, access_mode: v.access_mode }));
+      .map((v) => ({ mount_path: v.mount_path, size_limit_mb: v.size_limit_mb ?? null, ...(v.storage_class !== undefined && { storage_class: v.storage_class }), ...(v.access_mode !== undefined && { access_mode: v.access_mode }) }));
     if (!settings.length && !variables.length && !volumes.length) continue;
     const pristine = (i: ServiceInstance) => !i.current_deployment_id && !i.repo_url && !i.image && !Object.keys(i.variables).length;
     services.push({
@@ -2487,14 +2522,16 @@ route("POST", "/environments/{eid}/sync", ([eid], r) => {
       }
     if (inc.variables)
       for (const v of d.variables) {
+        const source = a.variables[v.key];
         if (v.action === "removed") delete t.variables[v.key];
-        else t.variables[v.key] = a.variables[v.key];
+        else if (source !== undefined) t.variables[v.key] = source;
+        else continue;
         keys.push(`variables.${v.key}`);
         nVars++;
       }
     if (inc.volumes)
       for (const v of d.volumes) {
-        S.volumes.push({ id: rid("vol"), project_id: dst.project_id, environment_id: eid, service_instance_id: t.id, name: `${d.service_name}-${v.mount_path.split("/").pop() || "data"}`, mount_path: v.mount_path, size_bytes: 0, size_limit_mb: v.size_limit_mb, storage_class: v.storage_class, access_mode: v.access_mode ?? "ReadWriteOnce", created_at: iso(now()) });
+        S.volumes.push({ id: rid("vol"), project_id: dst.project_id, environment_id: eid, service_instance_id: t.id, name: `${d.service_name}-${v.mount_path.split("/").pop() || "data"}`, mount_path: v.mount_path, size_bytes: 0, size_limit_mb: v.size_limit_mb, ...(v.storage_class !== undefined && { storage_class: v.storage_class }), access_mode: v.access_mode ?? "ReadWriteOnce", created_at: iso(now()) });
         nVols++;
       }
     if (!nSet && !nVars && !nVols) continue;
@@ -2506,7 +2543,7 @@ route("POST", "/environments/{eid}/sync", ([eid], r) => {
       if (svc.source_type !== "database" && !t.repo_url && !t.image) deploy_skipped = "no source configured";
       else deployment_id = startDeployment(t, "manual").id;
     }
-    applied.push({ service_id: d.service_id, service_name: d.service_name, settings: nSet, variables: nVars, volumes: nVols, deployment_id, deploy_skipped });
+    applied.push({ service_id: d.service_id, service_name: d.service_name, settings: nSet, variables: nVars, volumes: nVols, deployment_id, ...(deploy_skipped && { deploy_skipped }) });
   }
   let shared = 0;
   if (inc.shared_variables && plan.shared_variables.length) {
@@ -2592,12 +2629,12 @@ route("GET", "/services/{sid}/instances/{eid}/bucket", ([sid, eid]) => {
   const v = inst.variables;
   const host = inst.domains[0]?.host;
   return {
-    bucket: v.BUCKET ?? "",
-    region: v.REGION ?? "us-east-1",
+    bucket: v["BUCKET"] ?? "",
+    region: v["REGION"] ?? "us-east-1",
     endpoint: `http://${svc.name}.${env?.name ?? "production"}.aven.internal:9000`,
     public_endpoint: host ? `https://${host}` : null,
-    access_key_id: v.ACCESS_KEY_ID ?? "",
-    secret_access_key: v.SECRET_ACCESS_KEY ?? "",
+    access_key_id: v["ACCESS_KEY_ID"] ?? "",
+    secret_access_key: v["SECRET_ACCESS_KEY"] ?? "",
     masked: false,
     running: inst.status === "online",
     max_upload_bytes: 100 << 20,
@@ -2623,7 +2660,7 @@ route("GET", "/services/{sid}/instances/{eid}/bucket/objects", ([sid, eid], r) =
     } else entries.push({ key: k });
   }
   const page = entries.slice(start, start + limit);
-  const bucket = inst.variables.BUCKET ?? "";
+  const bucket = inst.variables["BUCKET"] ?? "";
   return {
     bucket,
     prefix,
@@ -2655,6 +2692,7 @@ routes.push([
   "DELETE",
   /^\/services\/([^/]+)\/instances\/([^/]+)\/bucket\/objects\/(.+)$/,
   ([sid, eid, key]) => {
+    if (!sid || !eid) throw new HttpError(400, "missing bucket target");
     const { svc, inst, objs } = bucketTarget(sid, eid);
     bucketRunning(inst);
     if (!key || key.startsWith("/") || key.split("/").some((s) => s === "." || s === "..")) throw new HttpError(400, "잘못된 key입니다");
@@ -2670,6 +2708,15 @@ function dbService(sid: string, eid: string) {
   if (!svc.database_kind) throw new HttpError(400, "데이터 브라우저는 데이터베이스 서비스(postgres, mysql, mariadb, redis, mongo)에서만 쓸 수 있습니다");
   if (inst.status !== "online") throw new HttpError(409, "데이터베이스가 실행 중이 아닙니다. 먼저 배포하세요");
   return svc.database_kind;
+}
+
+// Column metadata outlives every individual row, including the last one.
+// The browser must still be able to list and insert into an empty table.
+const usersColumns = Object.keys(MOCK_USERS[0] ?? {});
+const orderColumns = Object.keys(MOCK_ORDERS[0] ?? {});
+function mockColumns(kind: DatabaseKind, name: string) {
+  const columns = name === "orders" ? orderColumns : usersColumns;
+  return kind === "mongo" ? ["_id", ...columns] : columns;
 }
 
 function mockTable(kind: DatabaseKind, name: string): Record<string, unknown>[] {
@@ -2700,7 +2747,7 @@ route("GET", "/services/{sid}/instances/{eid}/data/tables/{name}", ([sid, eid, n
   const offset = Number(r.query.get("offset") ?? 0);
   if (!(limit >= 1 && limit <= 500) || !(offset >= 0)) throw new HttpError(400, "limit must be 1..500 and offset 0..100000000");
   const rows = mockTable(kind, name === "active_users" ? "users" : name);
-  const columns = Object.keys(rows[0]);
+  const columns = mockColumns(kind, name);
   const page = rows.slice(offset, offset + limit).map((x) => columns.map((c) => (x as Record<string, DataCell>)[c] ?? null));
   const sql = kind !== "mongo";
   const view = name === "active_users";
@@ -2720,18 +2767,19 @@ function mockEditTarget(sid: string, eid: string, name: string) {
   const kind = dbService(sid, eid);
   if (kind !== "postgres" && kind !== "mysql" && kind !== "mariadb") throw new HttpError(400, "행 편집은 postgres, mysql, mariadb에서만 쓸 수 있습니다");
   if (name === "active_users") throw new HttpError(400, "기본 키가 없는 표의 행은 바꾸거나 지울 수 없습니다. 쿼리 탭을 쓰세요");
-  const rows = mockTable(kind, name) as Record<string, unknown>[];
+  const rows = mockTable(kind, name);
+  const columns = mockColumns(kind, name);
   const svc = getService(sid);
   const audit = (msg: string) =>
     emit({ project_id: svc.project_id, environment_id: eid, service_id: sid, kind: "database.edit", message: `${svc.name}: admin(세션)이 표 ${name}의 ${msg}` });
   const check = (set: Record<string, unknown>) => {
-    for (const k of Object.keys(set)) if (!(k in rows[0])) throw new HttpError(400, `알 수 없는 열입니다: ${k}`);
+    for (const k of Object.keys(set)) if (!columns.includes(k)) throw new HttpError(400, `알 수 없는 열입니다: ${k}`);
   };
   const find = (pk: Record<string, unknown> | undefined) => {
     if (!pk || Object.keys(pk).join() !== "id") throw new HttpError(400, "pk에는 기본 키 열(id)을 모두, 그 열만 넣어야 합니다");
-    return rows.findIndex((x) => x.id === String(pk.id));
+    return rows.findIndex((x) => x["id"] === String(pk["id"]));
   };
-  return { rows, audit, check, find };
+  return { rows, columns, audit, check, find };
 }
 type MockEditBody = { pk?: Record<string, unknown>; set?: Record<string, unknown> };
 route("PATCH", "/services/{sid}/instances/{eid}/data/tables/{name}/rows", ([sid, eid, name], r) => {
@@ -2740,17 +2788,18 @@ route("PATCH", "/services/{sid}/instances/{eid}/data/tables/{name}/rows", ([sid,
   if (!b.set || Object.keys(b.set).length === 0) throw new HttpError(400, "set is required");
   check(b.set);
   const i = find(b.pk);
-  audit(`행(id=${String(b.pk?.id)})의 열 ${Object.keys(b.set).sort().join(", ")}를 바꿨습니다`);
-  if (i < 0) throw new HttpError(404, "행을 찾을 수 없습니다");
-  for (const [k, v] of Object.entries(b.set)) rows[i][k] = v === null ? null : String(v);
+  audit(`행(id=${String(b.pk?.["id"])})의 열 ${Object.keys(b.set).sort().join(", ")}를 바꿨습니다`);
+  const row = rows[i];
+  if (!row) throw new HttpError(404, "행을 찾을 수 없습니다");
+  for (const [k, v] of Object.entries(b.set)) row[k] = v === null ? null : String(v);
   return { affected: 1 };
 });
 route("POST", "/services/{sid}/instances/{eid}/data/tables/{name}/rows", ([sid, eid, name], r) => {
-  const { rows, audit, check } = mockEditTarget(sid, eid, name);
+  const { rows, columns, audit, check } = mockEditTarget(sid, eid, name);
   const set = ((r.body ?? {}) as MockEditBody).set ?? {};
   check(set);
-  const row: Record<string, unknown> = Object.fromEntries(Object.keys(rows[0]).map((k) => [k, null]));
-  row.id = String(Math.max(...rows.map((x) => Number(x.id))) + 1);
+  const row: Record<string, unknown> = Object.fromEntries(columns.map((k) => [k, null]));
+  row["id"] = String(rows.reduce((max, row) => Math.max(max, Number(row["id"])), 0) + 1);
   for (const [k, v] of Object.entries(set)) row[k] = v === null ? null : String(v);
   rows.push(row);
   audit(`행을 넣었습니다(열: ${Object.keys(set).sort().join(", ")})`);
@@ -2760,7 +2809,7 @@ route("DELETE", "/services/{sid}/instances/{eid}/data/tables/{name}/rows", ([sid
   const { rows, audit, find } = mockEditTarget(sid, eid, name);
   const pk = ((r.body ?? {}) as MockEditBody).pk;
   const i = find(pk);
-  audit(`행(id=${String(pk?.id)})을 지웠습니다`);
+  audit(`행(id=${String(pk?.["id"])})을 지웠습니다`);
   if (i < 0) throw new HttpError(404, "행을 찾을 수 없습니다");
   rows.splice(i, 1);
   return { affected: 1 };
@@ -2789,7 +2838,7 @@ route("POST", "/services/{sid}/instances/{eid}/data/query", ([sid, eid], r) => {
   const started = now();
   let res: Omit<DataQueryResult, "duration_ms">;
   if (kind === "redis") {
-    const [cmd, arg] = q.split(/\s+/);
+    const [cmd = "", arg] = q.split(/\s+/);
     const v = arg ? MOCK_REDIS[arg] : undefined;
     const text = /^PING$/i.test(cmd) ? "PONG" : /^(GET|HGETALL|LRANGE|SMEMBERS)$/i.test(cmd) ? (v ? JSON.stringify(v.value) : "(nil)") : `(error) ERR unknown command '${cmd}'`;
     res = { kind: "text", columns: [], rows: [], text, truncated: false, row_count: 0 };
@@ -2800,9 +2849,9 @@ route("POST", "/services/{sid}/instances/{eid}/data/query", ([sid, eid], r) => {
     }
   } else {
     const m = /from\s+[`"]?(\w+)[`"]?/i.exec(q) ?? /db\.(\w+)\./.exec(q);
-    if (/^(select|db\.)/i.test(q) && m) {
+    if (/^(select|db\.)/i.test(q) && m?.[1]) {
       const rows = mockTable(kind, m[1]);
-      const columns = Object.keys(rows[0]);
+      const columns = mockColumns(kind, m[1]);
       const lim = Number(/limit\s*\(?\s*(\d+)/i.exec(q)?.[1] ?? 1000);
       const out = rows.slice(0, Math.min(lim, 1000)).map((x) => columns.map((c) => (x as Record<string, DataCell>)[c] ?? null));
       res = { kind: "table", columns, rows: out, text: "", truncated: false, row_count: out.length };
@@ -2859,9 +2908,14 @@ const recordName = (host: string, prefix = "") => {
   return prefix ? (rel === "@" ? prefix : `${prefix}.${rel}`) : rel;
 };
 
+function poolPrefix(pool: string) {
+  return pool.replace(/\/.*$/, "").replace(/::$/, "");
+}
+
 /** Recommended records: CNAME to the node ingress hostname, then the TXT ownership record; A/AAAA as the alternative. */
 function customDnsRecords(inst: ServiceInstance, host: string): DnsRecord[] {
   const n = NODES.find((x) => x.id === inst.node_id) ?? NODES[0];
+  if (!n) throw new HttpError(404, "node not found");
   const ing = NODE_INGRESS[n.id] ?? NODE_INGRESS.node_local;
   const out: DnsRecord[] = [{ type: "CNAME", name: recordName(host), value: ing.hostname, status: "pending", current: null }];
   out.push({ type: "TXT", name: recordName(host, "_aven-verify"), value: verifyTxt(host).value, status: "pending", current: null });
@@ -2873,20 +2927,20 @@ function customDnsRecords(inst: ServiceInstance, host: string): DnsRecord[] {
 }
 
 function effectivePort(inst: ServiceInstance): number {
-  return inst.port ?? (Number(inst.variables.PORT) || 8080);
+  return inst.port ?? (Number(inst.variables["PORT"]) || 8080);
 }
 
 /* §7 per-domain public IPv6 (mock): nodes with an ipv6_pool give every domain the lowest free address (skipping the network address and ::1). */
 const domainIPv6: Record<string, string> = {};
 function poolAddr(pool: string, n: number): string {
-  const base = pool.split("/")[0].replace(/::$/, "");
+  const base = poolPrefix(pool);
   return `${base}::${n.toString(16)}`;
 }
 function mockDomainIPv6(inst: ServiceInstance, host: string): string | undefined {
   const pool = NODES.find((x) => x.id === inst.node_id)?.ipv6_pool;
   if (!pool) return undefined;
   const cur = domainIPv6[host];
-  if (cur && cur.startsWith(pool.split("/")[0].replace(/::$/, ""))) return cur;
+  if (cur && cur.startsWith(poolPrefix(pool))) return cur;
   const used = new Set(Object.values(domainIPv6));
   let n = 2;
   while (used.has(poolAddr(pool, n))) n++;
@@ -2926,7 +2980,7 @@ function detectedPorts(inst: ServiceInstance): DetectedPort[] {
     if (svc.name === "hello") add(9229, "loopback");
     if (svc.name === "hello") add(9464, "listening"); // Prometheus exporter
   }
-  if (inst.variables.PORT && Number(inst.variables.PORT)) add(Number(inst.variables.PORT), "env");
+  if (inst.variables["PORT"] && Number(inst.variables["PORT"])) add(Number(inst.variables["PORT"]), "env");
   if (svc.name === "whoami") add(80, "expose");
   if (svc.database_kind === "postgres") add(5432, "expose");
   if (svc.database_kind === "redis") add(6379, "expose");
@@ -2977,8 +3031,8 @@ route("GET", "/services/{sid}/instances/{eid}/networking", ([sid, eid]) => {
     detected_ports: detectedPorts(inst),
     port_detection:
       inst.status === "online" || inst.status === "sleeping"
-        ? { source: "proc", node: n?.name, containers: Math.max(1, inst.replicas) }
-        : { source: "unavailable", reason: inst.current_deployment_id ? "실행 중인 컨테이너가 없습니다" : "배포된 컨테이너가 없습니다", node: n?.name, containers: 0 },
+        ? { source: "proc", ...(n && { node: n.name }), containers: Math.max(1, inst.replicas) }
+        : { source: "unavailable", reason: inst.current_deployment_id ? "실행 중인 컨테이너가 없습니다" : "배포된 컨테이너가 없습니다", ...(n && { node: n.name }), containers: 0 },
     effective_port: effectivePort(inst),
     domains: inst.domains.map((d) => domainView(inst, d)),
     tcp_proxy: tcpView(inst),
@@ -3006,28 +3060,29 @@ route("PATCH", "/services/{sid}/instances/{eid}/domains/{host}", ([sid, eid, raw
   const b = (r.body ?? {}) as Record<string, unknown>;
   const allowed = ["host", "target_port", "paths", "tls", "trust_forwarded_proto", "redirect", "basic_auth", "login"];
   for (const k of Object.keys(b)) if (!allowed.includes(k)) throw new HttpError(400, `unknown field ${k}`);
-  if (b.target_port !== undefined && b.target_port !== null && !(Number.isInteger(b.target_port) && Number(b.target_port) >= 1 && Number(b.target_port) <= 65535))
+  if (b["target_port"] !== undefined && b["target_port"] !== null && !(Number.isInteger(b["target_port"]) && Number(b["target_port"]) >= 1 && Number(b["target_port"]) <= 65535))
     throw new HttpError(400, "target_port must be 1..65535");
-  if (typeof b.host === "string" && b.host !== host) {
+  if (typeof b["host"] === "string" && b["host"] !== host) {
     if (d.kind !== "generated") throw new HttpError(400, "only generated domains can be renamed");
     const suffix = host.slice(host.indexOf("."));
-    const next = b.host.trim().toLowerCase();
+    const next = b["host"].trim().toLowerCase();
     if (!next.endsWith(suffix) || !PRIVATE_NAME_RE.test(next.slice(0, -suffix.length))) throw new HttpError(400, `host must be <name>${suffix}`);
     if (S.instances.some((i) => i.domains.some((x) => x.host === next))) throw new HttpError(409, `${next} is already in use`);
     d.host = next;
     d.verification = { method: "legacy", verified_at: iso(now()), txt: verifyTxt(next) };
   }
-  if (b.target_port !== undefined) d.target_port = (b.target_port as number | null) ?? null;
-  if (b.paths !== undefined) d.paths = (b.paths as Domain["paths"]) ?? [];
-  if (b.tls !== undefined) d.tls = b.tls as Domain["tls"];
-  if (b.trust_forwarded_proto !== undefined) d.trust_forwarded_proto = !!b.trust_forwarded_proto;
-  if (b.redirect !== undefined) d.redirect = (b.redirect as Domain["redirect"]) ?? null;
-  if (b.basic_auth !== undefined) {
-    const a = b.basic_auth as { username: string; password?: string } | null;
+  if (b["target_port"] !== undefined) d.target_port = (b["target_port"] as number | null) ?? null;
+  if (b["paths"] !== undefined) d.paths = (b["paths"] as Domain["paths"]) ?? [];
+  const tls = b["tls"];
+  if (tls === "" || tls === "auto" || tls === "internal" || tls === "off") d.tls = tls;
+  if (b["trust_forwarded_proto"] !== undefined) d.trust_forwarded_proto = !!b["trust_forwarded_proto"];
+  if (b["redirect"] !== undefined) d.redirect = (b["redirect"] as Domain["redirect"]) ?? null;
+  if (b["basic_auth"] !== undefined) {
+    const a = b["basic_auth"] as { username: string; password?: string } | null;
     if (a && !a.password && !d.basic_auth) throw new HttpError(400, `basic_auth.password is required for ${d.host}`);
     d.basic_auth = a ? { username: a.username, has_password: !!a.password || !!d.basic_auth?.has_password } : null;
   }
-  const login = b.login === undefined ? d.login : (b.login as Domain["login"]);
+  const login = b["login"] === undefined ? d.login : (b["login"] as Domain["login"]);
   if (login?.enabled) {
     if (d.redirect) throw new HttpError(400, "a redirect domain cannot require Aven login (turn one of them off)");
     if (d.tls === "off" && !d.trust_forwarded_proto) throw new HttpError(400, "Aven login needs HTTPS: use another TLS mode, or set trust_forwarded_proto when a proxy in front terminates TLS");
@@ -3167,16 +3222,18 @@ route("POST", "/services/{sid}/instances/{eid}/scale", ([sid, eid], r) => {
   const from = d.replicas.length;
   // 노드별 비율대로 나눈다(노드마다 최소 1).
   const sumW = placement.reduce((s, p) => s + p.replicas, 0);
-  const nodes = placement.map((p) => ({ node_id: p.node_id, replicas: 1 }));
-  for (let left = n - nodes.length; left > 0; left--) {
-    let best = 0;
-    let gap = -Infinity;
-    placement.forEach((p, i) => {
-      const g = (n * p.replicas) / sumW - nodes[i].replicas;
-      if (g > gap + 1e-9) [best, gap] = [i, g];
-    });
-    nodes[best].replicas++;
+  // Keep weights and mutable counters together instead of indexing two arrays.
+  const targets = placement.map(p => ({
+    node: { node_id: p.node_id, replicas: 1 },
+    share: (n * p.replicas) / sumW,
+  }));
+  if (!targets.length) throw new HttpError(400, "empty placement");
+  for (let left = n - targets.length; left > 0; left--) {
+    const best = targets.reduce((best, next) =>
+      next.share - next.node.replicas > best.share - best.node.replicas + 1e-9 ? next : best);
+    best.node.replicas++;
   }
+  const nodes = targets.map(t => t.node);
   const svc = getService(sid);
   d.replicas = nodes.flatMap((p) => Array.from({ length: p.replicas }, () => p.node_id)).map((node_id, k) => ({
     name: `${svc.name}-${k + 1}`,
@@ -3252,7 +3309,7 @@ route("POST", "/environments/{eid}/volumes", ([eid], r) => {
   const inst = getInstance(b.service_id, eid);
   if (getService(b.service_id).database_kind && b.access_mode === "ReadOnlyMany") throw new HttpError(400, "database data volumes cannot use ReadOnlyMany");
   if (S.volumes.some((v) => v.service_instance_id === inst.id)) throw new HttpError(409, "이 서비스에는 이미 볼륨이 연결되어 있습니다");
-  const v: Volume = { id: rid("vol"), project_id: env.project_id, environment_id: eid, service_instance_id: inst.id, name: b.name || `${getService(b.service_id).name}-volume`, mount_path: b.mount_path, size_bytes: 0, size_limit_mb: b.size_limit_mb ?? null, storage_class: b.storage_class, access_mode: b.access_mode ?? "ReadWriteOnce", created_at: iso(now()) };
+  const v: Volume = { id: rid("vol"), project_id: env.project_id, environment_id: eid, service_instance_id: inst.id, name: b.name || `${getService(b.service_id).name}-volume`, mount_path: b.mount_path, size_bytes: 0, size_limit_mb: b.size_limit_mb ?? null, ...(b.storage_class !== undefined && { storage_class: b.storage_class }), access_mode: b.access_mode ?? "ReadWriteOnce", created_at: iso(now()) };
   S.volumes.push(v);
   emit({ project_id: env.project_id, environment_id: eid, service_id: b.service_id, kind: "volume.created", message: "볼륨 생성" });
   return [201, v];
@@ -3323,9 +3380,9 @@ route("GET", "/environments/{eid}/shared-variables", ([eid], r) => {
 route("PUT", "/environments/{eid}/shared-variables", ([eid], r) => {
   getEnv(eid);
   const body = (r.body ?? {}) as Record<string, unknown>;
-  const isNew = body.values !== undefined && (body.values === null || typeof body.values === "object");
-  const values = { ...((isNew ? body.values : body) ?? {}) } as Record<string, string>;
-  const add = isNew ? ((body.sealed as string[] | undefined) ?? []) : [];
+  const isNew = body["values"] !== undefined && (body["values"] === null || typeof body["values"] === "object");
+  const values = { ...((isNew ? body["values"] : body) ?? {}) } as Record<string, string>;
+  const add = isNew ? ((body["sealed"] as string[] | undefined) ?? []) : [];
   for (const k of add) if (!(k in values)) throw new HttpError(400, `cannot seal ${k}: no such variable`);
   const sealed = new Set([...(sharedSealed[eid] ?? []), ...add].filter((k) => k in values));
   for (const k of sealed) values[k] = SEALED_VALUE;
@@ -3367,12 +3424,12 @@ route("POST", "/templates", (_, r) => {
   if (TEMPLATES.some((t) => t.key === key)) throw new HttpError(409, `template key is used by a built-in template: ${key}`);
   if (USER_TEMPLATES.some((t) => t.key === key)) throw new HttpError(409, `template already exists: ${key}`);
   const services = d.services.map((s) => {
-    const src = (s.source ?? {}) as { image?: string; database?: DatabaseKind; repo?: { url: string } };
+    const src = (s["source"] ?? {}) as { image?: string; database?: DatabaseKind; repo?: { url: string } };
     return src.database
-      ? { name: String(s.name), source_type: "database" as const, database_kind: src.database, icon: src.database }
+      ? { name: String(s["name"]), source_type: "database" as const, database_kind: src.database, icon: src.database }
       : src.repo
-        ? { name: String(s.name), source_type: "repo" as const, repo_url: src.repo.url, icon: "github" }
-        : { name: String(s.name), source_type: "image" as const, image: src.image, icon: (s.icon as string) || "docker" };
+        ? { name: String(s["name"]), source_type: "repo" as const, repo_url: src.repo.url, icon: "github" }
+        : { name: String(s["name"]), source_type: "image" as const, ...(src.image !== undefined && { image: src.image }), icon: (s["icon"] as string) || "docker" };
   });
   const t: MockTemplate = {
     key,
@@ -3428,7 +3485,7 @@ function checkTemplateInputs(t: MockTemplate, given: Record<string, string>) {
   for (const i of t.inputs) {
     const v = given[i.key] || i.default || "";
     if (i.required && !v.trim()) missing.push(i.key);
-    else if (i.pattern && given[i.key] && !new RegExp(`^(?:${i.pattern})$`).test(given[i.key])) invalid.push(i.key);
+    else if (i.pattern && given[i.key] && !new RegExp(`^(?:${i.pattern})$`).test(v)) invalid.push(i.key);
   }
   if (missing.length || invalid.length || unknown.length) {
     const msgs = [...missing.map((k) => `${k}: required`), ...invalid.map((k) => `${k}: does not match pattern`), ...unknown.map((k) => `${k}: unknown input`)];
@@ -3484,14 +3541,19 @@ function deployMockTemplate(pid: string, key: string, environmentId: string | un
   const out: Service[] = [];
   const db = t.services.find((s) => s.source_type === "database");
   for (const s of t.services) {
-    const svc = createService(pid, { name: uniqueName(pid, s.name), source_type: s.source_type, database_kind: s.database_kind, image: s.image, repo_url: s.repo_url, environment_id: eid }, key);
+    const svc = createService(pid, {
+      name: uniqueName(pid, s.name), source_type: s.source_type, environment_id: eid,
+      ...(s.database_kind && { database_kind: s.database_kind }),
+      ...(s.image !== undefined && { image: s.image }),
+      ...(s.repo_url !== undefined && { repo_url: s.repo_url }),
+    }, key);
     out.push(svc);
   }
   if (db && out.length > 1) {
     const app = out.find((s) => s.source_type !== "database")!;
     const dbs = out.find((s) => s.source_type === "database")!;
     const key2 = db.database_kind === "mysql" ? "MYSQL_URL" : "DATABASE_URL";
-    for (const i of S.instances.filter((x) => x.service_id === app.id)) i.variables.DATABASE_URL = `\${{${dbs.name}.${key2}}}`;
+    for (const i of S.instances.filter((x) => x.service_id === app.id)) i.variables["DATABASE_URL"] = `\${{${dbs.name}.${key2}}}`;
     for (const i of S.instances.filter((x) => x.service_id === dbs.id && x.environment_id === eid)) {
       const ai = S.instances.find((x) => x.service_id === app.id && x.environment_id === eid)!;
       if (i.canvas && ai.canvas) i.canvas = { x: ai.canvas.x + 420, y: ai.canvas.y };
@@ -3532,6 +3594,10 @@ function meshCapable(n?: AvenNode): boolean {
 route("GET", "/nodes", () => {
   NODES.forEach((n) => n.status === "online" && (n.last_seen_at = iso(now())));
   const on = NODES.filter((n) => meshCapable(n));
+  const addressesInPool = (pool: string) => {
+    const prefix = poolPrefix(pool);
+    return Object.values(domainIPv6).filter(a => a.startsWith(prefix)).length;
+  };
   return NODES.map((n) => ({
     ...n,
     ipv6_status: n.ipv6_pool
@@ -3540,8 +3606,8 @@ route("GET", "/nodes", () => {
           supported: n.status === "online" ? n.version >= "1.2.0" : null,
           ...(n.status === "online" && n.version < "1.2.0" ? { reason: "이 노드의 aven-agent가 도메인별 IPv6(ipv6.addrs/ipv6.ensure)를 지원하지 않습니다. agent를 업그레이드하세요" } : {}),
           iface: n.is_local ? "eth0" : "eth0",
-          desired: Object.values(domainIPv6).filter((a) => a.startsWith(n.ipv6_pool!.split("/")[0].replace(/::$/, ""))).length,
-          present: Object.values(domainIPv6).filter((a) => a.startsWith(n.ipv6_pool!.split("/")[0].replace(/::$/, ""))).length,
+          desired: addressesInPool(n.ipv6_pool),
+          present: addressesInPool(n.ipv6_pool),
           checked_at: iso(now()),
         }
       : null,
@@ -3580,13 +3646,12 @@ route("POST", "/nodes/join-tokens", (_, r) => {
       runtime: pendingJoin.runtime,
       runtime_version: pendingJoin.runtime === "docker" ? "28.4.0" : "v1.34.0",
       runtime_capabilities: pendingJoin.runtime === "docker" ? ["aven.workloads"] : ["kubernetes.resources", "kubernetes.helm"],
-      storage_classes:
-        pendingJoin.runtime === "docker"
-          ? undefined
-          : [
-              { name: "standard", provisioner: "rancher.io/local-path", default: true, allow_volume_expansion: false, snapshots: false, read_write_many: "unsupported" },
-              { name: "csi-fast", provisioner: "ebs.csi.aws.com", allow_volume_expansion: true, snapshots: true, read_write_many: "unsupported" },
-            ],
+      ...(pendingJoin.runtime !== "docker" && {
+        storage_classes: [
+          { name: "standard", provisioner: "rancher.io/local-path", default: true, allow_volume_expansion: false, snapshots: false, read_write_many: "unsupported" },
+          { name: "csi-fast", provisioner: "ebs.csi.aws.com", allow_volume_expansion: true, snapshots: true, read_write_many: "unsupported" },
+        ],
+      }),
       docker_version: "28.4.0",
       cpu_cores: 8,
       memory_bytes: 32e9,
@@ -3634,7 +3699,7 @@ route("POST", "/nodes/{nid}/kubernetes/stacks", ([nid], r) => {
   if (list.some((stack) => stack.name === body.name)) throw new HttpError(409, `stack "${body.name}" already exists`);
   const time = iso(now());
   const stack: KubernetesStack = {
-    id: rid("k8s"), node_id: nid, name: body.name, namespace: body.namespace, manifest: body.manifest,
+    id: rid("k8s"), node_id: nid, name: body.name, ...(body.namespace !== undefined && { namespace: body.namespace }), manifest: body.manifest,
     allow_cluster_scoped: body.allow_cluster_scoped, managed_refs: [], status: "ready",
     created_at: time, updated_at: time, last_applied_at: time,
   };
@@ -3718,8 +3783,8 @@ route("PATCH", "/nodes/{nid}", ([nid], r) => {
   if (b.ipv6_pool !== undefined) {
     const pool = b.ipv6_pool.trim();
     const m = /^([0-9a-f:]+)\/(\d{1,3})$/i.exec(pool);
-    if (pool && (!m || !m[1].includes(":") || +m[2] < 64 || +m[2] > 120)) throw new HttpError(400, `IPv6 풀 ${pool}의 크기는 /64 ~ /120여야 합니다`);
-    if (pool && n.address.ipv6 && pool.split("/")[0].replace(/::$/, "") === n.address.ipv6.replace(/::[0-9a-f]+$/, ""))
+    if (pool && (!m?.[1]?.includes(":") || !m[2] || +m[2] < 64 || +m[2] > 120)) throw new HttpError(400, `IPv6 풀 ${pool}의 크기는 /64 ~ /120여야 합니다`);
+    if (pool && n.address.ipv6 && poolPrefix(pool) === n.address.ipv6.replace(/::[0-9a-f]+$/, ""))
       throw new HttpError(409, `IPv6 풀 ${pool}에 노드의 기본 IPv6 주소 ${n.address.ipv6}가 들어 있습니다`);
     const other = NODES.find((o) => o.id !== n.id && pool && o.ipv6_pool === pool);
     if (other) throw new HttpError(409, `IPv6 풀 ${pool}가 노드 ${other.name}의 풀 ${other.ipv6_pool}와 겹칩니다`);
@@ -3786,7 +3851,7 @@ route("POST", "/nodes/{nid}/drain", ([nid], r) => {
   n.schedulable = false;
   if (n.status === "online") n.status = "draining";
   const moved = S.instances.filter((i) => i.node_id === nid).map((i, k) => {
-    const to = pool[k % pool.length].id;
+    const to = sampleAt(pool, k).id;
     i.node_id = to;
     return { instance_id: i.id, service_id: i.service_id, to, deployment_id: rid("dep") };
   });
@@ -3853,9 +3918,10 @@ route("DELETE", "/github/connection", () => {
 });
 route("GET", "/github/oauth/start", () => ({ url: "https://github.com/login/oauth/authorize?client_id=mock" }));
 route("GET", "/github/repos", () => {
-  if (!GITHUB_CONN[me().id]) throw new HttpError(409, "GitHub is not connected");
+  const connection = GITHUB_CONN[me().id];
+  if (!connection) throw new HttpError(409, "GitHub is not connected");
   return [
-    { full_name: `${GITHUB_CONN[me().id].login}/example`, private: false, default_branch: "main", url: "https://github.com/example", pushed_at: ago(60), admin: true },
+    { full_name: `${connection.login}/example`, private: false, default_branch: "main", url: "https://github.com/example", pushed_at: ago(60), admin: true },
   ];
 });
 route("POST", "/github/webhooks", (_, r) => {
@@ -3922,6 +3988,11 @@ function findChannel(pid: string | null, cid: string) {
   return c;
 }
 function channelRoutes(prefix: string, pidOf: (m: string[]) => string | null) {
+  const channel = (m: string[]) => {
+    const id = m.at(-1);
+    if (!id) throw new HttpError(400, "missing channel ID");
+    return findChannel(pidOf(m), id);
+  };
   route("GET", prefix, (m) => CHANNELS.filter((c) => c.project_id === pidOf(m)).map(viewCh));
   route("POST", prefix, (m, r) => {
     const b = (r.body ?? {}) as NotificationChannelInput;
@@ -3933,19 +4004,19 @@ function channelRoutes(prefix: string, pidOf: (m: string[]) => string | null) {
     return [201, viewCh(c)];
   });
   route("PATCH", prefix + "/{cid}", (m, r) => {
-    const c = findChannel(pidOf(m), m[m.length - 1]);
+    const c = channel(m);
     const b = (r.body ?? {}) as NotificationChannelInput;
     if (b.kind && b.kind !== c.kind) throw new HttpError(400, "kind는 바꿀 수 없습니다");
     channelInput(c, b);
     return viewCh(c);
   });
   route("DELETE", prefix + "/{cid}", (m) => {
-    const c = findChannel(pidOf(m), m[m.length - 1]);
+    const c = channel(m);
     CHANNELS.splice(CHANNELS.indexOf(c), 1);
     return 204;
   });
   route("POST", prefix + "/{cid}/test", (m) => {
-    const c = findChannel(pidOf(m), m[m.length - 1]);
+    const c = channel(m);
     const ok = c.kind !== "email";
     const d: NotificationDelivery = { id: rid("dlv"), channel_id: c.id, event_id: rid("evt"), event_kind: "notification.test", status: ok ? "ok" : "failed",
       attempts: 1, status_code: ok ? 200 : null, error: ok ? "" : "SMTP가 설정되지 않았습니다 (AVEN_SMTP_HOST)", duration_ms: 84, created_at: iso(now()) };
@@ -3953,11 +4024,14 @@ function channelRoutes(prefix: string, pidOf: (m: string[]) => string | null) {
     return { ok, attempts: 1, status_code: d.status_code, duration_ms: 84, error: ok ? null : d.error };
   });
   route("GET", prefix + "/{cid}/deliveries", (m) => {
-    const c = findChannel(pidOf(m), m[m.length - 1]);
+    const c = channel(m);
     return DELIVERIES.filter((d) => d.channel_id === c.id).slice(0, 100);
   });
 }
-channelRoutes("/projects/{pid}/notification-channels", (m) => (getProject(m[0]), m[0]));
+channelRoutes("/projects/{pid}/notification-channels", ([pid]) => {
+  if (!pid) throw new HttpError(400, "missing project ID");
+  return getProject(pid).id;
+});
 channelRoutes("/notification-channels", () => null);
 route("POST", "/system/smtp/test", () => {
   throw new HttpError(503, "SMTP가 설정되지 않았습니다 (AVEN_SMTP_HOST, AVEN_SMTP_FROM)");
@@ -4578,7 +4652,7 @@ function iacExportMock(pid: string, eid: string, include: boolean) {
       const settings: Record<string, unknown> = {};
       for (const k of IAC_KEYS) if (inst[k] !== null && inst[k] !== undefined && !(k === "branch" && inst[k] === "main") && !(k === "root_dir" && inst[k] === "/") && !(k === "replicas" && inst[k] === 1) && !(k === "healthcheck_path" && inst[k] === "/")) settings[k] = clone(inst[k]);
       const custom = inst.domains.filter((d) => d.kind !== "generated");
-      if (custom.length) settings.domains = clone(custom);
+      if (custom.length) settings["domains"] = clone(custom);
       const sealed = new Set(inst.sealed_variables ?? []);
       const variables = Object.fromEntries(
         Object.entries(inst.variables).map(([k, v]) => [k, !sealed.has(k) && (include || /^\$\{\{\s*[\w.-]+\s*\}\}$/.test(v)) ? v : { preserve: true }]),
@@ -4639,7 +4713,10 @@ route("POST", "/projects/{pid}/environments/{eid}/config/apply", ([pid, eid], r)
     for (const [k, v] of Object.entries(d.settings ?? {})) if (k !== "domains" && JSON.stringify(inst[k] ?? null) !== JSON.stringify(v)) (inst[k] = clone(v)), keys.push(k);
     if (d.variables) {
       const next: Record<string, string> = {};
-      for (const [k, v] of Object.entries(d.variables)) next[k] = typeof v === "string" ? v : inst.variables[k];
+      for (const [k, v] of Object.entries(d.variables)) {
+        const value = typeof v === "string" ? v : inst.variables[k];
+        if (value !== undefined) next[k] = value;
+      }
       for (const k of new Set([...Object.keys(next), ...Object.keys(inst.variables)])) if (next[k] !== inst.variables[k]) keys.push(`variables.${k}`);
       inst.variables = next;
     }
@@ -4757,7 +4834,7 @@ route("POST", "/services/{sid}/instances/{eid}/pitr/restore", ([sid, eid], r) =>
   if (st.restore?.status === "running") throw new HttpError(409, "a restore is already running");
   let target = { sid: svc.id, iid: inst.id };
   if (!b.in_place) {
-    const fork = createService(svc.project_id, { name: b.new_service_name || undefined, source_type: "database", database_kind: svc.database_kind ?? "postgres", environment_id: eid }, svc.template);
+    const fork = createService(svc.project_id, { ...(b.new_service_name && { name: b.new_service_name }), source_type: "database", database_kind: svc.database_kind ?? "postgres", environment_id: eid }, svc.template);
     target = { sid: fork.id, iid: getInstance(fork.id, eid).id };
   }
   const rs: NonNullable<MockPitr["restore"]> = {
@@ -4775,7 +4852,7 @@ route("POST", "/services/{sid}/instances/{eid}/pitr/restore", ([sid, eid], r) =>
   setTimeout(() => (rs.step = `${svc.database_kind === "mysql" ? "binlog" : "WAL"} 재생 중`), 2500);
   setTimeout(() => {
     rs.status = "done";
-    rs.step = undefined;
+    delete rs.step;
     rs.finished_at = iso(now());
     st.running = st.running.filter((x) => x !== "restore");
     emit({ project_id: svc.project_id, environment_id: eid, service_id: sid, kind: "backup.restored", message: `${svc.name}: ${new Date(t).toLocaleString("ko-KR")} 시점으로 복원했습니다` });
@@ -4815,7 +4892,14 @@ route("GET", "/backup-destinations", () => DESTS.map(destView));
 route("POST", "/backup-destinations", (_, r) => {
   const b = (r.body ?? {}) as BackupDestinationInput;
   if (!b.name) throw new HttpError(400, "name is required");
-  const d = { id: rid("bdst"), name: b.name, type: b.type ?? "s3", endpoint: b.endpoint, region: b.region, bucket: b.bucket, prefix: b.prefix, access_key: b.access_key, has_secret: !!b.secret_key, created_at: iso(now()) };
+  const d: (typeof DESTS)[number] = {
+    id: rid("bdst"), name: b.name, type: b.type ?? "s3",
+    has_secret: !!b.secret_key, created_at: iso(now()),
+  };
+  for (const key of ["endpoint", "region", "bucket", "prefix", "access_key"] as const) {
+    const value = b[key];
+    if (value !== undefined) d[key] = value;
+  }
   DESTS.push(d);
   return [201, destView(d)];
 });
@@ -4890,7 +4974,8 @@ function upgradeOf(sid: string, eid: string) {
   const { inst } = pgTarget(sid, eid);
   const u = (UPGRADES[inst.id] ??= { status: "none", can_revert: false, in_progress: false, available_targets: [] });
   u.current_major = pgMajor(inst.image);
-  u.image = inst.image ?? undefined;
+  if (inst.image != null) u.image = inst.image;
+  else delete u.image;
   u.available_targets = u.in_progress ? [] : PG_TARGETS.filter((t) => t > (u.current_major ?? 0));
   return u;
 }
@@ -5056,8 +5141,9 @@ route("POST", "/services/{sid}/instances/{eid}/edge/waf/under-attack", ([sid, ei
   const { e } = edgeOf(sid, eid);
   const d = (r.body as { duration?: string } | null)?.duration ?? "";
   const hours: Record<string, number> = { "1h": 1, "3h": 3, "12h": 12, "24h": 24 };
-  if (d && !hours[d]) throw new HttpError(400, 'duration must be "", "1h", "3h", "12h" or "24h"');
-  e.waf.under_attack = { since: iso(now()), until: d ? iso(now() + hours[d] * 3600_000) : null };
+  const duration = hours[d];
+  if (d && !duration) throw new HttpError(400, 'duration must be "", "1h", "3h", "12h" or "24h"');
+  e.waf.under_attack = { since: iso(now()), until: duration ? iso(now() + duration * 3600_000) : null };
   edgeEmit(sid, eid, "공격 방어 모드 켜기");
   return edgeView(sid, eid);
 });
@@ -5132,13 +5218,13 @@ function cfStatus(): CloudflareStatus {
   });
   const lbHosts = hosts.filter((h) => h.mode === "load_balancer");
   const poolNodes = [...new Set(lbHosts.flatMap((h) => h.nodes))];
-  const geo = (id: string) => { const g = NODES.find((n) => n.id === id)?.labels.geo?.split(",").map(Number); return g && g.length === 2 && g.every(Number.isFinite) ? g : null; };
+  const geo = (id: string) => { const g = NODES.find((n) => n.id === id)?.labels["geo"]?.split(",").map(Number); return g && g.length === 2 && g.every(Number.isFinite) ? g : null; };
   return {
     enabled: true, syncing: false, last_sync: CF.last ?? iso(now() - 40_000), changes: 0,
     load_balancing: lbOK ? "available" : "unavailable", ...(lbOK ? {} : { load_balancing_error: "cloudflare: GET /accounts/acc1/load_balancers/pools: HTTP 403: Load Balancing is not enabled (10000)" }),
     zones: [{ id: "z1", name: "example.com", account: "Acme", plan: lbOK ? "Pro Website" : "Free Website", records: hosts.filter((h) => h.mode === "dns").length * 2, load_balancers: lbHosts.length }],
     hosts,
-    pools: poolNodes.map((id) => { const g = geo(id); return { node_id: id, name: `aven-1a2b3c4d-${id}`, id: "pool_" + id, latitude: g ? g[0] : null, longitude: g ? g[1] : null }; }),
+    pools: poolNodes.map((id) => { const g = geo(id); return { node_id: id, name: `aven-1a2b3c4d-${id}`, id: "pool_" + id, latitude: g?.[0] ?? null, longitude: g?.[1] ?? null }; }),
   };
 }
 function cfView(): CloudflareSettingsT {

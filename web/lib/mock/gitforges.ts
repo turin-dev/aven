@@ -41,20 +41,20 @@ route("DELETE", "/projects/{pid}/git-connections/{cid}", ([pid, id]) => {
 
 const HOOK = "/services/{sid}/instances/{eid}/deploy-hook";
 const issue = (h: DeployHook) => ({ ...h, url: `https://aven.example.com/api/webhooks/deploy/dh_${random(43)}` });
-route("GET", HOOK, ([sid, eid]) => hooks.get(sid + eid) ?? { enabled: false });
+route("GET", HOOK, ([sid, eid]) => hooks.get(`${sid}${eid}`) ?? { enabled: false });
 route("POST", HOOK, ([sid, eid]) => {
-  if (hooks.has(sid + eid)) throw new HttpError(409, "배포 웹훅이 이미 있습니다. 새 URL이 필요하면 교체하세요");
+  if (hooks.has(`${sid}${eid}`)) throw new HttpError(409, "배포 웹훅이 이미 있습니다. 새 URL이 필요하면 교체하세요");
   const h: DeployHook = { enabled: true, created_by: "admin", created_at: now(), rotated_at: now(), last_used_at: null };
-  hooks.set(sid + eid, h);
+  hooks.set(`${sid}${eid}`, h);
   return [201, issue(h)];
 });
 route("POST", HOOK + "/rotate", ([sid, eid]) => {
-  const h = hooks.get(sid + eid);
+  const h = hooks.get(`${sid}${eid}`);
   if (!h) throw new HttpError(404, "not found");
   h.rotated_at = now();
   return issue(h);
 });
 route("DELETE", HOOK, ([sid, eid]) => {
-  if (!hooks.delete(sid + eid)) throw new HttpError(404, "not found");
+  if (!hooks.delete(`${sid}${eid}`)) throw new HttpError(404, "not found");
   return 204;
 });

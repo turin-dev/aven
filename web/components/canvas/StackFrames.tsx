@@ -34,7 +34,7 @@ export function StackFrames({
   const [busy, setBusy] = useState<string | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number; id: string } | null>(null);
   const trigger = useContextTrigger((x, y, e) => {
-    const id = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-stack-frame]")?.dataset.stackFrame;
+    const id = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-stack-frame]")?.dataset["stackFrame"];
     if (id) setCtx({ x, y, id });
   });
   const ctxStack = ctx ? stacks.find((s) => s.id === ctx.id) : undefined;

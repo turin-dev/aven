@@ -59,7 +59,6 @@ export function UsageLimitSettings({ project, canEdit }: { project: Project; can
   const [action, setAction] = useState<UsageLimit["action"]>(cur?.action ?? "stop");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
   const parse = (s: string) => (s.trim() === "" ? undefined : Number(s));
   const vals = [parse(cpu), parse(mem), parse(egress)];
   const valid = vals.every((v) => v === undefined || (Number.isFinite(v) && v > 0 && v <= 1e9));
@@ -92,7 +91,7 @@ export function UsageLimitSettings({ project, canEdit }: { project: Project; can
             )
           }
         >
-          <Input type="number" min={0} step="any" value={v} invalid={bad} disabled={!canEdit} onChange={(e) => (set(e.target.value), setSaved(false))} placeholder={t("없음")} />
+          <Input type="number" min={0} step="any" value={v} invalid={bad} disabled={!canEdit} onChange={(e) => set(e.target.value)} placeholder={t("없음")} />
         </Field>
         {pct !== null && <UsageMeter used={used!} limit={lim!} label={t("{label} 한도 사용률", { label })} />}
       </div>
@@ -112,7 +111,6 @@ export function UsageLimitSettings({ project, canEdit }: { project: Project; can
         try {
           await api.updateProject(project.id, { usage_limit: off ? null : ul });
           invalidate(qc, project.id);
-          setSaved(true);
           toast(t("저장했습니다. 한도를 바로 다시 검사했습니다."));
         } catch (err) {
           setError(err);
@@ -156,7 +154,7 @@ export function UsageLimitSettings({ project, canEdit }: { project: Project; can
                     !canEdit && "cursor-default opacity-70",
                   )}
                 >
-                  <input type="radio" name="usage-limit-action" className="mt-0.5 accent-pink-500" checked={action === v} disabled={!canEdit} onChange={() => (setAction(v), setSaved(false))} />
+                  <input type="radio" name="usage-limit-action" className="mt-0.5 accent-pink-500" checked={action === v} disabled={!canEdit} onChange={() => setAction(v)} />
                   <span>
                     <span className="block text-sm font-medium text-foreground">{label}</span>
                     <span className="block text-xs text-gray-500">{desc}</span>

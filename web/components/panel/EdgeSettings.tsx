@@ -1,5 +1,6 @@
 "use client";
 
+import { EDGE_TERMS } from "@/lib/i18n/search";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Braces, Pencil, Plus, RefreshCw, Shield, ShieldOff, Trash2, X } from "lucide-react";
@@ -61,7 +62,7 @@ export function EdgeSettings({ svc, env }: { svc: CanvasService; env: Environmen
 
   if (q.isLoading || q.error || !q.data)
     return (
-      <Item label={t("엣지")} keywords="edge cdn cache waf firewall rules under attack 캐시 방화벽 규칙 공격">
+      <Item label={t("엣지")} keywords={EDGE_TERMS.overview}>
         {q.isLoading ? <Spinner /> : <ErrorBox error={q.error ?? t("엣지 설정을 불러오지 못했습니다")} />}
       </Item>
     );
@@ -102,7 +103,7 @@ function CDNSection({
     <>
       <Item
         label={t("CDN 캐싱")}
-        keywords="edge cdn cache caching x-cache 캐시"
+        keywords={EDGE_TERMS.cache}
         badge={busy === "cdn-enabled" ? <Spinner className="size-3" /> : null}
         description={t("정적 파일과 원하면 HTML까지 엣지에 캐시해 응답을 빠르게 합니다.")}
         toggle={{
@@ -214,7 +215,7 @@ function UnderAttackSection({ s, busy, start, stop }: { s: EdgeSettingsT; busy: 
   return (
     <Item
       label={t("공격 방어 모드")}
-      keywords="under attack mode ddos bot challenge 공격 봇"
+      keywords={EDGE_TERMS.protection}
       description={t("공격을 받을 때 모든 방문자에게 브라우저 확인을 거쳐 봇을 걸러 냅니다.")}
     >
       {s.under_attack_active && ua ? (
@@ -313,7 +314,7 @@ function WAFSection({ s, busy, patch }: { s: EdgeSettingsT; busy: string | null;
     setManaged(w.managed_rules);
   };
   return (
-    <Item label={t("방화벽(WAF)")} keywords="waf firewall ip block allow rate limit 차단 허용 요청 제한 sql xss log4shell" description={t("IP 차단, IP별 요청 제한, 흔한 공격 패턴 차단을 엣지에서 적용합니다.")}>
+    <Item label={t("방화벽(WAF)")} keywords={EDGE_TERMS.firewall} description={t("IP 차단, IP별 요청 제한, 흔한 공격 패턴 차단을 엣지에서 적용합니다.")}>
       <form
         className="grid gap-4"
         onSubmit={(e) => {
@@ -450,13 +451,14 @@ function RulesSection({ s, busy, save, lastError }: { s: EdgeSettingsT; busy: st
   const move = (i: number, d: number) => {
     const next = [...rules];
     const [r] = next.splice(i, 1);
+    if (!r) return;
     next.splice(i + d, 0, r);
     setRules(next);
   };
   return (
     <Item
       label={t("엣지 규칙")}
-      keywords="edge rules redirect rewrite header block 리다이렉트 헤더 차단"
+      keywords={EDGE_TERMS.rules}
       description={t("조건에 맞는 요청을 차단, 리다이렉트하거나 캐시를 바꿉니다. 위에서부터 차례로 적용됩니다.")}
     >
       {rules.length > 0 ? (
@@ -706,9 +708,10 @@ function RuleDialog({ rule, isNew, cdn, onClose, onDone }: { rule: EdgeRule; isN
     const ap = actionProblem({ action, params });
     if (ap) return setErr(actionProblemText(ap));
     setErr(null);
+    const { description: _oldDescription, ...base } = rule;
     onDone({
-      ...rule,
-      description: desc.trim() || undefined,
+      ...base,
+      ...(desc.trim() && { description: desc.trim() }),
       if: cond,
       then: Object.keys(params).length ? { action, params } : { action },
     });
@@ -765,7 +768,15 @@ function RuleDialog({ rule, isNew, cdn, onClose, onDone }: { rule: EdgeRule; isN
                       onChange={(e) => {
                         const attr = e.target.value as EdgeAttr;
                         const op = ATTR_OPS[attr].includes(c.op) ? c.op : ATTR_OPS[attr][0];
-                        setClause(i, { attr, op, key: attr === "http.header" ? (c.key ?? "") : undefined });
+                        if (!op) return;
+                        // Switching away from a header must drop the previous key.
+                        setClauses(current => current.map((item, j) => {
+                          if (i !== j) return item;
+                          const next = { ...item, attr, op };
+                          if (attr === "http.header") next.key ??= "";
+                          else delete next.key;
+                          return next;
+                        }));
                       }}
                     >
                       {(Object.keys(ATTR_LABEL) as EdgeAttr[]).map((a) => (
@@ -870,7 +881,10 @@ function ActionParams({
           <Segmented<"host" | "location">
             label={t("리다이렉트 대상")}
             value={toHost ? "host" : "location"}
-            onChange={(v) => setP((cur) => (v === "host" ? { status: cur.status, host: "" } : { status: cur.status, location: "https://" }))}
+            onChange={v => setP(cur => ({
+              ...(cur.status !== undefined && { status: cur.status }),
+              ...(v === "host" ? { host: "" } : { location: "https://" }),
+            }))}
             options={[
               { value: "host", label: t("다른 호스트로") },
               { value: "location", label: t("정확한 URL로") },

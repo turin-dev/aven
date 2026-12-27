@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/secret"
+	"github.com/turin-dev/aven/internal/sysstat"
 	"strings"
 	"time"
 
@@ -675,8 +676,15 @@ type Spec struct {
 	CPULimit      *float64 `json:"cpu_limit,omitempty"`
 	// CPUSocket은 replica를 묶을 물리 CPU(소켓) 번호다(docker --cpuset-cpus). nil이면 모든 CPU를 쓴다. Docker 노드에서만 쓴다.
 	CPUSocket *int `json:"cpu_socket,omitempty"`
-	// GPUs는 replica마다 줄 GPU 수다(docker --gpus, Kubernetes GPU 자원 limit). 0이면 없음.
-	GPUs int `json:"gpus,omitempty"`
+	// GPUCount는 replica마다 넘길 NVIDIA GPU 수다(docker --gpus). GPUAll(-1)이면 노드의 모든 GPU, nil이면 GPU 없음.
+	// docker는 GPU를 독점 배정하지 않는다: 같은 노드의 컨테이너들은 같은 GPU를 나눠 쓴다.
+	GPUCount *int `json:"gpu_count,omitempty"`
+	// GPUMemoryMB는 GPU 하나에서 replica가 쓸 수 있는 VRAM(MiB), GPUPercent는 연산 유닛의 비율(1..100)이다. nil이면 제한 없음.
+	// docker에는 이런 제한이 없어 노드의 NVIDIA MPS 데몬으로 건다(node.RunSpec 참고).
+	GPUMemoryMB *int `json:"gpu_memory_mb,omitempty"`
+	GPUPercent  *int `json:"gpu_percent,omitempty"`
+	// LegacyGPUs는 0.6.0-rc.4와 rc.5가 저장한 GPU 수다. DB에서 읽을 때 GPUCount로 옮긴다(migrateGPUs).
+	LegacyGPUs int `json:"gpus,omitempty"`
 	// Scheduling은 Kubernetes 노드 선택(node selector, toleration)이다. Docker 노드에는 둘 수 없다.
 	Scheduling *node.Scheduling `json:"scheduling,omitempty"`
 	// BuildSecrets는 빌드 비밀로 다룰 변수 이름이다. BuildKit --secret으로만 넘기고 build arg로는 넘기지 않는다.
@@ -719,6 +727,38 @@ type Spec struct {
 	ImageUpdateStartHour int    `json:"image_update_start_hour,omitempty"`
 	ImageUpdateEndHour   int    `json:"image_update_end_hour,omitempty"`
 }
+
+// GPUAll은 노드의 모든 GPU를 뜻하는 Spec.GPUCount 값이고, MaxGPUs는 개수로 정할 때의 상한이다.
+const (
+	GPUAll  = sysstat.GPUAll
+	MaxGPUs = sysstat.MaxGPUs
+)
+
+// CheckGPULimits는 gpu_memory_mb와 gpu_percent의 범위를 검사한다.
+// VRAM 상한은 GPU 번호마다 적어야 해서 개수를 모르는 "모든 GPU"와는 함께 쓸 수 없다.
+func CheckGPULimits(count, memMB, percent *int) error {
+	switch {
+	case memMB != nil && (*memMB < sysstat.MinGPUMemoryMB || *memMB > sysstat.MaxGPUMemoryMB):
+		return fmt.Errorf("gpu_memory_mb must be %d..%d or null", sysstat.MinGPUMemoryMB, sysstat.MaxGPUMemoryMB)
+	case percent != nil && (*percent < 1 || *percent > 100):
+		return errors.New("gpu_percent must be 1..100 or null")
+	case memMB != nil && count != nil && *count == GPUAll:
+		return errors.New("gpu_memory_mb needs a gpu_count of 1 or more, not all GPUs")
+	}
+	return nil
+}
+
+// migrateGPUs는 0.6.0 후보 버전이 저장한 gpus를 gpu_count로 옮긴다.
+func (sp *Spec) migrateGPUs() {
+	if sp.GPUCount == nil && sp.LegacyGPUs > 0 {
+		n := sp.LegacyGPUs
+		sp.GPUCount = &n
+	}
+	sp.LegacyGPUs = 0
+}
+
+// ValidGPUCount는 gpu_count로 쓸 수 있는 값인지다(nil은 GPU 없음).
+func ValidGPUCount(n *int) bool { return n == nil || *n == GPUAll || (*n >= 1 && *n <= MaxGPUs) }
 
 // BuildNodeLocal은 Spec.BuildNode의 값으로, aven-server가 도는 로컬 노드에서 빌드한다는 뜻이다.
 const BuildNodeLocal = "local"
@@ -865,6 +905,7 @@ func (s *Store) scanInstance(r scanner) (*Instance, error) {
 		return nil, notFound(err)
 	}
 	json.Unmarshal([]byte(spec), &in.Spec)
+	in.Spec.migrateGPUs()
 	in.Spec.Defaults()
 	if err := s.openVarsJSON("variables of instance "+in.ID, vars, &in.Variables); err != nil {
 		return nil, err
@@ -1139,8 +1180,10 @@ func (s *Store) scanDep(r scanner) (*Deployment, error) {
 	d.Image, d.BuilderUsed, d.Error = nullStr(image), nullStr(builder), nullStr(errS)
 	d.BuildReusedFrom = nullStr(reused)
 	json.Unmarshal([]byte(spec), &d.Spec)
+	d.Spec.migrateGPUs()
 	d.Spec.Defaults()
 	json.Unmarshal([]byte(reqSpec), &d.ReqSpec)
+	d.ReqSpec.migrateGPUs()
 	d.ReqSpec.Defaults()
 	if err := s.openVarsJSON("variables of deployment "+d.ID, varsRaw, &d.VarsRaw); err != nil {
 		return nil, err

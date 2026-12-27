@@ -86,7 +86,7 @@ export function DomainRow({
       {custom && d.proxy === "cloudflare" && (
         <>
           {sep}
-          <button type="button" onClick={() => setShowDns((v) => !v)} aria-expanded={showDns} className="cursor-pointer text-pink-600 hover:underline">
+          <button type="button" onClick={() => setShowDns((v) => !v)} aria-expanded={showDns} className="cursor-pointer text-pink-600 underline underline-offset-2">
             {t("Cloudflare 프록시 감지됨")}
           </button>
           <button
@@ -100,7 +100,7 @@ export function DomainRow({
             </span>
           </button>
           {sep}
-          <a href={CF_DOCS} target="_blank" rel="noreferrer" className="text-pink-600 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700">
+          <a href={CF_DOCS} target="_blank" rel="noreferrer" className="text-pink-600 underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700">
             {t("문서 보기")}
           </a>
         </>
@@ -108,11 +108,11 @@ export function DomainRow({
       {custom && d.proxy === "tunnel" && (
         <>
           {sep}
-          <button type="button" onClick={() => setShowDns((v) => !v)} aria-expanded={showDns} className="cursor-pointer text-pink-600 hover:underline">
+          <button type="button" onClick={() => setShowDns((v) => !v)} aria-expanded={showDns} className="cursor-pointer text-pink-600 underline underline-offset-2">
             {t("Cloudflare 터널")}
           </button>
           {sep}
-          <a href={TUNNEL_DOCS} target="_blank" rel="noreferrer" className="text-pink-600 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700">
+          <a href={TUNNEL_DOCS} target="_blank" rel="noreferrer" className="text-pink-600 underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-700">
             {t("문서 보기")}
           </a>
         </>
@@ -130,7 +130,7 @@ export function DomainRow({
         </>
       )}
       {d.ipv6 && (
-        <span className="inline-flex items-center" data-testid="domain-ipv6">
+        <span className="inline-flex max-w-full items-center break-all" data-testid="domain-ipv6">
           {sep}
           <span title={t("이 도메인 전용 공개 IPv6입니다. AAAA 레코드를 이 주소로 두면 도메인마다 다른 주소를 씁니다.")} className="ml-1 font-mono">
             IPv6 {d.ipv6}
@@ -172,9 +172,9 @@ export function DomainRow({
           <span className={cx("icon-container icon-md self-center text-2xl", ICON_TONE[state])} aria-hidden="true">
             <Cloud />
           </span>
-          <div className="grid min-w-0 flex-grow gap-1">
-            <div className="flex min-w-0 items-center justify-between gap-4">
-              <div className="flex min-w-0 items-center gap-1 text-sm">
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 max-w-full items-center gap-1 text-sm">
                 <HostLink host={d.host} />
               </div>
               <div className="ml-auto flex items-center gap-1">{actions}</div>
@@ -191,7 +191,7 @@ export function DomainRow({
               <Globe />
             </span>
           </div>
-          <div className="grid min-w-0 flex-1 gap-1">
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
             <HostLink host={d.host} block />
             {meta}
             {error && !editing ? <ErrorBox error={error} /> : null}
@@ -343,6 +343,12 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
 
   const save = (key: string, input: Parameters<typeof api.patchDomain>[3]) => run(key, () => api.patchDomain(svc.id, env.id, d.host, input));
   const setPath = (i: number, patch: Partial<PathRule>) => paths.set((p) => p.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const clearPathField = (i: number, field: "service" | "target_port") => paths.set(p => p.map((rule, j) => {
+    if (i !== j) return rule;
+    const next = { ...rule };
+    delete next[field];
+    return next;
+  }));
   const pathProblems = pathRuleProblems(paths.value);
   const pathsInvalid = pathProblems.some(Boolean);
   const redirectTo = redirect.value.to.trim();
@@ -419,7 +425,7 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
                   <div key={i} className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Input size="sm" mono value={r.path} onChange={(e) => setPath(i, { path: e.target.value })} placeholder="/api/*" aria-label={t("경로")} invalid={problem === "path" || problem === "duplicate"} className={cx(FIELD, "w-[150px]")} />
-                      <Select value={r.service ?? ""} onChange={(e) => setPath(i, { service: e.target.value || undefined })} aria-label={t("대상 서비스")} size="sm" className="w-[150px]">
+                      <Select value={r.service ?? ""} onChange={e => e.target.value ? setPath(i, { service: e.target.value }) : clearPathField(i, "service")} aria-label={t("대상 서비스")} size="sm" className="w-[150px]">
                         <option value="">{t("{name} (이 서비스)", { name: svc.name })}</option>
                         {others.map((s) => (
                           <option key={s.id} value={s.name}>
@@ -434,7 +440,8 @@ export function DomainAdvanced({ svc, env, d, embedded }: { svc: CanvasService; 
                         value={r.target_port ?? ""}
                         onChange={(e) => {
                           const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, 5);
-                          setPath(i, { target_port: digits ? Number(digits) : undefined });
+                          if (digits) setPath(i, { target_port: Number(digits) });
+                          else clearPathField(i, "target_port");
                         }}
                         placeholder={t("포트")}
                         aria-label={t("대상 포트")}

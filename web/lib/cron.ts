@@ -5,13 +5,13 @@ import { dateLocale, t } from "@/lib/i18n";
 type Field = { any: boolean; star: boolean; values: Set<number> };
 export type Cron = { min: Field; hour: Field; dom: Field; mon: Field; dow: Field };
 
-const RANGES: [number, number][] = [
+const RANGES = [
   [0, 59],
   [0, 23],
   [1, 31],
   [1, 12],
   [0, 7],
-];
+] as const;
 
 // Short weekday names from Intl (Sun..Sat for 2024-01-07..13 in UTC): "일".."토" in Korean, "Sun".."Sat" in English.
 const DOW_NAMES = Array.from({ length: 7 }, (_, d) =>
@@ -31,7 +31,7 @@ const MACROS: Record<string, string> = {
   "@hourly": "0 * * * *",
 };
 
-function parseField(src: string, i: number): Field {
+function parseField(src: string, i: 0 | 1 | 2 | 3 | 4): Field {
   const [lo, hi] = RANGES[i];
   const alias = i === 3 ? MON_ALIAS : i === 4 ? DOW_ALIAS : null;
   // Same as the server (strconv.Atoi): plain decimal integers only, so "", "1.5", "0x5" or "1e1" are rejected.
@@ -72,8 +72,11 @@ export function parseCron(expr: string): Cron {
   const e = MACROS[expr.trim().toLowerCase()] ?? expr.trim();
   const parts = e.split(/\s+/);
   if (parts.length !== 5) throw new Error(t("필드 5개(분 시 일 월 요일)가 필요합니다"));
-  const [min, hour, dom, mon, dow] = parts.map(parseField);
-  return { min, hour, dom, mon, dow };
+  const [min = "", hour = "", dom = "", mon = "", dow = ""] = parts;
+  return {
+    min: parseField(min, 0), hour: parseField(hour, 1), dom: parseField(dom, 2),
+    mon: parseField(mon, 3), dow: parseField(dow, 4),
+  };
 }
 
 export function cronError(expr: string): string | null {
@@ -134,7 +137,7 @@ export function nextRuns(expr: string, count = 1, from = new Date()): Date[] {
 const p2 = (n: number) => String(n).padStart(2, "0");
 
 function single(f: Field): number | null {
-  return !f.any && f.values.size === 1 ? [...f.values][0] : null;
+  return !f.any && f.values.size === 1 ? f.values.values().next().value ?? null : null;
 }
 function stepOf(src: string): number | null {
   const m = /^\*\/(\d+)$/.exec(src);
@@ -144,13 +147,24 @@ function stepOf(src: string): number | null {
 function list(f: Field, fmt: (n: number) => string = String) {
   const v = [...f.values].sort((a, b) => a - b);
   const out: string[] = [];
-  for (let i = 0; i < v.length; ) {
-    let j = i;
-    while (j + 1 < v.length && v[j + 1] === v[j] + 1) j++;
-    if (j - i >= 2) out.push(`${fmt(v[i])}–${fmt(v[j])}`);
-    else for (let k = i; k <= j; k++) out.push(fmt(v[k]));
-    i = j + 1;
+  const start = v[0];
+  if (start === undefined) return "";
+  let first = start, last = start;
+  const append = () => {
+    if (last - first >= 2) out.push(`${fmt(first)}–${fmt(last)}`);
+    else {
+      out.push(fmt(first));
+      if (first !== last) out.push(fmt(last));
+    }
+  };
+  for (const value of v) {
+    if (value > last + 1) {
+      append();
+      first = value;
+    }
+    last = value;
   }
+  append();
   return out.join(", ");
 }
 
@@ -163,7 +177,7 @@ export function describeCron(expr: string): string {
   } catch {
     return "";
   }
-  const [mS, hS] = e;
+  const [mS = "", hS = ""] = e;
   const m = single(c.min);
   const h = single(c.hour);
   let time: string;
@@ -191,6 +205,6 @@ export function describeCron(expr: string): string {
     // Both restricted: either matches. One of them `*/n`: both must match (server semantics).
     day = !c.dom.star && !c.dow.star ? t("매월 {dom} 또는 {dow}요일", { dom, dow }) : t("매월 {dom} 중 {dow}요일", { dom, dow });
   }
-  const mon = c.mon.any ? "" : t("{months} ", { months: list(c.mon, (x) => MON_NAMES[x]) });
+  const mon = c.mon.any ? "" : t("{months} ", { months: list(c.mon, (x) => MON_NAMES[x] ?? String(x)) });
   return `${mon}${day ? day + " " : ""}${time}`.trim() + " (UTC)";
 }

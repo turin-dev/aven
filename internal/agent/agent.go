@@ -205,9 +205,6 @@ func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	if !containerRe.MatchString(s.Name) {
 		return fmt.Errorf("container name %q is not allowed", s.Name)
 	}
-	if s.GPUs < 0 || s.GPUs > node.MaxGPUs {
-		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
-	}
 	if s.CPUSet != "" {
 		if _, err := sysstat.ParseCPUList(s.CPUSet); err != nil {
 			return err
@@ -250,6 +247,12 @@ func ValidateRunSpec(s node.RunSpec, roles map[string]bool) error {
 	}
 	if s.CPUs != "" && !cpusRe.MatchString(s.CPUs) {
 		return fmt.Errorf("cpu limit %q is not allowed", s.CPUs)
+	}
+	if s.GPUs < sysstat.GPUAll || s.GPUs > sysstat.MaxGPUs {
+		return fmt.Errorf("gpu count %d is not allowed", s.GPUs)
+	}
+	if s.GPUMemoryMB < 0 || s.GPUMemoryMB > sysstat.MaxGPUMemoryMB || s.GPUPercent < 0 || s.GPUPercent > 100 {
+		return errors.New("gpu limit is not allowed")
 	}
 	if len(s.Publish) > 0 {
 		return errors.New("publishing host ports is not allowed on remote nodes")
@@ -1443,6 +1446,7 @@ func (h *Handler) ping(ctx context.Context) agentprotocol.PingResult {
 	} else {
 		r.CPUCores = runtime.NumCPU()
 		r.CPUSockets = sysstat.CPUSockets()
+		r.GPUs = sysstat.GPUs(ctx)
 		s := h.sampler.Sample(h.DataDir)
 		r.DiskFreeBytes = s.DiskFreeBytes
 		r.MemoryBytes = s.MemoryTotal

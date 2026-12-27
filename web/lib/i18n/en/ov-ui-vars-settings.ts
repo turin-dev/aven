@@ -81,7 +81,7 @@ const en: Record<string, string> = {
   "앱이 listen하는 포트입니다. 비워 두면 PORT 변수(기본 8080)를 씁니다.": "The port your app listens on. Leave it empty to use the PORT variable (default 8080).",
   "넘어도 쓰기를 막지 않고 알림만 보냅니다.": "Going over only sends an alert; writes are not blocked.",
   "어떤 서비스에도 연결되지 않은 볼륨입니다. 연결하면 다음 배포부터 마운트됩니다.": "Volumes not attached to any service. An attached volume is mounted from the next deploy.",
-  "레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리입니다.": "The most vCPU and memory one replica can use.",
+  "레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리, 그리고 사용할 GPU입니다.": "The maximum vCPU and memory each replica can use, and the GPUs it gets.",
   "부하가 목표를 넘으면 레플리카를 늘리고, 줄면 천천히 줄입니다.": "Adds replicas when load passes the target and removes them slowly when it drops.",
   "SSH로 비공개 저장소를 클론할 때 쓰는 이 서비스의 키입니다.": "This service's key for cloning a private repository over SSH.",
   "모노레포라면 이 서비스의 폴더를 지정하세요.": "In a monorepo, point this at the service's folder.",

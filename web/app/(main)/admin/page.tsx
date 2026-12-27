@@ -1,29 +1,37 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppWindow, Bell, Cloud, Building2, Crown, DatabaseBackup, Gauge, KeyRound, LayoutDashboard, Rocket, MonitorSmartphone, ScrollText, Server, ShieldCheck, SlidersHorizontal, Sparkles, UserCog, Users } from "lucide-react";
 import type { AdminCapID, Me } from "@/lib/api";
 import { useMe } from "@/lib/queries";
 import { useCtxHref } from "@/lib/nav";
-import { InstanceUsers, AuditLog } from "@/components/MembersSettings";
 import { GuardrailsSettings } from "@/components/AccessControlsSettings";
 import { WorkspaceTwoFactorSetting } from "@/components/WorkspaceTwoFactorSetting";
-import { SAMLSettings } from "@/components/SAMLSettings";
-import { OAuthAppsSection } from "@/components/OAuthSettings";
-import { NotificationChannels, SmtpStatus } from "@/components/NotificationSettings";
-import { NodesView } from "@/components/nodes/NodesView";
-import { AgentSettings } from "@/components/AgentSettings";
-import { SystemStatus } from "@/components/SystemStatus";
-import { ResourceLimitsSettings } from "@/components/ResourceLimitsSettings";
 import { AdminOverview, AdminWorkspaces, type AdminSectionHref } from "@/components/AdminOverview";
 import { SetupChecklist } from "@/components/SetupChecklist";
-import { CloudflareSettings } from "@/components/CloudflareSettings";
-import { OwnerAccess, OwnerBackups, OwnerControl, OwnerSessions } from "@/components/OwnerSettings";
 import { SettingsNav, focusHeading, type NavItem, type SearchEntry } from "@/components/SettingsNav";
-import { Card, ErrorBox, PageBody, PageShell, Spinner } from "@/components/ui";
+import { Card, CenterSpinner, ErrorBox, PageBody, PageShell, Spinner } from "@/components/ui";
 import { t } from "@/lib/i18n";
+
+// Infrequently opened tools load when their section is selected.
+const InstanceUsers = dynamic(() => import("@/components/MembersSettings").then(m => m.InstanceUsers), { loading: CenterSpinner });
+const AuditLog = dynamic(() => import("@/components/MembersSettings").then(m => m.AuditLog), { loading: CenterSpinner });
+const SAMLSettings = dynamic(() => import("@/components/SAMLSettings").then(m => m.SAMLSettings), { loading: CenterSpinner });
+const OAuthAppsSection = dynamic(() => import("@/components/OAuthSettings").then(m => m.OAuthAppsSection), { loading: CenterSpinner });
+const NotificationChannels = dynamic(() => import("@/components/NotificationSettings").then(m => m.NotificationChannels), { loading: CenterSpinner });
+const SmtpStatus = dynamic(() => import("@/components/NotificationSettings").then(m => m.SmtpStatus), { loading: CenterSpinner });
+const NodesView = dynamic(() => import("@/components/nodes/NodesView").then(m => m.NodesView), { loading: CenterSpinner });
+const AgentSettings = dynamic(() => import("@/components/AgentSettings").then(m => m.AgentSettings), { loading: CenterSpinner });
+const SystemStatus = dynamic(() => import("@/components/SystemStatus").then(m => m.SystemStatus), { loading: CenterSpinner });
+const ResourceLimitsSettings = dynamic(() => import("@/components/ResourceLimitsSettings").then(m => m.ResourceLimitsSettings), { loading: CenterSpinner });
+const CloudflareSettings = dynamic(() => import("@/components/CloudflareSettings").then(m => m.CloudflareSettings), { loading: CenterSpinner });
+const OwnerAccess = dynamic(() => import("@/components/OwnerSettings").then(m => m.OwnerAccess), { loading: CenterSpinner });
+const OwnerBackups = dynamic(() => import("@/components/OwnerSettings").then(m => m.OwnerBackups), { loading: CenterSpinner });
+const OwnerControl = dynamic(() => import("@/components/OwnerSettings").then(m => m.OwnerControl), { loading: CenterSpinner });
+const OwnerSessions = dynamic(() => import("@/components/OwnerSettings").then(m => m.OwnerSessions), { loading: CenterSpinner });
 
 type AdminGroup = { label: string | null; owner?: true; items: (NavItem<string> & { cap?: AdminCapID })[] };
 const GROUPS: AdminGroup[] = [
@@ -193,7 +201,7 @@ function AdminInner() {
   }
 
   return (
-    <div className="flex min-h-full min-w-0 flex-col bg-background dark:bg-secondaryBg">
+    <div className="flex min-h-full min-w-0 flex-col bg-background">
       <AdminSections me={me.data} />
     </div>
   );

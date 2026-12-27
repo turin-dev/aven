@@ -197,7 +197,7 @@ function HistoryCard({ data, dests }: { data: ServerBackups; dests: BackupDestin
   );
 }
 
-function RestoreHelp({ b, dest }: { b: ServerBackup; dest?: BackupDestination }) {
+function RestoreHelp({ b, dest }: { b: ServerBackup; dest: BackupDestination | undefined }) {
   return (
     <Disclosure label={t("복원 방법")}>
       <div className="space-y-2 text-xs leading-[18px] text-gray-600">

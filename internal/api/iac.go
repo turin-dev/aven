@@ -801,12 +801,15 @@ func (s *Server) iacSettings(ctx context.Context, svc *store.Service, cur *store
 	if err != nil {
 		return cur.Spec, "", err
 	}
-	moved := *cur
-	moved.Spec = next
+	target := *cur
+	target.Spec = next
 	if first != "" {
-		moved.NodeID = first
+		target.NodeID = first
 	}
-	if err := s.checkLoginMove(ctx, cur, &moved); err != nil {
+	if err := s.checkLoginMove(ctx, cur, &target); err != nil {
+		return cur.Spec, "", fmt.Errorf("settings: %w", err)
+	}
+	if err := s.checkKubernetesGPU(ctx, &target); err != nil {
 		return cur.Spec, "", fmt.Errorf("settings: %w", err)
 	}
 	if first != "" && store.NormNode(first) != store.NormNode(cur.NodeID) {

@@ -32,7 +32,7 @@ import {
   type DatabaseKind,
   type Environment,
 } from "@/lib/api";
-import { buildSelect, cellText, dangerOf, pushHistory, quoteIdent, toCsv, type SqlKind } from "@/lib/dataSql";
+import { buildSelect, dangerOf, pushHistory, quoteIdent, toCsv, type SqlKind } from "@/lib/dataSql";
 import { useCaps } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
@@ -59,7 +59,7 @@ import { DataGrid, type GridSort, type PendingRow } from "./DataGrid";
 
 export { DataGrid } from "./DataGrid";
 
-const PAGE_SIZES = [50, 100, 200, 500];
+const PAGE_SIZES = [50, 100, 200, 500] as const;
 
 const QUERY_HINT: Record<DatabaseKind, string> = {
   postgres: t("SQL을 실행합니다. 여러 문장은 ;로 나누고, 마지막 SELECT 결과만 표로 보입니다."),
@@ -261,7 +261,7 @@ function RowsView({
 }) {
   const canEdit = useCaps(svc.project_id).canEdit;
   const [offset, setOffset] = useState(0);
-  const [limit, setLimit] = useState(PAGE_SIZES[0]);
+  const [limit, setLimit] = useState<number>(PAGE_SIZES[0]);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<GridSort>(null);
   const [adding, setAdding] = useState(false);
@@ -292,8 +292,9 @@ function RowsView({
 
   const pkOf = (row: number): DataRowValues => {
     const out: DataRowValues = {};
-    for (const k of data?.primary_key ?? []) {
-      const v = data!.rows[row][data!.columns.indexOf(k)];
+    if (!data) return out;
+    for (const k of data.primary_key ?? []) {
+      const v = data.rows[row]?.[data.columns.indexOf(k)];
       out[k] = v === null || v === undefined ? null : typeof v === "object" ? JSON.stringify(v) : v;
     }
     return out;
@@ -326,7 +327,7 @@ function RowsView({
       if (!p[k]) return p;
       const { [column]: _, ...rest } = p[k].set;
       const next = { ...p };
-      if (Object.keys(rest).length) next[k] = { ...p[k], set: rest, error: undefined };
+      if (Object.keys(rest).length) next[k] = { pk: p[k].pk, set: rest };
       else delete next[k];
       return next;
     });
@@ -381,11 +382,12 @@ function RowsView({
   const sk = sqlKind(kind);
   const toSql = () => {
     if (!sk || !data) return;
+    const column = sort && data.columns[sort.col];
     onOpenSql(
       buildSelect(sk, {
         schema: table.schema,
         name: table.name,
-        sort: sort ? { column: data.columns[sort.col], desc: sort.desc } : null,
+        sort: sort && column != null ? { column, desc: sort.desc } : null,
         filter: search.trim() ? { columns: data.columns, value: search } : null,
         limit,
       }),
@@ -547,7 +549,7 @@ function RedisBrowser({ svc, env, dbs }: { svc: CanvasService; env: Environment;
   const [applied, setApplied] = useState("*");
   const [pages, setPages] = useState<string[]>(["0"]);
   const [key, setKey] = useState<string | null>(null);
-  const cursor = pages[pages.length - 1];
+  const cursor = pages.at(-1) ?? "0";
   const keys = useQuery({
     queryKey: ["data-keys", svc.id, env.id, db, applied, cursor],
     queryFn: () => api.dataKeys(svc.id, env.id, { pattern: applied, cursor, db }),
@@ -1006,12 +1008,12 @@ export function DataBrowser({ svc, env }: { svc: CanvasService; env: Environment
       if (pos === histPos) return;
       e.preventDefault();
       setHistPos(pos);
-      setSql(history[pos]);
+      setSql(history[pos] ?? "");
     } else if (e.key === "ArrowDown" && histPos >= 0 && !el.value.slice(el.selectionEnd).includes("\n")) {
       e.preventDefault();
       const pos = histPos - 1;
       setHistPos(pos);
-      setSql(pos >= 0 ? history[pos] : "");
+      setSql(pos >= 0 ? history[pos] ?? "" : "");
     } else if (e.key === "Escape" && res) {
       e.stopPropagation();
       setRes(null);
