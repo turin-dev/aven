@@ -13,13 +13,17 @@ func hostMemory() (total, available uint64) { return 0, 0 }
 
 func hostMemoryUsed() (total, used uint64) { return 0, 0 }
 
-// DiskFreeBytes is the space available to unprivileged users on the file system holding path.
-func DiskFreeBytes(path string) uint64 {
+// DiskFree is the space available to unprivileged users on the file system holding path, or false if it cannot be measured.
+func DiskFree(path string) (uint64, bool) {
 	var st syscall.Statfs_t
 	if syscall.Statfs(path, &st) != nil {
-		return 0
+		return 0, false
 	}
-	return uint64(st.Bavail) * uint64(st.Bsize)
+	avail := int64(st.Bavail) // FreeBSD reports a negative number when only reserved space is left
+	if avail < 0 {
+		avail = 0
+	}
+	return uint64(avail) * uint64(st.Bsize), true
 }
 
 func hostNet() (rx, tx uint64, ok bool) { return 0, 0, false }
