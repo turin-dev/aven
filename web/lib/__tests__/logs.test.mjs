@@ -133,3 +133,13 @@ test("fmtSpan", () => {
   assert.equal(fmtSpan(3_720_000), "1h 02m");
   assert.equal(fmtSpan(-5), "0s");
 });
+
+test("highlight ignores empty terms and merges adjacent non-empty matches", () => {
+  assert.deepEqual(matchRanges("abcabc", ["", "ab", "c"]), [[0, 6]]);
+  assert.deepEqual(matchRanges("not empty", [""]), []);
+});
+
+test("ANSI resets remove only the requested attributes", () => {
+  const parts = parseAnsi("\x1b[1;31ma\x1b[22mb\x1b[39mc");
+  assert.deepEqual(parts.map(s => s.st), [{ bold: true, fg: "red" }, { fg: "red" }, undefined]);
+});

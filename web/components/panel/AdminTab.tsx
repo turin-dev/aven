@@ -212,7 +212,7 @@ function ServiceHoldRow({ svc, scope, title, help, hold, disabled, onChanged }: 
   scope: "service" | "deploy";
   title: string;
   help: string;
-  hold?: OwnerHold;
+  hold?: OwnerHold | undefined;
   disabled: boolean;
   onChanged: () => void;
 }) {

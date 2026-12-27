@@ -206,7 +206,8 @@ export const VarInput = forwardRef<
         }
         if (e.key === "Enter" || e.key === "Tab") {
           e.preventDefault();
-          insert(list[idx]);
+          const option = list[idx];
+          if (option) insert(option);
           return;
         }
         if (e.key === "Escape") {

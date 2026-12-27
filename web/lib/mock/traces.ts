@@ -2,10 +2,10 @@
 
 import type { CanvasData } from "../api";
 import type { TraceSpan, TraceSummary, TracingSetting } from "../tracing";
-import { HttpError, handle, route } from "./server";
+import { HttpError, handle, route, sampleAt } from "./server";
 
 type Svc = { id: string; name: string; instance_id: string; public: boolean };
-type Stored = TraceSummary & { seed: number; services: Svc[] };
+type Stored = TraceSummary & { seed: number; services: Svc[]; service_id: string; service_name: string };
 
 const enabled = new Map<string, boolean>(); // `${eid}/${sid}`
 const updated = new Map<string, string>();
@@ -48,8 +48,8 @@ function traces(eid: string): Stored[] {
     // Denser in the last hour, a thin tail back to seven days.
     for (let i = 0; i < 260; i++) {
       const age = i < 150 ? r() * 3600e3 : i < 210 ? r() * 24 * 3600e3 : r() * 7 * 24 * 3600e3;
-      const svc = traced[Math.floor(r() * traced.length)];
-      const name = ROUTES[Math.floor(r() * ROUTES.length)];
+      const svc = pick(r, traced);
+      const name = pick(r, ROUTES);
       const err = r() < 0.07;
       const slow = r() < 0.1;
       const spanCount = 2 + Math.floor(r() * 9);
@@ -81,7 +81,7 @@ function matches(t: Stored, filter: string) {
     .every((tok) => {
       const m = /^@([^:]+):(.*)$/.exec(tok);
       if (!m) return `${t.root_name} ${t.service_name}`.toLowerCase().includes(tok.toLowerCase());
-      const [, k, v] = m;
+      const [, k, v = ""] = m;
       if (k === "status") return v === "error" ? t.error_count > 0 : t.error_count === 0;
       if (k === "duration") {
         const n = Number(v.replace(/^[<>]/, ""));
@@ -97,13 +97,13 @@ function spans(eid: string, t: Stored): TraceSpan[] {
   const r = rng(t.seed);
   const t0 = Date.parse(t.started_at);
   const others = t.services.filter((s) => s.id !== t.service_id);
-  const [method, path] = t.root_name.split(" ");
+  const [method, path = "/"] = t.root_name.split(" ");
   const base = (o: Partial<TraceSpan> & Pick<TraceSpan, "name" | "start_time" | "end_time" | "duration_ms">): TraceSpan => ({
     trace_id: t.trace_id,
     span_id: hex(r, 16),
     project_id: "",
     environment_id: eid,
-    service_id: t.service_id,
+    ...(o.component !== "edge" && { service_id: t.service_id }),
     service_name: t.service_name,
     component: "service",
     kind: "internal",
@@ -118,7 +118,6 @@ function spans(eid: string, t: Stored): TraceSpan[] {
     name: t.root_name,
     component: "edge",
     service_name: "aven-edge",
-    service_id: undefined,
     kind: "server",
     status: t.error_count ? "error" : "ok",
     start_time: iso(t0),
@@ -150,20 +149,20 @@ function spans(eid: string, t: Stored): TraceSpan[] {
   const n = Math.max(0, t.span_count - 2);
   for (let i = 0; i < n; i++) {
     const remote = others.length > 0 && r() < 0.35;
-    const svc = remote ? others[Math.floor(r() * others.length)] : null;
+    const svc = remote ? pick(r, others) : null;
     const d = Math.max(0.05, (srvDur * 0.8 * (0.3 + r())) / Math.max(1, n));
     const isDb = !remote && r() < 0.6;
     const failed = t.error_count > 0 && i === n - 1;
     out.push(
       base({
-        name: remote ? `GET ${svc!.name}.internal/api` : isDb ? pick(r, ["SELECT posts", "SELECT users", "INSERT posts", "pg.connect"]) : pick(r, ["render", "auth.verify", "cache.get"]),
+        name: svc ? `GET ${svc.name}.internal/api` : isDb ? pick(r, ["SELECT posts", "SELECT users", "INSERT posts", "pg.connect"]) : pick(r, ["render", "auth.verify", "cache.get"]),
         parent_span_id: server.span_id,
         kind: remote || isDb ? "client" : "internal",
         status: failed ? "error" : "ok",
         start_time: iso(cursor),
         end_time: iso(cursor + d),
         duration_ms: d,
-        attributes: isDb ? { "db.system": "postgresql", "db.statement": "SELECT * FROM posts WHERE id = $1" } : remote ? { "server.address": `${svc!.name}.internal` } : {},
+        attributes: isDb ? { "db.system": "postgresql", "db.statement": "SELECT * FROM posts WHERE id = $1" } : svc ? { "server.address": `${svc.name}.internal` } : {},
         ...(svc ? { service_id: svc.id, service_name: svc.name } : {}),
       }),
     );
@@ -171,7 +170,7 @@ function spans(eid: string, t: Stored): TraceSpan[] {
   }
   return out;
 }
-const pick = <T,>(r: () => number, a: T[]) => a[Math.floor(r() * a.length)];
+const pick = <T,>(r: () => number, a: T[]) => sampleAt(a, Math.floor(r() * a.length));
 
 function setting(eid: string, s: Svc, i: number): TracingSetting {
   const on = isOn(eid, s, i);
@@ -202,11 +201,12 @@ route("PUT", "/environments/{eid}/tracing", ([eid], r) => {
 route("PUT", "/services/{sid}/instances/{eid}/tracing", ([sid, eid], r) => {
   const list = services(eid);
   const i = list.findIndex((s) => s.id === sid);
-  if (i < 0) throw new HttpError(404, "service not found");
+  const service = list[i];
+  if (!service) throw new HttpError(404, "service not found");
   enabled.set(`${eid}/${sid}`, !!(r.body as { enabled?: boolean })?.enabled);
   updated.set(`${eid}/${sid}`, iso(Date.now()));
   store.delete(eid);
-  return setting(eid, list[i], i);
+  return setting(eid, service, i);
 });
 route("GET", "/environments/{eid}/traces", ([eid], r) => {
   const since = SINCE[r.query.get("since") ?? "1h"] ?? 3600e3;

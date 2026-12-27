@@ -1,6 +1,5 @@
 // avenQL 쿼리 화면: app/(main)/query/page.tsx.
 const en: Record<string, string> = {
-  "쿼리": "Query",
   "오류 로그": "Error logs",
   "상태 코드별 초당 요청": "Requests per second by status class",
   "서비스별 p99 응답 시간": "p99 response time by service",

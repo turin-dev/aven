@@ -171,19 +171,22 @@ export function roundedPath(pts: Pos[], r: number): string {
   for (const q of pts) {
     const last = p[p.length - 1];
     if (last && Math.abs(last.x - q.x) < 0.01 && Math.abs(last.y - q.y) < 0.01) continue;
-    if (p.length >= 2) {
-      const a = p[p.length - 2];
-      const b = p[p.length - 1];
+    const a = p.at(-2);
+    const b = last;
+    if (a && b) {
       if ((Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - q.x) < 0.01) || (Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - q.y) < 0.01)) p.pop();
     }
     p.push(q);
   }
   const f = (n: number) => Math.round(n * 10) / 10;
-  let d = `M${f(p[0].x)} ${f(p[0].y)}`;
+  const first = p[0], last = p.at(-1);
+  if (!first || !last) return "";
+  let d = `M${f(first.x)} ${f(first.y)}`;
   for (let i = 1; i < p.length - 1; i++) {
     const a = p[i - 1];
     const b = p[i];
     const c = p[i + 1];
+    if (!a || !b || !c) continue;
     const l1 = Math.hypot(b.x - a.x, b.y - a.y);
     const l2 = Math.hypot(c.x - b.x, c.y - b.y);
     const rr = Math.max(0, Math.min(r, l1 / 2, l2 / 2));
@@ -195,7 +198,6 @@ export function roundedPath(pts: Pos[], r: number): string {
     const e = { x: b.x + ((c.x - b.x) / l2) * rr, y: b.y + ((c.y - b.y) / l2) * rr };
     d += ` L${f(s.x)} ${f(s.y)} Q${f(b.x)} ${f(b.y)} ${f(e.x)} ${f(e.y)}`;
   }
-  const last = p[p.length - 1];
   return `${d} L${f(last.x)} ${f(last.y)}`;
 }
 
@@ -250,7 +252,7 @@ export function fuzzyMatch(query: string, text: string): { score: number; hits: 
   const sub = s.indexOf(q);
   if (sub >= 0) {
     const hits = Array.from({ length: q.length }, (_, i) => sub + i);
-    const wordStart = sub === 0 || /[\s\-_/.:@]/.test(s[sub - 1]);
+    const wordStart = sub === 0 || /[\s\-_/.:@]/.test(s.charAt(sub - 1));
     return { score: 1000 - sub + (sub === 0 ? 500 : 0) + (wordStart ? 200 : 0) + (q.length === s.length ? 300 : 0), hits };
   }
   const hits: number[] = [];
@@ -264,16 +266,16 @@ export function fuzzyMatch(query: string, text: string): { score: number; hits: 
       continue;
     }
     if (s[i] !== q[qi]) continue;
-    const wordStart = i === 0 || /[\s\-_/.:@]/.test(s[i - 1]);
+    const wordStart = i === 0 || /[\s\-_/.:@]/.test(s.charAt(i - 1));
     score += 10 + (i === prev + 1 ? 15 : 0) + (wordStart ? 20 : 0);
     hits.push(i);
     prev = i;
     qi++;
   }
   while (qi < q.length && q[qi] === " ") qi++;
-  if (qi < q.length) return null;
+  if (qi < q.length || hits[0] === undefined) return null;
   // Penalise spread-out matches.
-  return { score: score - (hits[hits.length - 1] - hits[0]), hits };
+  return { score: score - (prev - hits[0]), hits };
 }
 
 /** Best fuzzy score of `query` over several fields (the first field, usually the label, weighs more). */

@@ -3,7 +3,7 @@
 import { toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
 import { useState } from "react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { useCtxHref } from "@/lib/nav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Mail, Pencil, Plus, Send, Trash2, Webhook } from "lucide-react";
@@ -430,7 +430,6 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
   const [egress, setEgress] = useState(cur.egress_gb?.toString() ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
   const parse = (s: string) => (s.trim() === "" ? undefined : Number(s));
   const vals = [parse(cpu), parse(mem), parse(egress)];
   const valid = vals.every((v) => v === undefined || (Number.isFinite(v) && v > 0));
@@ -441,7 +440,7 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
     const bad = n !== undefined && !(Number.isFinite(n) && n > 0);
     return (
       <Field label={label} hint={bad ? <span className="text-danger">{t("0보다 큰 값을 입력하거나 비워 두세요.")}</span> : unit}>
-        <Input type="number" min={0} step="any" value={v} invalid={bad} disabled={!canEdit} onChange={(e) => (set(e.target.value), setSaved(false))} placeholder={t("없음")} />
+        <Input type="number" min={0} step="any" value={v} invalid={bad} disabled={!canEdit} onChange={(e) => set(e.target.value)} placeholder={t("없음")} />
       </Field>
     );
   };
@@ -458,7 +457,6 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
         try {
           await api.updateProject(project.id, { usage_alert: Object.keys(ua).length ? ua : null });
           await qc.invalidateQueries({ queryKey: qk.project(project.id) });
-          setSaved(true);
           toast(t("저장했습니다."));
         } catch (err) {
           setError(err);
@@ -471,7 +469,7 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
         title={t("사용량 알림 기준")}
         description={tr("월간 사용량이 기준에 닿으면 알림을 보냅니다. 현재 사용량은 {link}에서 봅니다.", {
           link: (
-            <Link href={href("/usage/")} className="text-pink-600 hover:underline">
+            <Link href={href("/usage/")} className="text-pink-600 underline underline-offset-2">
               {t("사용량")}
             </Link>
           ),

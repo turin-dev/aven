@@ -8,6 +8,7 @@ export function refsIn(value: string): Ref[] {
   const out: Ref[] = [];
   for (const m of value.matchAll(REF_RE)) {
     const ref = m[1];
+    if (!ref) continue;
     const dot = ref.indexOf(".");
     out.push(dot < 0 ? { ns: null, key: ref, raw: m[0] } : { ns: ref.slice(0, dot), key: ref.slice(dot + 1), raw: m[0] });
   }
@@ -33,6 +34,7 @@ export function tokenize(value: string): { text: string; ref?: Ref }[] {
   for (const m of value.matchAll(REF_RE)) {
     if (m.index! > last) out.push({ text: value.slice(last, m.index) });
     const ref = m[1];
+    if (!ref) continue;
     const dot = ref.indexOf(".");
     out.push({ text: m[0], ref: dot < 0 ? { ns: null, key: ref, raw: m[0] } : { ns: ref.slice(0, dot), key: ref.slice(dot + 1), raw: m[0] } });
     last = m.index! + m[0].length;
@@ -73,6 +75,7 @@ export function refProblems(value: string, scope: RefScope): RefProblem[] {
   for (const m of value.matchAll(REF_RE)) {
     valid.push([m.index!, m.index! + m[0].length]);
     const ref = m[1];
+    if (!ref) continue;
     const dot = ref.indexOf(".");
     const ns = dot < 0 ? null : ref.slice(0, dot);
     const key = dot < 0 ? ref : ref.slice(dot + 1);
@@ -86,7 +89,7 @@ export function refProblems(value: string, scope: RefScope): RefProblem[] {
     const close = value.indexOf("}}", i + 3);
     add({ kind: "malformed", raw: close < 0 ? value.slice(i, i + 40) : value.slice(i, close + 2) });
   }
-  for (const m of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (!inValid(m.index!)) add({ kind: "shell", raw: m[0], key: m[1] });
+  for (const m of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (m[1] && !inValid(m.index)) add({ kind: "shell", raw: m[0], key: m[1] });
   return out;
 }
 

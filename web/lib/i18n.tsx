@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, isValidElement, type ReactNode } from "react";
-import { EN } from "./i18n/en";
 import { readStorage, writeStorage } from "./storage";
 
 // UI 번역. 한국어 원문이 키이고 영어 사전(lib/i18n/en/*.ts)이 그 키를 옮긴다. 사전에 없으면 원문을 그대로 쓴다.
@@ -21,7 +20,13 @@ function detect(): Locale {
   return (navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en";
 }
 
-let current: Locale = detect();
+// Several consumers translate menu labels when their modules are evaluated.
+// Waiting here keeps those labels synchronous and avoids a Korean first frame
+// for English users. The Korean export never requests the dictionary chunk.
+const requested = detect();
+const EN = requested === "en" ? await import("./i18n/en").then(m => m.EN).catch(() => null) : null;
+export const englishUnavailable = requested === "en" && !EN;
+let current: Locale = EN ? "en" : "ko";
 
 export function getLocale(): Locale {
   return current;
@@ -40,7 +45,7 @@ type Vars = Record<string, string | number>;
 function lookup(key: string): string {
   const bar = key.indexOf("|");
   const ko = bar < 0 ? key : key.slice(0, bar);
-  if (current !== "en") return ko;
+  if (current !== "en" || !EN) return ko;
   return EN[key] ?? EN[ko] ?? ko;
 }
 
@@ -70,7 +75,8 @@ export function tr(ko: string, parts: Record<string, ReactNode>): ReactNode {
   let last = 0;
   for (const m of s.matchAll(/\{(\w+)\}/g)) {
     out.push(s.slice(last, m.index));
-    out.push(m[1] in parts ? <Fragment key={out.length}>{parts[m[1]]}</Fragment> : m[0]);
+    const slot = m[1];
+    out.push(slot && slot in parts ? <Fragment key={out.length}>{parts[slot]}</Fragment> : m[0]);
     last = (m.index ?? 0) + m[0].length;
   }
   out.push(s.slice(last));

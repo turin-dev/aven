@@ -10,7 +10,6 @@ const en: Record<string, string> = {
   "필요한 권한: Zone · DNS · Edit, Zone · Load Balancers · Edit, Account · Load Balancing: Monitors and Pools · Edit. 토큰은 서버에 암호화해 저장하고 다시 보여 주지 않습니다. {guide}": "Permissions: Zone · DNS · Edit, Zone · Load Balancers · Edit, Account · Load Balancing: Monitors and Pools · Edit. The token is stored encrypted on the server and never shown again. {guide}",
   "설정 안내": "Setup guide",
   "저장됨 {hint} · 바꾸려면 새 토큰 입력": "Saved {hint} · enter a new token to replace it",
-  "Cloudflare API 토큰": "Cloudflare API token",
   "토큰을 저장했습니다": "Token saved",
   "토큰 저장": "Save token",
   "연결 확인": "Test connection",

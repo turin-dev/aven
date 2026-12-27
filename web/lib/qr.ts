@@ -28,7 +28,15 @@ const ALIGN: number[][] = [[], [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], 
 
 export const QR_MAX_VERSION = 10;
 
-const dataCodewords = (v: number) => ECC_M[v].groups.reduce((n, [len, count]) => n + len * count, 0);
+// These tables and the square grid have fixed dimensions. Fail on an
+// inconsistent index rather than silently emitting a corrupted symbol.
+function cell<T>(row: readonly T[], index: number): T {
+  const value = row[index];
+  if (value === undefined) throw new RangeError("QR index outside the symbol");
+  return value;
+}
+
+const dataCodewords = (v: number) => cell(ECC_M, v).groups.reduce((n, [len, count]) => n + len * count, 0);
 const countBits = (v: number) => (v <= 9 ? 8 : 16);
 
 /* ── Reed–Solomon over GF(256), primitive polynomial x^8+x^4+x^3+x^2+1 (0x11D) ── */
@@ -48,9 +56,8 @@ export function rsGenerator(degree: number): number[] {
   g[degree - 1] = 1;
   let root = 1;
   for (let i = 0; i < degree; i++) {
-    for (let j = 0; j < degree; j++) {
-      g[j] = gfMul(g[j], root);
-      if (j + 1 < degree) g[j] ^= g[j + 1];
+    for (const [j, value] of g.entries()) {
+      g[j] = gfMul(value, root) ^ (g[j + 1] ?? 0);
     }
     root = gfMul(root, 2);
   }
@@ -58,11 +65,13 @@ export function rsGenerator(degree: number): number[] {
 }
 
 export function rsRemainder(data: number[], gen: number[]): number[] {
+  if (!gen.length) return [];
   const r = new Array<number>(gen.length).fill(0);
   for (const b of data) {
-    const f = b ^ (r.shift() as number);
+    const f = b ^ cell(r, 0);
+    r.shift();
     r.push(0);
-    for (let i = 0; i < gen.length; i++) r[i] ^= gfMul(gen[i], f);
+    for (const [i, factor] of gen.entries()) r[i] = cell(r, i) ^ gfMul(factor, f);
   }
   return r;
 }
@@ -88,7 +97,7 @@ function encodeData(bytes: Uint8Array, v: number): number[] {
 
 /** Splits into blocks, appends EC codewords and interleaves (data columns first, then EC columns). */
 function interleave(data: number[], v: number): number[] {
-  const { ec, groups } = ECC_M[v];
+  const { ec, groups } = cell(ECC_M, v);
   const gen = rsGenerator(ec);
   const blocks: { d: number[]; e: number[] }[] = [];
   let k = 0;
@@ -100,8 +109,8 @@ function interleave(data: number[], v: number): number[] {
     }
   const out: number[] = [];
   const maxLen = Math.max(...blocks.map((b) => b.d.length));
-  for (let i = 0; i < maxLen; i++) for (const b of blocks) if (i < b.d.length) out.push(b.d[i]);
-  for (let i = 0; i < ec; i++) for (const b of blocks) out.push(b.e[i]);
+  for (let i = 0; i < maxLen; i++) for (const b of blocks) if (i < b.d.length) out.push(cell(b.d, i));
+  for (let i = 0; i < ec; i++) for (const b of blocks) out.push(cell(b.e, i));
   return out;
 }
 
@@ -112,16 +121,16 @@ class Grid {
   readonly size: number;
   readonly m: boolean[][];
   readonly fn: boolean[][];
-  constructor(version: number) {
+  constructor(version: number, copy?: Grid) {
     this.version = version;
     this.size = version * 4 + 17;
-    this.m = Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
-    this.fn = Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
+    this.m = copy?.m.map(row => row.slice()) ?? Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
+    this.fn = copy?.fn.map(row => row.slice()) ?? Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
   }
   /** x = column, y = row. */
   setFn(x: number, y: number, dark: boolean) {
-    this.m[y][x] = dark;
-    this.fn[y][x] = true;
+    cell(this.m, y)[x] = dark;
+    cell(this.fn, y)[x] = true;
   }
 }
 
@@ -135,7 +144,7 @@ function drawFunctionPatterns(g: Grid) {
     [3, 3],
     [n - 4, 3],
     [3, n - 4],
-  ])
+  ] as const)
     for (let dy = -4; dy <= 4; dy++)
       for (let dx = -4; dx <= 4; dx++) {
         const x = cx + dx;
@@ -144,13 +153,13 @@ function drawFunctionPatterns(g: Grid) {
         const d = Math.max(Math.abs(dx), Math.abs(dy));
         g.setFn(x, y, d !== 2 && d !== 4);
       }
-  const pos = ALIGN[g.version];
+  const pos = cell(ALIGN, g.version);
   const last = pos.length - 1;
-  for (let i = 0; i <= last; i++)
-    for (let j = 0; j <= last; j++) {
+  for (const [i, cx] of pos.entries())
+    for (const [j, cy] of pos.entries()) {
       if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) continue;
       for (let dy = -2; dy <= 2; dy++)
-        for (let dx = -2; dx <= 2; dx++) g.setFn(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+        for (let dx = -2; dx <= 2; dx++) g.setFn(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
     }
   drawFormat(g, 0); // reserve; overwritten for the chosen mask
   drawVersion(g);
@@ -207,8 +216,8 @@ function drawCodewords(g: Grid, cw: number[]) {
         const x = right - j;
         const upward = ((right + 1) & 2) === 0;
         const y = upward ? n - 1 - vert : vert;
-        if (!g.fn[y][x] && i < cw.length * 8) {
-          g.m[y][x] = ((cw[i >>> 3] >>> (7 - (i & 7))) & 1) === 1;
+        if (!cell(g.fn, y)[x] && i < cw.length * 8) {
+          cell(g.m, y)[x] = ((cell(cw, i >>> 3) >>> (7 - (i & 7))) & 1) === 1;
           i++;
         }
         // remainder bits stay light
@@ -239,7 +248,10 @@ export function maskBit(mask: number, x: number, y: number): boolean {
 }
 
 function applyMask(g: Grid, mask: number) {
-  for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size; x++) if (!g.fn[y][x] && maskBit(mask, x, y)) g.m[y][x] = !g.m[y][x];
+  for (const [y, row] of g.m.entries()) {
+    const fixed = cell(g.fn, y);
+    for (let x = 0; x < g.size; x++) if (!fixed[x] && maskBit(mask, x, y)) row[x] = !row[x];
+  }
 }
 
 /* ── penalty (N1=3, N2=3, N3=40, N4=10; finder-like runs count the light quiet zone outside the symbol) ── */
@@ -247,12 +259,13 @@ function applyMask(g: Grid, mask: number) {
 export function penalty(m: QrMatrix): number {
   const n = m.length;
   let score = 0;
-  const addHistory = (len: number, h: number[]) => {
+  type Runs = [number, number, number, number, number, number, number];
+  const addHistory = (len: number, h: Runs) => {
     if (h[0] === 0) len += n; // first run touches the quiet zone
     h.pop();
     h.unshift(len);
   };
-  const countFinder = (h: number[]) => {
+  const countFinder = (h: Runs) => {
     const u = h[1];
     const core = u > 0 && h[2] === u && h[3] === u * 3 && h[4] === u && h[5] === u;
     return (core && h[0] >= u * 4 && h[6] >= u ? 1 : 0) + (core && h[6] >= u * 4 && h[0] >= u ? 1 : 0);
@@ -260,7 +273,7 @@ export function penalty(m: QrMatrix): number {
   const line = (get: (i: number) => boolean) => {
     let color = false;
     let run = 0;
-    const h = [0, 0, 0, 0, 0, 0, 0];
+    const h: Runs = [0, 0, 0, 0, 0, 0, 0];
     for (let i = 0; i < n; i++) {
       if (get(i) === color) {
         run++;
@@ -280,13 +293,15 @@ export function penalty(m: QrMatrix): number {
     addHistory(run + n, h);
     score += countFinder(h) * 40;
   };
-  for (let y = 0; y < n; y++) line((x) => m[y][x]);
-  for (let x = 0; x < n; x++) line((y) => m[y][x]);
-  for (let y = 0; y < n - 1; y++)
+  for (const row of m) line(x => cell(row, x));
+  for (let x = 0; x < n; x++) line(y => cell(cell(m, y), x));
+  for (let y = 0; y < n - 1; y++) {
+    const row = cell(m, y), below = cell(m, y + 1);
     for (let x = 0; x < n - 1; x++) {
-      const c = m[y][x];
-      if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3;
+      const c = row[x];
+      if (c === row[x + 1] && c === below[x] && c === below[x + 1]) score += 3;
     }
+  }
   let dark = 0;
   for (const row of m) for (const c of row) if (c) dark++;
   const total = n * n;
@@ -309,12 +324,7 @@ export function encodeQr(text: string, opts: QrOptions = {}): QrCode {
   drawFunctionPatterns(base);
   drawCodewords(base, cw);
   const build = (mask: number) => {
-    const g = new Grid(v);
-    for (let y = 0; y < g.size; y++)
-      for (let x = 0; x < g.size; x++) {
-        g.m[y][x] = base.m[y][x];
-        g.fn[y][x] = base.fn[y][x];
-      }
+    const g = new Grid(v, base);
     applyMask(g, mask);
     drawFormat(g, mask);
     return g;

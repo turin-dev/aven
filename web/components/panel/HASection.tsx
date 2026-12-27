@@ -399,7 +399,7 @@ const LAG_WARN = 16 << 20;
  * Cluster at a glance: the endpoint clients use, the primary, and the replicas streaming from it with their lag.
  * Proxies and coordinators sit beside the data path. The member table below has the same data in text form.
  */
-function Topology({ cluster, nodeName }: { cluster: HACluster; nodeName?: (id: string) => string }) {
+function Topology({ cluster, nodeName }: { cluster: HACluster; nodeName?: ((id: string) => string) | undefined }) {
   const data = cluster.members.filter((m) => m.role === "root" || m.role === "replica");
   const primary = data.find((m) => m.db_role === "primary") ?? data.find((m) => m.service_id === cluster.primary_service_id);
   const followers = data.filter((m) => m !== primary);

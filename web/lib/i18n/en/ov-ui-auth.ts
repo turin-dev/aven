@@ -1,6 +1,7 @@
 // English translations added by the ui-auth overhaul.
 const en: Record<string, string> = {
   // login
+  "로그아웃을 확인할 수 없습니다. 다시 시도하세요.": "Could not confirm sign-out. Try again.",
   "서버에 연결할 수 없습니다. 네트워크 연결을 확인하세요.": "Can't reach the server. Check your network connection.",
   "로그인 시도가 너무 많습니다. {seconds}초 후 다시 시도하세요.": "Too many sign-in attempts. Try again in {seconds} seconds.",
   "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요.": "Too many sign-in attempts. Try again in a moment.",
@@ -56,6 +57,7 @@ const en: Record<string, string> = {
   "안전한 곳에 저장했습니다": "I've saved them somewhere safe",
   "다른 세션 모두 끊기": "Sign out all other sessions",
   "이 브라우저를 뺀 {count}개 세션이 로그아웃됩니다.": "{count} sessions other than this browser will be signed out.",
+  "끊기|session": "Sign out",
   "{name} 세션 끊기": "Sign out {name} session",
   "새 토큰: {name}": "New token: {name}",
   "복사했습니다": "I've copied it",

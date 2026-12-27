@@ -1,12 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { Check, ChevronDown, Columns3, Download, Layers } from "lucide-react";
 import { sse, type EnvLogLine, type NetworkCaptureStatus } from "@/lib/api";
 import { useCanvas } from "@/lib/queries";
-import { useCtxHref } from "@/lib/nav";
+import { replaceListParams } from "@/lib/listNavigation";
+import { useListSearch } from "@/lib/useListSearch";
 import { useWorkspace } from "@/lib/workspace";
+import { streamLogLine } from "@/lib/logRows";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
 import { LogFilter, LogHistogram, LogTable, LogToolbar, downloadLogs, type LogLine } from "@/components/LogTable";
 import { NETWORK_FILTER_PLACEHOLDER, NetworkLogTable, networkLogLine, type NetworkLogRecord } from "@/components/NetworkLogTable";
@@ -59,8 +61,6 @@ function LogsInner() {
   const ws = useWorkspace();
   const canvas = useCanvas(ws.env?.id);
   const params = useSearchParams();
-  const router = useRouter();
-  const href = useCtxHref();
   const list = useMemo(() => [...(canvas.data?.services ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [canvas.data]);
   const rawSelected = useMemo(() => (params.get("services") ?? "").split(",").filter(Boolean), [params]);
   // Ignore ids of services deleted since the link was made (once the canvas has loaded); a stale id alone would
@@ -68,8 +68,7 @@ function LogsInner() {
   const selected = useMemo(() => (canvas.data ? rawSelected.filter((id) => list.some((s) => s.id === id)) : rawSelected), [canvas.data, rawSelected, list]);
   const typeParam = params.get("type");
   const kind: Kind = typeParam === "dns" || typeParam === "network" ? typeParam : "deploy";
-  const [q, setQ] = useState(params.get("q") ?? "");
-  const [query, setQuery] = useState(q);
+  const { text: q, query, change: setQ, apply } = useListSearch(400);
   const [cols, setColsState] = useState<Cols>(DEFAULT_COLS);
   // Column choice is a per-browser preference.
   useEffect(() => setColsState(loadCols()), []);
@@ -84,34 +83,8 @@ function LogsInner() {
       return next;
     });
 
-  // The filter runs on the server; debounce reconnects while typing.
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(q), 400);
-    return () => clearTimeout(timer);
-  }, [q]);
-
-  // Back/forward or a link changed ?q=: follow it instead of writing the old filter back.
-  const urlQ = params.get("q") ?? "";
-  const lastUrlQ = useRef(urlQ);
-  useEffect(() => {
-    if (urlQ === lastUrlQ.current) return;
-    lastUrlQ.current = urlQ;
-    setQ(urlQ);
-    setQuery(urlQ);
-  }, [urlQ]);
-
-  useEffect(() => {
-    const cur = params.get("q") ?? "";
-    if (cur === query) return;
-    lastUrlQ.current = query;
-    router.replace(href("/logs/", { services: selected.join(",") || null, q: query || null, type: kind === "deploy" ? null : kind }), { scroll: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-
-  const setServices = (ids: string[]) =>
-    router.replace(href("/logs/", { services: ids.join(",") || null, q: query || null, type: kind === "deploy" ? null : kind }), { scroll: false });
-  const setKind = (next: Kind) =>
-    router.replace(href("/logs/", { services: selected.join(",") || null, q: query || null, type: next === "deploy" ? null : next }), { scroll: false });
+  const setServices = (ids: string[]) => replaceListParams({ services: ids.join(",") });
+  const setKind = (next: Kind) => replaceListParams({ type: next === "deploy" ? null : next });
 
   const [capture, setCapture] = useState<NetworkCaptureStatus | null>(null);
   const on = useMemo(
@@ -134,15 +107,19 @@ function LogsInner() {
   const lines: LogLine[] = useMemo(
     () =>
       kind === "deploy"
-        ? parsed.map((l) => ({ text: l.msg, at: Date.parse(l.t), service: names.get(l.service_id) ?? l.service_id, replica: l.replica, stream: l.stream }))
+        ? parsed.map(l => streamLogLine(l, names.get(l.service_id) ?? l.service_id))
         : records.map((r) => networkLogLine(r, names.get(r.service_id))),
     [kind, parsed, records, names],
   );
 
-  const label = selected.length === 0 ? t("모든 서비스") : selected.length === 1 ? (names.get(selected[0]) ?? t("서비스 1개")) : t("서비스 {count}개", { count: selected.length });
+  const label = selected.length === 0 ? t("모든 서비스") : selected.length === 1 ? (names.get(selected[0] ?? "") ?? t("서비스 1개")) : t("서비스 {count}개", { count: selected.length });
 
   return (
-    <div className="flex h-full flex-col bg-background">
+    <div className="stream-page flex h-full flex-col bg-background">
+      <header className="console-heading">
+        <h1>{t("로그")}</h1>
+        {ws.env && <span className="text-sm text-gray-600">{t("{env} 환경", { env: ws.env.name })}</span>}
+      </header>
       <LogToolbar>
         <div className="shrink-0">
           <Segmented label={t("로그 종류")} value={kind} onChange={setKind} options={KINDS.map(([value, label]) => ({ value, label }))} />
@@ -176,7 +153,7 @@ function LogsInner() {
             </div>
           )}
         </Menu>
-        <LogFilter value={q} onChange={setQ} onApply={() => setQuery(q)} className="flex-1 max-sm:order-last max-sm:basis-full" placeholder={kind === "deploy" ? undefined : NETWORK_FILTER_PLACEHOLDER[kind]} />
+        <LogFilter value={q} onChange={setQ} onApply={apply} className="flex-1 max-sm:order-last max-sm:basis-full" {...(kind !== "deploy" && { placeholder: NETWORK_FILTER_PLACEHOLDER[kind] })} />
         <Button
           variant="outline"
           aria-label={t("로그 다운로드")}
@@ -215,6 +192,7 @@ function LogsInner() {
       {ws.error || canvas.error ? (
         <div className="px-6">
           <ErrorBox error={ws.error ?? canvas.error} />
+          <Button className="mt-3" loading={canvas.isFetching} onClick={() => void canvas.refetch()}>{t("다시 시도")}</Button>
         </div>
       ) : ws.isPending || canvas.isPending ? (
         <div className="flex flex-1 items-center justify-center">

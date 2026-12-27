@@ -1,6 +1,6 @@
 /* Edge settings API (CDN caching, WAF / Under Attack Mode, edge rules). See docs/api-v1.md "### Edge: CDN, WAF and edge rules". */
 
-import { ApiError, type ID } from "./api";
+import { ApiError, jsonPayload, type ID } from "./api";
 import { t } from "@/lib/i18n";
 
 export type HTMLCaching = "auto" | "force" | "never";
@@ -81,8 +81,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const res = await fetch(path, {
     method,
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
@@ -138,6 +137,6 @@ export function flatConditions(e: EdgeExpr): { join: "and" | "or"; clauses: Edge
 }
 
 export function joinConditions(join: "and" | "or", clauses: EdgeClause[]): EdgeExpr {
-  if (clauses.length === 1) return clauses[0];
+  if (clauses.length === 1 && clauses[0] !== undefined) return clauses[0];
   return join === "and" ? { and: clauses } : { or: clauses };
 }

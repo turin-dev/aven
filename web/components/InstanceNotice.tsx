@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AlertTriangle, Eye, Info, Megaphone, Wrench } from "lucide-react";
@@ -56,7 +56,7 @@ export function InstanceNotice() {
             <span className="font-semibold">{t("점검 중")}</span> · {n.maintenance.message}
             {n.exempt && <span className="ml-1 opacity-75">{t("(서버 owner는 계속 변경할 수 있습니다)")}</span>}
           </span>
-          {n.exempt && <Link href="/admin/?section=owner" className="shrink-0 underline">{t("점검 설정")}</Link>}
+          {n.exempt && <IntentLink href="/admin/?section=owner" className="shrink-0 underline">{t("점검 설정")}</IntentLink>}
         </div>
       )}
       {a && (

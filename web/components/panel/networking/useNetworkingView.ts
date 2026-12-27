@@ -12,7 +12,7 @@ export function useNetworkingView(svc: CanvasService, env: Environment, inst: Se
   const q = useNetworking(svc.id, env.id);
   const sys = useSystem();
   const fallback = useMemo<InstanceNetworking>(() => {
-    const eff = inst.port ?? (Number(inst.variables?.PORT) || 8080);
+    const eff = inst.port ?? (Number(inst.variables?.["PORT"]) || 8080);
     const dns = inst.private_dns_name || svc.name;
     const host = sys.data?.tcp_proxy_domain ?? sys.data?.base_domain ?? sys.data?.public_ipv6 ?? "";
     return {

@@ -888,6 +888,8 @@ Multi-user auth with separate instance and workspace roles, project membership, 
 - Brute-force limits as before (per IP 5, per account 20, keyed by email or `admin`); they also cover TOTP codes, `PATCH /auth/me` current-password checks and 2FA enable/disable (separate account keys).
 - Passwords: argon2id (`m=19456 KiB, t=2, p=1`, 16-byte salt, PHC string), any non-empty password up to 256 bytes (no minimum length).
 
+**Sign out.** `POST /auth/logout` takes no body. The handler checks the request origin and rejects a disallowed request with `403`. It expires the current browser's session cookie and returns `204`, including when the cookie is already missing. For a current session it requests removal of that session and notifies inbox streams to recheck access. Other sessions are independent. The console confirms pending edits before sending this request and leaves the current page available for retry if the request fails. See [session lifecycle tests](../internal/api/rbac_test.go) and the [console browser test](../internal/api/console_browser_test.go).
+
 **Instance roles** (`users.role`): `owner` > `admin` > `member` > `viewer`. Owner/admin manage instance operations and accounts; these roles grant no workspace/project access. Only instance owners can grant or manage the instance owner role.
 
 **Workspace roles** (`workspace_members.role`): `owner` > `admin` > `member` > `viewer`. Owner/admin see and manage every project in that workspace. Member/viewer need project grants; members may create projects (they become project admin). Only workspace owners can grant or manage local owner roles. The last active workspace owner cannot be demoted, removed, disabled or deleted.

@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Environment, ProjectDetail, Workspace as WorkspaceInfo } from "./api";
 import { useMe, useProject, useProjects, useWorkspaces } from "./queries";
+import { useLeaveGuard } from "./leaveGuard";
 import { withCtx } from "./nav";
-import { selectWorkspaceID, rememberedSelection, rememberSelection } from "./workspaceSelection";
+import { selectEnvironment, selectWorkspaceID, rememberedSelection, rememberSelection } from "./workspaceSelection";
 import { t } from "./i18n";
 
 /**
@@ -15,12 +16,14 @@ import { t } from "./i18n";
  * selected via `?project=` that belongs to another workspace, the workspace follows the project. It falls back
  * to the current project's workspace, then the user's personal workspace, then the default, then the first.
  *
- * The project comes from `?project=` (remembered in localStorage), the environment from `?env=<name>`;
- * the project falls back to the first project *of the current workspace* and its default environment.
+ * The project comes from `?project=` (remembered in localStorage), the environment from a name or ID.
+ * Omitted selections can use a remembered project or workspace default. Stale explicit links must
+ * never silently open a different project or environment.
  */
 export function useWorkspace() {
   const params = useSearchParams();
   const router = useRouter();
+  const { guard } = useLeaveGuard();
   const pathname = usePathname() || "/";
   const allProjects = useProjects();
   const workspaces = useWorkspaces();
@@ -30,12 +33,6 @@ export function useWorkspace() {
   const envParam = params.get("env");
 
   const wsList: WorkspaceInfo[] = workspaces.data ?? me.data?.workspaces ?? [];
-
-  // If a project is explicitly selected, its workspace wins so cross-workspace links switch workspace.
-  const selectedProject = useMemo(() => {
-    if (!pidParam || !allProjects.data) return null;
-    return allProjects.data.find((p) => p.id === pidParam) ?? null;
-  }, [allProjects.data, pidParam]);
 
   const wsid = useMemo(() => selectWorkspaceID(wsList, allProjects.data ?? [], pidParam, wsParam,
     rememberedSelection("workspace"), rememberedSelection("project")), [wsList, allProjects.data, pidParam, wsParam]);
@@ -85,30 +82,29 @@ export function useWorkspace() {
       ),
     [detail],
   );
-  const env =
-    // `?env=` is a name; notification links carry the environment id (names cannot contain "_", ids do).
-    envs.find((e) => e.name === envParam) ?? envs.find((e) => e.id === envParam) ?? envs.find((e) => e.id === detail?.default_environment_id) ?? envs[0];
+  const env = selectEnvironment(envs, envParam, detail?.default_environment_id);
+  const missingEnvironment = !!detail && !!envParam && !env;
   const isDefaultEnv = !!env && env.id === detail?.default_environment_id;
 
   /** Switch environment, keeping the current page but dropping open panels. */
   const switchEnv = useCallback(
-    (name: string) => {
+    (name: string) => guard(() => {
       router.push(withCtx(pathname, { project: pid, env: name, ws: wsid }));
-    },
-    [router, pathname, pid, wsid],
+    }),
+    [guard, router, pathname, pid, wsid],
   );
 
   const switchProject = useCallback(
-    (id: string) => {
+    (id: string) => guard(() => {
       rememberSelection("project", id);
       router.push(withCtx(pathname === "/settings/" ? pathname : "/", { project: id }));
-    },
-    [router, pathname],
+    }),
+    [guard, router, pathname],
   );
 
   /** Switch workspace: jump to its first project (or the empty dashboard, prompting to create one). */
   const switchWorkspace = useCallback(
-    (id: string) => {
+    (id: string) => guard(() => {
       rememberSelection("workspace", id);
       const first = (allProjects.data ?? []).find((p) => p.workspace_id === id);
       if (first) {
@@ -117,8 +113,8 @@ export function useWorkspace() {
       } else {
         router.push(withCtx("/", {}, { ws: id }));
       }
-    },
-    [router, allProjects.data],
+    }),
+    [guard, router, allProjects.data],
   );
 
   return {
@@ -135,6 +131,7 @@ export function useWorkspace() {
     envs,
     env,
     isDefaultEnv,
+    missingEnvironment,
     switchEnv,
     switchProject,
     isPending: allProjects.isPending || workspaces.isPending || (!!pid && project.isPending),
@@ -145,10 +142,10 @@ export function useWorkspace() {
 export type Workspace = ReturnType<typeof useWorkspace>;
 
 /** Stable accent for an environment name (non-production indicator). */
-const ENV_COLORS = ["#e0a43a", "#3fb6c9", "#d55181", "#5fb36a", "#3987e5", "#d95926"];
+const ENV_COLORS = ["#e0a43a", "#3fb6c9", "#d55181", "#5fb36a", "#3987e5", "#d95926"] as const;
 export function envColor(name: string): string {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   if (name === "staging") return ENV_COLORS[0];
-  return ENV_COLORS[h % ENV_COLORS.length];
+  return ENV_COLORS[h % ENV_COLORS.length] ?? ENV_COLORS[0];
 }

@@ -271,7 +271,7 @@ export function VariablesTab({ svc, env }: { svc: CanvasService; env: Environmen
         <p role="status" className="flex items-center gap-2 text-sm text-gray-500">
           <Network className="size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0">
-            {tr("다른 노드의 서비스를 노드 간 사설 네트워크로 연결합니다: {names}", { names: <span className="break-all font-mono">{viaMesh.join(", ")}</span> })}
+            {tr("다른 노드의 서비스를 노드 간 사설 네트워크로 연결합니다: {names}", { names: <span className="inline-block max-w-full break-all font-mono">{viaMesh.join(", ")}</span> })}
           </span>
         </p>
       )}

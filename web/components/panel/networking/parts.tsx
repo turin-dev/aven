@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, Copy, Info } from "lucide-react";
 import type { CanvasService, Environment, ID } from "@/lib/api";
 import { qk } from "@/lib/queries";
-import { Button, SettingHead, cx, type HeaderToggle } from "../../ui";
+import { Button, SettingHead, cx, useCopyFeedback, type HeaderToggle } from "../../ui";
 import { t } from "@/lib/i18n";
 import { isPort } from "./validate";
 
@@ -91,7 +91,7 @@ export function IconBtn({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={cx(GHOST, small ? "h-[18px] w-[18px] space-x-1.5 py-1 text-[10px] leading-4" : "h-[26px] w-[26px] space-x-1.5 py-1 text-xs leading-4")}
+      className={cx(GHOST, small ? "h-6 w-6 space-x-1.5 py-1 text-[10px] leading-4" : "h-[26px] w-[26px] space-x-1.5 py-1 text-xs leading-4")}
     >
       <span className={cx("icon-container icon-md text-2xl text-foreground", small ? "!h-[12px] !w-[12px] [&_svg]:!size-[12px]" : "!h-[14px] !w-[14px] [&_svg]:!size-[14px]")} aria-hidden="true">
         {children}
@@ -101,22 +101,13 @@ export function IconBtn({
 }
 
 export function CopyBtn({ value, title = t("복사"), small }: { value: string; title?: string; small?: boolean }) {
-  const [ok, setOk] = useState(false);
+  const { copied, copy } = useCopyFeedback(value);
   return (
-    <IconBtn
-      title={title}
-      small={small}
-      onClick={() => {
-        void navigator.clipboard?.writeText(value);
-        setOk(true);
-        setTimeout(() => setOk(false), 1500);
-      }}
-    >
-      {ok ? <Check /> : <Copy />}
+    <IconBtn title={copied ? t("복사됨") : title} small={!!small} onClick={copy}>
+      {copied ? <Check /> : <Copy />}
     </IconBtn>
   );
 }
-
 
 export function HostLink({ host, href, block }: { host: string; href?: string; block?: boolean }) {
   return (
@@ -177,8 +168,9 @@ export function Sliding({ open, children, id }: { open: boolean; children: React
   }, [open]);
   return (
     <div
-      aria-controls={id}
-      aria-expanded={open}
+      id={id}
+      inert={!open}
+      aria-hidden={!open}
       className={cx("grid transition-[grid-template-rows,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]", !open && "pointer-events-none")}
       style={{ margin: 0, gridTemplateRows: shown ? "1fr" : "0fr", opacity: shown ? 1 : 0 }}
     >
@@ -212,8 +204,8 @@ export function SuffixInput({
   label: string;
   name: string;
   value: string;
-  onChange?: (v: string) => void;
-  suffix?: string;
+  onChange?: ((v: string) => void) | undefined;
+  suffix?: string | undefined;
   disabled?: boolean;
   placeholder?: string;
   autoFocus?: boolean;
