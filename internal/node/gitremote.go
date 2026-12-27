@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var remoteHeadRe = regexp.MustCompile("^([0-9a-f]{40}(?:[0-9a-f]{24})?)\\s+(refs/(?:heads|tags)/\\S+)$")
+var remoteHeadRe = regexp.MustCompile(`^([0-9a-f]{40}(?:[0-9a-f]{24})?)\s+(refs/(?:heads|tags)/\S+)$`)
 
 // RemoteHead는 clone하지 않고 원격 브랜치(또는 태그)가 가리키는 커밋을 읽는다.
 func RemoteHead(ctx context.Context, repo, branch, token string) (string, error) {

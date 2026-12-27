@@ -797,6 +797,7 @@ func TestWindowLimiter(t *testing.T) {
 	now := time.Now()
 	l := newWindowLimiter(2, time.Minute)
 	l.now = func() time.Time { return now }
+	//lint:ignore SA4000 the first two calls must both be allowed
 	if l.take("a") != 0 || l.take("a") != 0 || l.take("a") <= 0 || l.take("b") != 0 {
 		t.Error("limit is per key")
 	}

@@ -116,8 +116,13 @@ func TestAppLoginWithRealCaddy(t *testing.T) {
 	if r.StatusCode != 200 || body != "payload" || seen.Get("Cookie") != "a=1" {
 		t.Fatalf("signed in: %d %q %v", r.StatusCode, body, seen)
 	}
-	if seen.Get("X-Aven-User-Id") != "usr_1" || seen.Get("X-Aven-User-Email") != "a@example.com" || seen["X_aven_user_email"] != nil || seen["X_Aven_User_Email"] != nil || seen.Get(applogin.HeaderURI) != "" {
+	if seen.Get("X-Aven-User-Id") != "usr_1" || seen.Get("X-Aven-User-Email") != "a@example.com" || seen.Get(applogin.HeaderURI) != "" {
 		t.Fatalf("identity: %v", seen)
+	}
+	for _, k := range []string{"X_aven_user_email", "X_Aven_User_Email"} { // an app may read "_" as "-"
+		if seen[k] != nil {
+			t.Fatalf("identity header %s from the client reached the app: %v", k, seen)
+		}
 	}
 	if cc := strings.Join(r.Header.Values("Cache-Control"), ", "); strings.Contains(cc, "public") || !strings.Contains(cc, "private") || r.Header.Get("CDN-Cache-Control") != "no-store" {
 		t.Fatalf("cache headers: %v", r.Header)
