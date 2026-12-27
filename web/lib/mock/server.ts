@@ -1976,6 +1976,18 @@ route("DELETE", "/workspaces/{wsid}", ([wsid]) => {
   for (let j = WS_MEMBERS.length - 1; j >= 0; j--) if (WS_MEMBERS[j]?.workspace_id === wsid) WS_MEMBERS.splice(j, 1);
   return 204;
 });
+route("GET", "/workspaces/{wsid}/tokens", ([wsid]) =>
+  TOKENS.filter((x) => x.workspace_id === wsid && x.scope !== "instance").map((x) => {
+    const u = USERS.find((y) => y.id === x.user_id);
+    return { ...x, email: u?.email ?? "", user_name: u?.name ?? "", can_revoke: true };
+  }),
+);
+route("DELETE", "/workspaces/{wsid}/tokens/{tid}", ([wsid, tid]) => {
+  const i = TOKENS.findIndex((x) => x.id === tid && x.workspace_id === wsid);
+  if (i < 0) throw new HttpError(404, "not found");
+  TOKENS.splice(i, 1);
+  return 204;
+});
 route("GET", "/workspaces/{wsid}/members", ([wsid]) => {
   getWorkspace(wsid);
   return WS_MEMBERS.filter((m) => m.workspace_id === wsid).map((m) => {
