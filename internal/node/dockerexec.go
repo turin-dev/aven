@@ -132,6 +132,7 @@ func (d *Docker) Exec(ctx context.Context, container string, cmd []string, cols,
 	var info struct {
 		Config struct {
 			Labels map[string]string `json:"Labels"`
+			Env    []string          `json:"Env"`
 		} `json:"Config"`
 		State struct {
 			Running bool `json:"Running"`
@@ -152,7 +153,7 @@ func (d *Docker) Exec(ctx context.Context, container string, cmd []string, cols,
 	}
 	err = e.do(ctx, "POST", "/containers/"+url.PathEscape(container)+"/exec", map[string]any{
 		"AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "Tty": true,
-		"Cmd": cmd, "Env": []string{"TERM=xterm-256color"}, "ConsoleSize": []int{rows, cols},
+		"Cmd": cmd, "Env": execEnv(info.Config.Env), "ConsoleSize": []int{rows, cols},
 	}, &created)
 	if err != nil {
 		return nil, err
@@ -240,4 +241,18 @@ func (x *engineExec) Wait(ctx context.Context) (int, error) {
 		}
 	}
 	return -1, nil
+}
+
+// execEnv is the environment added to an interactive exec. Images without a locale (most slim
+// Debian and Node images) leave bash in the C locale, where typed Korean or other UTF-8 text is
+// echoed as octal escapes; C.UTF-8 fixes that and is skipped when the image sets its own locale.
+func execEnv(image []string) []string {
+	env := []string{"TERM=xterm-256color"}
+	for _, kv := range image {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "LANG" || k == "LC_ALL" || k == "LC_CTYPE" {
+			return env
+		}
+	}
+	return append(env, "LANG=C.UTF-8")
 }

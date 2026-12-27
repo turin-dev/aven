@@ -16,6 +16,7 @@ On a first install the installer checks memory, free disk space and the Docker E
 - Docker: the `docker` command, and `docker info` succeeding for root. `aven-server` runs as root because `deploy/aven-server.service` sets no `User=`. The proxy image is `caddy:2-alpine`. If Docker is missing, the installer can run get.docker.com (`--install-docker`, or confirm when it asks).
 - Preflight fails below 512 MiB of total RAM or 2 GiB free on the filesystem containing `/var/lib` or the Docker data root (when available). It warns below about 1 GiB of RAM or 10 GiB of free disk. Allow space for builds, images and database volumes. The control plane (`aven.db`, `master.key`, `session.key`, `logs/`) lives under `AVEN_DATA`, normally `/var/lib/aven`.
 - The proxy publishes 80/tcp, 443/tcp and 443/udp (HTTP/3). The main-server preflight uses `ss` to detect other listeners and accepts a recognized `aven-proxy` from an earlier install. Missing `ss` or an unknown or old Docker version produces a warning. The API listens on `127.0.0.1:7070` unless `AVEN_LISTEN` says otherwise.
+- `aven-server` also listens on `:4318` for traces (OTLP). Apps reach it through Docker's host gateway and region nodes over their private address; every request needs the environment's trace token, and connections from public addresses are refused. If apps on other servers send spans to this port over a public address, set `AVEN_OTLP_ENDPOINT` to that address (which lifts the restriction) or `AVEN_OTLP_ALLOW_PUBLIC=1`. `AVEN_OTLP_LISTEN` narrows the listen address, and `off` turns the receiver off.
 - A public IPv4 and/or IPv6 address, and a domain you control, when you want automatic TLS. See [DNS](#2-dns). Without a domain the dashboard can stay on `http://localhost:7070` of that machine.
 - To build from source: Go 1.26+, Node.js 20.9+ with npm, `make`.
 - [Railpack](https://github.com/railwayapp/railpack/releases) on the server, to build services that have no Dockerfile. The installer can place v0.42.0 at `/usr/local/bin/railpack`. `aven-server` uses `AVEN_RAILPACK_BIN` when it is set, otherwise `railpack` on `PATH` or `/usr/local/bin/railpack`. It does not download Railpack. `aven-agent` downloads the pinned release on first use when its setting is `auto`, which is the agent default.
@@ -178,7 +179,7 @@ For GitHub, create an OAuth App under *GitHub → Settings → Developer setting
 - Homepage URL: `https://aven.example.com`
 - Authorization callback URL: `https://aven.example.com/api/github/oauth/callback`
 
-Generate the webhook secret with `openssl rand -hex 32`. Repository webhooks point at `https://aven.example.com/api/webhooks/github`; once GitHub is connected, Aven can create them for you.
+Generate the webhook secret with `openssl rand -hex 32`. Repository webhooks point at `https://aven.example.com/api/webhooks/github`; once GitHub is connected, Aven creates one when you add a service from a repository whose webhooks you can manage.
 
 ## 6. Start
 

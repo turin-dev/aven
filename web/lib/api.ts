@@ -2212,7 +2212,8 @@ export const api = {
   // deployments
   deploy: (sid: ID, eid: ID, forceBuild = false) =>
     request<Deployment>("POST", `${inst(sid, eid)}/deploy`, forceBuild ? { force_build: true } : undefined),
-  redeploy: (did: ID) => request<Deployment>("POST", `/deployments/${enc(did)}/redeploy`),
+  /** ifCurrent: refuse (409) unless did is the live deployment, nothing else is in flight and only variables changed. */
+  redeploy: (did: ID, ifCurrent = false) => request<Deployment>("POST", `/deployments/${enc(did)}/redeploy${ifCurrent ? "?if_current=1" : ""}`),
   rollback: (did: ID) => request<Deployment>("POST", `/deployments/${enc(did)}/rollback`),
   cancel: (did: ID) => request<void>("POST", `/deployments/${enc(did)}/cancel`),
   restart: (sid: ID, eid: ID) => request<void>("POST", `${inst(sid, eid)}/restart`),

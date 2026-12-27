@@ -815,7 +815,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
   const self = !!inst.self;
   const sections = SECTIONS.filter((s) => (s.id !== "build" || isRepo) && (self ? s.id === "server" || s.id === "source" || s.id === "build" : s.id !== "server"));
   const { isVisible, empty } = useSettingsFilter(body, q);
-  const { active, jump } = useScrollSpy(body, sections.map((s) => s.id));
+  const { active, jump } = useScrollSpy(body, sections.map((s) => s.id), svc.id);
   const cronErr = draft.cron_schedule ? cronError(draft.cron_schedule) : null;
   const running = ["online", "crashed", "failed", "sleeping", "scheduled"].includes(inst.status);
   // Same limits as the server's validateSpec (internal/api/services.go), shown before the deploy fails on them.

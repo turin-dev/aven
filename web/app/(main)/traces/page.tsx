@@ -103,15 +103,23 @@ function TracesInner() {
   const items = useMemo(() => [...(traces.data ?? [])].reverse(), [traces.data]);
   const icons = useMemo(() => new Map((canvas.data?.services ?? []).map((s) => [s.id, iconKey(s)])), [canvas.data]);
 
-  // The setup panel opens by itself while the environment has never received a span.
+  // The setup panel opens by itself the first time an environment that has never received a span is
+  // visited. Only once per browser: reopening it on every visit got in the way of the page itself.
   useEffect(() => {
     if (autoOpened.current || !settings.data?.length || !traces.isSuccess || traceId || query || errorsOnly) return;
     const never = settings.data.every((s) => !s.last_edge_span_at && !s.last_service_span_at);
     if (never && (traces.data?.length ?? 0) === 0) {
       autoOpened.current = true;
+      const key = `aven.traces.setupShown.${eid}`;
+      try {
+        if (localStorage.getItem(key)) return;
+        localStorage.setItem(key, "1");
+      } catch {
+        /* storage blocked: open it anyway */
+      }
       setSetupOpen(true);
     }
-  }, [settings.data, traces.data, traces.isSuccess, traceId, query, errorsOnly]);
+  }, [settings.data, traces.data, traces.isSuccess, traceId, query, errorsOnly, eid]);
 
   const listRef = useRef<HTMLDivElement>(null);
   const lastTrace = useRef(traceId);

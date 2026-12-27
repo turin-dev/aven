@@ -121,7 +121,10 @@ export function GitHubConnectionCard(_props: { canAdmin?: boolean } = {}) {
               <p>{t("GitHub OAuth App이 서버에 설정되지 않았습니다.")}</p>
               <ol className="list-decimal space-y-1.5 pl-5 marker:text-gray-400">
                 <li>
-                  {tr("GitHub {path}을 엽니다.", { path: <b className="text-foreground">Settings › Developer settings › OAuth Apps › New OAuth App</b> })}
+                  {tr("GitHub {path}을 엽니다.", { path: <b className="text-foreground">Settings › Developer settings › OAuth Apps › New OAuth App</b> })}{" "}
+                  <a href="https://github.com/settings/applications/new" target="_blank" rel="noopener noreferrer" className="text-pink-500 hover:underline">
+                    {t("GitHub에서 열기")}
+                  </a>
                 </li>
                 <li>
                   {tr("{field}에 아래 주소를 넣습니다.", { field: <b className="text-foreground">Authorization callback URL</b> })}
@@ -134,6 +137,12 @@ export function GitHubConnectionCard(_props: { canAdmin?: boolean } = {}) {
                     id: <span className="font-mono">AVEN_GITHUB_CLIENT_ID</span>,
                     secret: <span className="font-mono">AVEN_GITHUB_CLIENT_SECRET</span>,
                   })}
+                  <div className="mt-1.5 text-xs text-gray-500">
+                    {tr("설치 스크립트로 설치했다면 {file}에 있고, {cmd}로 다시 시작합니다.", {
+                      file: <span className="font-mono">/etc/aven/aven.env</span>,
+                      cmd: <span className="font-mono">sudo systemctl restart aven-server</span>,
+                    })}
+                  </div>
                 </li>
               </ol>
             </div>

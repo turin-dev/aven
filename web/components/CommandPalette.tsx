@@ -4,17 +4,22 @@ import { useLogout } from "@/lib/useLogout";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Building2, CornerDownLeft, FolderKanban, Languages, LayoutGrid, LogOut, Monitor, Moon, Palette, Plus, Search, Sparkles, Sun, UserRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import type { ServiceTarget } from "@/lib/projectOverview";
 import { useCanvas, useCaps, useMe } from "@/lib/queries";
-import { SHELL_NAV, canvasHref, withCtx } from "@/lib/nav";
+import { SHELL_NAV, canvasHref, withCtx, type PanelTab } from "@/lib/nav";
 import { useLeaveGuard } from "@/lib/leaveGuard";
 import { useTheme } from "./ThemeProvider";
 import type { Workspace } from "@/lib/workspace";
+import { PALETTE_TERMS } from "@/lib/i18n/search";
 import { LOCALES, getLocale, setLocale, t } from "@/lib/i18n";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
 import { ServiceIcon } from "./ServiceIcon";
 import { openAvenAgent } from "./AgentPanel";
-import { cx, useEscape, useFocusTrap, useScrollLock } from "./ui";
+import { cx, errorMessage, useEscape, useFocusTrap, useScrollLock } from "./ui";
+import { openSettingsAt } from "./panel/settings/nav";
+import { toast } from "@/lib/uiState";
 
 const OPEN_EVENT = "aven:command-palette";
 /** Opens the command palette from anywhere (top bar search button, other components). */
@@ -30,6 +35,8 @@ type Command = {
   /** Extra words matched by the search (ids, kinds, English names). */
   keywords?: string;
   hint?: string | undefined;
+  /** Only listed once something is typed (per-service actions would bury everything else). */
+  searchOnly?: boolean;
   run: () => void;
 };
 
@@ -70,6 +77,7 @@ export function CommandPalette({ ws, targets = [] }: { ws: Workspace; targets?: 
 
 function PaletteDialog({ ws, targets, onClose }: { ws: Workspace; targets: ServiceTarget[]; onClose: () => void }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const { guard, guardExit } = useLeaveGuard();
   const logout = useLogout();
   const pathname = usePathname() || "/";
@@ -105,7 +113,7 @@ function PaletteDialog({ ws, targets, onClose }: { ws: Workspace; targets: Servi
     // Same rule as the canvas page: restricted environments are editable by project admins only.
     const canAddService = pathname === "/" && !!ws.pid && !!ws.env && caps.canEdit && !(ws.env.restricted && !caps.canAdmin);
     if (canAddService)
-      out.push({ id: "add-service", label: t("서비스 추가"), group: G_ACTIONS, icon: <Plus />, keywords: "new service create add database template", run: go(canvasHref({ isNew: "1" }, ctx)) });
+      out.push({ id: "add-service", label: t("서비스 추가"), group: G_ACTIONS, icon: <Plus />, keywords: PALETTE_TERMS.addService, run: go(canvasHref({ isNew: "1" }, ctx)) });
     if (caps.canCreateProjects) out.push({ id: "new-project", label: t("새 프로젝트"), group: G_ACTIONS, icon: <Plus />, keywords: "new project create", run: go(withCtx("/projects/", { ws: ws.wsid }, { new: "project" })) });
     // The projects dashboard has no agent panel and no current environment.
     if (ws.pid && inShell && !pathname.startsWith("/admin")) out.push({ id: "agent", label: t("Aven 에이전트에게 묻기"), group: G_ACTIONS, icon: <Sparkles />, keywords: "ai agent assistant chat", run: () => openAvenAgent() });
@@ -129,6 +137,41 @@ function PaletteDialog({ ws, targets, onClose }: { ws: Workspace; targets: Servi
         run: go(canvasHref({ svc: service.id }, { project: project.id, env: project.default_environment_id })),
       });
     }
+
+    // What people look for by verb ("배포", "변수", "도메인") rather than by page.
+    if (ws.env)
+      for (const s of services) {
+        const icon = <ServiceIcon service={s} className="size-4" />;
+        const group = t("서비스 작업");
+        const tab = (id: string, label: string, keywords: string, panelTab: PanelTab, before?: () => void) =>
+          out.push({ id: `svc-${s.id}-${id}`, label: `${s.name} › ${label}`, group, icon, keywords, searchOnly: true, run: () => guard(() => { before?.(); router.push(canvasHref({ svc: s.id, tab: panelTab }, ctx)); }) });
+        const envId = ws.env.id;
+        if (caps.canEdit)
+          out.push({
+            id: `svc-${s.id}-deploy`,
+            label: `${s.name} › ${t("새로 배포")}`,
+            group,
+            icon,
+            keywords: PALETTE_TERMS.deploy,
+            searchOnly: true,
+            run: () => guard(() => {
+              router.push(canvasHref({ svc: s.id }, ctx));
+              api.deploy(s.id, envId).then(
+                () => {
+                  toast(t("{name} 배포를 시작했습니다", { name: s.name }));
+                  qc.invalidateQueries({ queryKey: ["deployments"] });
+                },
+                (e) => toast(errorMessage(e)),
+              );
+            }),
+          });
+        tab("vars", t("변수"), PALETTE_TERMS.variables, "variables");
+        tab("logs", t("배포와 로그"), PALETTE_TERMS.logs, "deployments");
+        tab("metrics", t("지표"), PALETTE_TERMS.metrics, "metrics");
+        if (!s.database_kind) tab("shell", t("셸"), PALETTE_TERMS.shell, "shell");
+        tab("settings", t("설정"), PALETTE_TERMS.settings, "settings");
+        if (!s.database_kind) tab("domain", t("도메인"), PALETTE_TERMS.domain, "settings", () => openSettingsAt(s.id, "networking"));
+      }
 
     const G_PAGES = t("페이지");
     out.push({ id: "page-projects", label: t("모든 프로젝트"), group: G_PAGES, icon: <LayoutGrid />, keywords: "projects dashboard home", run: go(withCtx("/projects/", { ws: ws.wsid })) });
@@ -186,10 +229,10 @@ function PaletteDialog({ ws, targets, onClose }: { ws: Workspace; targets: Servi
       run: logout,
     });
     return out;
-  }, [ws, guard, targets, canRead, inShell, canvas.isError, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, canSave, saving, change, guardExit, logout]);
+  }, [ws, guard, targets, canRead, inShell, canvas.isError, caps.canEdit, caps.canAdmin, caps.canCreateProjects, canvas.data, me?.instance_admin, router, pathname, canSave, saving, change, guardExit, logout, qc]);
 
   const shown = useMemo(() => {
-    if (!q.trim()) return commands;
+    if (!q.trim()) return commands.filter((c) => !c.searchOnly);
     return commands
       .map((c, i) => ({ c, i, s: scoreCommand(q, c) }))
       .filter((x) => x.s > 0)

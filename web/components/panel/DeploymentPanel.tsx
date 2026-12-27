@@ -17,7 +17,7 @@ import {
 } from "@/lib/api";
 import { qk, useCaps, useDeployment } from "@/lib/queries";
 import { fmtDuration, fmtRelative, fmtTime, shortSha } from "@/lib/format";
-import { buildStep, stageTimes, type StageId } from "@/lib/logs";
+import { buildStep, fromUtcHms, stageTimes, TS_RE, type StageId } from "@/lib/logs";
 import { streamLogLine } from "@/lib/logRows";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
 import type { DepTab } from "@/lib/nav";
@@ -161,13 +161,26 @@ function DeployLogs({ d, svc, phase, filter }: { d: Deployment; svc: CanvasServi
   const current = d.id === svc.instance.current_deployment_id;
   const stream = useLogStream(d.status === "skipped" ? null : sse.deployLogs(d.id), { replay: true });
   const parsed = useParsedLines<DeployLogLine>(stream.lines);
-  const lines: LogLine[] = useMemo(
-    () => [
-      ...phase.map((text) => ({ text })),
-      ...parsed.map(l => streamLogLine(l)),
-    ],
-    [phase, parsed],
-  );
+  const lines: LogLine[] = useMemo(() => {
+    // Interleave Aven's own steps ("HH:MM:SS ==> healthchecking", UTC) with what the app printed, by
+    // time: appending them put the app's "Listening on 8080" after the "deploy finished" it caused.
+    const base = new Date(d.started_at ?? d.created_at);
+    const own = phase.map((text) => {
+      const m = TS_RE.exec(text);
+      return { line: { text }, sort: m ? fromUtcHms(base, m[1]!).getTime() : Number.NaN };
+    });
+    // streamLogLine keeps the identity of each line, so the table reuses rows it has already read.
+    const app = parsed.map((l) => ({ line: streamLogLine(l), sort: Date.parse(l.t) }));
+    const out: LogLine[] = [];
+    let i = 0;
+    for (const a of app) {
+      // second-resolution server lines go before app lines of the same second
+      while (i < own.length && !(own[i]!.sort >= Math.floor(a.sort / 1000) * 1000 + 1000)) out.push(own[i++]!.line);
+      out.push(a.line);
+    }
+    while (i < own.length) out.push(own[i++]!.line);
+    return out;
+  }, [phase, parsed, d.started_at, d.created_at]);
   const ended = stream.state === "done" && !current;
   return (
     <LogTable

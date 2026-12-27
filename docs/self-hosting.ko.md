@@ -16,6 +16,7 @@ Aven은 Docker 옆에서 서버 프로세스 하나(`aven-server`)로 동작합�
 - Docker: `docker` 명령이 있고, root로 `docker info`가 성공해야 합니다. `deploy/aven-server.service`에 `User=`가 없어서 `aven-server`는 root로 돕니다. 프록시 이미지는 `caddy:2-alpine`입니다. Docker가 없으면 설치 스크립트가 get.docker.com을 실행할 수 있습니다(`--install-docker`, 또는 물어볼 때 확인).
 - 총 메모리가 512 MiB 미만이거나 `/var/lib` 또는 Docker 데이터 경로가 있는 파일시스템의 여유 공간이 2 GiB 미만이면 점검에 실패합니다. Docker 경로는 확인할 수 있을 때 검사합니다. 최솟값을 충족해도 메모리가 약 1 GiB 미만이거나 디스크 여유 공간이 10 GiB 미만이면 경고합니다. 빌드, 이미지, 데이터베이스 볼륨에 쓸 공간도 확보하세요. 제어 평면 파일(`aven.db`, `master.key`, `session.key`, `logs/`)은 `AVEN_DATA`에 있으며 새 설치의 기본값은 `/var/lib/aven`입니다.
 - 프록시는 80/tcp, 443/tcp, 443/udp(HTTP/3)를 사용합니다. 메인 서버에서는 `ss`로 포트를 점검하며, 기존 `aven-proxy`가 사용 중인 것으로 확인된 포트는 허용합니다. `ss`가 없거나 Docker 버전이 오래됐거나 확인할 수 없으면 경고합니다. `AVEN_LISTEN`을 바꾸지 않으면 API의 수신 주소는 `127.0.0.1:7070`입니다.
+- `aven-server`는 trace(OTLP)를 받으려고 `:4318`도 듣습니다. 앱은 Docker host gateway로, 리전 노드는 사설 주소로 여기에 닿습니다. 요청마다 환경의 trace 토큰이 있어야 하고, 공인 주소에서 온 연결은 거절합니다. 다른 서버의 앱이 공인 주소로 이 포트에 보내야 한다면 `AVEN_OTLP_ENDPOINT`를 그 주소로 정하거나(그러면 제한이 풀립니다) `AVEN_OTLP_ALLOW_PUBLIC=1`을 주세요. `AVEN_OTLP_LISTEN`으로 듣는 주소를 좁히거나 `off`로 끌 수 있습니다.
 - 자동 TLS를 쓰려면 공인 IPv4 또는 IPv6와, 직접 관리하는 도메인이 필요합니다. [DNS](#2-dns)를 보세요. 도메인이 없으면 대시보드는 그 머신의 `http://localhost:7070`에 둘 수 있습니다.
 - 소스에서 빌드하려면 Go 1.26 이상, Node.js 20.9 이상과 npm, `make`.
 - Dockerfile 없이 서비스를 빌드하려면 서버에 [Railpack](https://github.com/railwayapp/railpack/releases)이 있어야 합니다. 설치 스크립트는 v0.42.0을 `/usr/local/bin/railpack`에 둘 수 있습니다. `aven-server`는 `AVEN_RAILPACK_BIN`이 있으면 그것을 쓰고, 없으면 `PATH`의 `railpack` 또는 `/usr/local/bin/railpack`을 찾습니다. 서버가 Railpack을 받아 오지는 않습니다. `aven-agent`는 설정이 `auto`일 때(agent 기본값) 지정된 릴리스를 처음 쓸 때 받습니다.
@@ -182,7 +183,7 @@ GitHub은 *GitHub → Settings → Developer settings → OAuth Apps*에서 OAut
 - Homepage URL: `https://aven.example.com`
 - Authorization callback URL: `https://aven.example.com/api/github/oauth/callback`
 
-웹훅 비밀값은 `openssl rand -hex 32`로 만듭니다. 저장소 웹훅 주소는 `https://aven.example.com/api/webhooks/github`이며, GitHub을 연결하면 Aven이 대신 만들어 줄 수 있습니다.
+웹훅 비밀값은 `openssl rand -hex 32`로 만듭니다. 저장소 웹훅 주소는 `https://aven.example.com/api/webhooks/github`이며, GitHub을 연결해 두면 웹훅을 관리할 수 있는 저장소로 서비스를 만들 때 Aven이 자동으로 추가합니다.
 
 ## 6. 시작
 
