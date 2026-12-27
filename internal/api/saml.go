@@ -547,6 +547,8 @@ func (s *Server) samlServiceProvider(r *http.Request, cfg *store.SAMLConfig) (*s
 		AcsURL:            *acsURL,
 		IDPMetadata:       idp,
 		AllowIDPInitiated: true,
+		// IdP가 본 사용자 주소와 비교하지 않는다. 프록시·NAT 뒤나 IPv4와 IPv6를 함께 쓰는 곳에서는 정상 로그인에서도 다르다.
+		ClientAddress:     func(*http.Request) string { return "" },
 		SignatureVerifier: strongSAMLSignatureVerifier{},
 	}, nil
 }
