@@ -16,9 +16,8 @@ export const CREATE_TERMS = {
 
 export const SERVICE_TERMS = {
   placement: "regions replicas node region server placement multi 노드 서버 리전 레플리카 배치 멀티",
-  limits: "replica limits resource limits memory cpu vcpu 자원 제한 메모리 코어",
+  limits: "replica limits resource limits memory cpu vcpu gpu vram nvidia cuda mps accelerator 자원 제한 메모리 코어 그래픽",
   cpuSocket: "cpu socket numa dual affinity cpuset 듀얼 멀티 소켓",
-  gpu: "gpu nvidia cuda accelerator 그래픽",
   scheduling: "kubernetes node selector toleration taint 노드 레이블",
   autoscale: "autoscale autoscaling hpa cpu memory rps 메모리",
   ssh: "ssh key 키",

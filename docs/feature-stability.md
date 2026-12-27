@@ -22,6 +22,7 @@
 | Edge cache and WAF rules | Stable | `internal/api/edge_test.go`, `internal/proxy/edge_test.go` |
 | Cloudflare Tunnel ingress | Experimental | The ingress mode is stored and validated in `internal/api/domainstate_test.go`. No test starts a tunnel. |
 | Replicas, autoscaling, rollbacks, deploy overlap | Stable | `internal/deploy/scale_test.go`, overlap settings in `internal/api/batch2_test.go` |
+| NVIDIA GPUs for services (`gpu_count`, `gpu_memory_mb`, `gpu_percent`) | Experimental | `internal/deploy/gpu_test.go`, `internal/compose/gpu_test.go`. No test starts a container on a real GPU. |
 | Moving a volume onto another node | Stable | `internal/deploy/remote_test.go` (`TestCopyVolumesCopiesDataAndReportsOldLocation`) |
 | App sleeping (wake on the next request) | Experimental | Implemented in `internal/deploy/sleep.go`. Config parsing is tested. No test covers the idle-sleep and wake path. |
 | Cron schedules | Experimental | Expressions are parsed and stored (`internal/cronx/cron_test.go`, API tests). No test was found that fires a scheduled run. |

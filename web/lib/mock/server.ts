@@ -181,6 +181,7 @@ const NODES: AvenNode[] = [
     cpu_cores: 4,
     memory_bytes: 16e9,
     disk_free_bytes: 71.2e9,
+    gpus: [{ name: "NVIDIA GeForce RTX 4090", memory_mb: 24564 }, { name: "NVIDIA GeForce RTX 4090", memory_mb: 24564 }],
     labels: { region: "region-a", disk: "nvme" },
     last_seen_at: new Date().toISOString(),
     created_at: new Date(Date.now() - 9 * 864e5).toISOString(),
@@ -270,7 +271,7 @@ const DB_IMAGES: Record<DatabaseKind, string> = {
   mysql: "mysql:9",
   redis: "redis:8-alpine",
   mongo: "mongo:8",
-  bucket: "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
+  bucket: "pgsty/silo:RELEASE.2026-12-26T00-00-00Z",
 };
 const DB_MOUNT: Record<DatabaseKind, string> = {
   postgres: "/var/lib/postgresql/data",
@@ -1040,7 +1041,7 @@ export const TEMPLATES: MockTemplate[] = [
   builtinTemplate("mysql", "MySQL", "널리 쓰이는 관계형 데이터베이스", "mysql", "databases", ["database", "sql"], [{ name: "mysql", source_type: "database", database_kind: "mysql", icon: "mysql" }], 9, "# MySQL\n\nMySQL 8.4와 영구 볼륨."),
   builtinTemplate("redis", "Redis", "인메모리 키-값 저장소, 캐시와 큐", "redis", "databases", ["database", "cache"], [{ name: "redis", source_type: "database", database_kind: "redis", icon: "redis" }], 27, "# Redis\n\nAOF 영속화와 비밀번호가 있는 Redis 7.4."),
   builtinTemplate("mongo", "MongoDB", "문서 지향 NoSQL 데이터베이스", "mongo", "databases", ["database", "nosql"], [{ name: "mongo", source_type: "database", database_kind: "mongo", icon: "mongo" }], 6, "# MongoDB\n\nMongoDB 8.0과 영구 볼륨."),
-  builtinTemplate("minio", "MinIO", "S3 호환 오브젝트 스토리지", "minio", "storage", ["s3", "object-storage"], [{ name: "minio", source_type: "image", image: "pgsty/minio:RELEASE.2026-08-04T00-00-00Z", icon: "minio" }], 12, "# MinIO\n\nAPI는 9000번(공개 도메인), 콘솔은 9001번(사설 네트워크)입니다.\n\n- 루트 비밀번호는 배포할 때 생성합니다 (`MINIO_ROOT_PASSWORD`)"),
+  builtinTemplate("minio", "MinIO", "S3 호환 오브젝트 스토리지", "minio", "storage", ["s3", "object-storage"], [{ name: "minio", source_type: "image", image: "pgsty/silo:RELEASE.2026-12-26T00-00-00Z", icon: "minio" }], 12, "# MinIO\n\nAPI는 9000번(공개 도메인), 콘솔은 9001번(사설 네트워크)입니다.\n\n- 루트 비밀번호는 배포할 때 생성합니다 (`MINIO_ROOT_PASSWORD`)"),
   builtinTemplate("n8n", "n8n", "노코드 워크플로 자동화", "n8n", "automation", ["workflow", "automation"], [{ name: "n8n", source_type: "image", image: "n8nio/n8n:1.112.0", icon: "n8n" }], 18, "# n8n\n\nSQLite를 볼륨에 두는 워크플로 자동화. **N8N_ENCRYPTION_KEY**는 배포할 때 생성합니다."),
   builtinTemplate("umami", "Umami", "쿠키 없는 웹 분석", "umami", "analytics", ["analytics", "privacy"], [{ name: "umami", source_type: "image", image: "ghcr.io/umami-software/umami:postgresql-v2.19.0", icon: "umami" }, pg("postgres")], 15, "# Umami\n\nPostgreSQL을 쓰는 웹 분석. 기본 로그인은 `admin` / `umami`입니다."),
   builtinTemplate("uptime-kuma", "Uptime Kuma", "셀프 호스팅 업타임 모니터", "uptime-kuma", "monitoring", ["monitoring", "uptime"], [{ name: "uptime-kuma", source_type: "image", image: "louislam/uptime-kuma:1.23.16", icon: "uptime-kuma" }], 22, "# Uptime Kuma\n\n처음 접속할 때 관리자 계정을 만듭니다."),
@@ -2364,7 +2365,7 @@ route("PUT", "/services/{sid}/instances/{eid}/variables/raw", ([sid, eid], r) =>
 const SYNC_FIELDS = [
   "repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy", "start_command",
   "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s", "restart_policy",
-  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit", "cpu_socket",
+  "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s", "memory_limit_mb", "cpu_limit", "cpu_socket", "gpu_count", "gpu_memory_mb", "gpu_percent",
   "build_secrets", "overlap_seconds", "draining_seconds", "wait_for_ci",
 ] as const;
 const DB_CREDENTIALS = new Set([
@@ -3815,7 +3816,7 @@ route("POST", "/github/webhooks", (_, r) => {
 const CHANNELS: (NotificationChannel & { secret?: string })[] = [];
 const DELIVERIES: NotificationDelivery[] = [];
 const NOTIFS: UserNotification[] = [];
-let notifPrefs = ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"];
+let notifPrefs = ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "node.disk_critical", "alert.*"];
 const KNOWN_KINDS = [
   "deploy.requested", "deploy.started", "deploy.live", "deploy.failed", "deploy.crashed", "deploy.rollback", "service.restarted", "service.scaled",
   "service.sleeping", "volume.near_limit", "volume.limit_exceeded", "backup.failed", "dbbackup.failed", "cron.failed",
@@ -3870,7 +3871,7 @@ function channelRoutes(prefix: string, pidOf: (m: string[]) => string | null) {
     const b = (r.body ?? {}) as NotificationChannelInput;
     if (!b.kind || !["webhook", "slack", "discord", "email"].includes(b.kind)) throw new HttpError(400, "kind must be webhook, slack, discord or email");
     const c: NotificationChannel & { secret?: string } = { id: rid("nch"), project_id: pidOf(m), kind: b.kind, name: "", url: null, secret_set: false,
-      recipients: [], events: ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"], enabled: true, created_at: iso(now()) };
+      recipients: [], events: ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "node.disk_critical", "usage.threshold_reached"], enabled: true, created_at: iso(now()) };
     channelInput(c, b);
     CHANNELS.push(c);
     return [201, viewCh(c)];
@@ -3925,13 +3926,13 @@ route("POST", "/notifications/read", (_, r) => {
   }
   return { updated };
 });
-route("GET", "/auth/notification-preferences", () => ({ events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS }));
+route("GET", "/auth/notification-preferences", () => ({ events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "node.disk_critical", "alert.*"], available: KNOWN_KINDS }));
 route("PUT", "/auth/notification-preferences", (_, r) => {
   const b = (r.body ?? {}) as { events?: string[] };
   if (!b.events) throw new HttpError(400, "events is required");
   if (b.events.some((e) => !/^[a-z0-9_.*]{1,100}$/.test(e))) throw new HttpError(400, "invalid event pattern");
   notifPrefs = b.events;
-  return { events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS };
+  return { events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "node.disk_critical", "alert.*"], available: KNOWN_KINDS };
 });
 
 const ALERTS: AlertRule[] = [];

@@ -9,6 +9,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 ### Added
 
 - Workspace admins can review every API token bound to their workspace, with its creator and last use, and revoke it, under Settings → Workspace members → API tokens. Until now only the creator and server admins could.
+- Alerts for low disk space on nodes: `node.disk_low` below 10 GB free and `node.disk_critical` below 2 GB, sent to the projects with services on the node. New notification channels include `node.disk_critical`; add `node.disk_*` to existing ones.
 - Documentation on the website at [aven.turin.my/docs](https://aven.turin.my/docs), in English and Korean. Its 26 pages cover installing, deploying and operating Aven, and each has an exercise in the example dashboard or a recorded video.
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
 - Kubernetes clusters as Aven nodes. Install the `aven-kubernetes-agent` Helm chart with a join token from *Admin → Server nodes → Add node*. A cluster runs Aven services, databases, cron jobs and functions as Deployments, Jobs and PVCs, with health checks, logs, exec, metrics, database backups and PITR helpers, private DNS inside the cluster, HTTP(S) domains through a Caddy sidecar, and TCP proxies. Source builds for a cluster are pushed to a project registry. Instance admins can also apply YAML manifests and CRDs, keep persistent manifest stacks, and manage Helm releases on the cluster. See [docs/kubernetes-support.md](docs/kubernetes-support.md).
@@ -18,7 +19,6 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Kubernetes clusters can record connection (flow) logs with the agent chart's `flowLogs.enabled=true`, which runs a packet-capture DaemonSet with host networking and `CAP_NET_RAW`. Flows appear in the network logs like those of Docker nodes.
 - A Docker node's CPUs can be divided between image builds and services, so builds do not slow running services down: *Admin → Server nodes → Divide CPUs*, or `cpu_plan` in the node API. Remote nodes need an updated agent.
 - Servers with two or more physical CPUs: Docker nodes report their CPU sockets (`cpu_sockets` in the node API, shown in the node list), and a service can be pinned to one of them with `cpu_socket`, in its Settings under Scale. Remote nodes need an updated agent.
-- Services can request GPUs (`gpus`: docker `--gpus`, or a GPU resource limit on Kubernetes) and, on clusters, node labels and tolerations (`scheduling`), set in the service's Settings under Scale. Replicas on a cluster spread over nodes.
 - The Kubernetes controller runs with two replicas (`controller.replicas`). One leads through a Lease and talks to the Aven server; a standby takes over within about 15 seconds when it stops. The node credentials moved from the controller's PVC to a Secret.
 - Each project gets its own namespace on Kubernetes clusters (`workloads.projectNamespaces.enabled`, on by default), with a Pod Security level, an optional ResourceQuota and LimitRange, and a RoleBinding that limits the controller's write access to that namespace. The private DNS answers private names only with the querying workload's environment, so services of two projects with the same environment and service names no longer resolve to each other.
 - The Kubernetes agent chart runs ingress, private DNS, TCP proxies and the mesh gateway as their own Pods, separate from the controller, with two replicas each (`ingress.replicas`, `dns.replicas`, `tcp.replicas`, `mesh.replicas`), topology spread and a PodDisruptionBudget. They serve from the settings the controller saved in the cluster, so deployed services keep receiving traffic and resolving private names while the controller or the Aven server is down. Ingress Pods keep separate certificates and relay ACME HTTP-01 requests to each other.
@@ -35,9 +35,12 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Network logs show the DNS queries of workloads on Kubernetes nodes, recorded by the agent's private DNS server. Connection logs stay Docker-only.
 - Workloads on Kubernetes nodes report network traffic when the agent chart is installed with `rbac.kubeletStats=true`.
 - Helm releases on Kubernetes nodes can install `oci://` charts from registries that need a username and password.
+- Services on Kubernetes clusters can set node labels and tolerations (`scheduling`), in the service's Settings under Scale. Replicas on a cluster spread over nodes.
+- Services can use NVIDIA GPUs. Click **Add GPU** under **Settings → Replica limits** and choose the number per replica, with `gpu_count` in the API or `gpuCount` in `aven.ts`. The node page lists each node's GPUs, and Compose GPU requests are imported. VRAM and GPU usage (%) can be limited per service on nodes that run NVIDIA MPS (`gpu_memory_mb`, `gpu_percent`). On Kubernetes, `gpu_count` becomes a GPU resource limit, and the VRAM and usage limits and "all GPUs" are not available. GPU servers need the NVIDIA Container Toolkit; see [GPU nodes](docs/self-hosting.md#gpu-nodes).
 
 ### Changed
 
+- Buckets and the MinIO template use `pgsty/silo:RELEASE.2026-12-26T00-00-00Z`. The `pgsty/minio` image has had no new versions since August, and later releases fix critical vulnerabilities such as [SN-2026-020](https://silo.pgsty.com/blog/security/20261110-bulk-delete-path-traversal/).
 - The install-report console at admin.aven.turin.my has a new design in the olive brand colour, with dark mode and a phone layout. The list adds counts for the last 24 hours and 7 days, the most common cause and a 30-day chart. A report shows its error first, and its log has line numbers and links to each section.
 - The website and link previews use the new olive brand colour. The web console has an SVG favicon, a cobalt accent in Aven Classic and improved secondary text contrast in Railway.
 - Projects opens in list view on first use. Search for a service or domain, filter by failures, or open recent deployments directly. The command palette shares these shortcuts. Saved layout and theme preferences are preserved.
@@ -57,6 +60,11 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Settings warn before navigation or sign-out discards edits. Failed sign-out, clipboard and partial list requests now expose recovery actions. Running a new avenQL query no longer sends the previous query again.
 - Short-lived Docker Engine API requests now close their connections after the request, rather than leaving idle connections behind during terminal and one-off container exec operations.
 - The install command works again for a regular user on Ubuntu 24.04. The installer stopped before its first question with "the installer runs in the background of this terminal", also when it was piped into `sudo sh`. (#107)
+- Setting a CPU or memory limit and then taking it back no longer leaves an empty unsaved change on the service.
+
+### Upgrade notes
+
+- Buckets with the default image show a pending change to the new image after the upgrade. Back up the volume, then deploy the bucket to apply it; it is briefly unavailable. Services made from the MinIO template keep their image. To update one, set the image to `pgsty/silo:RELEASE.2026-12-26T00-00-00Z` and replace `minio` with `silo` in the start command.
 
 ## [0.5.1] - 2026-12-13
 

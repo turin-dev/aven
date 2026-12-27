@@ -229,6 +229,8 @@ type PingResult struct {
 	TCPProxyHostname string              `json:"tcp_proxy_hostname,omitempty"`
 	Private          string              `json:"private,omitempty"`
 	Railpack         bool                `json:"railpack"`
+	// GPUs는 노드의 NVIDIA GPU 목록이다(없거나 옛 agent면 비어 있다).
+	GPUs []sysstat.GPU `json:"gpus,omitempty"`
 	// MeshPort는 mesh gateway가 켜져 있으면 그 포트다(사설 주소에서 listen). 0이면 mesh를 쓸 수 없다(옛 agent 포함).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 이 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream이다(agent의 AVEN_EXTERNAL_UPSTREAMS).
@@ -649,6 +651,8 @@ type NodeStats struct {
 	CPUPercent    float64 `json:"cpu_percent"`
 	MemoryBytes   uint64  `json:"memory_bytes"`
 	DiskFreeBytes uint64  `json:"disk_free_bytes"`
+	// DiskFreeOK가 false면 재지 못했거나 이 필드를 모르는 옛 agent다.
+	DiskFreeOK bool `json:"disk_free_ok,omitempty"`
 	// Net*는 물리 인터페이스의 누적 받은/보낸 바이트다(부팅 이후). NetOK가 false면(옛 agent, Linux 아님) 모른다.
 	NetRxBytes uint64 `json:"net_rx_bytes,omitempty"`
 	NetTxBytes uint64 `json:"net_tx_bytes,omitempty"`

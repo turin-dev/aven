@@ -22,6 +22,7 @@
 | 엣지 캐시와 WAF 규칙 | Stable | `internal/api/edge_test.go`, `internal/proxy/edge_test.go` |
 | Cloudflare Tunnel 진입 | Experimental | `internal/api/domainstate_test.go`가 ingress 모드를 저장하고 검증합니다. 터널을 실제로 띄우는 테스트는 없습니다. |
 | replica, 자동 확장, 롤백, 배포 overlap | Stable | `internal/deploy/scale_test.go`, `internal/api/batch2_test.go`의 overlap 설정 |
+| 서비스에서 NVIDIA GPU 쓰기 (`gpu_count`, `gpu_memory_mb`, `gpu_percent`) | Experimental | `internal/deploy/gpu_test.go`, `internal/compose/gpu_test.go`. 실제 GPU에서 컨테이너를 띄우는 테스트는 없습니다. |
 | 볼륨을 다른 노드로 옮기기 | Stable | `internal/deploy/remote_test.go` (`TestCopyVolumesCopiesDataAndReportsOldLocation`) |
 | 앱 sleep (다음 요청에 깨움) | Experimental | `internal/deploy/sleep.go`에 구현되어 있습니다. 설정 파싱은 테스트됩니다. 유휴 sleep과 wake 경로를 다루는 테스트는 없습니다. |
 | cron 일정 | Experimental | 식은 파싱해 저장합니다 (`internal/cronx/cron_test.go`, API 테스트). 예약된 실행을 실제로 발생시키는 테스트는 찾지 못했습니다. |

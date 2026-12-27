@@ -32,6 +32,12 @@ export interface ServiceConfig {
   sleepAfter?: number;
   memoryLimitMB?: number | null;
   cpuLimit?: number | null;
+  /** NVIDIA GPUs per replica: 1..16, or -1 for every GPU of the node */
+  gpuCount?: number | null;
+  /** VRAM limit per GPU in MiB; needs NVIDIA MPS on the node */
+  gpuMemoryMB?: number | null;
+  /** share of the GPU's compute units, 1..100; needs NVIDIA MPS on the node */
+  gpuPercent?: number | null;
   buildSecrets?: string[];
   waitForCI?: boolean;
   overlapSeconds?: number;

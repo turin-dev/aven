@@ -173,6 +173,10 @@ func TestRunSpecRejections(t *testing.T) {
 		"name":             func(s *node.RunSpec) { s.Name = "dokploy-traefik" },
 		"label key":        func(s *node.RunSpec) { s.Labels["traefik.enable"] = "true" },
 		"restart":          func(s *node.RunSpec) { s.Restart = "--privileged" },
+		"gpu count":        func(s *node.RunSpec) { s.GPUs = 17 },
+		"gpu negative":     func(s *node.RunSpec) { s.GPUs = -2 },
+		"gpu memory":       func(s *node.RunSpec) { s.GPUs, s.GPUMemoryMB = 1, -1 },
+		"gpu percent":      func(s *node.RunSpec) { s.GPUs, s.GPUPercent = 1, 101 },
 		"env key":          func(s *node.RunSpec) { s.Env["A=B"] = "x" },
 	}
 	for name, mutate := range cases {

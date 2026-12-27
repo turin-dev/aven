@@ -130,19 +130,18 @@ const en: Record<string, string> = {
   "사용한 적 없음": "Never used",
   "나보다 높은 역할의 멤버가 만든 토큰입니다.": "Created by a member with a higher role than yours.",
   "{email}이(가) 만든 토큰 {name}을(를) 폐기합니다. 되돌릴 수 없습니다.": "Revokes the token {name} created by {email}. This cannot be undone.",
+  "노드 디스크 부족": "Node disk space low",
   "CPU 소켓": "CPU socket",
   "모든 CPU": "All CPUs",
   "CPU {id}": "CPU {id}",
   "CPU {id} · {cores}코어 {threads}스레드": "CPU {id} · {cores} cores, {threads} threads",
   "CPU {id} (노드에 없음)": "CPU {id} (not on this node)",
   "레플리카를 물리 CPU 하나에 묶어 CPU 사이를 오가는 메모리 접근을 줄입니다. 다음 배포부터 적용됩니다.": "Pins replicas to one physical CPU to reduce memory access across CPUs. Applies on the next deploy.",
-  "GPU": "GPU",
-  "GPU 수": "Number of GPUs",
   "Kubernetes 노드 선택": "Kubernetes node selection",
   "노드 레이블": "Node labels",
   "허용할 taint": "Tolerated taints",
   "레플리카를 놓을 클러스터 노드의 레이블과 허용할 taint입니다. 한 줄에 하나씩 씁니다.": "Labels of the cluster nodes replicas run on, and the taints they tolerate. One per line.",
-  "레플리카마다 쓸 GPU 수입니다. 노드에 GPU 드라이버가 있어야 하고, 클러스터에는 GPU device plugin이 있어야 합니다.": "GPUs for each replica. Nodes need GPU drivers, and clusters need a GPU device plugin.",
+  "클러스터에 GPU device plugin이 있어야 합니다": "The cluster needs a GPU device plugin",
 };
 
 export default en;

@@ -384,8 +384,11 @@ export type ServiceInstance = {
   cpu_limit?: number | null;
   /** Physical CPU (socket) replicas are pinned to on Docker nodes; absent = all CPUs. */
   cpu_socket?: number | null;
-  /** GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes); absent = none. */
-  gpus?: number;
+  /** NVIDIA GPUs per replica (docker --gpus, a GPU resource limit on Kubernetes): 1..16, -1 = every GPU of the node, null/absent = none. */
+  gpu_count?: number | null;
+  /** Limits per GPU: VRAM in MiB and share of the compute units (1..100). null/absent = unlimited. Enforced by NVIDIA MPS on the node. */
+  gpu_memory_mb?: number | null;
+  gpu_percent?: number | null;
   /** Kubernetes node labels and tolerations; only for services on clusters. */
   scheduling?: Scheduling | null;
   build_secrets?: string[];
@@ -534,7 +537,9 @@ export type InstancePatch = Partial<
     | "memory_limit_mb"
     | "cpu_limit"
     | "cpu_socket"
-    | "gpus"
+    | "gpu_count"
+    | "gpu_memory_mb"
+    | "gpu_percent"
     | "scheduling"
     | "build_secrets"
     | "skip_builds"
@@ -1349,6 +1354,8 @@ export type AvenNode = {
   cpu_plan?: NodeCPUPlan;
   memory_bytes: number;
   disk_free_bytes: number;
+  /** NVIDIA GPUs found on the node (absent: none, or an agent that does not report them). memory_mb 0 = unknown. */
+  gpus?: { name: string; memory_mb: number }[];
   labels: Record<string, string>;
   /** 공개 진입 방식: direct(공인 주소) | cloudflare_tunnel(공인 주소 없이 Cloudflare 터널). 로컬 노드는 AVEN_INGRESS_MODE가 우선. */
   ingress_mode?: NodeIngressMode;
