@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -26,7 +27,8 @@ const LivenessInterval = 30 * time.Second
 
 const (
 	livenessFailures     = 3
-	livenessProbeTimeout = 10 * time.Second
+	livenessProbeTimeout = 20 * time.Second
+	livenessStopMargin   = time.Minute // 재시작 제한 시간 = 종료 대기 시간 + 이 값
 	livenessParallel     = 16
 )
 
@@ -55,6 +57,8 @@ type livenessRecord struct {
 type livenessState struct {
 	mu   sync.Mutex
 	recs map[string]*livenessRecord // 컨테이너 이름 →
+	// restarts는 진행 중인 재시작이다. 오래 걸리는 재시작이 다른 replica의 검사를 막지 않도록 검사와 따로 돈다(테스트가 끝을 기다린다).
+	restarts sync.WaitGroup
 }
 
 type livenessTarget struct {
@@ -125,7 +129,7 @@ func (m *Manager) LivenessLoop(ctx context.Context, every time.Duration) {
 }
 
 func (m *Manager) livenessTick(ctx context.Context) {
-	targets, err := m.livenessTargets(ctx)
+	targets, unknown, err := m.livenessTargets(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			m.log().Warn("liveness: list instances", "err", err)
@@ -137,8 +141,9 @@ func (m *Manager) livenessTick(ctx context.Context) {
 		seen[lt.name] = true
 	}
 	m.liveness.mu.Lock()
-	for name := range m.liveness.recs {
-		if !seen[name] {
+	for name, r := range m.liveness.recs {
+		// 이번에 읽지 못한 인스턴스의 기록은 남긴다. 지우면 재시작 한도가 처음으로 돌아간다.
+		if !seen[name] && !unknown[r.instanceID] {
 			delete(m.liveness.recs, name)
 		}
 	}
@@ -157,23 +162,32 @@ func (m *Manager) livenessTick(ctx context.Context) {
 	wg.Wait()
 }
 
-// livenessTargets는 지금 검사할 replica다. 꺼진 노드의 replica도 넣어서 기록을 지우지 않는다(checkLiveness가 건너뛴다).
-func (m *Manager) livenessTargets(ctx context.Context) ([]livenessTarget, error) {
+// livenessTargets는 지금 검사할 replica와, 저장소 오류로 상태를 읽지 못한 인스턴스다. 꺼진 노드의 replica도 넣어서 기록을 지우지 않는다(checkLiveness가 건너뛴다).
+func (m *Manager) livenessTargets(ctx context.Context) ([]livenessTarget, map[string]bool, error) {
 	insts, err := m.Store.ListInstances(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []livenessTarget
+	unknown := map[string]bool{}
 	for _, in := range insts {
 		if in.Status != store.InstOnline || in.CurrentDeploymentID == nil || in.LivenessCheck == store.LivenessOff {
 			continue
 		}
 		t, err := m.Load(ctx, in.ID)
-		if err != nil || t.Instance.CurrentDeploymentID == nil {
+		if err != nil {
+			unknown[in.ID] = !errors.Is(err, store.ErrNotFound)
+			continue
+		}
+		if t.Instance.CurrentDeploymentID == nil {
 			continue
 		}
 		d, err := m.Store.GetDeployment(ctx, *t.Instance.CurrentDeploymentID)
-		if err != nil || d.Status != store.DepLive || d.Spec.CronSchedule != nil || d.Spec.HealthcheckType == "none" {
+		if err != nil {
+			unknown[in.ID] = !errors.Is(err, store.ErrNotFound)
+			continue
+		}
+		if d.Status != store.DepLive || d.Spec.CronSchedule != nil || d.Spec.HealthcheckType == "none" {
 			continue
 		}
 		for _, g := range d.Groups() {
@@ -182,7 +196,12 @@ func (m *Manager) livenessTargets(ctx context.Context) ([]livenessTarget, error)
 			}
 		}
 	}
-	return out, nil
+	return out, unknown, nil
+}
+
+// probeChecker는 검사 자체의 실패(노드 연결, 시간 초과)를 앱의 실패와 구분해 돌려주는 드라이버다.
+type probeChecker interface {
+	CheckProbe(ctx context.Context, name, network, kind string, port int, path string) (ok bool, detail string, err error)
 }
 
 // livenessBusy는 aven이 이 컨테이너를 멈추거나 바꾸는 중인지다.
@@ -207,8 +226,20 @@ func (m *Manager) checkLiveness(ctx context.Context, lt livenessTarget) {
 	if lt.d.Spec.HealthcheckType == "tcp" {
 		kind = "tcp"
 	}
-	ok, detail := drv.Probe(pctx, lt.name, EnvNetwork(lt.t.Env.ID), kind, lt.d.Spec.EffectivePort(lt.d.Env), lt.d.Spec.HealthcheckPath)
-	if ctx.Err() != nil || m.livenessBusy(lt) {
+	network, port, path := EnvNetwork(lt.t.Env.ID), lt.d.Spec.EffectivePort(lt.d.Env), lt.d.Spec.HealthcheckPath
+	var ok bool
+	var detail string
+	var perr error
+	switch d := drv.(type) {
+	case probeChecker:
+		ok, detail, perr = d.CheckProbe(pctx, lt.name, network, kind, port, path)
+	case *node.Docker:
+		ok, detail = node.ProbeState(pctx, st, network, kind, port, path)
+	default:
+		ok, detail = drv.Probe(pctx, lt.name, network, kind, port, path)
+	}
+	// 검사하지 못했으면 앱이 건강한지 모른다. 기록을 그대로 둔다.
+	if perr != nil || (!ok && pctx.Err() != nil) || ctx.Err() != nil || m.livenessBusy(lt) {
 		return
 	}
 	if !ok {
@@ -285,7 +316,19 @@ func (m *Manager) livenessRestart(ctx context.Context, lt livenessTarget, drv Dr
 	}
 	m.drain[lt.name] = true
 	m.mu.Unlock()
-	err = drv.Restart(ctx, lt.name, lt.d.Spec.DrainGrace(10))
+	m.liveness.restarts.Add(1)
+	go func() {
+		defer m.liveness.restarts.Done()
+		m.livenessRestartNow(ctx, lt, drv, where)
+	}()
+}
+
+// livenessRestartNow는 drain으로 표시한 replica를 다시 시작한다. drain 표시가 있는 동안은 검사하지 않으므로 겹쳐 돌지 않는다.
+func (m *Manager) livenessRestartNow(ctx context.Context, lt livenessTarget, drv Driver, where string) {
+	grace := lt.d.Spec.DrainGrace(10)
+	rctx, cancel := context.WithTimeout(ctx, time.Duration(grace)*time.Second+livenessStopMargin)
+	err := drv.Restart(rctx, lt.name, grace)
+	cancel()
 	m.undrain(lt.name)
 
 	m.liveness.mu.Lock()

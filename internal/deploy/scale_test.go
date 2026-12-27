@@ -344,6 +344,8 @@ type fakeNode struct {
 	running   map[string]bool
 	images    map[string]bool
 	probeFail bool
+	probeErr  error         // agent가 검사하지 못했다
+	restartCh chan struct{} // 있으면 재시작이 이 채널을 기다린다
 }
 
 func newFakeNode(name string, log *opLog) *fakeNode {
@@ -417,6 +419,9 @@ func (l *localFake) Stop(_ context.Context, name string, grace int) error {
 }
 func (l *localFake) Restart(_ context.Context, name string, _ int) error {
 	l.n.log.add("local:restart:" + name)
+	if l.n.restartCh != nil {
+		<-l.n.restartCh
+	}
 	return nil
 }
 func (l *localFake) Inspect(_ context.Context, name string) (*node.ContainerState, error) {
@@ -470,6 +475,9 @@ func (h *nodesHub) CallStream(_ context.Context, nodeID, op string, req, res any
 	case agentprotocol.OpContainerInspct:
 		return setResult(res, n.states(req.(agentprotocol.NamesRequest).Names))
 	case agentprotocol.OpContainerProbe:
+		if n.probeErr != nil {
+			return n.probeErr
+		}
 		if n.probeFail {
 			return setResult(res, agentprotocol.ProbeResult{OK: false, Detail: "connection refused"})
 		}
@@ -498,6 +506,7 @@ func routeUpstreams(rs []proxy.Route) string {
 }
 
 type scaleFixture struct {
+	dir    string // store 파일(k.db)이 있는 곳
 	m      *Manager
 	st     *store.Store
 	log    *opLog
@@ -512,7 +521,8 @@ type scaleFixture struct {
 func newScaleFixture(t *testing.T) *scaleFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"))
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "k.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +533,7 @@ func newScaleFixture(t *testing.T) *scaleFixture {
 		t.Fatal(err)
 	}
 	log := &opLog{}
-	f := &scaleFixture{st: st, log: log, local: newFakeNode("local", log), remote: newFakeNode("remote", log), rid: rn.ID}
+	f := &scaleFixture{dir: dir, st: st, log: log, local: newFakeNode("local", log), remote: newFakeNode("remote", log), rid: rn.ID}
 	reg, err := logbook.NewRegistry(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -373,8 +373,8 @@ export type ServiceInstance = {
   healthcheck_type: HealthcheckType;
   healthcheck_path: string;
   healthcheck_timeout_s: number;
-  /** Health checks of running replicas. Absent or "" = notify. Applies immediately, never a pending change. */
-  liveness_check?: LivenessCheck;
+  /** Health checks of running replicas. Absent, null or "" = notify; stage null so that it equals the absent default. Applies immediately, never a pending change. */
+  liveness_check?: LivenessCheck | null;
   restart_policy: RestartPolicy;
   restart_max_retries: number;
   replicas: number;

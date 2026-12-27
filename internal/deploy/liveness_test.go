@@ -2,6 +2,9 @@ package deploy
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +44,7 @@ func (f *scaleFixture) setLiveness(t *testing.T, mode string) {
 func ticks(f *scaleFixture, n int) {
 	for range n {
 		f.m.livenessTick(context.Background())
+		f.m.liveness.restarts.Wait()
 	}
 }
 
@@ -149,5 +153,96 @@ func TestLivenessGraceAfterStart(t *testing.T) {
 	r.observe(false, "refused", true, 3, now)
 	if a := r.observe(false, "refused", true, 3, now); a != livenessUnhealthy {
 		t.Fatalf("after startup: %v", a)
+	}
+}
+
+// agent가 검사하지 못한 것은 앱의 실패가 아니다.
+func TestLivenessIgnoresProbeErrors(t *testing.T) {
+	f := newScaleFixture(t)
+	f.m.Events = &events.Bus{Store: f.st, Log: f.m.Log}
+	f.live(t)
+	f.setLiveness(t, store.LivenessRestart)
+	f.remote.probeFail = true
+	ticks(f, 2)
+	f.remote.probeErr = context.DeadlineExceeded
+	ticks(f, 10)
+	if k := livenessKinds(t, f); k != "" {
+		t.Fatalf("events: %s", k)
+	}
+	f.remote.probeErr = nil // 이어서 센다
+	ticks(f, 1)
+	if k := livenessKinds(t, f); k != "service.unhealthy" {
+		t.Fatalf("events: %s", k)
+	}
+}
+
+// 끝나지 않는 재시작이 있어도 다른 replica를 계속 검사한다.
+func TestLivenessRestartDoesNotBlockChecks(t *testing.T) {
+	f := newScaleFixture(t)
+	f.m.Events = &events.Bus{Store: f.st, Log: f.m.Log}
+	d := f.live(t)
+	f.setLiveness(t, store.LivenessRestart)
+	f.local.probeFail, f.local.restartCh = true, make(chan struct{})
+	for range 4 {
+		f.m.livenessTick(context.Background())
+	}
+	f.remote.probeFail = true
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 3 {
+			f.m.livenessTick(context.Background())
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("checks wait for the restart")
+	}
+	found := false
+	for _, u := range f.m.UnhealthyReplicas(f.in) {
+		found = found || u.Container == d.Extra[0].Containers[0]
+	}
+	if !found {
+		t.Error("the other replica was not checked")
+	}
+	close(f.local.restartCh)
+	f.m.liveness.restarts.Wait()
+	n := 0
+	for _, op := range f.log.list() {
+		if strings.HasPrefix(op, "local:restart:") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("restarts = %d, want one at a time", n)
+	}
+}
+
+// 저장소를 잠깐 읽지 못해도 재시작 한도가 처음으로 돌아가지 않는다.
+func TestLivenessKeepsRecordsWhenUnreadable(t *testing.T) {
+	f := newScaleFixture(t)
+	d := f.live(t)
+	f.local.probeFail = true
+	ticks(f, 3)
+	rec := f.m.liveness.recs[d.Containers[0]]
+	rec.restarts, rec.gaveUp = 10, true
+	raw, err := sql.Open("sqlite", filepath.Join(f.dir, "k.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec("ALTER TABLE deployments RENAME TO deployments_gone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.GetDeployment(context.Background(), d.ID); err == nil || errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected a read error, got %v", err)
+	}
+	ticks(f, 1)
+	if _, err := raw.Exec("ALTER TABLE deployments_gone RENAME TO deployments"); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.m.liveness.recs[d.Containers[0]]; r == nil || !r.gaveUp {
+		t.Fatalf("record lost: %+v", r)
 	}
 }

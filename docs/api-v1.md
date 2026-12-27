@@ -780,7 +780,7 @@ After a deployment is live, aven-server keeps running its healthcheck (the deplo
 - `liveness_check` in `PATCH /services/{sid}/instances/{eid}` is `notify` (default, omitted from responses), `off` or `restart`. It applies immediately and never appears in `pending_changes`.
 - `restart` restarts an unhealthy replica that keeps failing, up to `restart_max_retries` times without a recovery, and emits `service.restarted` each time. It then stops and emits `service.unhealthy` again. The `aven-server` service itself is never restarted this way.
 - A replica that has just started gets `healthcheck_timeout_s` to answer for the first time before failures count.
-- Skipped while the healthcheck type is `none`, for cron services, for services that are not online, while Aven stops or replaces the container, and while the node is disconnected.
+- Skipped while the healthcheck type is `none`, for cron services, for services that are not online, while Aven stops or replaces the container, and while the node is disconnected. A check that Aven could not run, for example because the agent timed out, is not counted as a failure.
 - The instance view has `unhealthy_replicas: {container, node_id, since, detail, restarts}[]`. The state is kept in memory and starts over when aven-server restarts.
 
 ### Deployment overlap and draining

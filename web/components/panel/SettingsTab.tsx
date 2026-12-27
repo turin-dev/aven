@@ -1196,7 +1196,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                       <Select
                         aria-label={t("실행 중 헬스체크")}
                         value={draft.liveness_check ?? ""}
-                        onChange={(e) => stage.set("liveness_check", e.target.value as LivenessCheck)}
+                        onChange={(e) => stage.set("liveness_check", (e.target.value || null) as LivenessCheck | null)}
                       >
                         <option value="">{t("알림만 보내기")}</option>
                         <option value="restart">{t("알리고 레플리카 다시 시작")}</option>
