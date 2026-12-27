@@ -856,7 +856,12 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
   const smtp = !!useSystem().data?.smtp_configured;
   const { confirm, node } = useConfirm();
 
-  const refreshMembers = () => qc.invalidateQueries({ queryKey: qk.workspaceMembers(wsid ?? "") });
+  // The token list carries what the viewer may revoke, which depends on both roles.
+  const refreshMembers = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: qk.workspaceMembers(wsid ?? "") }),
+      qc.invalidateQueries({ queryKey: qk.workspaceTokens(wsid ?? "") }),
+    ]);
   const refreshWorkspaces = async () => {
     await qc.invalidateQueries({ queryKey: qk.workspaces });
     await qc.invalidateQueries({ queryKey: qk.me });

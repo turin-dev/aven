@@ -11,7 +11,7 @@ import (
 // GET    /api/workspaces/{wsid}/tokens        → 작업 공간에 묶인 모든 멤버의 토큰(workspace, project, environment 범위)
 // DELETE /api/workspaces/{wsid}/tokens/{tid}  → 토큰 폐기
 //
-// 작업 공간 admin이 브라우저 세션으로만 쓴다. 토큰 값은 저장하지 않으므로 앞부분(prefix)만 보인다.
+// 작업 공간 admin이 브라우저 세션(또는 AVEN_API_TOKEN)으로 쓴다. 범위 있는 API 토큰과 OAuth는 거부한다. 토큰 값은 저장하지 않으므로 앞부분(prefix)만 보인다.
 // 인스턴스 토큰은 작업 공간에 묶이지 않아서 여기에 나오지 않는다.
 
 type workspaceTokenView struct {

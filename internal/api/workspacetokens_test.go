@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/turin-dev/aven/internal/store"
@@ -65,6 +67,28 @@ func TestWorkspaceTokenManagement(t *testing.T) {
 		if w := req(h, "DELETE", base+"/"+x.ID, "", adminC); w.Code != 404 {
 			t.Errorf("token %s outside the workspace: %d", x.Name, w.Code)
 		}
+	}
+	// 범위 있는 토큰과 OAuth는 작업 공간 admin 역할이어도 자격 증명을 관리하지 못한다. AVEN_API_TOKEN은 통과한다.
+	wsID := store.DefaultWorkspaceID
+	adminT := &store.APIToken{UserID: admin.ID, Name: "admin-ci", Prefix: "aven_x", Scope: store.ScopeWorkspace, WorkspaceID: &wsID, Role: store.RoleAdmin}
+	if err := st.CreateAPIToken(ctx, adminT, hashSecret("aven_admin")); err != nil {
+		t.Fatal(err)
+	}
+	if w := req(h, "GET", base, "", withBearer("aven_admin")); w.Code != 403 {
+		t.Errorf("list with a scoped token: %d", w.Code)
+	}
+	if w := req(h, "DELETE", base+"/"+devT.ID, "", withBearer("aven_admin")); w.Code != 403 {
+		t.Errorf("revoke with a scoped token: %d", w.Code)
+	}
+	if w := req(h, "GET", base, "", withBearer("legacy-token")); w.Code != 200 {
+		t.Errorf("AVEN_API_TOKEN: %d", w.Code)
+	}
+	r := httptest.NewRequest("GET", base, nil)
+	r = r.WithContext(context.WithValue(r.Context(), principalKey{}, &principal{User: admin, OAuth: new(store.OAuthGrant)}))
+	rec := httptest.NewRecorder()
+	f.srv.authorize(wsAdminNoToken(), nil, http.HandlerFunc(f.srv.listWorkspaceTokens)).ServeHTTP(rec, r)
+	if rec.Code != 403 {
+		t.Errorf("OAuth grant: %d", rec.Code)
 	}
 	if w := req(h, "DELETE", base+"/"+devT.ID, "", adminC); w.Code != 204 {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body.String())

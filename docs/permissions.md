@@ -258,7 +258,8 @@ grant instance administration; project scopes remain limited to consented projec
 
 Workspace admins see every token bound to their workspace, with its creator and last use, under
 *Settings → Workspace members → API tokens* (`GET /api/workspaces/{wsid}/tokens`) and can revoke it
-(`DELETE /api/workspaces/{wsid}/tokens/{tid}`). Both need a browser session. A token whose creator has a
+(`DELETE /api/workspaces/{wsid}/tokens/{tid}`). Both need a browser session or the
+legacy `AVEN_API_TOKEN`. Scoped API tokens and OAuth grants get `403`. A token whose creator has a
 higher workspace role, or is a server owner, can only be revoked by an equal role or the creator.
 Instance tokens are not listed. Revocations are audited as `workspace.token_revoked`.
 
