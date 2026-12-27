@@ -47,7 +47,7 @@ export function DnsRecordsTable({
   onVerifyCloudflare?: (token: string) => void;
   verifying?: boolean;
   /** The node has no IPv4 address: IPv4 clients need the Cloudflare proxy in front. */
-  ipv6Only?: boolean;
+  ipv6Only?: boolean | undefined;
 }) {
   const [cloudflareToken, setCloudflareToken] = useState("");
   const { main, alt } = domainRecords(d);

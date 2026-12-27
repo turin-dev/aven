@@ -165,7 +165,7 @@ function UsageInner() {
   const alert = u?.usage_alert;
   const limit = u?.usage_limit;
   const projected = rk === "month" && u?.totals.estimated_cost ? monthEndProjection(u.totals.estimated_cost.total) : null;
-  const meters: { label: string; used: number; lim?: number; kind: "alert" | "limit" }[] = u
+  const meters: { label: string; used: number; lim: number | undefined; kind: "alert" | "limit" }[] = u
     ? [
         { label: t("CPU 알림 기준"), used: u.totals.cpu_core_hours, lim: alert?.cpu_core_hours, kind: "alert" as const },
         { label: t("메모리 알림 기준"), used: u.totals.memory_gb_hours, lim: alert?.memory_gb_hours, kind: "alert" as const },

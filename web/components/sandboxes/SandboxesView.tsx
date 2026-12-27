@@ -141,7 +141,7 @@ function SandboxDialog({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!mode) return;
-    if (parsed.bad.length) {
+    if (parsed.bad[0] !== undefined) {
       setError(new Error(t("KEY=VALUE 형식이 아닌 줄: {line}", { line: parsed.bad[0] })));
       return;
     }
@@ -163,10 +163,10 @@ function SandboxDialog({
     }
     const opts: SandboxOptions = {
       idle_timeout_minutes: idleMin,
-      memory_mb: mem,
-      cpu_cores: cores,
+      ...(mem !== undefined && { memory_mb: mem }),
+      ...(cores !== undefined && { cpu_cores: cores }),
       network: priv ? "private" : "isolated",
-      variables: Object.keys(parsed.vars).length ? parsed.vars : undefined,
+      ...(Object.keys(parsed.vars).length && { variables: parsed.vars }),
     };
     setBusy(true);
     setError(null);
@@ -175,7 +175,7 @@ function SandboxDialog({
         ? await sandboxApi.fork(mode.source.id, opts)
         : await sandboxApi.create(eid, {
             ...opts,
-            ...(source === "checkpoint" ? { checkpoint } : { image: image.trim() || undefined, node_id: node || undefined }),
+            ...(source === "checkpoint" ? { checkpoint } : { ...(image.trim() && { image: image.trim() }), ...(node && { node_id: node }) }),
           });
       onCreated(s);
     } catch (err) {
@@ -294,7 +294,7 @@ function CommandRunner({ s, canEdit }: { s: Sandbox; canEdit: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const r = await sandboxApi.exec(s.id, { command: cmd, cwd: cwd.trim() || undefined });
+      const r = await sandboxApi.exec(s.id, { command: cmd, ...(cwd.trim() && { cwd: cwd.trim() }) });
       setResult({ ...r, command: cmd });
       qc.invalidateQueries({ queryKey: sbxKeys.list(s.environment_id) });
     } catch (err) {

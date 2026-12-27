@@ -46,13 +46,13 @@ export function networkLogLine(r: NetworkLogRecord, serviceName?: string): LogLi
   const stream = failed(r) ? "stderr" : "stdout";
   if (r.kind === "dns") {
     const answers = r.answers.length ? r.answers.join(", ") : "-";
-    return { text: `${r.zone} ${r.qtype} ${r.rcode} ${r.qname} ${answers}`, at: Date.parse(r.t), service, replica: r.replica, stream };
+    return { text: `${r.zone} ${r.qtype} ${r.rcode} ${r.qname} ${answers}`, at: Date.parse(r.t), service, ...(r.replica !== undefined && { replica: r.replica }), stream };
   }
   return {
     text: `${r.direction} ${r.protocol} ${hostPort(r.src_addr, r.src_port)} -> ${hostPort(r.dst_addr, r.dst_port)} peer=${r.peer} sent=${r.bytes_sent} received=${r.bytes_received}${r.latency_ms ? ` latency=${r.latency_ms}ms` : ""} ${r.status}${r.flow_state === "active" ? " (active)" : ""}`,
     at: Date.parse(r.t),
     service,
-    replica: r.replica,
+    ...(r.replica !== undefined && { replica: r.replica }),
     stream,
   };
 }

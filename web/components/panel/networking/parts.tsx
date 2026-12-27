@@ -204,8 +204,8 @@ export function SuffixInput({
   label: string;
   name: string;
   value: string;
-  onChange?: (v: string) => void;
-  suffix?: string;
+  onChange?: ((v: string) => void) | undefined;
+  suffix?: string | undefined;
   disabled?: boolean;
   placeholder?: string;
   autoFocus?: boolean;

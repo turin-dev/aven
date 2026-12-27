@@ -30,7 +30,7 @@ export default function InvitePage() {
     const m = /(?:^|[#&])token=([^&]+)/.exec(window.location.hash);
     let value = "";
     try {
-      value = m ? decodeURIComponent(m[1]).trim() : "";
+      value = m?.[1] ? decodeURIComponent(m[1]).trim() : "";
     } catch {
       value = ""; // malformed %-escape: treat like a missing token
     }

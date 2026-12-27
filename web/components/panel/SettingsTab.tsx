@@ -1,5 +1,6 @@
 "use client";
 
+import { SERVICE_TERMS } from "@/lib/i18n/search";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Cloud, Code, Flame, Globe, Hammer, HardDrive, Network, Plus, Search, Server, Trash2, X, Zap, ServerCog } from "lucide-react";
@@ -7,7 +8,6 @@ import {
   api,
   type Builder,
   type CanvasService,
-  type Domain,
   type Environment,
   type HealthcheckType,
   type RestartPolicy,
@@ -357,8 +357,8 @@ function Volumes({ svc, env }: { svc: CanvasService; env: Environment }) {
                 await api.createVolume(env.id, {
                   service_id: svc.id,
                   mount_path: path,
-                  name: name.trim() || undefined,
-                  storage_class: storageClass.trim() || undefined,
+                  ...(name.trim() && { name: name.trim() }),
+                  ...(storageClass.trim() && { storage_class: storageClass.trim() }),
                   access_mode: accessMode,
                 });
                 await qc.invalidateQueries({ queryKey: qk.canvas(env.id) });
@@ -454,7 +454,8 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
   // The rest of the server's validateAutoscale rules, so "save" doesn't bounce off a 400.
   const autoErr = (() => {
     const n = (v: string) => (v.trim() === "" ? null : Number(v));
-    const [min, max, cpu, mem, rps, up, down] = [form.min, form.max, form.cpu, form.memory, form.rps, form.up, form.down].map(n);
+    const min = n(form.min), max = n(form.max), cpu = n(form.cpu), mem = n(form.memory);
+    const rps = n(form.rps), up = n(form.up), down = n(form.down);
     if ([min, max, cpu, mem, rps, up, down].some((v) => v !== null && !Number.isFinite(v))) return t("숫자만 입력하세요.");
     if ((min !== null && (min < 1 || min > 10 || !Number.isInteger(min))) || (max !== null && (max < 1 || max > 10 || !Number.isInteger(max))))
       return t("레플리카 수는 1부터 10 사이의 정수여야 합니다.");
@@ -510,7 +511,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
     });
 
   const setPlacement = (next: { node_id: string; replicas: number }[]) => {
-    if (next.length <= 1) {
+    if (next.length <= 1 || !next[0]) {
       stage.set("placement", null);
       if (next[0]) {
         stage.set("node_id", next[0].node_id);
@@ -540,7 +541,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
     <>
       <Item
         label={t("노드와 레플리카")}
-        keywords="regions replicas node region server placement multi 노드 서버 리전 레플리카 배치 멀티"
+        keywords={SERVICE_TERMS.placement}
         badge={<Changed on={stage.changed("node_id") || stage.changed("replicas") || stage.changed("placement")} />}
         description={t("노드마다 레플리카를 배치해 수평으로 확장합니다.")}
       >
@@ -667,7 +668,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
 
       <Item
         label={t("레플리카 제한")}
-        keywords="replica limits resource limits memory cpu vcpu 자원 제한 메모리 코어"
+        keywords={SERVICE_TERMS.limits}
         badge={<Changed on={stage.changed("memory_limit_mb") || stage.changed("cpu_limit")} />}
         description={t("레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리입니다.")}
       >
@@ -677,7 +678,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
       {showCpuSocket(draft, nodes.data ?? []) && (
         <Item
           label={t("CPU 소켓")}
-          keywords="cpu socket numa dual affinity cpuset 듀얼 멀티 소켓"
+          keywords={SERVICE_TERMS.cpuSocket}
           badge={<Changed on={stage.changed("cpu_socket")} />}
           description={t("레플리카를 물리 CPU 하나에 묶어 CPU 사이를 오가는 메모리 접근을 줄입니다. 다음 배포부터 적용됩니다.")}
         >
@@ -687,7 +688,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
 
       <Item
         label={t("GPU")}
-        keywords="gpu nvidia cuda accelerator 그래픽"
+        keywords={SERVICE_TERMS.gpu}
         badge={<Changed on={stage.changed("gpus")} />}
         description={t("레플리카마다 쓸 GPU 수입니다. 노드에 GPU 드라이버가 있어야 하고, 클러스터에는 GPU device plugin이 있어야 합니다.")}
       >
@@ -705,7 +706,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
       {nodes.data?.some((n) => n.runtime === "kubernetes" && (n.id === draft.node_id || draft.placement?.some((p) => p.node_id === n.id))) && (
         <Item
           label={t("Kubernetes 노드 선택")}
-          keywords="kubernetes node selector toleration taint 노드 레이블"
+          keywords={SERVICE_TERMS.scheduling}
           badge={<Changed on={stage.changed("scheduling")} />}
           description={t("레플리카를 놓을 클러스터 노드의 레이블과 허용할 taint입니다. 한 줄에 하나씩 씁니다.")}
         >
@@ -715,7 +716,7 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
 
       <Item
         label={t("자동 확장")}
-        keywords="autoscale autoscaling hpa cpu memory rps 메모리"
+        keywords={SERVICE_TERMS.autoscale}
         description={t("부하가 목표를 넘으면 레플리카를 늘리고, 줄면 천천히 줄입니다.")}
         toggle={{
           checked: form.enabled,
@@ -905,11 +906,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     <RepoSourceCard url={draft.repo_url ?? ""} onUrl={(v) => stage.set("repo_url", strOrNull(v))} />
                   </Item>
                   {/^(git@|ssh:\/\/)/.test(draft.repo_url ?? "") && (
-                    <Item label="SSH deploy key" keywords="ssh key 키" description={t("SSH로 비공개 저장소를 클론할 때 쓰는 이 서비스의 키입니다.")}>
+                    <Item label="SSH deploy key" keywords={SERVICE_TERMS.ssh} description={t("SSH로 비공개 저장소를 클론할 때 쓰는 이 서비스의 키입니다.")}>
                       <DeployKeyPanel svc={svc} />
                     </Item>
                   )}
-                  <Item label={t("루트 디렉터리")} keywords="root directory monorepo 모노레포" badge={<Changed on={stage.changed("root_dir")} />} description={t("모노레포라면 이 서비스의 폴더를 지정하세요.")}>
+                  <Item label={t("루트 디렉터리")} keywords={SERVICE_TERMS.root} badge={<Changed on={stage.changed("root_dir")} />} description={t("모노레포라면 이 서비스의 폴더를 지정하세요.")}>
                     <Reveal has={!!draft.root_dir && draft.root_dir !== "/"} label={t("루트 디렉터리 추가")}>
                       {(focus) => <Input autoFocus={focus} mono invalid={rootDirErr} value={draft.root_dir} onChange={(e) => stage.set("root_dir", e.target.value || "/")} placeholder="/" aria-label={t("루트 디렉터리")} />}
                     </Reveal>
@@ -917,7 +918,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   </Item>
                   {!self && (
                     <>
-                      <Item label={t("{env}에 연결된 브랜치", { env: env.name })} keywords="branch git auto deploy push webhook 자동 배포 웹훅" badge={<Changed on={stage.changed("branch") || stage.changed("auto_deploy")} />}>
+                      <Item label={t("{env}에 연결된 브랜치", { env: env.name })} keywords={SERVICE_TERMS.branch} badge={<Changed on={stage.changed("branch") || stage.changed("auto_deploy")} />}>
                         <BranchCard branch={draft.branch} autoDeploy={draft.auto_deploy} onBranch={(v) => stage.set("branch", v)} onAutoDeploy={(v) => stage.set("auto_deploy", v)} />
                       </Item>
                       <Item
@@ -937,7 +938,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   <SourceRow icon={<Code />} title="index.ts (Bun)" actions={null} />
                 </Item>
               ) : (
-                <Item label={t("소스 이미지")} keywords="source image docker registry tag auto update 태그 자동 업데이트" badge={<Changed on={stage.changed("image")} />}>
+                <Item label={t("소스 이미지")} keywords={SERVICE_TERMS.source} badge={<Changed on={stage.changed("image")} />}>
                   <ImageSourceCard
                     svc={svc}
                     env={env}
@@ -988,7 +989,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                 {!self && (
                 <Item
                   label={t("빌드 위치")}
-                  keywords="build node 노드 원격"
+                  keywords={SERVICE_TERMS.buildNode}
                   badge={<Changed on={stage.changed("build_node")} />}
                   description={t("원격 노드에 배포할 때 어디서 빌드할지 정합니다.")}
                 >
@@ -1026,7 +1027,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                 {!self && (
                   <Item
                     label={t("빌드 건너뛰기")}
-                    keywords="skipped builds skip build cache feature flag 캐시 재사용"
+                    keywords={SERVICE_TERMS.skipBuild}
                     badge={<Changed on={stage.changed("skip_builds")} />}
                     description={t("같은 커밋을 이미 빌드했다면 그 이미지를 다시 씁니다.")}
                     toggle={{ checked: draft.skip_builds ?? false, onChange: (v) => stage.set("skip_builds", v) }}
@@ -1035,7 +1036,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                 {!self && (
                 <Item
                   label={t("빌드 비밀")}
-                  keywords="build secrets buildkit secret 변수"
+                  keywords={SERVICE_TERMS.secrets}
                   badge={<Changed on={stage.changed("build_secrets")} />}
                   description={t("고른 변수를 이미지에 남기지 않고 빌드에만 넘깁니다.")}
                 >
@@ -1074,7 +1075,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   </div>
                   <Item
                     label={t("티어다운")}
-                    keywords="teardown overlap draining sigterm zero downtime 무중단 오버랩 드레이닝 배포 전환"
+                    keywords={SERVICE_TERMS.draining}
                     badge={<Changed on={stage.changed("overlap_seconds") || stage.changed("draining_seconds")} />}
                     description={t("새 배포가 시작될 때 이전 배포를 어떻게 끝낼지 정합니다.")}
                     toggle={{
@@ -1122,7 +1123,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                       </div>
                     )}
                   </Item>
-                  <Item label={t("크론 일정")} keywords="cron schedule job 작업 예약" badge={<Changed on={stage.changed("cron_schedule")} />} description={t("크론 일정에 맞춰 서비스를 실행합니다(UTC).")}>
+                  <Item label={t("크론 일정")} keywords={SERVICE_TERMS.cron} badge={<Changed on={stage.changed("cron_schedule")} />} description={t("크론 일정에 맞춰 서비스를 실행합니다(UTC).")}>
                     <Reveal has={!!draft.cron_schedule} label={t("일정 추가")}>
                       {(focus) => (
                         <>
@@ -1160,7 +1161,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   </Item>
                   <Item
                     label={t("헬스체크 경로")}
-                    keywords="healthcheck health check path http tcp timeout 헬스체크"
+                    keywords={SERVICE_TERMS.health}
                     badge={<Changed on={stage.changed("healthcheck_type") || stage.changed("healthcheck_path") || stage.changed("healthcheck_timeout_s")} />}
                     description={t("새 배포가 여기에 응답해야 트래픽을 넘깁니다.")}
                   >
@@ -1203,7 +1204,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   </Item>
                   <Item
                     label={t("서버리스")}
-                    keywords="serverless sleep idle 슬립 유휴"
+                    keywords={SERVICE_TERMS.sleep}
                     badge={<Changed on={stage.changed("sleep_when_idle") || stage.changed("sleep_after_s")} />}
                     description={t("요청이 없으면 멈췄다가 다음 요청이 오면 다시 띄웁니다.")}
                     toggle={{ checked: draft.sleep_when_idle, onChange: (v) => stage.set("sleep_when_idle", v) }}
@@ -1353,7 +1354,7 @@ function PreDeploy({ draft, stage }: { draft: ServiceInstance; stage: Stage }) {
     <Item
       className="mt-8"
       label={t("사전 배포 명령")}
-      keywords="pre-deploy predeploy migrate migration 마이그레이션"
+      keywords={SERVICE_TERMS.preDeploy}
       badge={<Changed on={stage.changed("pre_deploy_command")} />}
       description={t("새 버전을 띄우기 전에 한 번 실행합니다. 마이그레이션에 쓰세요. 실패하면 배포를 멈춥니다.")}
     >

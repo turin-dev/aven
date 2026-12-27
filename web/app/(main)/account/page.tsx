@@ -345,7 +345,7 @@ function Security() {
 function describeClient(ua: string): { label: string; cli: boolean } {
   if (!ua) return { label: t("알 수 없는 클라이언트"), cli: false };
   if (/^aven(-cli)?\//i.test(ua)) return { label: "Aven CLI", cli: true };
-  if (/^(Go-http-client|curl|python-requests|node-fetch|undici|axios)/i.test(ua)) return { label: ua.split(" ")[0], cli: true };
+  if (/^(Go-http-client|curl|python-requests|node-fetch|undici|axios)/i.test(ua)) return { label: ua.split(" ")[0] ?? ua, cli: true };
   const browser = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
   const os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "";
   return { label: browser || os ? [browser, os].filter(Boolean).join(" · ") : ua, cli: false };
@@ -506,9 +506,9 @@ function Tokens() {
               const tok = await api.createToken({
                 name: name.trim(),
                 role, scope,
-                workspace_id: scope === "workspace" ? selectedWorkspace : undefined,
-                project_id: (scope === "project" || scope === "environment") ? pid : undefined,
-                environment_id: scope === "environment" ? eid : undefined,
+                ...(scope === "workspace" && { workspace_id: selectedWorkspace }),
+                ...((scope === "project" || scope === "environment") && { project_id: pid }),
+                ...(scope === "environment" && { environment_id: eid }),
                 expires_in_days: days ? Number(days) : null,
               });
               setCreated({ name: name.trim(), token: tok.token });

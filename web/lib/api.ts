@@ -1745,6 +1745,13 @@ function redirectToLogin() {
   window.location.href = `/login/?next=${encodeURIComponent(next)}`;
 }
 
+// Distinguish a bodyless request from an explicit JSON null. The latter
+// clears a server-side value and must keep its content type.
+export function jsonPayload(value: unknown): Pick<RequestInit, "headers" | "body"> {
+  if (value === undefined) return {};
+  return { headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
+}
+
 export async function request<T>(
   method: string,
   path: string,
@@ -1755,10 +1762,7 @@ export async function request<T>(
     method,
     ...(opts.signal && { signal: opts.signal }),
     credentials: "include",
-    ...(body === undefined ? {} : {
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    ...jsonPayload(body),
   });
   if (res.status === 401 && !opts.noRedirect) {
     redirectToLogin();

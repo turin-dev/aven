@@ -36,7 +36,7 @@ let escBound = false;
 function onEscKey(e: KeyboardEvent) {
   if (e.isComposing || e.defaultPrevented || e.key !== "Escape" || escStack.length === 0) return;
   e.preventDefault();
-  escStack[escStack.length - 1].current();
+  escStack.at(-1)?.current();
 }
 export function useEscape(handler: () => void, enabled = true) {
   const ref = useRef(handler);
@@ -100,7 +100,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant | "outline";
   size?: "sm" | "md" | "lg";
   /** Disables the button and shows a spinner before the label; announced as busy. */
-  loading?: boolean;
+  loading?: boolean | undefined;
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -243,7 +243,7 @@ export function Field({
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-export function ErrorBox({ error, className }: { error: unknown; className?: string }) {
+export function ErrorBox({ error, className }: { error: unknown; className?: string | undefined }) {
   if (!error) return null;
   return (
     <div
@@ -321,10 +321,10 @@ function onTrapKey(e: KeyboardEvent) {
   const inside = !!active && root.contains(active);
   if (e.shiftKey && (!inside || active === first || active === root)) {
     e.preventDefault();
-    last.focus();
+    last?.focus();
   } else if (!e.shiftKey && (!inside || active === last)) {
     e.preventDefault();
-    first.focus();
+    first?.focus();
   }
 }
 
@@ -720,13 +720,13 @@ export function MenuItem({
   icon,
   className,
 }: {
-  className?: string;
+  className?: string | undefined;
   children: ReactNode;
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;
   /** When set with `disabled`, the item stays focusable (aria-disabled) and shows this as a tooltip. */
-  reason?: string;
+  reason?: string | undefined;
   icon?: ReactNode;
 }) {
   const soft = !!(disabled && reason);
@@ -788,7 +788,7 @@ function flattenOptions(children: ReactNode, group?: string): SelOpt[] {
     else if (el.type === Fragment) out.push(...flattenOptions(el.props.children, group));
     else if (el.type === "option") {
       const label = el.props.children ?? el.props.value;
-      out.push({ value: String(el.props.value ?? (typeof label === "string" ? label : "")), label, disabled: el.props.disabled, group });
+      out.push({ value: String(el.props.value ?? (typeof label === "string" ? label : "")), label, disabled: !!el.props.disabled, ...(group !== undefined && { group }) });
     }
   });
   return out;
@@ -834,7 +834,7 @@ export function Select({
   };
   const pick = (o: SelOpt) => {
     if (o.disabled) return;
-    onChange?.({ target: { value: o.value, name }, currentTarget: { value: o.value } });
+    onChange?.({ target: { value: o.value, ...(name !== undefined && { name }) }, currentTarget: { value: o.value } });
     close();
     btn.current?.focus();
   };
@@ -846,7 +846,7 @@ export function Select({
   };
   /** Next enabled option from `from` in direction `dir`, staying put at the ends. */
   const step = (from: number, dir: 1 | -1) => {
-    for (let i = from + dir; i >= 0 && i < shown.length; i += dir) if (!shown[i].disabled) return i;
+    for (let i = from + dir; i >= 0 && i < shown.length; i += dir) if (!shown[i]?.disabled) return i;
     return from;
   };
   useEffect(() => {
@@ -1006,7 +1006,7 @@ export function Select({
             {shown.length === 0 && <div role="status" className="px-2 py-2 text-sm text-gray-500">{t("일치하는 항목이 없습니다")}</div>}
             {shown.map((o, i) => {
               const selected = o.value === String(value ?? "");
-              const groupStart = !!o.group && (i === 0 || shown[i - 1].group !== o.group);
+              const groupStart = !!o.group && (i === 0 || shown[i - 1]?.group !== o.group);
               return (
                 <Fragment key={o.value + i}>
                   {groupStart && (
@@ -1057,11 +1057,11 @@ export function Toggle({
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   id?: string;
   className?: string;
   /** id of the text that explains the switch (the setting's description). */
-  describedBy?: string;
+  describedBy?: string | undefined;
 }) {
   return (
     <button
@@ -1091,7 +1091,7 @@ export function Toggle({
 }
 
 /** Switch of a setting that is on or off, drawn at the end of the setting's title row. */
-export type HeaderToggle = { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean };
+export type HeaderToggle = { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean | undefined };
 
 /** Small note under a setting or a control: what a value means, or a warning that only applies in the current state. */
 export function Hint({ children, tone, className }: { children: ReactNode; tone?: "warn" | "danger"; className?: string }) {
@@ -1124,13 +1124,13 @@ export function SettingHead({
 }: {
   title: ReactNode;
   description?: ReactNode;
-  toggle?: HeaderToggle;
+  toggle?: HeaderToggle | undefined;
   /** Accessible name of the switch. */
   label: string;
-  danger?: boolean;
+  danger?: boolean | undefined;
   /** Space under the header, when something follows it. */
   gap?: boolean;
-  dense?: boolean;
+  dense?: boolean | undefined;
 }) {
   const descId = useId();
   return (
@@ -1179,10 +1179,10 @@ export function ToggleRow({
   description?: ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   /** Small badge after the title (scope, status). */
   badge?: ReactNode;
-  dense?: boolean;
+  dense?: boolean | undefined;
   className?: string;
   children?: ReactNode;
 }) {
@@ -1281,7 +1281,8 @@ export function Segmented<T extends string>({
     const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
     let next: T | undefined;
     const i = enabled.findIndex((o) => o.value === value);
-    if (e.key in keys) next = enabled[(i + keys[e.key] + enabled.length) % enabled.length]?.value;
+    const delta = keys[e.key];
+    if (delta !== undefined && enabled.length) next = enabled[(i + delta + enabled.length) % enabled.length]?.value;
     else if (e.key === "Home") next = enabled[0]?.value;
     else if (e.key === "End") next = enabled[enabled.length - 1]?.value;
     if (next === undefined) return;
@@ -1429,7 +1430,7 @@ export function Card({
   description?: ReactNode;
   action?: ReactNode;
   /** On/off switch at the end of the title row, for a card that is one setting (drawn like a ToggleRow). */
-  toggle?: HeaderToggle & { label: string };
+  toggle?: HeaderToggle & { label: string } | undefined;
   /** Right-aligned buttons in the tinted footer. */
   footer?: ReactNode;
   /** Left-aligned hint in the footer. */
@@ -1487,7 +1488,7 @@ export function Card({
   );
 }
 /** A list inside / instead of a card body: bordered rows separated by dividers. */
-export function RowList({ children, className, bare }: { children: ReactNode; className?: string; bare?: boolean }) {
+export function RowList({ children, className, bare }: { children: ReactNode; className?: string | undefined; bare?: boolean }) {
   return (
     <ul className={cx("divide-y divide-gray-200", bare ? "border-t border-gray-200" : "console-rows border-y border-gray-200", className)}>{children}</ul>
   );
@@ -1653,7 +1654,7 @@ export function Tooltip({
     return () => window.removeEventListener("scroll", hide, true);
   }, [rect]);
   if (content === null || content === undefined || content === "" || content === false) return <>{children}</>;
-  const only = Children.count(children) === 1 && isValidElement(children) ? (children as ReactElement<{ "aria-describedby"?: string }>) : null;
+  const only = Children.count(children) === 1 && isValidElement(children) ? (children as ReactElement<{ "aria-describedby"?: string | undefined }>) : null;
   const child = only
     ? cloneElement(only, { "aria-describedby": cx(only.props["aria-describedby"], rect ? id : undefined) || undefined })
     : children;

@@ -57,11 +57,10 @@ export function ComposeImport({ pid, env, onBack, onClose }: { pid: string; env:
 
   const request = (): ComposeRequest => ({
     source,
-    yaml: source === "yaml" ? yaml : undefined,
-    repo_url: source === "repo" ? repo.trim() : undefined,
-    branch: source === "repo" ? branch.trim() || "main" : undefined,
-    path: source === "repo" ? path.trim() : undefined,
-    name: name.trim() || undefined,
+    ...(source === "yaml" ? { yaml } : {
+      repo_url: repo.trim(), branch: branch.trim() || "main", path: path.trim(),
+    }),
+    ...(name.trim() && { name: name.trim() }),
     env: envText,
     allow_bind_mounts: allowBind,
   });
@@ -331,7 +330,7 @@ export function ComposeImport({ pid, env, onBack, onClose }: { pid: string; env:
                             )}
                           </div>
                         )}
-                        {s.domain_candidates.length > 0 && (
+                        {s.domain_candidates[0] && (
                           <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-gray-600">
                             <input
                               type="checkbox"

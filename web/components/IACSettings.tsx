@@ -32,6 +32,7 @@ function ChangeList({ plan }: { plan: IACPlan }) {
     <div className="space-y-2">
       {groupChanges(plan.changes).map(([resource, list]) => {
         const head = list.find((c) => c.action !== "change") ?? list[0];
+        if (!head) return null;
         const label = head.action === "create" ? t("생성") : head.action === "destroy" ? t("삭제") : t("변경|action");
         return (
           <div key={resource} className="rounded-md border border-gray-200 px-3 py-2 text-sm">
@@ -75,7 +76,8 @@ function Ownership({ pid, eid, canAdmin }: { pid: string; eid: string; canAdmin:
   const release = async (partial: string) => {
     setBusy(partial);
     try {
-      const res = await api.iacReleasePartial(pid, eid, { partial, base_config_etag: q.data?.config_etag });
+      const etag = q.data?.config_etag;
+      const res = await api.iacReleasePartial(pid, eid, { partial, ...(etag !== undefined && { base_config_etag: etag }) });
       toast(t("partial {partial}의 소유권 {count}개를 해제했습니다. 다음 적용 전에 다시 미리 보세요.", { partial, count: res.affected_resources.length }));
       setConfirmPartial(null);
       await qc.invalidateQueries({ queryKey: ["iac-partials", eid] });

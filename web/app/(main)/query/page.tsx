@@ -7,7 +7,7 @@ import { BookOpen, Braces, Play } from "lucide-react";
 import { useWorkspace } from "@/lib/workspace";
 import { useCtxHref } from "@/lib/nav";
 import { avenqlApi, formatValue, queryDiagnostics, seriesName, type AvenqlDiagnostic, type AvenqlHist, type AvenqlResult } from "@/lib/avenql";
-import { Legend, LineChart, SERIES_COLORS, type Series } from "@/components/charts/LineChart";
+import { Legend, LineChart, seriesColor, type Series } from "@/components/charts/LineChart";
 import { Button, Dialog, EmptyState, ErrorBox, Menu, MenuItem, Segmented, Spinner, cx } from "@/components/ui";
 import { t } from "@/lib/i18n";
 
@@ -66,7 +66,7 @@ function QueryInner() {
 
   const result = useQuery({
     queryKey: ["avenql", eid, submitted, range, whole],
-    queryFn: () => avenqlApi.query(eid!, { query: submitted, since: range, step: whole ? "0" : undefined }),
+    queryFn: () => avenqlApi.query(eid!, { query: submitted, since: range, ...(whole && { step: "0" }) }),
     enabled: !!eid && !!submitted.trim(),
     retry: false,
   });
@@ -237,10 +237,11 @@ function SeriesView({ result }: { result: AvenqlResult }) {
     const numberOf = (v: number | null | AvenqlHist) => (v !== null && typeof v === "object" ? v[stat] : v);
     return (result.series ?? []).map((s, i) => ({
       name: seriesName(s.labels, result.labels ?? []) || result.canonical,
-      color: SERIES_COLORS[i % SERIES_COLORS.length],
+      color: seriesColor(i),
       points: s.values.flatMap((v, j) => {
         const n = numberOf(v);
-        return n === null ? [] : [{ t: times[j], v: n }];
+        const time = times[j];
+        return n === null || time === undefined || !Number.isFinite(time) ? [] : [{ t: time, v: n }];
       }),
     }));
   }, [result, stat]);
@@ -354,8 +355,9 @@ function RowsView({ first, eid }: { first: AvenqlResult; eid: string }) {
   }, [first]);
   const rows = pages.flatMap((p) => p.rows ?? []);
   const columns = first.columns ?? [];
-  const older = pages[pages.length - 1].olderCursor;
+  const older = pages.at(-1)?.olderCursor;
   const loadOlder = async () => {
+    if (!older || loading) return;
     setLoading(true);
     setError(null);
     try {

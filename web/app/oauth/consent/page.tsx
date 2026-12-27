@@ -18,7 +18,7 @@ export default function OAuthConsentPage() {
     const m = /(?:^|[#&])request=([^&]+)/.exec(window.location.hash);
     let id = "";
     try {
-      id = m ? decodeURIComponent(m[1]) : "";
+      id = m?.[1] ? decodeURIComponent(m[1]) : "";
     } catch {
       id = "";
     }

@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { jsonPayload } from "../api.ts";
+import { pts, rate } from "../metrics.ts";
 import { createListQueue } from "../listRequests.ts";
 import { chartScale, indexChart, nearestSlot } from "../chartIndex.ts";
 import { createRowReader, logHistogram, streamLogLine } from "../logRows.ts";
@@ -95,4 +97,21 @@ test("histogram handles empty, unordered, duplicate and malformed times", () => 
   assert.deepEqual(result.bins, [{ n: 1, err: 1 }, { n: 2, err: 1 }]);
   assert.equal(result.max, 2);
   assert.equal(logHistogram([old, old], 3).bins[0].err, 2);
+});
+
+test("request bodies distinguish an omitted payload from an explicit reset", () => {
+  assert.deepEqual(jsonPayload(undefined), {});
+  assert.deepEqual(jsonPayload(null), { headers: { "Content-Type": "application/json" }, body: "null" });
+  assert.equal(jsonPayload({ remove: null, count: 0, live: false, optional: undefined }).body,
+    '{"remove":null,"count":0,"live":false}');
+});
+
+test("metric transforms visit each sample once and retain zeros across counter resets", () => {
+  const values = [0, 8, 5, 17].map((value, i) => ({ t: new Date(i * 2000).toISOString(), value }));
+  let count = 0;
+  const changes = rate(values, p => { count++; return p.value; });
+  assert.deepEqual(changes, [{ t: 2000, v: 4 }, { t: 4000, v: 0 }, { t: 6000, v: 6 }]);
+  assert.equal(count, values.length);
+  assert.deepEqual(pts(values, p => p.value ? null : 0), [{ t: 0, v: 0 }]);
+  assert.deepEqual(rate([], p => p.value), []);
 });

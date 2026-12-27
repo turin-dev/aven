@@ -197,16 +197,18 @@ export function StagedBar({
     );
     qc.invalidateQueries({ queryKey: qk.canvas(envId) });
     qc.invalidateQueries({ queryKey: ["events"] });
-    const failed = results.flatMap((r, i) =>
-      r.status === "rejected" ? [{ id: targets[i].svc.id, name: targets[i].svc.name, error: r.reason as unknown }] : [],
-    );
+    // Use the submitted targets, even if a live update has reordered cards.
+    const failed = targets.flatMap(({ svc }, i) => {
+      const result = results[i];
+      return result?.status === "rejected" ? [{ id: svc.id, name: svc.name, error: result.reason as unknown }] : [];
+    });
     setErrors(failed);
     setBusy(null);
     running.current = false;
     const ok = targets.length - failed.length;
     if (ok > 0) {
       toast(deploy ? t("서비스 {count}개에 배포를 시작했습니다", { count: ok }) : t("서비스 {count}개의 변경 사항을 저장했습니다", { count: ok }));
-      if (deploy && openSvc && targets.some((tg, i) => tg.svc.id === openSvc && results[i].status === "fulfilled")) go({ tab: "deployments", dep: null }, "replace");
+      if (deploy && openSvc && targets.some((tg, i) => tg.svc.id === openSvc && results[i]?.status === "fulfilled")) go({ tab: "deployments", dep: null }, "replace");
     }
     if (!failed.length) setDetails(false);
   };

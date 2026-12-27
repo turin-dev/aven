@@ -70,7 +70,8 @@ export function tr(ko: string, parts: Record<string, ReactNode>): ReactNode {
   let last = 0;
   for (const m of s.matchAll(/\{(\w+)\}/g)) {
     out.push(s.slice(last, m.index));
-    out.push(m[1] in parts ? <Fragment key={out.length}>{parts[m[1]]}</Fragment> : m[0]);
+    const slot = m[1];
+    out.push(slot && slot in parts ? <Fragment key={out.length}>{parts[slot]}</Fragment> : m[0]);
     last = (m.index ?? 0) + m[0].length;
   }
   out.push(s.slice(last));

@@ -112,7 +112,7 @@ function LogsInner() {
     [kind, parsed, records, names],
   );
 
-  const label = selected.length === 0 ? t("모든 서비스") : selected.length === 1 ? (names.get(selected[0]) ?? t("서비스 1개")) : t("서비스 {count}개", { count: selected.length });
+  const label = selected.length === 0 ? t("모든 서비스") : selected.length === 1 ? (names.get(selected[0] ?? "") ?? t("서비스 1개")) : t("서비스 {count}개", { count: selected.length });
 
   return (
     <div className="stream-page flex h-full flex-col bg-background">

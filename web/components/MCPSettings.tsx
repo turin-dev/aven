@@ -19,7 +19,7 @@ function Snippet({ value, label }: { value: string; label: string }) {
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 /** 프로젝트 설정 → AI 도구 · MCP: MCP 클라이언트(Claude Code, Cursor, VS Code)를 Aven에 연결하는 방법. */
-export function MCPSettings({ project, env }: { project?: string; env?: string }) {
+export function MCPSettings({ project, env }: { project?: string; env?: string | undefined }) {
   const [origin, setOrigin] = useState("https://aven.example.com");
   useEffect(() => setOrigin(window.location.origin), []);
   const [mode, setMode] = useState<Mode>("cli");

@@ -48,7 +48,7 @@ import { FeatureFlags } from "@/components/FeatureFlags";
 import { fmtRelative, fmtTime } from "@/lib/format";
 import { parseEnvPairs } from "@/lib/dotenv";
 import { withCtx } from "@/lib/nav";
-import { envColor, useWorkspace, type Workspace } from "@/lib/workspace";
+import { useWorkspace, type Workspace } from "@/lib/workspace";
 import { BrandIcon } from "@/components/ServiceIcon";
 import { DeleteEnvironmentDialog, NewEnvironmentDialog, PRBadge, RenameEnvironmentDialog, isPreview, sortEnvs } from "@/components/Shell";
 import { RawEditor, toDotenv } from "@/components/panel/VariablesTab";
@@ -65,7 +65,6 @@ import {
   Input,
   LABEL_CLS,
   RowList,
-  Segmented,
   Select,
   useConfirm,
   useEscape,
@@ -240,7 +239,7 @@ function General({ ws }: { ws: Workspace }) {
 
 /* ── project workspace + github account (v1.6) ───────────────────────── */
 
-const WS_BADGE: Record<string, [string, string]> = {
+const WS_BADGE: Record<"default" | "team" | "personal", [string, string]> = {
   default: [t("기본"), "bg-blue-100 text-blue-700"],
   personal: [t("개인"), "bg-gray-100 text-gray-600"],
   team: [t("팀"), "bg-green-100 text-green-700"],
@@ -582,7 +581,6 @@ function PRForm({ ws }: { ws: Workspace }) {
   const [bots, setBots] = useState(bots0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
   // Background refetches hand us a new object with the same content; only reset the draft when the saved values change.
   const savedKey = JSON.stringify([saved0, forks0, bots0]);
   useEffect(() => {
@@ -598,7 +596,6 @@ function PRForm({ ws }: { ws: Workspace }) {
   const previews = ws.envs.filter(isPreview);
   const set = (patch: Partial<PREnvironmentSettings>) => {
     setCfg((c) => ({ ...c, ...patch }));
-    setSaved(false);
   };
   return (
     <form
@@ -610,7 +607,6 @@ function PRForm({ ws }: { ws: Workspace }) {
         try {
           await api.updateProject(p.id, { pr_environments: cfg, pr_from_forks: forks, pr_from_bots: bots });
           await qc.invalidateQueries({ queryKey: qk.project(p.id) });
-          setSaved(true);
           toast(t("저장했습니다."));
         } catch (err) {
           setError(err);
@@ -673,7 +669,7 @@ function PRForm({ ws }: { ws: Workspace }) {
           label={t("fork PR 허용")}
           description={t("다른 저장소(fork)에서 온 PR도 배포합니다.")}
           checked={forks}
-          onChange={(v) => (setForks(v), setSaved(false))}
+          onChange={(v) => setForks(v)}
           disabled={!cfg.enabled}
         >
           {forks && (
@@ -699,7 +695,7 @@ function PRForm({ ws }: { ws: Workspace }) {
           label={t("봇 PR 환경 허용")}
           description={t("Dependabot, Renovate 등 GitHub 봇이 연 PR에도 미리보기 환경을 만듭니다.")}
           checked={bots}
-          onChange={(v) => (setBots(v), setSaved(false))}
+          onChange={(v) => setBots(v)}
           disabled={!cfg.enabled}
         />
         <div className="flex items-center gap-3">
@@ -728,7 +724,6 @@ function SharedEditor({ env }: { env: Environment }) {
   const [raw, setRaw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [saved, setSaved] = useState(false);
   const base = shared.data ?? {};
   const cur = draft ?? base;
   const keys = useMemo(() => [...new Set([...Object.keys(base), ...Object.keys(cur)])].sort(), [base, cur]);
@@ -740,7 +735,6 @@ function SharedEditor({ env }: { env: Environment }) {
 
   const set = (next: Record<string, string>) => {
     setDraft(next);
-    setSaved(false);
   };
 
   return (
@@ -776,7 +770,7 @@ function SharedEditor({ env }: { env: Environment }) {
                 <span className="min-w-0 flex-1 font-mono text-sm">*******</span>
               )}
               {deleted ? (
-                <IconButton label={t("{key} 삭제 취소", { key: k })} onClick={() => set({ ...cur, [k]: base[k] })}>
+                <IconButton label={t("{key} 삭제 취소", { key: k })} onClick={() => { if (base[k] !== undefined) set({ ...cur, [k]: base[k] }); }}>
                   <Undo2 className="size-4" />
                 </IconButton>
               ) : (
@@ -840,7 +834,6 @@ function SharedEditor({ env }: { env: Environment }) {
               await api.setSharedVariables(env.id, cur);
               await qc.invalidateQueries({ queryKey: qk.shared(env.id) });
               setDraft(null);
-              setSaved(true);
               toast(t("저장했습니다. 이 변수를 참조하는 서비스는 다음 배포부터 새 값을 씁니다."));
             } catch (e) {
               setError(e);
@@ -1138,7 +1131,7 @@ function Danger({ ws }: { ws: Workspace }) {
               <li key={sv.id} className="flex items-center gap-3 px-4 py-3">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{sv.name}</span>
                 <Link
-                  href={withCtx("/", { project: p.id, env: ws.env?.name, ws: ws.wsid }, { svc: sv.id, tab: "settings" })}
+                  href={withCtx("/", { project: p.id, env: ws.env?.name ?? null, ws: ws.wsid }, { svc: sv.id, tab: "settings" })}
                   className="inline-flex h-[26px] items-center rounded-md border border-red-200 px-1.5 text-xs text-red-500 hover:bg-red-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 dark:text-red-700"
                 >
                   {t("삭제…")}

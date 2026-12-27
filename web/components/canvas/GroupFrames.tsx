@@ -198,7 +198,7 @@ export function GroupFrames({
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [rename, setRename] = useState<CanvasGroup | null>(null);
   const trigger = useContextTrigger((x, y, e) => {
-    const id = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-group-frame]")?.dataset.groupFrame;
+    const id = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-group-frame]")?.dataset["groupFrame"];
     if (id) setMenu({ x, y, id });
   });
 
@@ -343,7 +343,10 @@ export function GroupFrames({
                   return;
                 }
                 const step = e.shiftKey ? 96 : 24;
-                const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+                const directions: Record<string, [number, number]> = {
+                  ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
+                };
+                const d = directions[e.key];
                 if (d && e.altKey && canEdit) {
                   e.preventDefault();
                   onNudge(g, r, d[0], d[1]);

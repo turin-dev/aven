@@ -28,9 +28,14 @@ function loginError(err: unknown, step: Step, hasEmail: boolean): unknown {
       : t("로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요.");
   }
   if (err.status === 403) {
-    if (err.message === "sso_required") return t("이 계정은 조직의 SAML SSO로 로그인해야 합니다.");
-    if (err.message === "cross-origin request rejected") return t("다른 주소에서 보낸 로그인 요청이라 거부했습니다. 대시보드 주소로 직접 접속해 다시 시도하세요.");
-    if (err.message.includes("비활성화")) return t("비활성화된 계정입니다. 관리자에게 문의하세요.");
+    // The server returns a mix of machine codes and Korean messages. Match
+    // these wire values unchanged, even when the selected UI is English.
+    const denied: Record<string, string> = {
+      sso_required: t("이 계정은 조직의 SAML SSO로 로그인해야 합니다."),
+      "cross-origin request rejected": t("다른 주소에서 보낸 로그인 요청이라 거부했습니다. 대시보드 주소로 직접 접속해 다시 시도하세요."),
+      "비활성화된 계정입니다": t("비활성화된 계정입니다. 관리자에게 문의하세요."),
+    };
+    if (Object.hasOwn(denied, err.message)) return denied[err.message];
   }
   if (err.status === 401) {
     if (step === "code") return t("인증 코드가 올바르지 않습니다. 다시 입력하세요.");
@@ -79,7 +84,7 @@ function LoginForm() {
     setBusy("passkey");
     setError(null);
     try {
-      const begin = await api.beginPasskeyLogin(passwordless ? {} : { email: email.trim() || undefined, password });
+      const begin = await api.beginPasskeyLogin(passwordless ? {} : { ...(email.trim() && { email: email.trim() }), password });
       const credential = await getPasskey(begin.options);
       await api.finishPasskeyLogin(begin.flow, begin.challenge_id, credential);
       await finishLogin();
@@ -93,7 +98,7 @@ function LoginForm() {
     setBusy("password");
     setError(null);
     try {
-      await api.login({ email: email.trim() || undefined, password, totp_code: totp });
+      await api.login({ ...(email.trim() && { email: email.trim() }), password, ...(totp && { totp_code: totp }) });
       await finishLogin();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401 && err.message === "totp_required") {

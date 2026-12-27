@@ -91,10 +91,15 @@ export function Stepper({
   if (stopped) idx = Math.max(reached, 0);
   const endMs = end ? Date.parse(end) : NaN;
   const span = (i: number): string | null => {
-    const start = times?.[steps[i].id as StageId];
-    if (start === undefined || steps[i].id === "live") return null;
+    const stage = steps[i];
+    if (!stage || stage.id === "live") return null;
+    const start = times?.[stage.id as StageId];
+    if (start === undefined) return null;
     let stop: number | undefined;
-    for (let j = i + 1; j < steps.length && stop === undefined; j++) stop = times?.[steps[j].id as StageId];
+    for (const next of steps.slice(i + 1)) {
+      stop = times?.[next.id as StageId];
+      if (stop !== undefined) break;
+    }
     if (stop === undefined) stop = i === idx && !stopped && !end ? Date.now() : Number.isNaN(endMs) ? undefined : endMs;
     return stop === undefined ? null : fmtSpan(stop - start);
   };
@@ -144,7 +149,7 @@ export function useTicker(on: boolean) {
   }, [on]);
 }
 export function depTitle(d: Deployment): string {
-  if (d.commit_message) return d.commit_message.split("\n")[0];
+  if (d.commit_message) return d.commit_message.split("\n")[0] ?? d.commit_message;
   if (d.image) return d.image;
   if (d.trigger === "variables") return t("변수 변경 적용");
   return TRIGGER_LABEL[d.trigger] ?? d.trigger;

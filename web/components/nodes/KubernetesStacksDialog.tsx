@@ -90,7 +90,7 @@ export function KubernetesStacksDialog({ node, onClose }: { node: AvenNode | nul
     setPreview(null);
     try {
       const result = await api.previewKubernetesManifest(node.id, {
-        stack_id: selectedId ?? undefined,
+        ...(selectedId != null && { stack_id: selectedId }),
         namespace: namespace.trim(),
         manifest,
         allow_cluster_scoped: allowClusterScoped,

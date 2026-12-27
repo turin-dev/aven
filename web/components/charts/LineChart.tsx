@@ -8,7 +8,8 @@ import { t } from "@/lib/i18n";
 export type Series = { name: string; color: string; points: { t: number; v: number }[] };
 
 // Per-theme chart palette from globals.css (--chart-*): distinct hues that keep 3:1 against both themes' surfaces.
-export const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"];
+export const SERIES_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)"] as const;
+export const seriesColor = (index: number) => SERIES_COLORS[index % SERIES_COLORS.length] ?? SERIES_COLORS[0];
 export const OTHER_SERIES = "var(--chart-other)";
 export const ACCENT_LINE = "var(--chart-1)";
 

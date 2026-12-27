@@ -41,10 +41,11 @@ export function HeaderTabs<T extends string>({
     else if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = tabs.length - 1;
-    if (next < 0 || !tabs[next]) return;
+    const target = tabs[next];
+    if (next < 0 || !target) return;
     e.preventDefault();
-    onChange(tabs[next].id);
-    list.current?.querySelector<HTMLElement>(`[data-tab="${tabs[next].id}"]`)?.focus();
+    onChange(target.id);
+    list.current?.querySelector<HTMLElement>(`[data-tab="${target.id}"]`)?.focus();
   };
 
   return (

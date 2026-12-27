@@ -24,12 +24,12 @@ export function useSettingsFilter(root: RefObject<HTMLElement | null>, term: str
       frame = 0;
       const ids: string[] = [];
       el.querySelectorAll<HTMLElement>("[data-settings-section]").forEach((sec) => {
-        const own = norm(`${sec.dataset.title ?? ""} ${sec.dataset.keywords ?? ""}`);
+        const own = norm(`${sec.dataset["title"] ?? ""} ${sec.dataset["keywords"] ?? ""}`);
         const all = !t || own.includes(t);
         let shown = 0;
         sec.querySelectorAll<HTMLElement>("[data-setting]").forEach((it) => {
           const head = it.querySelector("[data-setting-head]")?.textContent ?? "";
-          const hit = all || norm(`${head} ${it.dataset.keywords ?? ""}`).includes(t);
+          const hit = all || norm(`${head} ${it.dataset["keywords"] ?? ""}`).includes(t);
           if (it.hidden === hit) it.hidden = !hit;
           if (hit) shown++;
         });
@@ -39,7 +39,7 @@ export function useSettingsFilter(root: RefObject<HTMLElement | null>, term: str
         // A group with no items yet (still loading) stays visible while unfiltered.
         const on = all || shown > 0;
         if (sec.hidden === on) sec.hidden = !on;
-        if (on) ids.push(sec.dataset.settingsSection ?? "");
+        if (on) ids.push(sec.dataset["settingsSection"] ?? "");
       });
       setVisible(t ? ids.join(",") : "*");
     };
@@ -82,7 +82,7 @@ export function useScrollSpy(root: RefObject<HTMLElement | null>, ids: string[],
       for (const s of secs) if (s.getBoundingClientRect().top - top <= offset) cur = s;
       // At the very bottom the last group can't reach the top of the pane: treat it as current.
       if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) cur = secs[secs.length - 1];
-      setActive(cur.dataset.settingsSection ?? null);
+      setActive(cur?.dataset["settingsSection"] ?? null);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);

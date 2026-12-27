@@ -40,8 +40,9 @@ function closeAt(s: string, from: number, q: string): number {
 /** After a closing quote: spaces and an optional comment. */
 function tail(s: string): Tok[] {
   if (!s) return [];
-  const m = /^(\s*)(#.*)?(.*)$/.exec(s)!;
-  return [{ text: m[1] }, ...(m[2] ? [{ text: m[2], cls: TOK.comment }] : []), ...(m[3] ? [{ text: m[3], cls: TOK.value }] : [])];
+  const m = /^(\s*)(#.*)?(.*)$/.exec(s);
+  if (!m) return [{ text: s, cls: TOK.value }];
+  return [{ text: m[1] ?? "" }, ...(m[2] ? [{ text: m[2], cls: TOK.comment }] : []), ...(m[3] ? [{ text: m[3], cls: TOK.value }] : [])];
 }
 
 /** .env text → coloured lines, following multi-line quoted values across lines. */
@@ -68,7 +69,7 @@ export function highlightEnv(text: string): Tok[][] {
       lines.push([{ text: line, cls: TOK.value }]);
       continue;
     }
-    const [, lead, exp, key, eq, rest] = m;
+    const [, lead = "", exp, key = "", eq = "", rest = ""] = m;
     const head: Tok[] = [{ text: lead }, ...(exp ? [{ text: exp, cls: TOK.punct }] : []), { text: key, cls: TOK.key }, { text: eq, cls: TOK.punct }];
     const q = rest[0];
     if (q === '"' || q === "'" || q === "`") {

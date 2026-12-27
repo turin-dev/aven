@@ -141,6 +141,6 @@ export function RegistriesView({ pid }: { pid: string }) {
 export function imageHost(image: string): string | null {
   const value = image.trim();
   if (!value) return null;
-  const first = value.split("/")[0].toLowerCase();
+  const first = (value.split("/")[0] ?? "").toLowerCase();
   return value.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost") ? first : "docker.io";
 }

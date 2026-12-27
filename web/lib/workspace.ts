@@ -34,12 +34,6 @@ export function useWorkspace() {
 
   const wsList: WorkspaceInfo[] = workspaces.data ?? me.data?.workspaces ?? [];
 
-  // If a project is explicitly selected, its workspace wins so cross-workspace links switch workspace.
-  const selectedProject = useMemo(() => {
-    if (!pidParam || !allProjects.data) return null;
-    return allProjects.data.find((p) => p.id === pidParam) ?? null;
-  }, [allProjects.data, pidParam]);
-
   const wsid = useMemo(() => selectWorkspaceID(wsList, allProjects.data ?? [], pidParam, wsParam,
     rememberedSelection("workspace"), rememberedSelection("project")), [wsList, allProjects.data, pidParam, wsParam]);
 
@@ -148,10 +142,10 @@ export function useWorkspace() {
 export type Workspace = ReturnType<typeof useWorkspace>;
 
 /** Stable accent for an environment name (non-production indicator). */
-const ENV_COLORS = ["#e0a43a", "#3fb6c9", "#d55181", "#5fb36a", "#3987e5", "#d95926"];
+const ENV_COLORS = ["#e0a43a", "#3fb6c9", "#d55181", "#5fb36a", "#3987e5", "#d95926"] as const;
 export function envColor(name: string): string {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   if (name === "staging") return ENV_COLORS[0];
-  return ENV_COLORS[h % ENV_COLORS.length];
+  return ENV_COLORS[h % ENV_COLORS.length] ?? ENV_COLORS[0];
 }

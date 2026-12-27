@@ -128,7 +128,7 @@ export function KeyboardShortcutProvider({ children }: { children: ReactNode }) 
       if (pending && Date.now() - pending.at < 1000) {
         const match = shortcuts.find((shortcut) => {
           const keys = sequenceKeys(shortcut.keys);
-          return keys.length > 1 && keys[0] === pending.first && matchesKey(keys[keys.length - 1], event);
+          return keys.length > 1 && keys[0] === pending.first && matchesKey(keys.at(-1) ?? "", event);
         });
         sequence.current = null;
         if (match?.onTrigger) {
@@ -142,7 +142,7 @@ export function KeyboardShortcutProvider({ children }: { children: ReactNode }) 
 
       const sequenceStart = shortcuts.some((shortcut) => {
         const keys = sequenceKeys(shortcut.keys);
-        return keys.length > 1 && matchesKey(keys[0], event);
+        return keys.length > 1 && matchesKey(keys[0] ?? "", event);
       });
       if (sequenceStart) {
         sequence.current = { first: event.key.toLowerCase(), at: Date.now() };

@@ -130,7 +130,7 @@ function CanvasPageInner() {
   const listSuppress = useRef(false);
   const [listCtx, setListCtx] = useState<{ x: number; y: number; id: string } | null>(null);
   const listTrigger = useContextTrigger((x, y, e) => {
-    const id = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-svc-id]")?.dataset.svcId;
+    const id = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-svc-id]")?.dataset["svcId"];
     if (id) {
       listSuppress.current = true;
       setTimeout(() => (listSuppress.current = false), 900);

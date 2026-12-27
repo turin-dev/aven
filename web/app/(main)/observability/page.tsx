@@ -11,7 +11,7 @@ import { canvasHref, ctxFrom, useCtxHref } from "@/lib/nav";
 import { useWorkspace } from "@/lib/workspace";
 import { isBucket, isFailed } from "@/lib/projectOverview";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
-import { Legend, LineChart, OTHER_SERIES, SERIES_COLORS, type Series } from "@/components/charts/LineChart";
+import { Legend, LineChart, OTHER_SERIES, SERIES_COLORS, seriesColor, type Series } from "@/components/charts/LineChart";
 import { eventIcon } from "@/components/canvas/ActivityPanel";
 import { RANGE_LABEL } from "@/lib/metrics";
 import { BrandIcon, iconKey } from "@/components/ServiceIcon";
@@ -37,7 +37,7 @@ function Widget({ title, aside, children, className }: { title: string; aside?: 
 const TILE_DOT = { danger: "bg-red-500", warning: "bg-yellow-500", success: "bg-green-500" } as const;
 
 /** One cell of the stat strip: label with a status dot, big number. */
-function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: "danger" | "warning" | "success" }) {
+function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: "danger" | "warning" | "success" | undefined }) {
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-sm text-gray-600">
@@ -54,14 +54,15 @@ const avg = (ps: MetricPoint[], f: (p: MetricPoint) => number) => (ps.length ? p
 /** One series per service in a fixed color order; beyond five, the smallest fold into "기타". */
 function perService(data: { service_id: string; points: MetricPoint[] }[], services: CanvasService[], f: (p: MetricPoint) => number): Series[] {
   const order = [...services].sort((a, b) => a.name.localeCompare(b.name));
-  const color = new Map(order.map((s, i) => [s.id, SERIES_COLORS[i % SERIES_COLORS.length]]));
-  const name = new Map(order.map((s) => [s.id, s.name]));
-  const rows = data.filter((d) => name.has(d.service_id));
-  if (rows.length <= SERIES_COLORS.length)
-    return order
-      .map((s) => rows.find((r) => r.service_id === s.id))
-      .filter((r): r is NonNullable<typeof r> => !!r)
-      .map((r) => ({ name: name.get(r.service_id)!, color: color.get(r.service_id)!, points: pts(r.points, f) }));
+  const name = new Map(order.map(s => [s.id, s.name]));
+  const rows = data.filter(d => name.has(d.service_id));
+  if (rows.length <= SERIES_COLORS.length) {
+    const byId = new Map(rows.map(row => [row.service_id, row]));
+    return order.flatMap((service, i) => {
+      const row = byId.get(service.id);
+      return row ? [{ name: service.name, color: seriesColor(i), points: pts(row.points, f) }] : [];
+    });
+  }
   const ranked = rows.map(row => ({ row, average: avg(row.points, f) }))
     .sort((a, b) => b.average - a.average)
     .map(({ row }) => row);
@@ -70,7 +71,7 @@ function perService(data: { service_id: string; points: MetricPoint[] }[], servi
   const other = new Map<number, number>();
   for (const r of rest) for (const p of pts(r.points, f)) other.set(p.t, (other.get(p.t) ?? 0) + p.v);
   return [
-    ...top.map((r, i) => ({ name: name.get(r.service_id)!, color: SERIES_COLORS[i], points: pts(r.points, f) })),
+    ...top.map((r, i) => ({ name: name.get(r.service_id) ?? r.service_id, color: seriesColor(i), points: pts(r.points, f) })),
     { name: t("기타 {count}개", { count: rest.length }), color: OTHER_SERIES, points: [...other].sort((a, b) => a[0] - b[0]).map(([ts, v]) => ({ t: ts, v })) },
   ];
 }

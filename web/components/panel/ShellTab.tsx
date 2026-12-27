@@ -159,7 +159,7 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
       setNotice(null);
       setConn("connecting");
       if (!isRetry) attempts.current = 0;
-      const w = new WebSocket(execUrl(svc.id, env.id, { replica: replica || undefined, cols, rows }));
+      const w = new WebSocket(execUrl(svc.id, env.id, { ...(replica && { replica }), cols, rows }));
       w.binaryType = "arraybuffer";
       const dec = new TextDecoder();
       ws.current = w;

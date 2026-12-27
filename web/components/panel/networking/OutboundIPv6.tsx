@@ -3,6 +3,7 @@
 /* Outbound IPv6 switch card and static outbound IPs, modeled on Railway's dashboard (the addresses this
    service's outbound traffic leaves from — on Aven they are the node's public addresses, so they don't change). */
 
+import { EGRESS_TERMS } from "@/lib/i18n/search";
 import { api, type CanvasService, type Environment, type InstanceNetworking } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { ErrorBox } from "../../ui";
@@ -18,7 +19,7 @@ export function OutboundIPv6({ svc, env, view }: { svc: CanvasService; env: Envi
     <NetSection
       id="ipv6-egress"
       title={t("아웃바운드 IPv6")}
-      keywords="outbound ipv6 egress 외부 연결"
+      keywords={EGRESS_TERMS.ipv6}
       description={t("이 서비스가 IPv6 주소로 외부에 연결할 수 있게 합니다.")}
       toggle={{
         checked: o.ipv6_enabled,
@@ -42,7 +43,7 @@ export function OutboundIPv6({ svc, env, view }: { svc: CanvasService; env: Envi
 export function StaticOutboundIPs({ view }: { view: InstanceNetworking }) {
   const ips = [view.outbound.static_ips.ipv6, view.outbound.static_ips.ipv4].filter((x): x is string => !!x);
   return (
-    <NetSection id="static-ips" title={t("고정 아웃바운드 IP")} keywords="static outbound ip egress 고정 ip 화이트리스트 allowlist firewall 방화벽" description={t("외부 방화벽 허용 목록에 넣을 수 있는, 바뀌지 않는 나가는 주소입니다.")}>
+    <NetSection id="static-ips" title={t("고정 아웃바운드 IP")} keywords={EGRESS_TERMS.staticIp} description={t("외부 방화벽 허용 목록에 넣을 수 있는, 바뀌지 않는 나가는 주소입니다.")}>
       {ips.length ? (
         <div className="divide-y divide-gray-200 rounded-lg border border-gray-200">
           {ips.map((ip) => (

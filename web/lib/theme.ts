@@ -24,10 +24,10 @@ export function readPageAppearance(): Appearance {
 export function applyAppearance({ theme, mode }: Appearance) {
   const root = document.documentElement;
   const resolved = mode === "system" ? (window.matchMedia(SYSTEM_QUERY).matches ? "dark" : "light") : mode;
-  const changing = !root.classList.contains(resolved) || root.dataset.theme !== theme;
+  const changing = !root.classList.contains(resolved) || root.dataset["theme"] !== theme;
   if (changing) root.classList.add("theme-switching");
-  root.dataset.theme = theme;
-  root.dataset.mode = mode;
+  root.dataset["theme"] = theme;
+  root.dataset["mode"] = mode;
   root.classList.remove(resolved === "dark" ? "light" : "dark");
   root.classList.add(resolved);
   root.style.colorScheme = resolved;

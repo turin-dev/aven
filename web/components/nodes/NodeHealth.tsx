@@ -84,9 +84,11 @@ export function useRecentProblems(enabled: boolean) {
   const since = Date.now() - WINDOW_MS;
   const events: ProblemEvent[] = [];
   qs.forEach((q, i) => {
+    const project = list[i];
+    if (!project) return;
     for (const e of q.data ?? []) {
       if (!(e.kind in PROBLEM_KINDS) || Date.parse(e.created_at) < since) continue;
-      events.push({ ...e, project_name: list[i].name, workspace_id: list[i].workspace_id });
+      events.push({ ...e, project_name: project.name, workspace_id: project.workspace_id });
     }
   });
   events.sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -131,7 +133,7 @@ export function ProblemEventList({ events }: { events: ProblemEvent[] }) {
 
 export type HealthState = "ok" | "warn" | "bad" | "unknown";
 
-export function HealthItem({ label, state, detail, href }: { label: string; state: HealthState; detail: string; href?: string }) {
+export function HealthItem({ label, state, detail, href }: { label: string; state: HealthState; detail: string; href?: string | undefined }) {
   const Icon = state === "ok" ? CheckCircle2 : state === "unknown" ? AlertTriangle : state === "warn" ? AlertTriangle : XCircle;
   const tone = state === "ok" ? "text-success" : state === "warn" ? "text-warn" : state === "bad" ? "text-danger" : "text-gray-400";
   const body = (

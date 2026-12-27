@@ -13,7 +13,7 @@ import { iconKey } from "@/components/ServiceIcon";
 import { TraceView } from "@/components/traces/TraceView";
 import { TracingSetup } from "@/components/traces/TracingSetup";
 import { Button, EmptyState, ErrorBox, Input, Menu, Segmented, Spinner, cx } from "@/components/ui";
-import { t, tr } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 
 const RANGES = [
   { value: "15m", label: t("15분"), ms: 15 * 60e3 },
@@ -37,9 +37,10 @@ function TraceHistogram({ items, rangeMs, buckets = 60 }: { items: TraceSummary[
     const bins = Array.from({ length: buckets }, () => ({ n: 0, err: 0 }));
     for (const it of items) {
       const i = Math.floor(((isoMs(it.started_at) - t0) / rangeMs) * buckets);
-      if (i < 0 || i >= buckets) continue;
-      bins[i].n++;
-      if (it.error_count > 0) bins[i].err++;
+      const bin = bins[i];
+      if (!bin) continue;
+      bin.n++;
+      if (it.error_count > 0) bin.err++;
     }
     return { t0, t1, bins, max: Math.max(...bins.map((b) => b.n), 1) };
   }, [items, rangeMs, buckets]);

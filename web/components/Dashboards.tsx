@@ -29,7 +29,7 @@ import { t } from "@/lib/i18n";
 import { toast } from "@/lib/uiState";
 import { streamLogLine } from "@/lib/logRows";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
-import { Legend, LineChart, SERIES_COLORS, type Series } from "./charts/LineChart";
+import { Legend, LineChart, SERIES_COLORS, seriesColor, type Series } from "./charts/LineChart";
 import { eventIcon } from "./canvas/ActivityPanel";
 import { RANGE_LABEL } from "@/lib/metrics";
 import { HttpLogTable } from "./HttpLogTable";
@@ -69,7 +69,7 @@ export function moveWidget(ws: Widget[], from: number, to: number): Widget[] {
   if (from < 0 || from >= list.length) return list;
   const dst = Math.max(0, Math.min(list.length - 1, to));
   const [it] = list.splice(from, 1);
-  list.splice(dst, 0, it);
+  if (it) list.splice(dst, 0, it);
   return reflow(list);
 }
 
@@ -471,7 +471,7 @@ function MetricBody({ w, range, height, services }: { w: Widget; range: MetricRa
     const names = new Map(services.map((s) => [s.id, s.name]));
     const rows = (all.data?.services ?? []).filter((r) => names.has(r.service_id)).map((r) => ({ name: names.get(r.service_id)!, points: fns.series(r.points) }));
     rows.sort((a, b) => avg(b.points) - avg(a.points));
-    return rows.slice(0, SERIES_COLORS.length).map((r, i) => ({ ...r, color: SERIES_COLORS[i] }));
+    return rows.slice(0, SERIES_COLORS.length).map((r, i) => ({ ...r, color: seriesColor(i) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w.service_id, w.metric, one.data, all.data, services]);
   const q = w.service_id ? one : all;
@@ -765,6 +765,7 @@ export function DashboardView({
   };
   const move = (from: number, to: number) => {
     const w = widgets[from];
+    if (!w) return;
     focusAfter.current = w.id;
     save(moveWidget(widgets, from, to), t("{title}: {count}개 중 {index}번째로 옮겼습니다", { title: widgetTitle(w, w.service_id ? allNames.get(w.service_id) : undefined, w.environment_id ? envName.get(w.environment_id) : undefined), count: widgets.length, index: to + 1 })).catch(() => {});
   };

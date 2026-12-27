@@ -88,3 +88,14 @@ The fixture check also covers legacy app and deployment links, Enter during comp
 For each static export with mock mode disabled, open a new 1366px Chromium context and route API reads to a local fixture. Sum uncompressed sizes of distinct JavaScript files requested through 2.2 seconds after the first screen element appears. Canvas went from 2,670,115 to 1,312,764 bytes, Projects from 2,459,410 to 1,204,815 bytes and login from 990,199 to 992,714 bytes. These figures do not measure network or user-perceived load time.
 
 With 30 sample projects the initial 35 requests peaked at 31 in flight before the change and 7–8 afterwards. For a rolling 20,000-line sample, replace one record per iteration and measure conversion, parsing and histogram calculations in Node for 30 iterations after five warm-ups. The median fell from 22.65ms to 6.45ms. This measurement excludes browser rendering.
+
+## [Decision Log] Optional values and boundary checks · 2026-12-27
+
+- Goal: catch stale indices and missing fields before an empty or refreshed table loses keyboard focus or stages a change against the wrong row.
+- Constraints: TypeScript strict mode alone left indexed reads and optional properties unchecked. Development routes with known path parameters exposed a variable-length array to every handler. The server distinguishes an omitted payload from an explicit JSON null.
+- Alternatives: a diagnostic baseline or per-folder rollout could prevent new issues while leaving the old ones unresolved. Many views rely on the same shared types and need the same empty-state behavior.
+- Decision: extend the [existing web configuration](../web/tsconfig.json) to check indexed access, exact optional properties, return paths, overrides, unused code and dependency declarations. The [fixture router](../web/lib/mock/server.ts) checks parameter counts in types and at runtime. Column metadata survives removal of the last row. The [shared JSON helper](../web/lib/api.ts) preserves the difference between absent bodies and JSON null.
+- Rationale: the existing TypeScript and Node tools can enforce these checks without new dependencies. Props whose React defaults apply to undefined accept that explicitly. HTTP calls construct only the fields they intend to send. [Search aliases](../web/lib/i18n/search.ts) remain bilingual whichever display language is active.
+- Consequences: regular builds catch regressions under these options. Dependency updates now require checking declarations too. API contracts, storage, SDKs and authentication semantics are unchanged.
+
+With Node 24 run `npm run typecheck`, `npm run i18n:check -- --strict`, `npm test` and `npm run build`. The suite covers reinserting into an empty table, row indices after filtering and sorting, QR rendering, log highlighting and metric transforms. For Go tests this review used `umask 0022` inside the test process only. The existing `internal/tarx` test expects modes 0644 for files and 0755 for executables.

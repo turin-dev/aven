@@ -1,5 +1,6 @@
 "use client";
 
+import { DANGER_TERMS } from "@/lib/i18n/search";
 import { useState } from "react";
 import type { CanvasService, Environment } from "@/lib/api";
 import type { ServiceActions } from "@/lib/useServiceActions";
@@ -16,7 +17,7 @@ export function DangerZone({ svc, env, actions, running }: { svc: CanvasService;
       <SettingItem
         danger
         label={t("서비스 중지")}
-        keywords="stop pause 멈춤"
+        keywords={DANGER_TERMS.stop}
         description={tr("{env} 환경의 컨테이너를 멈춥니다. 설정과 데이터는 남고, 다시 배포하면 시작됩니다.", {
           env: <b className="font-semibold">{env.name}</b>,
         })}
@@ -44,7 +45,7 @@ export function DangerZone({ svc, env, actions, running }: { svc: CanvasService;
       <SettingItem
         danger
         label={t("서비스 삭제")}
-        keywords="delete service remove 제거"
+        keywords={DANGER_TERMS.delete}
         description={tr("{scope}에서 서비스와 배포를 지웁니다. 되돌릴 수 없습니다.", { scope: <b className="font-semibold">{t("모든 환경")}</b> })}
       >
         <div className="group relative">

@@ -9,7 +9,7 @@ import { BrandIcon } from "@/components/ServiceIcon";
 import { Button, Dialog, EmptyState, ErrorBox, RowList, Spinner, Toggle, cx } from "@/components/ui";
 import { t, tr } from "@/lib/i18n";
 
-function Seen({ label, at, none }: { label: string; at: string | null; none?: string }) {
+function Seen({ label, at, none }: { label: string; at: string | null; none?: string | undefined }) {
   return (
     <span className="flex items-center gap-1.5" title={at ? new Date(at).toLocaleString() : undefined}>
       <span className={cx("size-1.5 rounded-full", at ? "bg-green-500" : "bg-gray-300")} aria-hidden="true" />

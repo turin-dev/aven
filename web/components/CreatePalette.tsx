@@ -1,5 +1,6 @@
 "use client";
 
+import { CREATE_TERMS } from "@/lib/i18n/search";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Box, ChevronRight, CornerDownLeft, Database, GitBranch, HardDrive, LayoutTemplate, RefreshCw, Settings, Sparkles, SquareDashed } from "lucide-react";
@@ -20,9 +21,9 @@ import { t } from "@/lib/i18n";
 type Entry = {
   id: string;
   label: string;
-  desc?: string;
+  desc?: string | undefined;
   icon: ReactNode;
-  group?: string;
+  group?: string | undefined;
   /** Opens a sub view instead of running. */
   view?: NewView;
   run?: () => Promise<string | null | void>;
@@ -246,21 +247,21 @@ export function CreatePalette({
     desc: d.desc,
     group,
     icon: <BrandIcon name={d.kind} className="size-[18px]" />,
-    keywords: `database db 데이터베이스 ${d.kind}`,
+    keywords: `${CREATE_TERMS.database} ${d.kind}`,
     run: async () => (await api.createService(pid, { source_type: "database", database_kind: d.kind, environment_id: env.id })).id,
   });
 
   const entries: Entry[] = useMemo(() => {
     if (view === "1") {
       const root: Entry[] = [
-        { id: "repo", label: t("GitHub 저장소"), desc: t("저장소를 빌드해서 배포합니다"), icon: <BrandIcon name="github" className="size-[18px]" />, view: "repo", keywords: "git github repo 저장소" },
-        { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, Redis, MongoDB", icon: <Database className="size-[18px] text-gray-600" />, view: "database", keywords: "database db postgres mysql redis mongo" },
+        { id: "repo", label: t("GitHub 저장소"), desc: t("저장소를 빌드해서 배포합니다"), icon: <BrandIcon name="github" className="size-[18px]" />, view: "repo", keywords: CREATE_TERMS.repository },
+        { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, Redis, MongoDB", icon: <Database className="size-[18px] text-gray-600" />, view: "database", keywords: `${CREATE_TERMS.database} postgres mysql redis mongo` },
         {
           id: "bucket",
           label: "Bucket",
           desc: t("S3 호환 객체 저장소. 볼륨과 접속 변수(BUCKET, ENDPOINT, ACCESS_KEY_ID …)가 함께 만들어집니다"),
           icon: <BrandIcon name="bucket" className="size-[18px]" />,
-          keywords: "bucket s3 object storage minio 버킷 객체 저장소 파일",
+          keywords: CREATE_TERMS.bucket,
           run: async () => (await api.createService(pid, { source_type: "database", database_kind: "bucket", environment_id: env.id })).id,
         },
         {
@@ -268,21 +269,21 @@ export function CreatePalette({
           label: "Function",
           desc: t("Bun으로 실행되는 TypeScript 파일 하나. 대시보드의 코드 탭에서 고치고 바로 배포합니다"),
           icon: <BrandIcon name="function" className="size-[18px]" />,
-          keywords: "function serverless bun typescript javascript 함수 코드 cron",
+          keywords: CREATE_TERMS.function,
           run: async () => (await api.createService(pid, { source_type: "function", environment_id: env.id })).id,
         },
-        { id: "template", label: t("템플릿|item"), desc: t("미리 구성된 서비스 묶음"), icon: <LayoutTemplate className="size-[18px] text-gray-600" />, view: "template", keywords: "template 템플릿" },
-        { id: "image", label: t("Docker 이미지"), desc: t("레지스트리의 이미지를 그대로 실행합니다"), icon: <BrandIcon name="docker" className="size-[18px]" />, view: "image", keywords: "docker image 이미지" },
-        { id: "compose", label: "Docker Compose", desc: t("compose 파일의 서비스를 한 번에 가져옵니다"), icon: <BrandIcon name="docker" className="size-[18px]" />, view: "compose", keywords: "compose stack yaml 스택" },
+        { id: "template", label: t("템플릿|item"), desc: t("미리 구성된 서비스 묶음"), icon: <LayoutTemplate className="size-[18px] text-gray-600" />, view: "template", keywords: CREATE_TERMS.template },
+        { id: "image", label: t("Docker 이미지"), desc: t("레지스트리의 이미지를 그대로 실행합니다"), icon: <BrandIcon name="docker" className="size-[18px]" />, view: "image", keywords: CREATE_TERMS.image },
+        { id: "compose", label: "Docker Compose", desc: t("compose 파일의 서비스를 한 번에 가져옵니다"), icon: <BrandIcon name="docker" className="size-[18px]" />, view: "compose", keywords: CREATE_TERMS.compose },
         {
           id: "empty",
           label: t("빈 서비스"),
           desc: t("소스 없이 만들고 나중에 연결합니다"),
           icon: <SquareDashed className="size-[18px] text-gray-600" />,
-          keywords: "empty 빈",
+          keywords: CREATE_TERMS.empty,
           run: async () => (await api.createService(pid, { source_type: "image" })).id,
         },
-        { id: "volume", label: t("볼륨"), desc: t("서비스에 영구 디스크를 연결합니다"), icon: <HardDrive className="size-[18px] text-gray-600" />, view: "volume", keywords: "volume disk 볼륨 디스크" },
+        { id: "volume", label: t("볼륨"), desc: t("서비스에 영구 디스크를 연결합니다"), icon: <HardDrive className="size-[18px] text-gray-600" />, view: "volume", keywords: CREATE_TERMS.volume },
       ];
       // 배포 출처 guardrail: 출처를 GitHub 조직으로 확인할 수 없는 항목은 숨긴다(서버도 403).
       const top = byRank(
@@ -376,7 +377,7 @@ export function CreatePalette({
           .map((s) => ({
             id: `vol-${s.id}`,
             label: s.name,
-            desc: s.volumes.length ? t("이미 {path}에 볼륨이 있습니다", { path: s.volumes[0].mount_path }) : t("이 서비스에 볼륨 연결"),
+            desc: s.volumes[0] ? t("이미 {path}에 볼륨이 있습니다", { path: s.volumes[0].mount_path }) : t("이 서비스에 볼륨 연결"),
             icon: <BrandIcon name={s.icon ?? s.database_kind ?? (s.source_type === "repo" ? "github" : "docker")} className="size-[18px]" />,
           }));
       const path = q.trim() || "/data";

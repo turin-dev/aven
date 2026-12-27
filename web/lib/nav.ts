@@ -78,8 +78,8 @@ export function canvasHref(s: Partial<CanvasState>, ctx: Ctx = {}): string {
 export function selfServiceHref(self: SelfServiceStatus, deployment?: Deployment, dtab: DepTab = "details"): string {
   if (!self.enabled || !self.service_id) return "/admin/?section=setup";
   return canvasHref(
-    { svc: deployment?.service_id ?? self.service_id, dep: deployment?.id, dtab },
-    { project: self.project_id, env: deployment?.environment_id ?? self.environment_id, ws: self.workspace_id },
+    { svc: deployment?.service_id ?? self.service_id, dep: deployment?.id ?? null, dtab },
+    { project: self.project_id ?? null, env: deployment?.environment_id ?? self.environment_id ?? null, ws: self.workspace_id ?? null },
   );
 }
 

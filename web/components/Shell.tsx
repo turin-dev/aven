@@ -75,7 +75,7 @@ const NAME_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 
 /* ── dialogs ─────────────────────────────────────────────────────────── */
-export function NewProjectDialog({ open, onClose, onCreated, workspaceId, workspaceName }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; workspaceId?: string | null; workspaceName?: string }) {
+export function NewProjectDialog({ open, onClose, onCreated, workspaceId, workspaceName }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; workspaceId?: string | null; workspaceName?: string | undefined }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
@@ -86,7 +86,7 @@ export function NewProjectDialog({ open, onClose, onCreated, workspaceId, worksp
     setBusy(true);
     setError(null);
     try {
-      const p = await api.createProject({ name: name.trim(), description: desc.trim() || undefined, workspace_id: workspaceId ?? undefined });
+      const p = await api.createProject({ name: name.trim(), ...(desc.trim() && { description: desc.trim() }), ...(workspaceId != null && { workspace_id: workspaceId }) });
       await qc.invalidateQueries({ queryKey: qk.projects });
       setName("");
       setDesc("");
@@ -217,7 +217,7 @@ export function NewEnvironmentDialog({
     setBusy(true);
     setError(null);
     try {
-      const env = await api.createEnvironment(ws.pid, { name: n, copy_from: mode === "copy" ? source : undefined });
+      const env = await api.createEnvironment(ws.pid, { name: n, ...(mode === "copy" && { copy_from: source }) });
       await qc.invalidateQueries({ queryKey: qk.project(ws.pid) });
       setName("");
       onClose();
@@ -678,7 +678,8 @@ function EnvMenu({ ws }: { ws: Workspace }) {
             <div className="px-3 py-1 text-xs font-medium text-gray-600">{t("환경")}</div>
             {sortEnvs(ws.envs).flatMap((e, i, all) => {
               const def = e.id === ws.detail?.default_environment_id;
-              const firstPreview = isPreview(e) && (i === 0 || !isPreview(all[i - 1]));
+              const previous = all[i - 1];
+              const firstPreview = isPreview(e) && (!previous || !isPreview(previous));
               const heading = firstPreview ? (
                 <div key="pr-heading" className="px-3 py-1 text-xs font-medium text-gray-600">
                   {t("PR 미리보기")}
@@ -1195,7 +1196,7 @@ function MoreSheetBody({
   onActivity,
   close,
 }: {
-  user?: string;
+  user?: string | undefined;
   items: ShellNavItem[];
   link: (n: ShellNavItem) => string;
   pathname: string;

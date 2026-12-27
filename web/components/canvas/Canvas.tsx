@@ -284,11 +284,11 @@ export function Canvas({
   envName = "",
   onCreate,
 }: {
-  envName?: string;
+  envName?: string | undefined;
   /** Opens the create flow (palette) at the given view. */
   onCreate?: (view: NewView) => void;
   envId: string;
-  stacks?: StackView[];
+  stacks?: StackView[] | undefined;
   pid?: string;
   services: CanvasService[];
   selected: string | null;
@@ -484,7 +484,10 @@ export function Canvas({
         old
           ? {
               ...old,
-              services: old.services.map((s) => (moves[s.id] ? { ...s, instance: { ...s.instance, canvas: moves[s.id] } } : s)),
+              services: old.services.map(s => {
+                const canvas = moves[s.id];
+                return canvas ? { ...s, instance: { ...s.instance, canvas } } : s;
+              }),
             }
           : old,
       );
@@ -590,7 +593,8 @@ export function Canvas({
     if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, local(e));
     const pz = pinch.current;
     if (pz && touches.current.size >= 2) {
-      const [a, b] = [...touches.current.values()];
+      const [a, b] = touches.current.values();
+      if (!a || !b) return;
       const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       // Keep the canvas point that was under the starting midpoint under the current midpoint.
@@ -663,7 +667,8 @@ export function Canvas({
   } | null>(null);
   const posById = (id: string): Pos | null => {
     const i = services.findIndex((s) => s.id === id);
-    return i < 0 ? null : posOf(services[i], i);
+    const service = services[i];
+    return service ? posOf(service, i) : null;
   };
   const originsOf = (ids: string[]) => {
     const o: Record<string, Pos> = {};
@@ -864,7 +869,10 @@ export function Canvas({
       return;
     }
     const step = e.shiftKey ? GRID * 4 : GRID;
-    const dir = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, number[]>)[e.key];
+    const directions: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
+    };
+    const dir = directions[e.key];
     if (dir && canEdit && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       const origins = originsOf(multiSet.has(id) && multi.length > 1 ? multi : [id]);
@@ -919,9 +927,9 @@ export function Canvas({
     onCardCancel();
     const card = el0.closest<HTMLElement>("[data-svc-id]");
     if (card) {
-      const id = card.dataset.svcId!;
+      const id = card.dataset["svcId"]!;
       const vol = el0.closest<HTMLElement>("[data-vol]");
-      setCtx(vol ? { kind: "vol", x, y, id, vid: vol.dataset.vol! } : { kind: "svc", x, y, id });
+      setCtx(vol ? { kind: "vol", x, y, id, vid: vol.dataset["vol"]! } : { kind: "svc", x, y, id });
       return;
     }
     const el = vp.current;
@@ -1126,7 +1134,7 @@ export function Canvas({
           open
           title={t("서비스 {count}개로 그룹 만들기", { count: multi.length })}
           submitLabel={t("만들기")}
-          initial={{ name: t("그룹 {n}", { n: groups.length + 1 }), color: (["gray", "blue", "green", "pink", "yellow"] as const)[groups.length % 5] }}
+          initial={{ name: t("그룹 {n}", { n: groups.length + 1 }), color: (["gray", "blue", "green", "pink", "yellow"] as const)[groups.length % 5] ?? "gray" }}
           onClose={() => setCreating(false)}
           onSubmit={createGroup}
         />

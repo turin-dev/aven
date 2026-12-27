@@ -30,7 +30,7 @@ type Command = {
   icon: ReactNode;
   /** Extra words matched by the search (ids, kinds, English names). */
   keywords?: string;
-  hint?: string;
+  hint?: string | undefined;
   run: () => void;
 };
 

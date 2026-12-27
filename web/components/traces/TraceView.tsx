@@ -219,6 +219,7 @@ export function TraceView({ eid, traceId, onClose }: { eid: ID | undefined; trac
   };
   const onRowKey = (e: KeyboardEvent, i: number) => {
     const r = visible[i];
+    if (!r) return;
     const id = r.span.span_id;
     switch (e.key) {
       case "ArrowDown":

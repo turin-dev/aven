@@ -98,7 +98,7 @@ export function VariableRow({
   resolved: ResolvedVar | undefined;
   resolvedPending: boolean;
   /** Set when the value's references need attention (unknown target, cycle). */
-  refWarning?: string;
+  refWarning?: string | undefined;
   savedNotDeployed: boolean;
   shown: boolean;
   onToggleReveal: () => void;
@@ -108,7 +108,7 @@ export function VariableRow({
   onDelete: () => void;
   onRestore: () => void;
   canEdit: boolean;
-  why?: string;
+  why?: string | undefined;
 }) {
   const added = r.server === undefined;
   const changed = !r.deleted && !added && r.server !== r.value;

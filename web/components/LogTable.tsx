@@ -120,7 +120,7 @@ function segStyle(st?: AnsiStyle): CSSProperties | undefined {
 
 function Body({ body, plain, terms }: { body: string; plain: string; terms: string[] }) {
   const segs = markSegments(parseAnsi(body), matchRanges(plain, terms));
-  if (segs.length === 1 && !segs[0].st && !segs[0].mark) return <>{segs[0].text || " "}</>;
+  if (segs.length === 1 && segs[0] && !segs[0].st && !segs[0].mark) return <>{segs[0].text || " "}</>;
   return (
     <>
       {segs.map((s, i) =>
@@ -233,7 +233,7 @@ export function LogFilter({
   onChange: (v: string) => void;
   onApply?: () => void;
   className?: string;
-  placeholder?: string;
+  placeholder?: string | undefined;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useKeyboardShortcuts([
@@ -324,7 +324,7 @@ function rowAt(offsets: Float64Array, n: number, y: number) {
   let hi = n - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (offsets[mid] <= y) lo = mid;
+    if ((offsets[mid] ?? 0) <= y) lo = mid;
     else hi = mid - 1;
   }
   return Math.max(0, lo);
@@ -359,7 +359,7 @@ export function LogTable({
   downloadName = "logs.txt",
 }: {
   lines: LogLine[];
-  state?: StreamState;
+  state?: StreamState | undefined;
   filter?: string;
   /** Date used for lines that carry only HH:MM:SS. */
   baseDate?: string | null;
@@ -436,7 +436,7 @@ export function LogTable({
     return o;
     // hv re-runs this after new measurements land in the cache.
   }, [shown, hv, wrap, vp.w, fixedW, compact]);
-  const total = offsets[shown.length];
+  const total = offsets[shown.length] ?? 0;
   const viewTop = stick ? Math.max(0, total - vp.h) : vp.top;
   const first = shown.length ? rowAt(offsets, shown.length, viewTop - OVERSCAN) : 0;
   const last = shown.length ? Math.min(shown.length, rowAt(offsets, shown.length, viewTop + vp.h + OVERSCAN) + 1) : 0;
@@ -451,15 +451,17 @@ export function LogTable({
     if (box) {
       const anchor = el.scrollTop;
       for (const child of Array.from(box.children) as HTMLElement[]) {
-        const i = Number(child.dataset.i);
+        const i = Number(child.dataset["i"]);
         const r = shown[i];
         if (!r) continue;
         const h = child.offsetHeight;
-        const before = offsets[i + 1] - offsets[i];
+        const end = offsets[i + 1], start = offsets[i];
+        if (end === undefined || start === undefined) continue;
+        const before = end - start;
         if (h && Math.abs(h - before) > 0.5) {
           heights.current.set(r, h);
           changed = true;
-          if (offsets[i + 1] <= anchor) delta += h - before;
+          if (end <= anchor) delta += h - before;
         }
       }
     }
@@ -666,7 +668,7 @@ export function LogTable({
             sub={rows.length && filtered ? t("검색어를 줄이거나 지워 보세요.") : state === "connecting" ? t("로그를 가져오는 동안 잠시 기다려 주세요.") : emptyText}
           />
         ) : (
-          <div style={{ paddingTop: offsets[first], paddingBottom: total - offsets[last] }}>
+          <div style={{ paddingTop: offsets[first], paddingBottom: total - (offsets[last] ?? total) }}>
             <div ref={rowsBox}>
               {shown.slice(first, last).map((r, k) => (
                 compact ? (
@@ -720,7 +722,7 @@ export function LogTable({
 export function splitDeploymentLog(lines: string[]): { build: string[]; deploy: string[] } {
   const i = lines.findIndex((l) => {
     const m = TS_RE.exec(l);
-    return /^==> (pre_deploy|pre-deploy|deploying|starting)\b/.test(m ? m[2] : l);
+    return /^==> (pre_deploy|pre-deploy|deploying|starting)\b/.test(m?.[2] ?? l);
   });
   return i < 0 ? { build: lines, deploy: [] } : { build: lines.slice(0, i), deploy: lines.slice(i) };
 }
@@ -731,7 +733,7 @@ export function useStampedLines(lines: string[], service?: string): LogLine[] {
     if (lines.length < times.current.length) times.current = [];
     const now = Date.now();
     while (times.current.length < lines.length) times.current.push(now);
-    return lines.map((text, i) => ({ text, service, at: times.current[i] }));
+    return lines.map((text, i) => ({ text, ...(service !== undefined && { service }), at: times.current[i] ?? now }));
   }, [lines, service]);
 }
 /** One histogram bucket: gray volume with the error share stacked in red at the bottom; empty buckets show a faint stub. */

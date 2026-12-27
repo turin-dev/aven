@@ -130,7 +130,7 @@ export function PasswordStrengthMeter({ password, personal = [], id }: { passwor
         ))}
       </span>
       <span className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-xs text-gray-600">
-        <span>{t("비밀번호 강도: {level}", { level: labels[strength.score] })}</span>
+        <span>{t("비밀번호 강도: {level}", { level: labels[strength.score] ?? t("매우 약함") })}</span>
         {first && <span className="text-gray-500">{hint[first]}</span>}
       </span>
     </span>

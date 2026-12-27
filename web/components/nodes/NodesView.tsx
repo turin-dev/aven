@@ -166,7 +166,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
       const snapshot = await api.nodes();
       known.current = new Set(snapshot.map((n) => n.id));
       qc.setQueryData(qk.nodes, snapshot);
-      setTok(await api.createJoinToken({ name: name.trim() || undefined, runtime, traits: parsed }));
+      setTok(await api.createJoinToken({ ...(name.trim() && { name: name.trim() }), runtime, ...(parsed && { traits: parsed }) }));
     } catch (e) {
       setError(e);
     } finally {
@@ -545,7 +545,7 @@ function IngressNode({ node, onClose }: { node: AvenNode | null; onClose: () => 
     for (const v of [h, tcpHost]) if (v && !HOST_RE.test(v)) return setError(t("\"{host}\": 올바른 호스트 이름이 아닙니다.", { host: v }));
     const p = pool.trim().toLowerCase();
     const pm = /^([0-9a-f:]+)\/(\d{1,3})$/.exec(p);
-    if (p && (!pm || !pm[1].includes(":") || +pm[2] < 64 || +pm[2] > 120)) return setError(t("\"{pool}\": IPv6 풀은 /64 ~ /120 IPv6 CIDR이어야 합니다.", { pool: p }));
+    if (p && (!pm?.[1]?.includes(":") || !pm[2] || +pm[2] < 64 || +pm[2] > 120)) return setError(t("\"{pool}\": IPv6 풀은 /64 ~ /120 IPv6 CIDR이어야 합니다.", { pool: p }));
     setBusy(true);
     try {
       // 풀은 바뀐 경우에만 보낸다(서버가 노드의 주소와 겹치는지 확인한다).

@@ -115,7 +115,7 @@ export function HttpLogTable({
   className,
 }: {
   lines: HttpLogLine[];
-  state?: StreamState;
+  state?: StreamState | undefined;
   filter: string;
   emptyText: string;
   className?: string;

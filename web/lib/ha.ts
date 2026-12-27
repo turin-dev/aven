@@ -1,7 +1,7 @@
 /* Database high availability API (see docs/api-v1.md "### Database high availability"). */
 
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, type ID } from "./api";
+import { ApiError, jsonPayload, type ID } from "./api";
 import { t } from "./i18n";
 
 export type HARole = "root" | "replica" | "internal" | "edge";
@@ -80,8 +80,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   const res = await fetch(url, {
     method,
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;

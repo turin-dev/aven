@@ -66,7 +66,7 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
   const lowDisk = nodeList.filter((n) => n.status !== "offline" && diskLevel(n.disk_free_bytes) !== "ok");
   const update = self.data?.update;
 
-  const attention: { key: string; tone: "bad" | "warn"; text: string; link: { href?: string; label: string } }[] = [];
+  const attention: { key: string; tone: "bad" | "warn"; text: string; link: { href: string | undefined; label: string } }[] = [];
   // "off": the server runs without a local Docker engine and proxy, so there is nothing to check.
   const localRuntime = s?.docker !== "off";
   if (s && localRuntime && s.docker !== "ok") attention.push({ key: "docker", tone: "bad", text: t("Docker가 응답하지 않습니다 ({status}). 배포와 재시작이 실패합니다.", { status: s.docker }), link: systemLink });
@@ -444,7 +444,7 @@ function ForceOwnerDialog({ workspace, onClose }: { workspace: AdminWorkspace | 
 }
 
 /** 정지 상태 표시와 정지·재개 버튼(서버 owner 전용). */
-export function HoldControl({ scope, id, name, hold, onHold, onChanged }: { scope: OwnerHoldScope; id: string; name: string; hold?: OwnerHold; onHold: () => void; onChanged?: () => void }) {
+export function HoldControl({ scope, id, name, hold, onHold, onChanged }: { scope: OwnerHoldScope; id: string; name: string; hold?: OwnerHold | undefined; onHold: () => void; onChanged?: () => void }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

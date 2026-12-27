@@ -47,7 +47,7 @@ export function focusHeading(root: HTMLElement | null, title: string) {
   if (!needle) return false;
   const targets = [...root.querySelectorAll<HTMLElement>("[data-settings-target], h1, h2, h3, h4")]
     .filter((el) => el.getBoundingClientRect().height > 0);
-  const name = (el: HTMLElement) => normalize(el.dataset.settingsTarget ?? el.textContent ?? "");
+  const name = (el: HTMLElement) => normalize(el.dataset["settingsTarget"] ?? el.textContent ?? "");
   const target = targets.find((el) => name(el) === needle) ?? targets.find((el) => name(el).includes(needle));
   if (!target) return false;
   target.tabIndex = -1;
@@ -243,7 +243,7 @@ export function SettingsNav<T extends string>({
                 if (!results.length || event.nativeEvent.isComposing) return;
                 if (event.key === "ArrowDown") setActiveIndex(Math.min(active + 1, results.length - 1));
                 else if (event.key === "ArrowUp") setActiveIndex(Math.max(active - 1, 0));
-                else if (event.key === "Enter") choose(results[active]);
+                else if (event.key === "Enter" && results[active]) choose(results[active]);
                 else return;
                 event.preventDefault();
               }}

@@ -33,7 +33,7 @@ const base = (sid: ID, eid: ID) => `/api/services/${enc(sid)}/instances/${enc(ei
 const keyPath = (key: string) => key.split("/").map(enc).join("/");
 
 async function call<T>(method: string, url: string, body?: BodyInit): Promise<T> {
-  const res = await fetch(url, { method, credentials: "include", body });
+  const res = await fetch(url, { method, credentials: "include", ...(body !== undefined && { body }) });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     let data: unknown;

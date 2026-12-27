@@ -33,14 +33,18 @@ export function parseBlocks(src: string): Block[] {
     para = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lines[i] ?? "";
     const fence = FENCE.exec(line);
-    if (fence) {
+    if (fence?.[1]) {
       flush();
       const body: string[] = [];
       let j = i + 1;
-      for (; j < lines.length && !lines[j].trimStart().startsWith(fence[1]); j++) body.push(lines[j]);
-      out.push({ kind: "code", lang: fence[2], text: body.join("\n"), open: j >= lines.length });
+      for (; j < lines.length; j++) {
+        const next = lines[j];
+        if (next === undefined || next.trimStart().startsWith(fence[1])) break;
+        body.push(next);
+      }
+      out.push({ kind: "code", lang: fence[2] ?? "", text: body.join("\n"), open: j >= lines.length });
       i = j;
       continue;
     }
@@ -49,7 +53,7 @@ export function parseBlocks(src: string): Block[] {
       continue;
     }
     const h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (h) {
+    if (h?.[1] && h[2] !== undefined) {
       flush();
       out.push({ kind: "heading", level: h[1].length, text: h[2] });
       continue;
@@ -67,10 +71,12 @@ export function parseBlocks(src: string): Block[] {
       const items: string[] = [];
       let j = i;
       for (; j < lines.length; j++) {
-        const m = ordered ? NUMBER.exec(lines[j]) : BULLET.exec(lines[j]);
-        if (m) items.push(ordered ? m[2] : m[1]);
+        const next = lines[j];
+        if (next === undefined) break;
+        const item = ordered ? NUMBER.exec(next)?.[2] : BULLET.exec(next)?.[1];
+        if (item !== undefined) items.push(item);
         // Indented continuation of the previous item.
-        else if (items.length && /^\s{2,}\S/.test(lines[j])) items[items.length - 1] += `\n${lines[j].trim()}`;
+        else if (items.length && /^\s{2,}\S/.test(next)) items[items.length - 1] += `\n${next.trim()}`;
         else break;
       }
       out.push({ kind: "list", ordered, start: n ? Number(n[1]) : 1, items });
@@ -81,7 +87,11 @@ export function parseBlocks(src: string): Block[] {
       flush();
       const body: string[] = [];
       let j = i;
-      for (; j < lines.length && /^\s{0,3}>/.test(lines[j]); j++) body.push(lines[j].replace(/^\s{0,3}>\s?/, ""));
+      for (; j < lines.length; j++) {
+        const next = lines[j];
+        if (!next || !/^\s{0,3}>/.test(next)) break;
+        body.push(next.replace(/^\s{0,3}>\s?/, ""));
+      }
       out.push({ kind: "quote", text: body.join("\n") });
       i = j - 1;
       continue;
@@ -90,7 +100,11 @@ export function parseBlocks(src: string): Block[] {
       flush();
       const body: string[] = [];
       let j = i;
-      for (; j < lines.length && /^\s*\|.*\|\s*$/.test(lines[j]); j++) body.push(lines[j].trim());
+      for (; j < lines.length; j++) {
+        const next = lines[j];
+        if (!next || !/^\s*\|.*\|\s*$/.test(next)) break;
+        body.push(next.trim());
+      }
       out.push({ kind: "table", text: body.join("\n") });
       i = j - 1;
       continue;
@@ -138,8 +152,8 @@ function Inline({ text }: { text: string }) {
             </em>
           );
         const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
-        const label = link ? link[1] : part;
-        const href = safeHref(link ? link[2] : part);
+        const label = link?.[1] ?? part;
+        const href = safeHref(link?.[2] ?? part);
         if (!href) return <Fragment key={i}>{part}</Fragment>;
         const internal = href.startsWith(window.location.origin);
         return (
@@ -166,7 +180,7 @@ function Lines({ text }: { text: string }) {
   );
 }
 
-export function CodeBlock({ lang, text, open }: { lang?: string; text: string; open?: boolean }) {
+export function CodeBlock({ lang, text, open }: { lang?: string; text: string; open?: boolean | undefined }) {
   return (
     <div className="group/code my-2 overflow-hidden rounded-md border border-gray-200 bg-gray-50 dark:border-white/10">
       <div className="flex h-7 items-center justify-between border-b border-gray-200 pl-2.5 pr-0.5 text-[11px] text-gray-500 dark:border-white/10">

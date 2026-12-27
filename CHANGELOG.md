@@ -49,6 +49,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Fixed
 
+- Database tables preserve the original row when filtering and sorting staged changes. Empty log search terms no longer stall highlighting.
 - Back now restores filters after opening deployment, template and trace details. Stale environment links ask for a selection, and empty workspaces offer next steps.
 - Settings warn before navigation or sign-out discards edits. Failed sign-out, clipboard and partial list requests now expose recovery actions. Running a new avenQL query no longer sends the previous query again.
 - Short-lived Docker Engine API requests now close their connections after the request, rather than leaving idle connections behind during terminal and one-off container exec operations.

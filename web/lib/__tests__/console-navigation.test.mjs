@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CREATE_TERMS, SERVICE_TERMS } from "../i18n/search.ts";
 import { listURL, replaceListParams, setListDetail } from "../listNavigation.ts";
 import { serviceTargets, matchesService } from "../projectOverview.ts";
 import { selectEnvironment } from "../workspaceSelection.ts";
@@ -74,4 +75,16 @@ test("lazy panels retain the existing rollback and backup eligibility rules", ()
   assert.ok(!canRollback({ ...prior, status: "failed" }, "current"));
   assert.ok(hasDumps({ source_type: "database", database_kind: "postgres" }));
   assert.ok(!hasDumps({ source_type: "database", database_kind: "bucket" }));
+});
+
+test("search keeps English and Korean aliases together across locales", () => {
+  for (const [terms, en, ko] of [
+    [CREATE_TERMS.database, "database", "데이터베이스"],
+    [CREATE_TERMS.repository, "repo", "저장소"],
+    [SERVICE_TERMS.branch, "deploy", "배포"],
+    [SERVICE_TERMS.scheduling, "kubernetes", "레이블"],
+  ]) {
+    assert.ok(terms.includes(en));
+    assert.ok(terms.includes(ko));
+  }
 });

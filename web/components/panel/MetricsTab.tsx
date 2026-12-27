@@ -89,10 +89,11 @@ function SumLegend({ replicas }: { replicas: number }) {
 
 /** Last and highest value of a series, formatted. */
 function summarize(points: { v: number }[], format: (v: number) => string): { now: string; peak: string } | null {
-  if (!points.length) return null;
-  let peak = points[0].v;
+  const latest = points.at(-1);
+  if (!latest) return null;
+  let peak = latest.v;
   for (const p of points) if (p.v > peak) peak = p.v;
-  return { now: format(points[points.length - 1].v), peak: format(peak) };
+  return { now: format(latest.v), peak: format(peak) };
 }
 
 const fmtVcpu = (v: number) => `${v.toFixed(v !== 0 && Math.abs(v) < 0.1 ? 2 : 1)} vCPU`;
@@ -134,9 +135,13 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
   const cpu = pts(ps, (p) => p.cpu_percent / 100);
   const mem = pts(ps, (p) => p.memory_bytes);
   const disk = pts(ps, (p) => p.disk_bytes);
-  const netSummary = net[0].points.length
-    ? { now: `↑ ${fmtRate(net[0].points[net[0].points.length - 1].v)}  ↓ ${fmtRate(net[1].points[net[1].points.length - 1]?.v ?? 0)}`, peak: fmtRate(Math.max(...net.flatMap((s) => s.points.map((p) => p.v)))) }
-    : null;
+  const tx = net[0]?.points.at(-1);
+  const rx = net[1]?.points.at(-1);
+  const netSummary = tx && rx ? {
+    now: `↑ ${fmtRate(tx.v)}  ↓ ${fmtRate(rx.v)}`,
+    peak: fmtRate(net.reduce((highest, series) =>
+      series.points.reduce((peak, point) => Math.max(peak, point.v), highest), 0)),
+  } : null;
   const step = data ? (data.step_s >= 60 ? t("{n}분", { n: Math.round(data.step_s / 60) }) : t("{n}초", { n: data.step_s })) : null;
   const offline = svc.instance.status === "offline" || !svc.instance.current_deployment_id;
   const emptyMsg = offline ? t("서비스가 실행되면 지표가 여기에 나옵니다") : t("이 기간에 수집된 지표가 없습니다");
