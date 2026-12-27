@@ -1050,6 +1050,19 @@ export function DeploymentsTab({
       </div>
       )}
 
+      {(inst.unhealthy_replicas?.length ?? 0) > 0 && (
+        <div role="status" className="rounded-lg bg-warn-surface px-4 py-3 text-sm text-warn">
+          <p className="font-medium">{t("레플리카 {count}개가 헬스체크에 응답하지 않습니다.", { count: inst.unhealthy_replicas!.length })}</p>
+          <ul className="mt-1 space-y-0.5">
+            {inst.unhealthy_replicas!.map((r) => (
+              <li key={r.container} className="break-all font-mono text-xs">
+                {r.container} · {r.detail}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {staged > 0 && (
         <div className="flex items-center gap-3 rounded-lg border border-pink-200 bg-pink-50 px-4 py-3 text-sm">
           <span className="size-2 shrink-0 rounded-full bg-pink-600" aria-hidden />

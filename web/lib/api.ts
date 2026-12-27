@@ -373,6 +373,8 @@ export type ServiceInstance = {
   healthcheck_type: HealthcheckType;
   healthcheck_path: string;
   healthcheck_timeout_s: number;
+  /** Health checks of running replicas. Absent, null or "" = notify; stage null so that it equals the absent default. Applies immediately, never a pending change. */
+  liveness_check?: LivenessCheck | null;
   restart_policy: RestartPolicy;
   restart_max_retries: number;
   replicas: number;
@@ -430,6 +432,8 @@ export type ServiceInstance = {
   current_replicas?: number;
   /** v1.5: present only while autoscaling is enabled. */
   autoscale_status?: AutoscaleStatus | null;
+  /** Running replicas that fail their health check. */
+  unhealthy_replicas?: ReplicaHealth[];
   /** v1.5: sealed variable names; their `variables` value is always SEALED_VALUE. */
   sealed_variables?: string[];
   /** Present only when this service is aven-server itself (Aven on Aven, docs/aven-on-aven.md). */
@@ -505,6 +509,9 @@ export type AutoscaleStatus = {
 
 export type ScaleResult = { from: number; to: number; nodes: Placement[]; instance: ServiceInstance };
 
+export type LivenessCheck = "" | "off" | "restart";
+export type ReplicaHealth = { container: string; node_id: ID; since: string; detail: string; restarts: number };
+
 /** Fields a client may PATCH on an instance. */
 export type InstancePatch = Partial<
   Pick<
@@ -528,6 +535,7 @@ export type InstancePatch = Partial<
     | "healthcheck_type"
     | "healthcheck_path"
     | "healthcheck_timeout_s"
+    | "liveness_check"
     | "restart_policy"
     | "restart_max_retries"
     | "replicas"

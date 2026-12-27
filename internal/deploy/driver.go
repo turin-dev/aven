@@ -301,11 +301,18 @@ func (r *remoteDriver) Stats(ctx context.Context, names []string) ([]node.Stats,
 }
 
 func (r *remoteDriver) Probe(ctx context.Context, name, network, kind string, port int, path string) (bool, string) {
-	var res agentprotocol.ProbeResult
-	if err := r.call(ctx, agentprotocol.OpContainerProbe, agentprotocol.ProbeRequest{Name: name, Network: network, Kind: kind, Port: port, Path: path}, &res); err != nil {
+	ok, detail, err := r.CheckProbe(ctx, name, network, kind, port, path)
+	if err != nil {
 		return false, err.Error()
 	}
-	return res.OK, res.Detail
+	return ok, detail
+}
+
+// CheckProbe는 Probe와 같지만 agent가 검사하지 못한 경우를 err로 구분한다.
+func (r *remoteDriver) CheckProbe(ctx context.Context, name, network, kind string, port int, path string) (bool, string, error) {
+	var res agentprotocol.ProbeResult
+	err := r.call(ctx, agentprotocol.OpContainerProbe, agentprotocol.ProbeRequest{Name: name, Network: network, Kind: kind, Port: port, Path: path}, &res)
+	return res.OK, res.Detail, err
 }
 
 func (r *remoteDriver) applyProxy(ctx context.Context, routes []proxy.Route) error {
