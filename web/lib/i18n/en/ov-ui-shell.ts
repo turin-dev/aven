@@ -25,8 +25,6 @@ const en: Record<string, string> = {
 
   // agent panel
   "코드 복사": "Copy code",
-  "Aven Agent가 아직 연결되지 않았습니다": "Aven Agent is not connected yet",
-  "설정 > Aven Agent로 이동": "Go to Settings > Aven Agent",
   "응답을 중지했습니다": "Response stopped",
   "({count}자 생략)": "({count} characters omitted)",
   "인자": "Arguments",

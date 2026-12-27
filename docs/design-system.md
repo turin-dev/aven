@@ -85,9 +85,15 @@ The fixture check also covers legacy app and deployment links, Enter during comp
 
 ### Interpreting local performance numbers
 
-For each static export with mock mode disabled, open a new 1366px Chromium context and route API reads to a local fixture. Sum uncompressed sizes of distinct JavaScript files requested through 2.2 seconds after the first screen element appears. Canvas went from 2,670,115 to 1,312,764 bytes, Projects from 2,459,410 to 1,204,815 bytes and login from 990,199 to 992,714 bytes. These figures do not measure network or user-perceived load time.
+Build static exports for `0b85a65` and the revised console with mock mode disabled. For each screen and locale, open a new 1366px Chromium context and route API reads to the same local fixture. Sum uncompressed bytes of distinct JavaScript files requested through 2.2 seconds after the first screen element appears, including prefetches. Actual transfer sizes and load times depend on compression, cache state and the network.
 
-With 30 sample projects the initial 35 requests peaked at 31 in flight before the change and 7–8 afterwards. For a rolling 20,000-line sample, replace one record per iteration and measure conversion, parsing and histogram calculations in Node for 30 iterations after five warm-ups. The median fell from 22.65ms to 6.45ms. This measurement excludes browser rendering.
+| Screen | Previous, both locales | Korean | English |
+| --- | ---: | ---: | ---: |
+| Projects | 2,502,155 | 832,548 | 1,212,805 |
+| Canvas | 2,704,876 | 943,417 | 1,323,674 |
+| Login | 1,001,489 | 615,716 | 995,973 |
+
+In an earlier, separate check with 30 sample projects the initial 35 requests peaked at 31 in flight before the change and 7–8 afterwards. For a rolling 20,000-line sample, replace one record per iteration and measure conversion, parsing and histogram calculations in Node for 30 iterations after five warm-ups. The median fell from 22.65ms to 6.45ms. This measurement excludes browser rendering.
 
 ## [Decision Log] Optional values and boundary checks · 2026-12-27
 
@@ -99,3 +105,12 @@ With 30 sample projects the initial 35 requests peaked at 31 in flight before th
 - Consequences: regular builds catch regressions under these options. Dependency updates now require checking declarations too. API contracts, storage, SDKs and authentication semantics are unchanged.
 
 With Node 24 run `npm run typecheck`, `npm run i18n:check -- --strict`, `npm test` and `npm run build`. The suite covers reinserting into an empty table, row indices after filtering and sorting, QR rendering, log highlighting and metric transforms. For Go tests this review used `umask 0022` inside the test process only. The existing `internal/tarx` test expects modes 0644 for files and 0755 for executables.
+
+## [Decision Log] Loading translations by locale · 2026-12-27
+
+- Goal: avoid downloading and initializing English strings for Korean readers while showing English menus correctly on the first render.
+- Constraints: Korean source strings are the lookup keys. Some menu and notification labels are evaluated before React renders. After a deployment, a cached page may reference a dictionary file that no longer exists.
+- Alternatives: loading after mount would leave module constants in the wrong language. Splitting by screen would spread loading logic across consumers of shared labels.
+- Decision: extend the [translation module](../web/lib/i18n.tsx) to resolve the stored preference or browser language and await a dynamic import only for English. Move repeated entries to the [shared dictionary](../web/lib/i18n/en/common.ts). On failure, the [locale gate](../web/components/Providers.tsx) offers a retry or temporary access in Korean.
+- Rationale: this preserves synchronous translation lookups and the existing reload on language change. Continuing in Korean leaves the saved English preference intact.
+- Consequences: the first English visit waits for one extra request. All 4,539 keys and values were compared before and after deduplication. The [export integration check](../web/scripts/console-integration.mjs) switches languages, blocks the dictionary, checks the temporary fallback and stored preference, and retries.

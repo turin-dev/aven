@@ -41,6 +41,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - The website and link previews use the new olive brand colour. The web console has an SVG favicon, a cobalt accent in Aven Classic and improved secondary text contrast in Railway.
 - Projects opens in list view on first use. Search for a service or domain, filter by failures, or open recent deployments directly. The command palette shares these shortcuts. Saved layout and theme preferences are preserved.
 - The console loads large panels on demand and limits simultaneous list reads. Charts support keyboard and touch selection. Narrow service panes show paths and response times on two lines.
+- The console downloads the English dictionary only when English is selected. If it fails to load, you can retry or continue in Korean without losing your preference.
 - The creation dialog shows the target project, environment and services before deploying a template, including templates without required inputs.
 - The canvas has more depth: service cards cast a shadow, references between services are drawn a little heavier, and the cards and references around the hovered or selected service are highlighted in the theme's accent colour.
 - Server administration and account settings use the same layout as project settings, without the separate page header, so the whole section list fits on screen. Settings and Admin sit at the bottom of the dashboard's left rail, and its icons show their names on hover.

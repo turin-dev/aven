@@ -15,17 +15,54 @@ try {
   page.setDefaultTimeout(12000);
   const problems = [];
   let queries = 0;
-  await page.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  let blocked = "";
+  await page.route("**/*", route => {
+    const url = route.request().url();
+    return new URL(url).origin === baseURL && url !== blocked ? route.continue() : route.abort();
+  });
   page.on("pageerror", err => problems.push(err.name));
   page.on("response", res => {
     const { pathname } = new URL(res.url());
     if (pathname.endsWith("/avenql/query")) queries++;
     if (res.status() >= 400) problems.push(res.status());
   });
-  await page.addInitScript(() => localStorage.setItem("aven.locale", "ko"));
+  stage = "language selection and recovery";
+  const koreanFiles = new Set();
+  const rememberScript = req => {
+    if (req.resourceType() === "script") koreanFiles.add(req.url());
+  };
+  page.on("request", rememberScript);
+  await page.goto("/login/");
+  const korean = page.getByRole("heading", { name: "Aven에 오신 것을 환영합니다" });
+  const english = page.getByRole("heading", { name: "Welcome to Aven" });
+  await korean.waitFor();
+  page.off("request", rememberScript);
+
+  // Discover the English chunk from this build rather than pinning a
+  // content hash. Exercise a stale chunk after a server upgrade.
+  const dictionary = page.waitForResponse(async res =>
+    res.request().resourceType() === "script" &&
+    !koreanFiles.has(res.url()) && (await res.text()).includes("Welcome to Aven"));
+  const switchLanguage = async name => {
+    await page.getByRole("combobox").click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await switchLanguage("English");
+  await english.waitFor();
+  blocked = (await dictionary).url();
+  await page.reload();
+  await page.getByRole("button", { name: "Continue in 한국어" }).click();
+  await korean.waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("aven.locale")), "en");
+  await page.reload();
+  await page.getByRole("button", { name: "Retry" }).waitFor();
+  blocked = "";
+  await page.getByRole("button", { name: "Retry" }).click();
+  await english.waitFor();
+  await switchLanguage("한국어");
+  await korean.waitFor();
 
   stage = "sign in";
-  await page.goto("/login/");
   await page.locator('input[type="password"]').fill(password);
   await page.locator('form button[type="submit"]').click();
   await page.waitForURL(url => url.pathname !== "/login/");
