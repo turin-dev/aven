@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"os"
 	"os/exec"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -722,8 +724,12 @@ type RunSpec struct {
 	CPUs                  string // docker --cpus (예: "0.5"). 비면 제한 없음
 	NodeName              string // Kubernetes helper placement for shared RWO PVCs; ignored by Docker
 	ActiveDeadlineSeconds int64  // Kubernetes Job deadline; ignored by Docker
-	// GPUs is the number of GPUs for the container: docker --gpus, or a GPU resource limit on Kubernetes.
+	// GPUs는 docker --gpus 개수다(-1이면 all, 0이면 GPU 없음). Kubernetes에서는 GPU 자원 limit이고 -1은 쓸 수 없다.
+	// agent는 모르는 필드를 거부하므로, GPU를 모르는 옛 agent에도 일반 컨테이너가 배포되게 0은 보내지 않는다.
 	GPUs int `json:",omitempty"`
+	// GPU 하나당 VRAM 상한(MiB)과 연산 비율(%). 0이면 제한 없음. 하나라도 있으면 노드의 MPS 데몬에 연결한다(gpuLimits).
+	GPUMemoryMB int `json:",omitempty"`
+	GPUPercent  int `json:",omitempty"`
 	// Scheduling places the Pod on Kubernetes nodes; Docker does not use it.
 	Scheduling *Scheduling `json:",omitempty"`
 	// CPUSocket은 컨테이너를 묶을 물리 CPU(소켓) 번호다. 실행하는 호스트가 docker --cpuset-cpus로 바꾼다. nil이면 모든 CPU를 쓴다.
@@ -776,12 +782,16 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	if s.CPUs != "" {
 		args = append(args, "--cpus", s.CPUs)
 	}
-	if s.GPUs > 0 {
-		args = append(args, "--gpus", fmt.Sprint(s.GPUs))
-	}
 	if s.cpuset != "" {
 		args = append(args, "--cpuset-cpus", s.cpuset)
 	}
+	if s.GPUs < 0 {
+		args = append(args, "--gpus", "all")
+	} else if s.GPUs > 0 {
+		args = append(args, "--gpus", strconv.Itoa(s.GPUs))
+	}
+	limitArgs, limitEnv := s.gpuLimits()
+	args = append(args, limitArgs...)
 	if s.User != "" {
 		args = append(args, "--user", s.User)
 	}
@@ -793,9 +803,17 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	}
 	// 환경변수 값은 커맨드라인에 노출하지 않으려고 `-e KEY`로 넘기고, 값은 docker CLI 프로세스의 env로 전달한다.
 	env := os.Environ()
-	for _, k := range sortedKeys(s.Env) {
+	vars := s.Env
+	if len(limitEnv) > 0 { // 서비스 변수로 제한을 바꾸지 못하게 덮어쓴다
+		vars = maps.Clone(s.Env)
+		if vars == nil {
+			vars = map[string]string{}
+		}
+		maps.Copy(vars, limitEnv)
+	}
+	for _, k := range sortedKeys(vars) {
 		args = append(args, "-e", k)
-		env = append(env, k+"="+s.Env[k])
+		env = append(env, k+"="+vars[k])
 	}
 	if s.Entrypoint != nil {
 		args = append(args, "--entrypoint", *s.Entrypoint)

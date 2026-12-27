@@ -47,6 +47,8 @@ type Node struct {
 	Labels                  map[string]string   `json:"labels"`
 	Draining                bool                `json:"-"` // drain이 시작된 노드(status는 연결된 동안 "draining")
 	MeshPort                int                 `json:"-"` // agent가 보고한 mesh gateway 포트(API는 mesh 상태로 보여준다)
+	// GPUs는 노드에서 찾은 NVIDIA GPU다. 없거나 보고하지 않는 옛 agent면 비어 있다.
+	GPUs []sysstat.GPU `json:"gpus,omitempty"`
 	// ExternalUpstreams는 그 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다. 노드 설정(AVEN_EXTERNAL_UPSTREAMS)이 정하고
 	// 서버는 넓힐 수 없다. 로컬 노드는 aven-server 설정에서 채운다.
 	ExternalUpstreams []string `json:"external_upstreams"`
@@ -165,6 +167,7 @@ func scanNode(r scanner) (*Node, error) {
 		n.CPUCores, n.MemoryBytes, n.DiskFreeBytes = ni.CPUCores, ni.MemoryBytes, ni.DiskFreeBytes
 		n.CPUSockets = ni.CPUSockets
 		n.MeshPort = ni.MeshPort
+		n.GPUs = ni.GPUs
 		n.ExternalUpstreams = ni.ExternalUpstreams
 	}
 	n.IsLocal = n.ID == LocalNodeID
@@ -236,6 +239,8 @@ type NodeInfo struct {
 	CPUSockets          []sysstat.CPUSocket `json:"cpu_sockets,omitempty"`
 	MemoryBytes         uint64              `json:"memory_bytes"`
 	DiskFreeBytes       uint64              `json:"disk_free_bytes"`
+	// GPUs는 노드의 NVIDIA GPU 목록이다(없거나 옛 agent면 비어 있다).
+	GPUs []sysstat.GPU `json:"gpus,omitempty"`
 	// MeshPort는 agent의 mesh gateway 포트다(0이면 mesh를 쓸 수 없는 노드).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 agent가 허용하는 aven 밖의 upstream(host:port)이다.
