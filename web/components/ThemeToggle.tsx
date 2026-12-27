@@ -40,7 +40,7 @@ export function ThemeSettings() {
             {THEMES.map(({ value, label }) => (
               <label key={value} className="relative min-w-0 cursor-pointer">
                 <input type="radio" name={name} value={value} checked={appearance.theme === value} onChange={() => change({ theme: value })} className="peer sr-only" />
-                <span className="block overflow-hidden rounded-lg border border-gray-200 bg-background hover:border-gray-400 peer-checked:border-pink-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pink-600">
+                <span className="block overflow-hidden rounded-md border border-gray-200 bg-background hover:border-gray-400 peer-checked:border-pink-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pink-600">
                   <Preview theme={value} />
                   <span className="flex min-h-10 items-center justify-between gap-2 border-t border-gray-200 px-3 py-2 text-sm font-medium">
                     {label}

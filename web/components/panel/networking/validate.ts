@@ -83,7 +83,7 @@ export function checkDomain(host: string, existing: string[] = []): HostProblem 
     if (l.length > 63) return "label_long";
     if (!LABEL.test(l)) return "hyphen";
   }
-  if (!TLD.test(labels[labels.length - 1])) return "tld";
+  if (!TLD.test(labels.at(-1) ?? "")) return "tld";
   if (existing.some((e) => e.toLowerCase() === host)) return "duplicate";
   return null;
 }
@@ -129,7 +129,7 @@ export type RedirectProblem = "invalid" | "loop";
 export function checkRedirectTarget(to: string, host: string): RedirectProblem | null {
   const v = to.trim();
   if (!REDIRECT_TO.test(v) || v.length > 300) return "invalid";
-  const target = v.toLowerCase().replace(/^https?:\/\//, "").split("/")[0].replace(/:\d+$/, "");
+  const target = v.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
   return target === host.toLowerCase() ? "loop" : null;
 }
 
@@ -139,14 +139,14 @@ export const isAuthUser = (s: string) => AUTH_USER.test(s);
 
 /** IP address or CIDR (v4 or v6). */
 export function isIPOrCIDR(raw: string) {
-  const [ip, bits, extra] = raw.split("/");
+  const [ip = "", bits, extra] = raw.split("/");
   if (extra !== undefined) return false;
   if (isIPv4(ip)) return bits === undefined || (/^\d{1,2}$/.test(bits) && Number(bits) <= 32);
   if (isIPv6(ip) && !ip.startsWith("[")) return bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) <= 128);
   return false;
 }
 
-export const isIPv4OrCIDR = (raw: string) => isIPOrCIDR(raw) && isIPv4(raw.split("/")[0]);
+export const isIPv4OrCIDR = (raw: string) => isIPOrCIDR(raw) && isIPv4(raw.split("/")[0] ?? "");
 
 /** Most ranges a TCP proxy allowlist may hold (internal/node MaxTCPAllowCIDRs). */
 export const TCP_ALLOW_MAX = 32;
@@ -212,6 +212,7 @@ export function reservedRuleHeader(rules: { then?: ActionInput }[]): string | un
     const name = action?.params?.name;
     if (action?.action === "set_header" && typeof name === "string" && isReservedHeader(name)) return name;
   }
+  return undefined;
 }
 
 export type ActionProblem =

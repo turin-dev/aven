@@ -41,7 +41,7 @@ export const domainStateClass = (s: DomainState) => META[s].cls;
 export const isProblem = (s: DomainState) => s === "pending" || s === "error" || s === "tls_error";
 
 /** Status text with its icon, used in the domain row meta line (a button when it toggles the DNS panel). */
-export function DomainStateLabel({ d, onClick, expanded }: { d: DomainExtra; onClick?: () => void; expanded?: boolean }) {
+export function DomainStateLabel({ d, onClick, expanded }: { d: DomainExtra; onClick?: (() => void) | undefined; expanded?: boolean }) {
   const s = domainState(d);
   const m = META[s];
   const body = (

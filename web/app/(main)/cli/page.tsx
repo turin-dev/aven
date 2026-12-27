@@ -116,7 +116,7 @@ function CliInner() {
 
   return (
     <PageShell title="CLI" close={{ href: href("/"), label: t("CLI 닫기") }}>
-      <PageBody>
+      <PageBody className="cli-content">
         <ErrorBox error={q.error} />
         {q.isPending ? (
           <div className="flex justify-center py-16">

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +22,7 @@ type ItemCopy = { title: string; body: ReactNode; action?: (s: SetupStatus) => R
 
 const Env = ({ children }: { children: ReactNode }) => <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-xs">{children}</code>;
 const Go = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Link href={href}><Button size="sm">{children}</Button></Link>
+  <IntentLink href={href}><Button size="sm">{children}</Button></IntentLink>
 );
 
 /** A/AAAA records to create for a host, pointing at this server's public addresses (GET /system). */
@@ -282,7 +282,7 @@ export function FirstRunOnboarding({ me }: { me: Me | undefined }) {
           <>
             <Button loading={dismiss.busy} onClick={async () => { if (await dismiss.set(true)) close(); }}>{t("다시 보지 않기")}</Button>
             <Button onClick={close}>{t("나중에")}</Button>
-            <Link href="/admin/?section=setup" onClick={close}><Button variant="primary">{t("초기 설정 열기")}</Button></Link>
+            <IntentLink href="/admin/?section=setup" onClick={close}><Button variant="primary">{t("초기 설정 열기")}</Button></IntentLink>
           </>
         }
       >

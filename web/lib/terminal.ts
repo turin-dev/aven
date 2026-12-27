@@ -19,7 +19,7 @@ const BASE16 = [
 ];
 
 function color256(n: number): string {
-  if (n < 16) return BASE16[n];
+  if (n < 16) return BASE16[n] ?? "#000000";
   if (n < 232) {
     const i = n - 16;
     const v = (x: number) => (x === 0 ? 0 : 55 + x * 40);
@@ -85,7 +85,7 @@ export class Terminal {
 
   private line(y: number): Cell[] {
     while (this.lines.length <= y) this.lines.push([]);
-    return this.lines[y];
+    return this.lines[y] ??= [];
   }
 
   private trim() {
@@ -124,7 +124,7 @@ export class Terminal {
     this.pending = "";
     let i = 0;
     while (i < s.length) {
-      const c = s[i];
+      const c = s.charAt(i);
       if (c === "\x1b") {
         const n = this.escape(s, i);
         if (n < 0) {
@@ -175,7 +175,7 @@ export class Terminal {
       let j = i + 2;
       while (j < s.length && (s.charCodeAt(j) < 0x40 || s.charCodeAt(j) > 0x7e)) j++;
       if (j >= s.length) return s.length - i > 64 ? i + 2 : -1;
-      this.csi(s.slice(i + 2, j), s[j]);
+      this.csi(s.slice(i + 2, j), s.charAt(j));
       return j + 1;
     }
     if (k === "]" || k === "P" || k === "_" || k === "^") {
@@ -294,7 +294,7 @@ export class Terminal {
     if (ps.length === 0 || (ps.length === 1 && Number.isNaN(ps[0]))) ps = [0];
     const st = { ...this.st };
     for (let i = 0; i < ps.length; i++) {
-      const p = Number.isNaN(ps[i]) ? 0 : ps[i];
+      const p = ps[i] || 0;
       if (p === 0) Object.assign(st, PLAIN);
       else if (p === 1) st.bold = true;
       else if (p === 2) st.dim = true;
@@ -305,19 +305,20 @@ export class Terminal {
       else if (p === 23) st.italic = false;
       else if (p === 24) st.underline = false;
       else if (p === 27) st.inverse = false;
-      else if (p >= 30 && p <= 37) st.fg = BASE16[p - 30];
-      else if (p >= 90 && p <= 97) st.fg = BASE16[p - 90 + 8];
+      else if (p >= 30 && p <= 37) st.fg = color256(p - 30);
+      else if (p >= 90 && p <= 97) st.fg = color256(p - 90 + 8);
       else if (p === 39) st.fg = null;
-      else if (p >= 40 && p <= 47) st.bg = BASE16[p - 40];
-      else if (p >= 100 && p <= 107) st.bg = BASE16[p - 100 + 8];
+      else if (p >= 40 && p <= 47) st.bg = color256(p - 40);
+      else if (p >= 100 && p <= 107) st.bg = color256(p - 100 + 8);
       else if (p === 49) st.bg = null;
       else if (p === 38 || p === 48) {
+        const mode = ps[i + 1], red = ps[i + 2], green = ps[i + 3], blue = ps[i + 4];
         let col: string | null = null;
-        if (ps[i + 1] === 5 && ps[i + 2] !== undefined) {
-          col = color256(ps[i + 2] & 255);
+        if (mode === 5 && red !== undefined) {
+          col = color256(red & 255);
           i += 2;
-        } else if (ps[i + 1] === 2 && ps[i + 4] !== undefined) {
-          col = `rgb(${ps[i + 2] & 255},${ps[i + 3] & 255},${ps[i + 4] & 255})`;
+        } else if (mode === 2 && red !== undefined && green !== undefined && blue !== undefined) {
+          col = `rgb(${red & 255},${green & 255},${blue & 255})`;
           i += 4;
         }
         if (p === 38) st.fg = col;

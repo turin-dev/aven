@@ -40,7 +40,7 @@ import { copyText, toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
 import { ContextMenu, type MenuEntry } from "../ContextMenu";
 import { lockItems, NO_PERM } from "../Perm";
-import { canRollback } from "../panel/DeploymentsTab";
+import { canRollback } from "@/lib/serviceActions";
 import { BrandIcon } from "../ServiceIcon";
 import { Button, Dialog, Input, errorMessage } from "../ui";
 
@@ -445,7 +445,7 @@ export function CanvasContextMenu({
   y: number;
   /** Canvas-space point under the cursor. */
   at: { x: number; y: number };
-  pid?: string;
+  pid?: string | undefined;
   envId: string;
   showEdges: boolean;
   selection?: string[];
@@ -455,7 +455,7 @@ export function CanvasContextMenu({
   onAutoLayout: () => void;
   onFit: () => void;
   /** Selects every card; hidden when absent. */
-  onSelectAll?: () => void;
+  onSelectAll?: (() => void) | undefined;
   onToggleEdges: () => void;
   /** Opens the group dialog for `selection`. The entry is hidden without it. */
   onNewGroup?: () => void;

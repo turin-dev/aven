@@ -221,7 +221,8 @@ export function useParsedLines<T>(lines: string[]): T[] {
   }
   for (let i = start; i < lines.length; i++) {
     try {
-      parsed.push(JSON.parse(lines[i]) as T);
+      const line = lines[i];
+      parsed.push(line === undefined ? undefined : JSON.parse(line) as T);
     } catch {
       parsed.push(undefined);
     }

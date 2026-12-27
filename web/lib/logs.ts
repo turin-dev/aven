@@ -43,14 +43,15 @@ export function matchRanges(text: string, terms: string[]): [number, number][] {
   const l = text.toLowerCase();
   const out: [number, number][] = [];
   for (const term of terms) {
+    if (!term) continue; // An empty search cannot advance indexOf.
     for (let i = l.indexOf(term); i >= 0; i = l.indexOf(term, i + term.length)) out.push([i, i + term.length]);
   }
   if (out.length < 2) return out;
   out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const merged: [number, number][] = [out[0]];
-  for (const r of out.slice(1)) {
-    const last = merged[merged.length - 1];
-    if (r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+  const merged: [number, number][] = [];
+  for (const r of out) {
+    const last = merged.at(-1);
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
     else merged.push(r);
   }
   return merged;
@@ -67,7 +68,7 @@ const NAMED = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "wh
 const ESC_RE = /\x1b(?:\[([0-9;:?]*)([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[()#][0-9A-Za-z]|[@-_])/g;
 
 function color256(n: number): string {
-  if (n < 8) return NAMED[n];
+  if (n < 8) return NAMED[n] ?? "black";
   if (n < 16) return `bright-${NAMED[n - 8]}`;
   if (n < 232) {
     const i = n - 16;
@@ -83,31 +84,35 @@ function applySgr(st: AnsiStyle, params: string): AnsiStyle {
   let next: AnsiStyle = { ...st };
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i];
+    if (p === undefined) continue;
     if (p === 0) next = {};
     else if (p === 1) next.bold = true;
     else if (p === 2) next.dim = true;
     else if (p === 3) next.italic = true;
     else if (p === 4) next.underline = true;
-    else if (p === 22) next.bold = next.dim = undefined;
-    else if (p === 23) next.italic = undefined;
-    else if (p === 24) next.underline = undefined;
-    else if (p >= 30 && p <= 37) next.fg = NAMED[p - 30];
-    else if (p >= 90 && p <= 97) next.fg = `bright-${NAMED[p - 90]}`;
-    else if (p === 39) next.fg = undefined;
-    else if (p >= 40 && p <= 47) next.bg = NAMED[p - 40];
-    else if (p >= 100 && p <= 107) next.bg = `bright-${NAMED[p - 100]}`;
-    else if (p === 49) next.bg = undefined;
+    else if (p === 22) {
+      delete next.bold;
+      delete next.dim;
+    } else if (p === 23) delete next.italic;
+    else if (p === 24) delete next.underline;
+    else if (p >= 30 && p <= 37) next.fg = color256(p - 30);
+    else if (p >= 90 && p <= 97) next.fg = color256(p - 90 + 8);
+    else if (p === 39) delete next.fg;
+    else if (p >= 40 && p <= 47) next.bg = color256(p - 40);
+    else if (p >= 100 && p <= 107) next.bg = color256(p - 100 + 8);
+    else if (p === 49) delete next.bg;
     else if (p === 38 || p === 48) {
-      let col: string | undefined;
-      if (ps[i + 1] === 5 && ps[i + 2] !== undefined) {
-        col = color256(ps[i + 2] & 255);
+      const mode = ps[i + 1], red = ps[i + 2], green = ps[i + 3], blue = ps[i + 4];
+      const side = p === 38 ? "fg" : "bg";
+      if (mode === 5 && red !== undefined) {
+        next[side] = color256(red & 255);
         i += 2;
-      } else if (ps[i + 1] === 2 && ps[i + 4] !== undefined) {
-        col = `rgb(${ps[i + 2] & 255},${ps[i + 3] & 255},${ps[i + 4] & 255})`;
+      } else if (mode === 2 && red !== undefined && green !== undefined && blue !== undefined) {
+        next[side] = `rgb(${red & 255},${green & 255},${blue & 255})`;
         i += 4;
+      } else {
+        delete next[side];
       }
-      if (p === 38) next.fg = col;
-      else next.bg = col;
     }
   }
   return next;
@@ -155,8 +160,8 @@ export function markSegments(segs: Segment[], ranges: [number, number][]): Segme
     const end = pos + seg.text.length;
     let cur = pos;
     while (cur < end) {
-      while (r < ranges.length && ranges[r][1] <= cur) r++;
-      const rg = ranges[r];
+      let rg = ranges[r];
+      while (rg && rg[1] <= cur) rg = ranges[++r];
       if (!rg || rg[0] >= end) {
         out.push({ ...seg, text: seg.text.slice(cur - pos) });
         cur = end;
@@ -213,7 +218,7 @@ export function stageTimes(lines: string[], base: Date): Partial<Record<StageId,
   const out: Partial<Record<StageId, number>> = {};
   for (const line of lines) {
     const m = TS_RE.exec(line);
-    if (!m || !m[2].startsWith("==> ")) continue;
+    if (!m?.[1] || !m[2]?.startsWith("==> ")) continue;
     const word = /^==> ([\w-]+)/.exec(m[2])?.[1]?.toLowerCase() ?? "";
     const id = STAGE_WORDS[word] ?? (/배포 완료/.test(m[2]) ? "live" : undefined);
     if (id && out[id] === undefined) out[id] = fromUtcHms(base, m[1]).getTime();
@@ -224,8 +229,8 @@ export function stageTimes(lines: string[], base: Date): Partial<Record<StageId,
 /** The latest BuildKit step ("#7 [4/6] RUN npm ci") in a build log, for a live progress line. */
 export function buildStep(lines: string[]): { n: number; of: number; text: string } | null {
   for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 400; i--, seen++) {
-    const m = /#\d+ \[(?:[\w.-]+ )?(\d+)\/(\d+)\] (.+)$/.exec(stripAnsi(lines[i]));
-    if (m) return { n: Number(m[1]), of: Number(m[2]), text: m[3].trim() };
+    const m = /#\d+ \[(?:[\w.-]+ )?(\d+)\/(\d+)\] (.+)$/.exec(stripAnsi(lines[i] ?? ""));
+    if (m?.[3]) return { n: Number(m[1]), of: Number(m[2]), text: m[3].trim() };
   }
   return null;
 }

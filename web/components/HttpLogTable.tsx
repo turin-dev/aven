@@ -1,15 +1,15 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import Link from "next/link";
-import { ArrowDown, ArrowUp, Waypoints } from "lucide-react";
+import { IntentLink } from "./IntentLink";
+import { Waypoints } from "lucide-react";
 import type { HttpLogLine } from "@/lib/api";
 import type { StreamState } from "@/lib/useLogStream";
 import { LogEmpty, makeFilter } from "./LogTable";
 import { fmtBytes } from "@/lib/format";
 import { useCtxHref } from "@/lib/nav";
 import { cx } from "./ui";
-import { useTailWindow } from "./useTailWindow";
+import { StreamTable } from "./StreamTable";
 import { t } from "@/lib/i18n";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
@@ -19,10 +19,10 @@ function fmt(time: string) {
 }
 
 export function statusClass(s: number) {
-  if (s >= 500) return "bg-red-100 text-red-500";
-  if (s >= 400) return "bg-yellow-100 text-yellow-600";
-  if (s >= 300) return "bg-blue-100 text-blue-600";
-  return "bg-green-100 text-green-600";
+  if (s >= 500) return "bg-red-100 text-red-700";
+  if (s >= 400) return "bg-yellow-100 text-yellow-700";
+  if (s >= 300) return "bg-blue-100 text-blue-700";
+  return "bg-green-100 text-green-700";
 }
 
 
@@ -31,34 +31,32 @@ function fmtMs(ms: number) {
   return ms >= 10 ? `${Math.round(ms)}ms` : `${ms.toFixed(1)}ms`;
 }
 
-const ROW_H = 26;
-
-const Row = memo(function Row({ l }: { l: HttpLogLine }) {
+const Row = memo(function Row({ l, index }: { l: HttpLogLine; index: number }) {
   const href = useCtxHref();
+  const time = fmt(l.t);
   return (
-    <div
-      className="flex h-[26px] items-center gap-3 overflow-hidden px-6 font-mono text-xs hover:bg-gray-50"
-      title={`${l.client_ip} · ${l.user_agent}`}
-    >
-      <span className="w-[140px] shrink-0 tabular-nums text-neutral-secondary">{fmt(l.t)}</span>
-      <span className="w-[52px] shrink-0 font-semibold uppercase text-foreground/90">{l.method}</span>
-      <span className={cx("inline-flex h-[18px] w-[38px] shrink-0 items-center justify-center rounded text-xs font-medium tabular-nums", statusClass(l.status))}>
-        {l.status}
+    <div role="row" aria-rowindex={index + 2} className="stream-grid stream-record" title={`${l.client_ip} · ${l.user_agent}`}>
+      <time role="cell" data-col="time" dateTime={l.t} title={time}>
+        <span className="stream-date">{time.slice(0, 11)}</span>{time.slice(11)}
+      </time>
+      <span role="cell" data-col="method" className="font-semibold uppercase text-foreground">{l.method}</span>
+      <span role="cell" data-col="code">
+        <span className={cx("inline-flex h-[18px] w-[38px] items-center justify-center rounded text-xs font-medium", statusClass(l.status))}>
+          {l.status}
+        </span>
       </span>
-      <span className="min-w-0 flex-1 truncate text-foreground">
-        <span className="hidden text-gray-400 lg:inline">{l.host}</span>
-        {l.path}
+      <span role="cell" data-col="path" className="text-foreground" title={l.host + l.path}>
+        <span className="stream-host text-gray-500">{l.host}</span>{l.path}
       </span>
-      <span className={cx("w-[64px] shrink-0 text-right tabular-nums", l.duration_ms >= 500 ? "text-yellow-600" : "text-gray-600")}>
-        {fmtMs(l.duration_ms)}
-      </span>
-      <span className="hidden w-[68px] shrink-0 text-right tabular-nums text-gray-400 sm:block">{fmtBytes(l.bytes)}</span>
-      <span className="hidden w-[150px] shrink-0 truncate text-gray-400 xl:block">{l.client_ip}</span>
-      <span className="flex w-[20px] shrink-0 justify-end">
+      <span role="cell" data-col="duration" className={l.duration_ms >= 500 ? "text-yellow-700" : "text-gray-600"}>{fmtMs(l.duration_ms)}</span>
+      <span role="cell" data-col="bytes">{fmtBytes(l.bytes)}</span>
+      <span role="cell" data-col="client">{l.client_ip}</span>
+      <span role="cell" data-col="trace">
         {l.trace_id && (
-          <Link href={href("/traces/", { trace: l.trace_id })} aria-label={t("trace 보기")} title={t("trace 보기")} className="text-gray-400 hover:text-pink-500">
+          <IntentLink href={href("/traces/", { trace: l.trace_id })} aria-label={t("trace 보기")} title={t("trace 보기")}
+            className="inline-flex size-6 items-center justify-center rounded text-gray-600 hover:text-pink-600 focus-visible:-outline-offset-2">
             <Waypoints className="size-3.5" />
-          </Link>
+          </IntentLink>
         )}
       </span>
     </div>
@@ -83,11 +81,23 @@ export function NetworkLogKinds({ value, onChange }: { value: NetworkLogKind; on
           aria-checked={value === id}
           data-state={value === id ? "on" : "off"}
           onClick={() => onChange(id)}
+          tabIndex={id === value ? 0 : -1}
+          onKeyDown={event => {
+            const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+              : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+            if (!delta) return;
+            event.preventDefault();
+            const next = (i + delta + kinds.length) % kinds.length;
+            const target = kinds[next];
+            if (!target) return;
+            onChange(target[0]);
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+          }}
           className={cx(
             "relative flex h-[34px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border border-gray-300 bg-secondaryBg px-3 py-2 text-sm focus:outline-none focus-visible:z-[100] focus-visible:ring-2 focus-visible:ring-pink-500",
             i === 0 ? "rounded-l-md" : "-ml-px",
             i === kinds.length - 1 && "rounded-r-md",
-            value === id ? "z-50 text-pink-500" : "text-gray-500 hover:text-foreground",
+            value === id ? "z-50 bg-pink-50 font-medium text-pink-600" : "text-gray-500 hover:text-foreground",
           )}
         >
           {label}
@@ -105,7 +115,7 @@ export function HttpLogTable({
   className,
 }: {
   lines: HttpLogLine[];
-  state?: StreamState;
+  state?: StreamState | undefined;
   filter: string;
   emptyText: string;
   className?: string;
@@ -115,72 +125,25 @@ export function HttpLogTable({
     () => (filter.trim() ? lines.filter((l) => pred(`${l.method} ${l.status} ${l.host}${l.path} ${l.client_ip} ${l.user_agent}`)) : lines),
     [lines, pred, filter],
   );
-  const errors = useMemo(() => lines.filter((l) => l.status >= 500).length, [lines]);
-  const win = useTailWindow(shown.length, ROW_H);
-
+  const errors = useMemo(() => shown.filter(l => l.status >= 500).length, [shown]);
   return (
-    <div className={cx("relative flex min-h-0 flex-col bg-background", className)}>
-      <div role="rowgroup" className="relative flex shrink-0 items-center gap-3 bg-secondaryBg px-6 py-1.5 text-xs font-medium text-neutral-secondary after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-b-neutral after:content-['']">
-        <span className="w-[140px] shrink-0">{t("시간")}</span>
-        <span className="w-[52px] shrink-0">{t("메서드")}</span>
-        <span className="w-[38px] shrink-0">{t("상태")}</span>
-        <span className="flex-1">{t("경로")}</span>
-        <span className="w-[64px] shrink-0 text-right">{t("소요")}</span>
-        <span className="hidden w-[68px] shrink-0 text-right sm:block">{t("크기")}</span>
-        <span className="hidden w-[150px] shrink-0 xl:block">{t("클라이언트")}</span>
-        <span className="w-[20px] shrink-0" aria-hidden="true" />
-        {state && (
-          <span className="ml-2 flex shrink-0 items-center gap-1.5 text-xs">
-            <span className={cx("size-1.5 rounded-full", state === "open" ? "animate-soft-pulse bg-green-600" : state === "error" ? "bg-red-600" : "bg-gray-400")} />
-            <span className="tabular-nums text-gray-400">
-              {t("{count}건", { count: lines.length })}{errors > 0 && <span className="text-danger"> · 5xx {errors}</span>}
-            </span>
-          </span>
-        )}
-      </div>
-      <div
-        ref={win.ref}
-        role="log"
-        aria-live="off"
-        tabIndex={0}
-        data-noscroll
-        onScroll={win.onScroll}
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pink-500/40"
+    <div className={cx("relative flex min-h-0 min-w-0 flex-col bg-background", className)}>
+      <StreamTable
+        kind="http"
+        columns={{ time: t("시간"), method: t("메서드"), code: t("상태"), path: t("경로"), duration: t("소요"),
+          bytes: t("크기"), client: t("클라이언트"), trace: t("trace 보기") }}
+        count={shown.length}
+        state={state}
+        summary={errors > 0 && <span className="text-red-700">5xx {errors}</span>}
+        empty={<LogEmpty
+          title={lines.length && filter.trim() ? t("이 필터에 맞는 요청이 없습니다") : state === "connecting" ? t("로그를 불러오는 중…") : undefined}
+          sub={lines.length && filter.trim() ? undefined : state === "connecting" ? t("로그를 가져오는 동안 잠시 기다려 주세요.") : emptyText}
+        />}
       >
-        {shown.length === 0 ? (
-          <LogEmpty
-            title={lines.length && filter.trim() ? t("이 필터에 맞는 요청이 없습니다") : state === "connecting" ? t("로그를 불러오는 중…") : undefined}
-            sub={lines.length && filter.trim() ? undefined : state === "connecting" ? t("로그를 가져오는 동안 잠시 기다려 주세요.") : emptyText}
-          />
-        ) : (
-          <div style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
-            {shown.slice(win.first, win.end).map((l, i) => (
-              <Row key={win.first + i} l={l} />
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="absolute bottom-4 right-4 flex flex-col gap-2">
-        <button
-          type="button"
-          aria-label={t("맨 위로")}
-          onClick={win.toTop}
-          className="flex size-9 cursor-pointer items-center justify-center rounded-md border border-gray-200 bg-secondaryBg text-gray-600 hover:border-gray-300 hover:text-foreground"
-        >
-          <ArrowUp className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label={t("맨 아래로")}
-          onClick={win.follow}
-          className={cx(
-            "flex size-9 cursor-pointer items-center justify-center rounded-md border bg-secondaryBg hover:text-foreground",
-            win.stick ? "border-gray-200 text-gray-600" : "border-pink-500 text-pink-600",
-          )}
-        >
-          <ArrowDown className="size-4" />
-        </button>
-      </div>
+        {(first, end) => shown.slice(first, end).map((line, i) => (
+          <Row key={first + i} index={first + i} l={line} />
+        ))}
+      </StreamTable>
     </div>
   );
 }

@@ -81,9 +81,12 @@ export function KubernetesHelmDialog({ node, onClose }: { node: AvenNode | null;
     setResult(null);
     try {
       const status = await api.upgradeKubernetesHelmRelease(node.id, releaseName.trim(), {
-        namespace: namespace.trim(), chart: chart.trim(), repository: repository.trim() || undefined,
-        repository_username: repositoryUsername || undefined, repository_password: repositoryPassword || undefined,
-        version: version.trim() || undefined, values, timeout_s: 300, dry_run: dryRun,
+        namespace: namespace.trim(), chart: chart.trim(),
+        ...(repository.trim() && { repository: repository.trim() }),
+        ...(repositoryUsername && { repository_username: repositoryUsername }),
+        ...(repositoryPassword && { repository_password: repositoryPassword }),
+        ...(version.trim() && { version: version.trim() }),
+        values, timeout_s: 300, dry_run: dryRun,
       });
       setRepositoryPassword("");
       setResult(status);

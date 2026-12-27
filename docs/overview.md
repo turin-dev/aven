@@ -25,4 +25,6 @@
 
 ## Project policies
 
+- [Console design and interaction checks](design-system.md)
+
 [Contributing](../CONTRIBUTING.md) · [Code of conduct](../CODE_OF_CONDUCT.md) · [Security](../SECURITY.md) · [License](../LICENSE) · [Third-party notices](../THIRD_PARTY_NOTICES.md)

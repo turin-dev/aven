@@ -16,7 +16,7 @@ import {
 import { qk } from "@/lib/queries";
 import { toast } from "@/lib/uiState";
 import { Button, Dialog, ErrorBox, Field, Input, LABEL_CLS, Segmented, Textarea, cx } from "./ui";
-import { t, tr } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 
 /* ── Markdown-lite (no HTML, no dependencies) ───────────────────────── */
 
@@ -103,7 +103,7 @@ export function MarkdownLite({ text, className }: { text: string; className?: st
       continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) {
+    if (h?.[1] && h[2] !== undefined) {
       flushPara();
       flushList();
       const k = `h${blocks.length}`;
@@ -116,7 +116,7 @@ export function MarkdownLite({ text, className }: { text: string; className?: st
       continue;
     }
     const li = /^\s*([-*]|\d+\.)\s+(.*)$/.exec(line);
-    if (li) {
+    if (li?.[1] && li[2] !== undefined) {
       flushPara();
       const ordered = /\d/.test(li[1]);
       if (!list || list.ordered !== ordered) {
@@ -263,15 +263,15 @@ export function templateBlueprint(definition: TemplateDefinition | undefined): B
     if (vars) chips.push(t("변수 {count}개", { count: vars }));
     const volumes = arr(s.volumes);
     for (const v of volumes) {
-      const mb = typeof v.size_limit_mb === "number" ? v.size_limit_mb : 0;
-      chips.push(mb ? t("볼륨 {path} ({size})", { path: str(v.mount_path), size: mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB` }) : t("볼륨 {path}", { path: str(v.mount_path) }));
-      const storageClass = str(v.storage_class);
-      const accessMode = str(v.access_mode);
+      const mb = typeof v["size_limit_mb"] === "number" ? v["size_limit_mb"] : 0;
+      chips.push(mb ? t("볼륨 {path} ({size})", { path: str(v["mount_path"]), size: mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB` }) : t("볼륨 {path}", { path: str(v["mount_path"]) }));
+      const storageClass = str(v["storage_class"]);
+      const accessMode = str(v["access_mode"]);
       if (storageClass || (accessMode && accessMode !== "ReadWriteOnce"))
         chips.push(t("PVC {className} {mode}", { className: storageClass || t("기본 클래스"), mode: accessMode || "ReadWriteOnce" }));
     }
     if (db && !volumes.length) chips.push(t("데이터 볼륨"));
-    for (const d of arr(s.domains)) if (d.generate) chips.push(typeof d.target_port === "number" ? t("공개 도메인 :{port}", { port: d.target_port }) : t("공개 도메인"));
+    for (const d of arr(s.domains)) if (d["generate"]) chips.push(typeof d["target_port"] === "number" ? t("공개 도메인 :{port}", { port: d["target_port"] }) : t("공개 도메인"));
     if (s.tcp_proxy) chips.push(t("TCP 프록시"));
     if (typeof s.replicas === "number" && s.replicas > 1) chips.push(t("레플리카 {n}개", { n: s.replicas }));
     if (str(s.cron_schedule)) chips.push(t("크론 {schedule}", { schedule: str(s.cron_schedule) }));
@@ -354,10 +354,10 @@ export function PublishTemplateDialog({ pid, env, open, onClose }: { pid: ID | n
     setError(null);
     try {
       const created = await api.createTemplate({
-        workspace_id: workspace.wsid ?? undefined,
+        ...(workspace.wsid && { workspace_id: workspace.wsid }),
         definition,
-        key: key.trim() || undefined,
-        name: name.trim() || undefined,
+        ...(key.trim() && { key: key.trim() }),
+        ...(name.trim() && { name: name.trim() }),
         description: description.trim(),
         visibility,
       });

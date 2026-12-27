@@ -1752,17 +1752,24 @@ function redirectToLogin() {
   window.location.href = `/login/?next=${encodeURIComponent(next)}`;
 }
 
+// Distinguish a bodyless request from an explicit JSON null. The latter
+// clears a server-side value and must keep its content type.
+export function jsonPayload(value: unknown): Pick<RequestInit, "headers" | "body"> {
+  if (value === undefined) return {};
+  return { headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
+}
+
 export async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  opts: { noRedirect?: boolean } = {},
+  opts: { noRedirect?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
+    ...(opts.signal && { signal: opts.signal }),
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (res.status === 401 && !opts.noRedirect) {
     redirectToLogin();
@@ -2029,7 +2036,7 @@ export const api = {
   // projects / environments
   listProjects: (workspace?: ID) => request<Project[]>("GET", `/projects${workspace ? `?workspace=${enc(workspace)}` : ""}`),
   createProject: (input: { name: string; description?: string; workspace_id?: ID }) => request<Project>("POST", "/projects", input),
-  getProject: (pid: ID) => request<ProjectDetail>("GET", `/projects/${enc(pid)}`),
+  getProject: (pid: ID, signal?: AbortSignal) => request<ProjectDetail>("GET", `/projects/${enc(pid)}`, undefined, signal ? { signal } : {}),
   updateProject: (pid: ID, input: Partial<Project>) => request<Project>("PATCH", `/projects/${enc(pid)}`, input),
   deleteProject: (pid: ID) => request<void>("DELETE", `/projects/${enc(pid)}`),
   /** v1.6: move a project to another workspace (project admin + member+ in target). */
@@ -2095,7 +2102,7 @@ export const api = {
     request<SyncResult>("POST", `/environments/${enc(eid)}/sync`, input),
 
   // canvas
-  canvas: (eid: ID) => request<CanvasData>("GET", `/environments/${enc(eid)}/canvas`),
+  canvas: (eid: ID, signal?: AbortSignal) => request<CanvasData>("GET", `/environments/${enc(eid)}/canvas`, undefined, signal ? { signal } : {}),
   composePreview: (pid: ID, eid: ID, input: ComposeRequest) =>
     request<ComposePreview>("POST", `/projects/${enc(pid)}/environments/${enc(eid)}/compose/preview`, input),
   composeApply: (pid: ID, eid: ID, input: ComposeRequest) =>

@@ -12,13 +12,17 @@ import { highlightEnv, highlightJson, type Tok } from "./highlight";
 
 /** Server/parser messages (English) → Korean UI copy. Unknown messages pass through. */
 export function koParseError(msg: string): string {
-  let m = /^line (\d+): (.*)$/.exec(msg);
-  const at = m ? t("{n}번째 줄: ", { n: m[1] }) : "";
-  const body = m ? m[2] : msg;
-  if ((m = /^expected KEY=VALUE, got "(.*)"$/.exec(body))) return `${at}${t("KEY=VALUE 형식이 아닙니다 (\"{value}\")", { value: m[1] })}`;
-  if ((m = /^invalid variable name "(.*)"$/.exec(body))) return `${at}${t("쓸 수 없는 변수 이름입니다 (\"{name}\")", { name: m[1] })}`;
-  if ((m = /^unterminated (.) quoted value$/.exec(body))) return `${at}${t("{quote} 따옴표가 닫히지 않았습니다", { quote: m[1] })}`;
-  if ((m = /^unexpected characters after closing quote of (.*)$/.exec(body))) return `${at}${t("{name}: 닫는 따옴표 뒤에 다른 글자가 있습니다", { name: m[1] })}`;
+  const m = /^line (\d+): (.*)$/.exec(msg);
+  const at = m?.[1] ? t("{n}번째 줄: ", { n: m[1] }) : "";
+  const body = m?.[2] ?? msg;
+  const value = /^expected KEY=VALUE, got "(.*)"$/.exec(body)?.[1];
+  if (value !== undefined) return `${at}${t("KEY=VALUE 형식이 아닙니다 (\"{value}\")", { value })}`;
+  const name = /^invalid variable name "(.*)"$/.exec(body)?.[1];
+  if (name !== undefined) return `${at}${t("쓸 수 없는 변수 이름입니다 (\"{name}\")", { name })}`;
+  const quote = /^unterminated (.) quoted value$/.exec(body)?.[1];
+  if (quote !== undefined) return `${at}${t("{quote} 따옴표가 닫히지 않았습니다", { quote })}`;
+  const key = /^unexpected characters after closing quote of (.*)$/.exec(body)?.[1];
+  if (key !== undefined) return `${at}${t("{name}: 닫는 따옴표 뒤에 다른 글자가 있습니다", { name: key })}`;
   if (body === "content must be a JSON object of strings") return `${at}${t("JSON은 {\"이름\": \"문자열 값\"} 형태의 객체여야 합니다")}`;
   return at + body;
 }
@@ -39,9 +43,9 @@ export function CodeEditor({
   placeholder?: string;
   ariaLabel: string;
   invalid?: boolean;
-  describedBy?: string;
+  describedBy?: string | undefined;
   /** 1-based line to mark in the gutter. */
-  errorLine?: number;
+  errorLine?: number | undefined;
   /** ⌘/Ctrl+Enter. */
   onSubmit?: () => void;
   /** Colours the text (drawn under a transparent textarea, so editing stays native). */
@@ -174,7 +178,7 @@ export function RawEditor({
       if (v) return { ok: false, msg: v };
       return { ok: true, next };
     } catch (e) {
-      return { ok: false, msg: koParseError((e as Error).message), line: e instanceof DotenvError ? e.line : undefined };
+      return { ok: false, msg: koParseError((e as Error).message), ...(e instanceof DotenvError && { line: e.line }) };
     }
   }, [structured, format, text, validate]);
   const diff = parsed?.ok && vars ? diffVars(vars, parsed.next, keep) : null;

@@ -4,6 +4,7 @@
    `divide-y` list (domains + TCP proxy, each with a sliding edit panel) and the Generate Domain / Custom Domain /
    TCP Proxy buttons. */
 
+import { NETWORK_TERMS } from "@/lib/i18n/search";
 import { useState } from "react";
 import { Plus, Zap } from "lucide-react";
 import { api, type CanvasService, type Environment, type InstanceNetworking, type ServiceInstance } from "@/lib/api";
@@ -39,7 +40,7 @@ export function PublicNetworking({ svc, env, inst, view }: { svc: CanvasService;
 
   return (
     <PortDetectionContext.Provider value={view.port_detection}>
-      <NetSection id="networking-public" title={t("공개 네트워킹")} keywords="public networking domain 도메인 tcp proxy 프록시 dns https 인증서 cloudflare port 포트">
+      <NetSection id="networking-public" title={t("공개 네트워킹")} keywords={NETWORK_TERMS.public}>
         <div className="flex flex-col space-y-4">
           <h2 className="text-sm text-gray-600">{rows > 0 ? t("다음 도메인으로 HTTP를 통해 애플리케이션에 접속합니다") : t("도메인을 생성하거나 연결해 HTTP로 애플리케이션을 공개하세요")}</h2>
           {rows > 0 && (
@@ -92,7 +93,7 @@ export function PublicNetworking({ svc, env, inst, view }: { svc: CanvasService;
           {form === null && (
             <div className="flex flex-wrap gap-2">
               <div className="flex flex-col space-y-2">
-                <div className="flex space-x-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="accent"
                     onClick={() => setForm("generate")}
@@ -104,7 +105,7 @@ export function PublicNetworking({ svc, env, inst, view }: { svc: CanvasService;
                     </span>
                     <span className="inline-block min-w-0">{t("도메인 생성")}</span>
                   </Button>
-                  <Button variant="accent" name="사용자 지정 도메인 추가" onClick={() => setForm("custom")}>
+                  <Button variant="accent" aria-label={t("사용자 지정 도메인 추가")} onClick={() => setForm("custom")}>
                     <span className={ACCENT_ICON} aria-hidden="true">
                       <Plus />
                     </span>

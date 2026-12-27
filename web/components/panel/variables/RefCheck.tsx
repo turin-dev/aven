@@ -53,7 +53,7 @@ function problemText(p: RefProblem) {
  * `${VAR}`, cycles) and, on demand, the value with references resolved the way the next deploy will see them.
  * Problems are warnings, not errors: a referenced service may be added later.
  */
-export function RefCheck({ value, name, scope, id }: { value: string; name?: string; scope: RefScope; id?: string }) {
+export function RefCheck({ value, name, scope, id }: { value: string; name?: string | undefined; scope: RefScope; id?: string }) {
   const [show, setShow] = useState(false);
   const problems = useMemo(() => refProblems(value, scope), [value, scope]);
   const refs = hasRef(value);

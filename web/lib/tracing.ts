@@ -1,7 +1,7 @@
 // Tracing API client and hooks (docs/api-v1.md, "Tracing (OpenTelemetry)").
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, type ID } from "./api";
+import { ApiError, jsonPayload, type ID } from "./api";
 
 export type TracingSetting = {
   instance_id: ID;
@@ -54,8 +54,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const res = await fetch(`/api${path}`, {
     method,
     credentials: "include",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...jsonPayload(body),
   });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
@@ -110,7 +109,7 @@ export function useTraces(eid: ID | null | undefined, q: TraceListQuery, live: b
     queryFn: () => tracingApi.list(eid!, q),
     enabled: !!eid,
     refetchInterval: live ? 5_000 : false,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previous) => previous?.queryKey[1] === eid ? prev : undefined,
   });
 }
 
@@ -145,7 +144,7 @@ export function useSetTracing(eid: ID | null | undefined) {
 export function parseTraceId(v: string): string | null {
   let s = v.trim().toLowerCase();
   const parts = s.split("-");
-  if (parts.length === 4 && parts[1].length === 32) s = parts[1];
+  if (parts.length === 4 && parts[1]?.length === 32) s = parts[1];
   return /^[0-9a-f]{32}$/.test(s) && !/^0+$/.test(s) ? s : null;
 }
 
@@ -161,17 +160,17 @@ export function fmtSpanMs(ms: number): string {
 }
 
 /** Stable per-service color for waterfall bars. */
-const PALETTE = ["#a855f7", "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#84cc16", "#f97316", "#6366f1", "#14b8a6"];
+const PALETTE = ["#a855f7", "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#84cc16", "#f97316", "#6366f1", "#14b8a6"] as const;
 export function serviceColor(key: string): string {
   let h = 0;
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+  return PALETTE[h % PALETTE.length] ?? PALETTE[0];
 }
 
 /** Epoch milliseconds of an RFC 3339 time, keeping the sub-millisecond fraction (Go emits up to 9 digits). */
 export function isoMs(iso: string): number {
   const m = /^(.*T\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/.exec(iso);
-  if (!m) return Date.parse(iso);
+  if (!m?.[1] || !m[3]) return Date.parse(iso);
   const frac = m[2] ? Number(`0.${m[2]}`) * 1000 : 0;
   return Date.parse(m[1] + m[3]) + frac;
 }
@@ -209,7 +208,7 @@ export function spanTree(spans: TraceSpan[]): SpanRow[] {
       const c = expanded.has(s.span_id) ? [] : (kids.get(s.span_id) ?? []).filter((k) => !done.has(k)).sort(byStart);
       expanded.add(s.span_id);
       out.push({ span: s, depth, hasChildren: c.length > 0 });
-      for (let i = c.length - 1; i >= 0; i--) stack.push({ s: c[i], depth: depth + 1 });
+      for (const child of c.reverse()) stack.push({ s: child, depth: depth + 1 });
     }
   };
   roots.sort(byStart).forEach(walk);

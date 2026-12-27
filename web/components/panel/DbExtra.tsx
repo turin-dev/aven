@@ -6,7 +6,7 @@ import { fmtBytes } from "@/lib/format";
 import { t, dateLocale } from "@/lib/i18n";
 import { Card, CenterSpinner, ErrorBox, RowList } from "../ui";
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string | undefined }) {
   return (
     <div className="min-w-0 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3">
       <div className="text-xs font-semibold text-gray-600">{label}</div>

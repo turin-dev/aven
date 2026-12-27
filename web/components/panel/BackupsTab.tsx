@@ -19,13 +19,10 @@ import { PitrSection } from "./PitrSection";
 import { FIELD } from "./settings/primitives";
 import { t, tr } from "@/lib/i18n";
 
-/** Database kinds with logical (dump) backups. */
-const DUMP_KINDS = ["postgres", "mysql", "mariadb", "redis", "mongo"];
+import { hasDumps } from "@/lib/serviceActions";
+
 /** Database kinds with point-in-time recovery. */
 const PITR_KINDS = ["postgres", "mysql"];
-
-/** The service has database dump backups, so the Backups tab shows for it even without a volume. */
-export const hasDumps = (svc: CanvasService | undefined) => svc?.source_type === "database" && !!svc.database_kind && DUMP_KINDS.includes(svc.database_kind);
 
 export function BackupsTab({ svc, env }: { svc: CanvasService; env: Environment }) {
   const dumps = hasDumps(svc);
@@ -178,7 +175,7 @@ function BackupItem({
           <p className="truncate text-sm text-gray-500" title={status === "failed" ? (error ?? undefined) : undefined}>
             <time dateTime={at}>{fmtRelative(at)}</time>
             {details}
-            {status === "failed" && <span className="text-danger"> · {error ?? t("알 수 없는 오류")}</span>}
+            {status === "failed" && <span className="text-red-700"> · {error ?? t("알 수 없는 오류")}</span>}
           </p>
         </div>
         <Menu

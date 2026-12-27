@@ -91,7 +91,7 @@ export function ReplicaLimits({
   const gpus = dockerNodes.length ? Math.min(...dockerNodes.map((n) => n.gpus?.length ?? 0)) : 0;
   const gpu = draft.gpu_count ?? null;
   const gpuMax = cluster && !dockerNodes.length ? 16 : Math.min(16, Math.max(1, gpus, gpu ?? 0));
-  const gpuName = used.find((n) => n.gpus?.length)?.gpus?.[0].name;
+  const gpuName = used.find((n) => n.gpus?.length)?.gpus?.[0]?.name;
   const gpuShort = !!nodes.data && (dockerNodes.length > 0 || !cluster) && gpu !== null && gpus < Math.max(1, gpu);
   // VRAM of the smallest GPU involved; 0 when a node does not report it.
   const vrams = used.flatMap((n) => (n.gpus ?? []).map((g) => g.memory_mb));

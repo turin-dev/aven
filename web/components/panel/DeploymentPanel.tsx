@@ -18,6 +18,7 @@ import {
 import { qk, useCaps, useDeployment } from "@/lib/queries";
 import { fmtDuration, fmtRelative, fmtTime, shortSha } from "@/lib/format";
 import { buildStep, stageTimes, type StageId } from "@/lib/logs";
+import { streamLogLine } from "@/lib/logRows";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
 import type { DepTab } from "@/lib/nav";
 import type { ServiceActions } from "@/lib/useServiceActions";
@@ -57,7 +58,7 @@ function Details({ d, svc, env, times, step }: { d: Deployment; svc: CanvasServi
   const running = !isTerminal(d.status);
   const timeline = running || (d.status !== "skipped" && Object.keys(times).length > 0);
   return (
-    <div className="h-full overflow-y-auto px-5 pb-12 pt-8 md:px-12" data-noscroll>
+    <div className="h-full overflow-y-auto px-5 pb-12 pt-8 md:px-8" data-noscroll>
       {timeline && (
         <section aria-label={t("배포 단계")} className="mb-6 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3.5">
           <div className="overflow-x-auto">
@@ -163,7 +164,7 @@ function DeployLogs({ d, svc, phase, filter }: { d: Deployment; svc: CanvasServi
   const lines: LogLine[] = useMemo(
     () => [
       ...phase.map((text) => ({ text })),
-      ...parsed.map((l) => ({ text: l.msg, at: Date.parse(l.t), replica: l.replica, stream: l.stream })),
+      ...parsed.map(l => streamLogLine(l)),
     ],
     [phase, parsed],
   );
@@ -274,7 +275,7 @@ export function DeploymentPanel({
 
   return (
     <section ref={root} tabIndex={-1} aria-labelledby="dep-title" className={cx(panelCls, "z-[31]")}>
-      <header className="flex shrink-0 flex-col gap-1.5 px-5 pt-8 md:px-12 md:pt-10">
+      <header className="flex shrink-0 flex-col gap-1.5 px-5 pt-8 md:px-8 md:pt-7">
         <div className="flex w-full min-w-0 items-center gap-x-3">
           <ServiceIcon service={svc} className="size-6 shrink-0" />
           <h2 id="dep-title" className="flex min-w-0 flex-1 items-center gap-x-3">
@@ -332,7 +333,7 @@ export function DeploymentPanel({
           </div>
         ) : null}
       </header>
-      <div className="mt-4 shrink-0 border-b border-gray-200 px-5 md:px-12">
+      <div className="mt-4 shrink-0 border-b border-gray-200 px-5 md:px-8">
         <HeaderTabs
           tabs={tabs}
           value={tab}
@@ -366,7 +367,7 @@ export function DeploymentPanel({
 
       <div role="tabpanel" id={tabPanelId("dep")} aria-labelledby={tabId("dep", tab)} className="min-h-0 flex-1">
         {dep.error && !d ? (
-          <div className="px-5 pt-8 md:px-12">
+          <div className="px-5 pt-8 md:px-8">
             <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-gray-200 px-6 py-10 text-center">
               <div className="text-sm font-semibold text-foreground">{notFound ? t("배포를 찾을 수 없습니다") : t("배포 정보를 불러오지 못했습니다")}</div>
               {notFound ? (

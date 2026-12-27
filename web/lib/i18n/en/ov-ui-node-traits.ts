@@ -22,8 +22,6 @@ const en: Record<string, string> = {
   "{label}: 0 이상의 정수를 적으세요.": "{label}: enter a whole number, 0 or more.",
   "전기요금: 숫자를 적으세요(예: 180 또는 0.31).": "Electricity price: enter a number (for example 180 or 0.31).",
   "통화는 KRW, EUR, USD 같은 세 글자 코드로 적으세요.": "Enter the currency as a three-letter code such as KRW, EUR or USD.",
-  "다운로드": "Download",
-  "업로드": "Upload",
   "월 데이터 상한": "Monthly data cap",
   "메모는 200자 이하로 적으세요.": "Keep the note to 200 characters or fewer.",
   "이 서버가 놓인 곳": "Where this server lives",

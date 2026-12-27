@@ -34,17 +34,6 @@ export function HeaderTabs<T extends string>({
   const list = useRef<HTMLDivElement>(null);
   const ids = tabs.map((t) => t.id).join();
 
-  // Keep the active tab visible when the bar overflows (mobile, narrow panes).
-  useEffect(() => {
-    const btn = list.current?.querySelector<HTMLElement>(`[data-tab="${value}"]`);
-    const el = list.current;
-    if (!btn || !el || el.scrollWidth <= el.clientWidth) return;
-    const left = btn.offsetLeft - 24;
-    const right = btn.offsetLeft + btn.offsetWidth + 24 - el.clientWidth;
-    if (el.scrollLeft > left) el.scrollTo({ left, behavior: "smooth" });
-    else if (el.scrollLeft < right) el.scrollTo({ left: right, behavior: "smooth" });
-  }, [value, ids]);
-
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = tabs.findIndex((t) => t.id === value);
     let next = -1;
@@ -52,10 +41,11 @@ export function HeaderTabs<T extends string>({
     else if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = tabs.length - 1;
-    if (next < 0 || !tabs[next]) return;
+    const target = tabs[next];
+    if (next < 0 || !target) return;
     e.preventDefault();
-    onChange(tabs[next].id);
-    list.current?.querySelector<HTMLElement>(`[data-tab="${tabs[next].id}"]`)?.focus();
+    onChange(target.id);
+    list.current?.querySelector<HTMLElement>(`[data-tab="${target.id}"]`)?.focus();
   };
 
   return (
@@ -66,7 +56,7 @@ export function HeaderTabs<T extends string>({
       aria-orientation="horizontal"
       onKeyDown={onKeyDown}
       className={cx(
-        "header-tabs relative flex w-full items-center gap-3 overflow-x-auto overflow-y-hidden [scrollbar-width:none] max-md:[mask-image:linear-gradient(to_right,#000_82%,transparent)] md:min-h-[39px] md:gap-8 [&::-webkit-scrollbar]:hidden",
+        "header-tabs relative flex w-full items-center gap-3 overflow-x-auto overflow-y-hidden [scrollbar-width:none] md:min-h-[39px] md:gap-8 [&::-webkit-scrollbar]:hidden",
         className,
       )}
     >
@@ -116,6 +106,15 @@ function TabIndicator({ cur, tabs }: { cur: string; tabs: string }) {
     const measure = () => {
       const btn = el.querySelector<HTMLElement>(`[data-tab="${cur}"]`);
       if (!btn) return setBox(null);
+      // A rotation can hide the selected tab without changing its ID. Reuse
+      // the indicator's observer and scroll only the tab strip, never the page.
+      if (el.scrollWidth > el.clientWidth) {
+        const start = btn.offsetLeft;
+        const end = start + btn.offsetWidth;
+        if (start < el.scrollLeft || end > el.scrollLeft + el.clientWidth) {
+          el.scrollLeft = start - (el.clientWidth - btn.offsetWidth) / 2;
+        }
+      }
       setBox((b) => (b && b.left === btn.offsetLeft && b.width === btn.offsetWidth ? b : { left: btn.offsetLeft, width: btn.offsetWidth }));
     };
     measure();
