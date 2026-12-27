@@ -133,7 +133,8 @@ type NodeHandlers = {
   move: (e: RPointerEvent<HTMLDivElement>) => void;
   up: () => void;
   cancel: () => void;
-  key: (e: RKeyboardEvent<HTMLDivElement>, id: string) => void;
+  key: (e: RKeyboardEvent<HTMLButtonElement>, id: string) => void;
+  open: (id: string) => void;
   focus: (id: string) => void;
   hover: (id: string | null) => void;
 };
@@ -169,28 +170,15 @@ const CanvasNode = memo(function CanvasNode({
 }) {
   return (
     <div
-      role="button"
-      tabIndex={0}
-      aria-label={
-        picked
-          ? t("{name} 서비스 열기 (그룹용으로 선택됨). Shift+Enter로 선택", { name: svc.name })
-          : t("{name} 서비스 열기. Shift+Enter로 선택", { name: svc.name })
-      }
-      aria-roledescription={t("캔버스 카드")}
-      aria-keyshortcuts="Enter Shift+Enter ArrowUp ArrowDown ArrowLeft ArrowRight Shift+F10"
       data-svc-id={svc.id}
-      aria-pressed={selected}
       onPointerDown={(e) => h.down(e, svc.id)}
       onPointerMove={h.move}
       onPointerUp={h.up}
       onPointerCancel={h.cancel}
       onPointerEnter={() => h.hover(svc.id)}
       onPointerLeave={() => h.hover(null)}
-      onKeyDown={(e) => h.key(e, svc.id)}
-      // Keyboard focus only: a click also focuses the card, and panning then would fight the drag.
-      onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && h.focus(svc.id)}
       className={cx(
-        "group pointer-events-auto absolute left-0 top-0 cursor-pointer rounded-xl transition-[opacity,box-shadow] duration-150 focus-visible:outline-offset-4",
+        "group pointer-events-auto absolute left-0 top-0 cursor-pointer rounded-xl transition-[opacity,box-shadow] duration-150",
         dragging
           ? "z-10 cursor-grabbing shadow-[0_18px_40px_-12px_rgba(0,0,0,0.35)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.8)]"
           : "shadow-[0_10px_28px_-14px_rgba(0,0,0,0.18)] dark:shadow-[0_14px_36px_-12px_rgba(0,0,0,0.75)]",
@@ -200,6 +188,20 @@ const CanvasNode = memo(function CanvasNode({
       )}
       style={{ transform: `translate(${x}px, ${y}px)` }}
     >
+      {/* The domain is a separate link. A sibling button lets keyboard users
+          open the service without nesting a second control inside it. */}
+      <button
+        type="button"
+        className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pink-600"
+        aria-label={picked
+          ? t("{name} 서비스 열기 (그룹용으로 선택됨). Shift+Enter로 선택", { name: svc.name })
+          : t("{name} 서비스 열기. Shift+Enter로 선택", { name: svc.name })}
+        aria-keyshortcuts="Enter Shift+Enter ArrowUp ArrowDown ArrowLeft ArrowRight Shift+F10"
+        aria-pressed={selected}
+        onClick={(e) => { if (e.detail === 0) h.open(svc.id); }}
+        onKeyDown={(e) => h.key(e, svc.id)}
+        onFocus={(e) => e.currentTarget.matches(":focus-visible") && h.focus(svc.id)}
+      />
       <ServiceCard svc={svc} envId={envId} selected={selected} />
     </div>
   );
@@ -846,7 +848,7 @@ export function Canvas({
     const next = revealView(v, { ...p, w: CARD_W, h: cardSpan(s) }, el.clientWidth - rightInset, el.clientHeight, { avoid });
     if (next.x !== v.x || next.y !== v.y) animateTo(next, 200);
   };
-  const onCardKey = (e: RKeyboardEvent<HTMLDivElement>, id: string) => {
+  const onCardKey = (e: RKeyboardEvent<HTMLButtonElement>, id: string) => {
     // Keys inside the card (the domain link) keep their own behaviour.
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
@@ -935,7 +937,7 @@ export function Canvas({
 
   // Stable handler object for the memoised cards; it always calls the latest closures.
   const live = useRef<NodeHandlers>(null!);
-  live.current = { down: onCardDown, move: onCardMove, up: onCardUp, cancel: onCardCancel, key: onCardKey, focus: reveal, hover: setHover };
+  live.current = { down: onCardDown, move: onCardMove, up: onCardUp, cancel: onCardCancel, key: onCardKey, open: onOpen, focus: reveal, hover: setHover };
   const handlers = useMemo<NodeHandlers>(
     () => ({
       down: (e, id) => live.current.down(e, id),
@@ -943,6 +945,7 @@ export function Canvas({
       up: () => live.current.up(),
       cancel: () => live.current.cancel(),
       key: (e, id) => live.current.key(e, id),
+      open: (id) => live.current.open(id),
       focus: (id) => live.current.focus(id),
       hover: (id) => live.current.hover(id),
     }),
@@ -984,11 +987,10 @@ export function Canvas({
       className={cx("absolute inset-0 touch-none select-none overflow-hidden", panning ? "cursor-grabbing" : "cursor-grab")}
       style={{
         backgroundColor: "var(--canvas-bg)",
-        // React Flow dot background: 24px grid, r=0.5 dots in gray-400, anchored to the viewport origin.
-        // Under it, a faint accent glow that stays put while the canvas pans.
-        backgroundImage: `radial-gradient(circle, var(--color-gray-400) ${0.5 * v.z}px, transparent ${0.5 * v.z + 0.5}px), radial-gradient(ellipse 70% 60% at 50% 45%, color-mix(in srgb, var(--canvas-accent) 7%, transparent), transparent)`,
-        backgroundSize: `${grid}px ${grid}px, 100% 100%`,
-        backgroundPosition: `${v.x - grid / 2}px ${v.y - grid / 2}px, 0 0`,
+        // Anchor the grid to the services so their alignment survives pan and zoom.
+        backgroundImage: `radial-gradient(circle, var(--gray-300) ${0.5 * v.z}px, transparent ${0.5 * v.z + 0.5}px)`,
+        backgroundSize: `${grid}px ${grid}px`,
+        backgroundPosition: `${v.x - grid / 2}px ${v.y - grid / 2}px`,
       }}
     >
       <div

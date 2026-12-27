@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Database, Layers, LayoutTemplate, OctagonPause, Plus, RefreshCcw, TriangleAlert } from "lucide-react";
@@ -15,14 +16,18 @@ import { useContextTrigger } from "@/components/ContextMenu";
 import { ServiceCard } from "@/components/ServiceCard";
 import { ServicePanel } from "@/components/panel/ServicePanel";
 import { StagedBar } from "@/components/panel/StagedBar";
-import { CreatePalette } from "@/components/CreatePalette";
-import { SyncEnvironmentDialog } from "@/components/SyncEnvironmentDialog";
+import dynamic from "next/dynamic";
+import { SyncEnvironmentDialog } from "@/components/Shell";
 import { Button, ErrorBox, Kbd, Spinner, cx, errorMessage } from "@/components/ui";
 import { BrandIcon } from "@/components/ServiceIcon";
 import { toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { RestrictedEnvironmentNotice, useGuardrails } from "@/components/AccessControlsSettings";
+
+const CreatePalette = dynamic(() => import("@/components/CreatePalette").then(m => m.CreatePalette), {
+  loading: () => <div className="absolute inset-0 z-50 grid place-items-center bg-black/20"><Spinner /></div>,
+});
 
 function useIsDesktop() {
   const [desk, setDesk] = useState(true);
@@ -133,37 +138,33 @@ function CanvasPageInner() {
     }
   });
   const list = useMemo(() => canvas.data?.services ?? [], [canvas.data]);
-  // `leavingSvc` stays set until the URL actually changes, so the pane never flashes back in before unmounting.
-  const [leavingSvc, setLeavingSvc] = useState<string | null>(null);
   const [prevSvc, setPrevSvc] = useState(svc);
+  const lastOpen = useRef(svc);
+  useEffect(() => {
+    const previous = lastOpen.current;
+    lastOpen.current = svc;
+    if (svc || !previous) return;
+    // When the portal unmounts, Escape and the close button should return
+    // focus to the same card. Do not steal focus from another control.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      document.querySelector<HTMLButtonElement>(`[data-svc-id="${CSS.escape(previous)}"] > button`)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [svc]);
   // True when the pane went from one service straight to another: it stays in place and only its contents change,
   // instead of vanishing and sliding in again.
   const [switched, setSwitched] = useState(false);
   if (prevSvc !== svc) {
     setPrevSvc(svc);
-    setLeavingSvc(null);
     setSwitched(!!prevSvc && !!svc);
   }
-  const leaving = !!svc && leavingSvc === svc;
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => void (leaveTimer.current && clearTimeout(leaveTimer.current)), []);
-  const cancelLeave = () => {
-    if (leaveTimer.current) clearTimeout(leaveTimer.current);
-    leaveTimer.current = null;
-    setLeavingSvc(null);
-  };
+  // A delayed navigation can supersede the next rail click while its route is still loading.
   const closePanel = (patch: Parameters<typeof go>[0] = { svc: null, dep: null }) => {
-    if (!svc || leaving) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return go(patch);
-    setLeavingSvc(svc);
-    leaveTimer.current = setTimeout(() => {
-      leaveTimer.current = null;
-      go(patch);
-    }, 160);
+    if (svc) go(patch, "replace");
   };
   const open = (id: string) => {
     if (id === svc) return closePanel();
-    cancelLeave();
     go({ svc: id, dep: null, tab: svc && SHARED_TABS.includes(tab) ? tab : "deployments" });
   };
   const selected = list.find((s) => s.id === svc);
@@ -265,14 +266,15 @@ function CanvasPageInner() {
             {list.map((s) => (
               <div
                 key={s.id}
-                role="button"
-                tabIndex={0}
                 onClick={() => !listSuppress.current && open(s.id)}
-                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(s.id))}
-                aria-label={t("{name} 서비스 열기", { name: s.name })}
                 data-svc-id={s.id}
-                className="cursor-pointer rounded-xl text-left transition-transform duration-150 active:scale-[0.98]"
+                className="relative cursor-pointer rounded-xl text-left transition-transform duration-150 active:scale-[0.98]"
               >
+                <button
+                  type="button"
+                  aria-label={t("{name} 서비스 열기", { name: s.name })}
+                  className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-600"
+                />
                 <ServiceCard svc={s} envId={envId} selected={s.id === svc} fluid />
               </div>
             ))}
@@ -287,7 +289,7 @@ function CanvasPageInner() {
           {...lock(canEdit)}
           onClick={() => canEdit && go({ isNew: "1" })}
           aria-label={t("서비스 추가")}
-          className="absolute bottom-5 right-4 z-30 flex h-14 items-center gap-2 rounded-full bg-pink-500 pl-4 pr-5 text-[15px] font-semibold text-white shadow-[0_10px_30px_color-mix(in_srgb,var(--pink-500)_45%,transparent)] transition-transform active:scale-95 aria-disabled:opacity-50"
+          className="absolute bottom-4 right-4 z-30 flex h-11 items-center gap-2 rounded-lg bg-pink-500 px-4 text-sm font-semibold text-white shadow-raised transition-transform active:scale-95 aria-disabled:opacity-50"
         >
           <Plus className="size-5" aria-hidden /> {t("추가")}
         </button>
@@ -309,7 +311,7 @@ function CanvasPageInner() {
           </Button>
         </div>
       )}
-      {ws.env && ws.envs.length > 1 && (
+      {syncing && ws.env && ws.envs.length > 1 && (
         <SyncEnvironmentDialog target={ws.env} envs={ws.envs} open={syncing} onClose={() => setSyncing(false)} />
       )}
 
@@ -378,7 +380,6 @@ function CanvasPageInner() {
           tab={tab}
           dep={dep}
           dtab={dtab}
-          leaving={leaving}
           enter={!switched}
           onClose={() => closePanel({ svc: null, dep: null, tab: "deployments" })}
           onTab={(v) => go({ tab: v, dep: null }, "replace")}
@@ -387,16 +388,21 @@ function CanvasPageInner() {
         />
       )}
 
-      {isNew && canEdit && ws.pid && ws.env && (
+      {/* The mobile tab bar is outside the canvas stacking context. Mount the
+          modal above both so a background tab cannot dismiss a draft. */}
+      {isNew && canEdit && ws.pid && ws.env && typeof document !== "undefined" && createPortal(
         <CreatePalette
+          key={ws.env.id}
           pid={ws.pid}
+          projectName={ws.detail?.name ?? ws.pid}
           env={ws.env}
           view={isNew}
           services={list}
           onView={(v) => go({ isNew: v }, "replace")}
           onClose={() => go({ isNew: null }, "replace")}
           onCreated={(id) => go({ isNew: null, svc: id, tab: "deployments", dep: null }, "replace")}
-        />
+        />,
+        document.body,
       )}
     </div>
   );

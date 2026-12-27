@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useRef, useState, type ReactNode } from "react";
 import { Clock, Pause, Play } from "lucide-react";
 import { METRIC_RANGES, type CanvasService, type Environment, type MetricRange, type ServiceMetrics } from "@/lib/api";
@@ -10,12 +11,12 @@ import { Legend, LineChart } from "../charts/LineChart";
 import { Button, ErrorBox, Menu, cx } from "../ui";
 
 /** Short range names (also used by the observability page and dashboards). */
-export const RANGE_LABEL: Record<MetricRange, string> = { "1h": t("1시간"), "6h": t("6시간"), "24h": t("24시간"), "7d": t("7일") };
+
 const TRIGGER_LABEL: Record<MetricRange, string> = { "1h": t("최근 1시간"), "6h": t("최근 6시간"), "24h": t("최근 하루"), "7d": t("최근 일주일") };
 const QUICK_LABEL: Record<MetricRange, string> = { "1h": t("1시간"), "6h": t("6시간"), "24h": t("1일"), "7d": t("7일") };
 
 const CHART_H = 300;
-const CARD = "flex flex-col group p-4 pb-3 transition-colors ease-out bg-background dark:bg-secondaryBg border border-gray-200 rounded-lg";
+const CARD = "flex flex-col group min-w-0 py-4 transition-colors ease-out bg-background border-t border-gray-200";
 
 export function ChartCard({
   title,
@@ -225,7 +226,7 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
         {m.error ? (
           <ErrorBox error={m.error} />
         ) : (
-          <div className={cx("grid grid-cols-1 gap-4 pb-10 md:gap-6", layout === "2up" && "md:grid-cols-2")} aria-busy={m.isPending || undefined}>
+          <div className={cx("grid grid-cols-1 gap-x-7 pb-10", layout === "2up" && "md:grid-cols-2")} aria-busy={m.isPending || undefined}>
             {m.isPending ? (
               [0, 1, 2, 3].map((i) => <div key={i} className="animate-pulse rounded-lg border border-gray-200 bg-gray-100/50" style={{ height: CHART_H + 62 }} />)
             ) : ps.length === 0 ? (

@@ -67,7 +67,7 @@ export default function InvitePage() {
   return (
     <AuthShell footer={<LanguageSelectCompact />}>
       <AuthHeader title={t("Aven 초대 수락")} subtitle={t("이름과 비밀번호를 정하면 계정이 만들어집니다")} />
-      <div className="px-8 pb-8">
+      <div className="min-w-0">
         {token === null ? null : token === "" ? (
           <ErrorBox error={t("초대 링크에 토큰이 없습니다. 받은 링크 전체를 주소창에 붙여 넣으세요.")} />
         ) : (

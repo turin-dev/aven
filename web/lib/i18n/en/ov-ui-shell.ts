@@ -69,6 +69,7 @@ const en: Record<string, string> = {
 
   // inbox
   "읽지 않음 {count}개": "{count} unread",
+  "알림을 읽음으로 표시하지 못했습니다. 다시 시도하세요.": "Could not mark notifications as read. Try again.",
   "알림을 불러오지 못했습니다.": "Could not load notifications.",
   "읽지 않음": "Unread",
   "더보기": "More",

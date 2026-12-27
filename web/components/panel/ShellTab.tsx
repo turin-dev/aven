@@ -389,12 +389,12 @@ export function ShellTab({ svc, env }: { svc: CanvasService; env: Environment })
             {inst.current_deployment_id ? (
               <>
                 <p className="text-sm font-semibold text-[#e5e5e5]">{t("연결을 누르면 {replica}에서 셸이 열립니다", { replica: replica || t("첫 번째 레플리카") })}</p>
-                <p className="max-w-[420px] text-xs text-gray-500">{t("입력한 명령은 기록되지 않고, 셸을 연 사실만 활동 기록에 남습니다.")}</p>
+                <p className="max-w-[420px] text-xs text-[#b7bac1]">{t("입력한 명령은 기록되지 않고, 셸을 연 사실만 활동 기록에 남습니다.")}</p>
               </>
             ) : (
               <>
                 <p className="text-sm font-semibold text-[#e5e5e5]">{t("실행 중인 배포가 없습니다")}</p>
-                <p className="max-w-[420px] text-xs text-gray-500">{t("서비스를 배포하면 실행 중인 레플리카에서 셸을 열 수 있습니다.")}</p>
+                <p className="max-w-[420px] text-xs text-[#b7bac1]">{t("서비스를 배포하면 실행 중인 레플리카에서 셸을 열 수 있습니다.")}</p>
               </>
             )}
           </div>

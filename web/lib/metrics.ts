@@ -1,5 +1,8 @@
-import type { MetricPoint, NodeMetricPoint } from "./api";
+import { t } from "./i18n";
+import type { MetricPoint, MetricRange, NodeMetricPoint } from "./api";
 import { fmtBytes } from "./format";
+
+export const RANGE_LABEL: Record<MetricRange, string> = { "1h": t("1시간"), "6h": t("6시간"), "24h": t("24시간"), "7d": t("7일") };
 
 export const pts = (ps: MetricPoint[], f: (p: MetricPoint) => number | null) =>
   ps.filter((p) => f(p) !== null).map((p) => ({ t: Date.parse(p.t), v: f(p) as number }));

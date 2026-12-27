@@ -1,5 +1,7 @@
 "use client";
 
+import { canRollback } from "@/lib/serviceActions";
+
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -133,9 +135,6 @@ export function Stepper({
   );
 }
 /* ── Helpers ─────────────────────────────────────────────────────────── */
-export function canRollback(d: Deployment, currentId: string | null) {
-  return !!d.image && d.id !== currentId && (d.status === "live" || d.status === "removed");
-}
 export function useTicker(on: boolean) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -196,8 +195,8 @@ const TONES: Record<CardTone, { bg: string; border: string; ring: string; within
     border: "border-green-200",
     ring: "focus-visible:ring-green-500",
     within: "[&:has([data-card-link]:focus-visible)]:ring-green-500",
-    btn: "border-green-200 text-green-500 dark:text-green-700 hover:bg-green-100 focus-visible:ring-green-600 focus-visible:bg-green-100",
-    text: "text-green-500",
+    btn: "border-green-200 text-green-700 hover:bg-green-100 focus-visible:ring-green-600 focus-visible:bg-green-100",
+    text: "text-green-700",
   },
   blue: {
     bg: "bg-blue-50",
@@ -247,7 +246,7 @@ function Avatar({ d }: { d: Deployment }) {
   return (
     <div className="relative h-9 w-9 shrink-0" aria-hidden="true" title={who}>
       <span className="absolute left-0 top-0 inline-block size-6 overflow-hidden rounded-full">
-        <span className="flex h-full w-full items-center justify-center rounded-full bg-linear-to-br from-pink-500 to-pink-400 text-xs font-semibold uppercase text-white">
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-pink-500 text-xs font-semibold uppercase text-white">
           {who.slice(0, 1)}
         </span>
       </span>
@@ -785,12 +784,12 @@ function HistoryRow(p: RowProps) {
   const tone = cardTone(d.status);
   const T = TONES[tone];
   return (
-    <div className={cx("group relative select-none rounded-md border", tone === "gray" ? "border-gray-200" : T.border)}>
+    <div className={cx("group relative select-none border-b border-gray-200 hover:bg-gray-50", tone === "red" && "border-red-200")}>
       <CardLink d={d} onLogs={onLogs} className={cx("rounded-md focus-visible:ring-2", T.ring)} />
-      <div className={cx(PASS_THROUGH, "m-1")}>
+      <div className={PASS_THROUGH}>
         <CardRow
           d={d}
-          className={T.bg}
+          className="bg-transparent"
           badge={<StatusBadge status={d.status} />}
           note={
             skipped ? (
@@ -1014,7 +1013,7 @@ export function DeploymentsTab({
             </>
           ) : (
             <>
-              <span className="icon-container icon-sm shrink-0 text-lg text-gray-300">
+              <span className="icon-container icon-sm shrink-0 text-lg text-gray-500">
                 <Lock aria-hidden />
               </span>
               <span className="truncate text-gray-500" title={t("비공개 도메인")}>
@@ -1025,7 +1024,7 @@ export function DeploymentsTab({
         </div>
         <div className="flex items-center gap-4">
           {nodeName && (
-            <div className="flex min-w-0 items-center gap-x-2 text-gray-300">
+            <div className="flex min-w-0 items-center gap-x-2 text-gray-500">
               <span className="icon-container icon-sm shrink-0 text-lg text-current">
                 <MapPin aria-hidden />
               </span>
@@ -1034,7 +1033,7 @@ export function DeploymentsTab({
               </button>
             </div>
           )}
-          <div className="flex items-center gap-x-2 text-gray-300">
+          <div className="flex items-center gap-x-2 text-gray-500">
             <span className="icon-container icon-sm -rotate-90 text-lg text-current">
               <Layers aria-hidden />
             </span>

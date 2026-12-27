@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Box, Braces, ChartNoAxesColumn, FileText, Gauge, LayoutTemplate, Network, Server, Settings, ShieldCheck, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
+import { Box, Braces, ChartNoAxesColumn, FileText, Gauge, LayoutTemplate, Network, Rocket, Server, Settings, ShieldCheck, SquareTerminal, Waypoints, type LucideIcon } from "lucide-react";
 import { t } from "./i18n";
 import type { Deployment, SelfServiceStatus } from "./api";
 
@@ -134,6 +134,7 @@ export function useCtxHref() {
 export type ShellNavItem = { href: string; label: string; icon: LucideIcon; match: (path: string) => boolean; bottom?: boolean };
 export const SHELL_NAV: ShellNavItem[] = [
   { href: "/", label: t("아키텍처"), icon: Network, match: (p) => p === "/" },
+  { href: "/deployments/", label: t("배포|plural"), icon: Rocket, match: (p) => p.startsWith("/deployments") },
   { href: "/observability/", label: t("관측"), icon: ChartNoAxesColumn, match: (p) => p.startsWith("/observability") },
   { href: "/logs/", label: t("로그"), icon: FileText, match: (p) => p.startsWith("/logs") },
   { href: "/traces/", label: t("트레이스"), icon: Waypoints, match: (p) => p.startsWith("/traces") },

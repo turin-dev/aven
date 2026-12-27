@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedGuard } from "@/components/SettingsGuard";
 import { toast } from "@/lib/uiState";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -43,10 +44,15 @@ const ACCOUNT_SEARCH: SearchEntry<SectionId>[] = [
 
 /** Section intro: a header-only Card, so every account section shares the settings Card title size and width. */
 function H2({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
-  return <Card title={children} description={sub} />;
+  return (
+    <header>
+      <h1>{children}</h1>
+      {sub && <p className="mt-1 text-[13px] text-gray-600">{sub}</p>}
+    </header>
+  );
 }
 
-const STACK = "max-w-3xl [&>*+*]:mt-8 [&>*+*]:border-t [&>*+*]:border-gray-200 [&>*+*]:pt-8";
+const STACK = "max-w-3xl [&>*+*]:mt-6 [&>*+*]:border-t [&>*+*]:border-gray-200 [&>*+*]:pt-6";
 
 const ROLE_LABEL: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member", viewer: "Viewer" };
 
@@ -58,19 +64,21 @@ function Profile() {
   const [name, setName] = useState(me.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [done, setDone] = useState(false);
+  const dirty = name.trim() !== me.name;
+  useUnsavedGuard(dirty);
   return (
     <div className={STACK}>
       <H2 sub={`${me.email} · ${ROLE_LABEL[me.role] ?? me.role}${me.builtin ? ` · ${t("기본 계정(AVEN_ADMIN_PASSWORD)")}` : ""}`}>{t("프로필")}</H2>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (!dirty || !name.trim() || busy) return;
             setBusy(true);
             setError(null);
             try {
               await api.updateMe({ name: name.trim() });
               await qc.invalidateQueries({ queryKey: qk.me });
-              setDone(true);
+              setName(name.trim());
               toast(t("저장했습니다."));
             } catch (err) {
               setError(err);
@@ -83,13 +91,13 @@ function Profile() {
             title={t("이름")}
             description={t("멤버 목록과 감사 기록에 표시됩니다.")}
             footer={
-              <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || name.trim() === me.name}>
+              <Button type="submit" variant="primary" loading={busy} disabled={!name.trim() || !dirty}>
                 {t("저장")}
               </Button>
             }
           >
             <div className="space-y-3">
-              <Input aria-label={t("이름")} value={name} onChange={(e) => (setName(e.target.value), setDone(false))} autoComplete="name" />
+              <Input aria-label={t("이름")} disabled={busy} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
               <ErrorBox error={error} />
             </div>
           </Card>
@@ -412,7 +420,7 @@ function Sessions() {
                 </div>
                 {!s.current && (
                   <Button size="sm" loading={pending === s.id} disabled={!!pending} onClick={() => revoke([s.id], s.id)} aria-label={t("{name} 세션 끊기", { name: client.label })}>
-                    {t("끊기")}
+                    {t("끊기|session")}
                   </Button>
                 )}
               </li>
@@ -636,7 +644,8 @@ function NotificationPrefs() {
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [done, setDone] = useState(false);
+  const dirty = !!q.data && text !== null && text !== q.data.events.join("\n");
+  useUnsavedGuard(dirty);
   if (q.isPending) return <CenterSpinner />;
   if (!q.data) return <ErrorBox error={q.error} className="max-w-3xl" />;
   const value = text ?? q.data.events.join("\n");
@@ -646,7 +655,7 @@ function NotificationPrefs() {
     .filter(Boolean);
   const has = (k: string) => events.includes(k);
   const toggle = (k: string) => {
-    setDone(false);
+    if (busy) return;
     setText((has(k) ? events.filter((e) => e !== k) : [...events, k]).join("\n"));
   };
   return (
@@ -657,13 +666,13 @@ function NotificationPrefs() {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy || !dirty) return;
           setBusy(true);
           setError(null);
           try {
             const r = await api.setNotificationPrefs(events);
             qc.setQueryData(qk.notificationPrefs, r);
             setText(null);
-            setDone(true);
             toast(t("저장했습니다."));
           } catch (err) {
             setError(err);
@@ -676,10 +685,10 @@ function NotificationPrefs() {
           title={t("알림함 이벤트")}
           footer={
             <>
-              <Button variant="ghost" onClick={() => (setText(q.data.defaults.join("\n")), setDone(false))}>
+              <Button variant="ghost" disabled={busy} onClick={() => setText(q.data.defaults.join("\n"))}>
                 {t("기본값으로")}
               </Button>
-              <Button type="submit" variant="primary" loading={busy}>
+              <Button type="submit" variant="primary" loading={busy} disabled={!dirty}>
                 {t("저장")}
               </Button>
             </>
@@ -687,7 +696,7 @@ function NotificationPrefs() {
         >
         <div className="space-y-5">
         <Field label={t("받을 이벤트")} hint={t("한 줄에 하나씩 쓰고, *로 패턴을 만들 수 있습니다(deploy.*, *.failed). 비우면 아무것도 넣지 않습니다.")}>
-          <Textarea rows={5} mono value={value} onChange={(e) => (setText(e.target.value), setDone(false))} aria-label={t("받을 이벤트 패턴")} className="w-full" />
+          <Textarea rows={5} mono disabled={busy} value={value} onChange={(e) => setText(e.target.value)} aria-label={t("받을 이벤트 패턴")} className="w-full" />
         </Field>
         <div>
           <div className={LABEL_CLS}>{t("빠른 선택")}</div>
@@ -737,7 +746,7 @@ function AccountInner() {
     };
   }, []);
   return (
-    <div className={cx("flex min-h-full min-w-0 flex-col bg-background dark:bg-secondaryBg", ws.env && !ws.isDefaultEnv && "[--settings-nav-top:1.375rem]")}>
+    <div className={cx("flex min-h-full min-w-0 flex-col bg-background", ws.env && !ws.isDefaultEnv && "[--settings-nav-top:1.375rem]")}>
       <SettingsNav label={t("계정 메뉴")} searchLabel={t("계정 설정 검색")} groups={[{ label: null, items: NAV }]} index={ACCOUNT_SEARCH} value={section} onChange={go}>
             {!me.data ? (
               <ErrorBox error={me.error} />

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { useSearchParams } from "next/navigation";
 import { startTransition, useOptimistic, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +27,7 @@ function Refresh({ query, title }: { query: ReturnType<typeof useOverview>; titl
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        {title && <h2 className="mb-1 text-xl font-semibold">{title}</h2>}
+        {title && <h1 className="mb-1 text-[23px] font-bold tracking-tight">{title}</h1>}
         <p className="text-xs tabular-nums text-gray-500">{query.data ? t("확인 시각 {time} · 30초마다 갱신", { time: new Date(query.data.generated_at).toLocaleTimeString(dateLocale()) }) : t("현황을 불러옵니다")}</p>
       </div>
       <Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" />{t("새로고침")}</Button>
@@ -35,9 +35,9 @@ function Refresh({ query, title }: { query: ReturnType<typeof useOverview>; titl
   );
 }
 
-function OverviewLink({ href, className, children }: { href?: string; className: string; children: ReactNode }) {
+function OverviewLink({ href, className, children }: { href: string | undefined; className: string; children: ReactNode }) {
   return href ? (
-    <Link href={href} className={cx(className, "hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-pink-500")}>{children}</Link>
+    <IntentLink href={href} className={cx(className, "hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-pink-500")}>{children}</IntentLink>
   ) : <div className={className}>{children}</div>;
 }
 
@@ -83,7 +83,7 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
   const proxyState: HealthState = !s ? "unknown" : s.proxy === "ok" ? "ok" : "bad";
   const localDisk = s ? diskLevel(s.disk_free_bytes) : "ok";
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="admin-overview space-y-6">
       <Refresh title={t("전체 현황")} query={query} />
       <ErrorBox error={query.error} />
 
@@ -150,7 +150,7 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
       </Card>
 
       {!data && query.isPending ? <Spinner /> : data && <>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="admin-summary grid grid-cols-2 xl:grid-cols-3">
           {[
             { label: t("활성 사용자"), value: data.users.active, detail: t("전체 {total}명 · 비활성 {disabled}명", { total: data.users.total, disabled: data.users.disabled }), icon: Users, href: usersHref },
             { label: t("대기 중인 초대"), value: data.pending_invites, detail: t("아직 수락하지 않은 유효한 초대"), icon: Mail, href: data.pending_invites > 0 ? sectionHref("users", { focus: "invites" }) : usersHref },
@@ -159,9 +159,9 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
             { label: t("연결된 노드"), value: `${online} / ${data.nodes.length}`, detail: offline ? t("연결 끊김 {count}개", { count: offline }) : t("서버·에이전트 연결 기준"), icon: Server, href: nodesLink.href, warn: offline > 0 },
             { label: t("오류 상태"), value: unhealthy, detail: t("환경별 서비스의 배포 실패·실행 오류"), icon: CircleAlert, href: issuesLink.href, warn: unhealthy > 0 },
           ].map(({ label, value, detail, icon: Icon, href, warn }) => (
-            <OverviewLink key={label} href={href} className="min-w-0 rounded-lg border border-gray-200 p-4">
+            <OverviewLink key={label} href={href} className="min-w-0 px-4 py-4">
               <div className="flex items-center gap-2 text-sm text-gray-500"><Icon className="size-4 shrink-0" aria-hidden />{label}{href && <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden />}</div>
-              <div className={cx("mt-3 text-3xl font-semibold tabular-nums", warn && "text-warn")}>{value}</div>
+              <div className={cx("mt-1 text-2xl font-semibold tabular-nums", warn && "text-warn")}>{value}</div>
               <p className="mt-2 text-xs tabular-nums text-gray-500">{detail}</p>
             </OverviewLink>
           ))}
@@ -169,7 +169,7 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
         <Card
           title={t("노드 사용량")}
           description={t("최근 1시간 지표의 마지막 값입니다.")}
-          action={nodesLink.href && <Link href={nodesLink.href} className="text-sm text-pink-600 hover:underline">{nodesLink.label}</Link>}
+          action={nodesLink.href && <IntentLink href={nodesLink.href} className="text-sm text-pink-600 hover:underline">{nodesLink.label}</IntentLink>}
           flush
         >
           {nodes.error ? <ErrorBox error={nodes.error} className="m-4" /> : !nodes.data ? <div className="p-5"><Spinner /></div> : nodeList.length === 0 ? <p className="px-5 py-4 text-sm text-gray-500">{t("등록된 노드가 없습니다.")}</p> : (
@@ -189,7 +189,7 @@ export function AdminOverview({ sectionHref }: { sectionHref: AdminSectionHref }
 function SelfUpdateSummary({ data }: { data: SelfServiceStatus }) {
   return (
     <Card title={t("Aven 업데이트")} description={t("지금 버전 {version}", { version: data.server.version || t("개발 빌드") })}
-      action={<Link href={selfServiceHref(data)} className="text-sm text-pink-600 hover:underline">{data.enabled ? t("캔버스에서 열기") : t("초기 설정 열기")}</Link>}>
+      action={<IntentLink href={selfServiceHref(data)} className="text-sm text-pink-600 hover:underline">{data.enabled ? t("캔버스에서 열기") : t("초기 설정 열기")}</IntentLink>}>
       {data.enabled && data.service_id && data.environment_id
         ? <SelfUpdateFlow key={data.service_id + ":" + data.environment_id} self={data} />
         : <p className="text-sm text-gray-600">{t("캔버스에서 Aven을 관리하면 게시된 GitHub 릴리스를 확인하고 설치할 수 있습니다.")}</p>}
@@ -533,7 +533,7 @@ export function AdminWorkspaces({ sectionHref }: { sectionHref: AdminSectionHref
       </Card>
       {!query.data && query.isPending ? <Spinner /> : query.data && (
         rows.length === 0 ? <p className="rounded-lg border border-gray-200 p-6 text-sm text-gray-500">{t("조건에 맞는 작업 공간이 없습니다.")}</p> :
-          <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200" aria-label={t("전체 작업 공간 목록")}>
+          <ul className="divide-y divide-gray-200 border-y border-gray-200" aria-label={t("전체 작업 공간 목록")}>
             {rows.map((w) => {
               const resourcesHref = sectionHref("resources", { workspace: w.id });
               return (
@@ -545,8 +545,8 @@ export function AdminWorkspaces({ sectionHref }: { sectionHref: AdminSectionHref
                     {w.unhealthy_instances > 0 && <p className="mt-1 text-xs tabular-nums text-warn">{t("배포 실패·실행 오류 {count}건", { count: w.unhealthy_instances })}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                    {me?.workspaces?.some((own) => own.id === w.id) && <Link href={`/projects/?ws=${encodeURIComponent(w.id)}`} aria-label={t("{name} 열기", { name: w.name })} className="text-gray-500 hover:text-foreground">{t("열기")}</Link>}
-                    {resourcesHref && <Link href={resourcesHref} aria-label={t("{name} 자원 제한", { name: w.name })} className="text-pink-600 hover:underline">{t("자원 제한")}</Link>}
+                    {me?.workspaces?.some((own) => own.id === w.id) && <IntentLink href={`/projects/?ws=${encodeURIComponent(w.id)}`} aria-label={t("{name} 열기", { name: w.name })} className="text-gray-500 hover:text-foreground">{t("열기")}</IntentLink>}
+                    {resourcesHref && <IntentLink href={resourcesHref} aria-label={t("{name} 자원 제한", { name: w.name })} className="text-pink-600 hover:underline">{t("자원 제한")}</IntentLink>}
                     {owner && <HoldControl scope="workspace" id={w.id} name={w.name} hold={holdOf("workspace", w.id)} onHold={() => setHolding({ scope: "workspace", id: w.id, name: w.name })} />}
                     {owner && <button type="button" onClick={() => setOwning(w)} aria-label={t("{name} 소유권 변경", { name: w.name })} className="inline-flex items-center gap-1 text-gray-500 hover:text-foreground"><Crown className="size-3.5" />{t("소유권")}</button>}
                     {canDeleteWorkspace && !w.default && <button type="button" onClick={() => setDeletingWorkspace(w)} aria-label={t("{name} 작업 공간 삭제", { name: w.name })} className="inline-flex items-center gap-1 text-danger hover:underline"><Trash2 className="size-3.5" />{t("삭제")}</button>}
@@ -557,7 +557,7 @@ export function AdminWorkspaces({ sectionHref }: { sectionHref: AdminSectionHref
                         <li key={p.id} className="flex items-center gap-3 text-sm">
                           <Folder className="size-3.5 shrink-0 text-gray-400" />
                           <span className="min-w-0 flex-1 truncate" title={p.name}>{p.name}</span>
-                          <Link href={canvasHref({}, { project: p.id, ws: w.id })} aria-label={t("{name} 열기", { name: p.name })} className="text-gray-500 hover:text-foreground">{t("열기")}</Link>
+                          <IntentLink href={canvasHref({}, { project: p.id, ws: w.id })} aria-label={t("{name} 열기", { name: p.name })} className="text-gray-500 hover:text-foreground">{t("열기")}</IntentLink>
                           <HoldControl scope="project" id={p.id} name={p.name} hold={holdOf("project", p.id)} onHold={() => setHolding({ scope: "project", id: p.id, name: p.name })} />
                           <button type="button" onClick={() => setDeleting(p)} aria-label={t("{name} 삭제", { name: p.name })} className="inline-flex items-center gap-1 text-danger hover:underline"><Trash2 className="size-3.5" />{t("삭제")}</button>
                         </li>

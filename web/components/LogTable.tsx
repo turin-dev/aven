@@ -5,24 +5,22 @@ import { ArrowDown, ArrowUp, Check, Clock, Copy, Download, RotateCw, Search, Wra
 import type { StreamState } from "@/lib/useLogStream";
 import {
   TS_RE,
-  fromUtcHms,
   highlightTerms,
-  levelOf,
   makeFilter,
   markSegments,
   matchRanges,
   parseAnsi,
-  stripAnsi,
   type AnsiStyle,
   type Level,
 } from "@/lib/logs";
+import { createRowReader, logHistogram, type LogLine, type LogRow as Row } from "@/lib/logRows";
 import { cx, useIsMobile } from "./ui";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { t } from "@/lib/i18n";
 
 export { levelOf, makeFilter } from "@/lib/logs";
 
-export type LogLine = { text: string; service?: string; at?: number; replica?: string; stream?: "stdout" | "stderr" };
+export type { LogLine } from "@/lib/logRows";
 
 const BAR: Record<Level, string> = {
   error: "bg-red-500",
@@ -39,20 +37,6 @@ const TEXT: Record<Level, string> = {
   info: "text-foreground",
 };
 
-type Row = {
-  n: number;
-  /** Epoch ms of the line (or of the last stamped line above it when `carried`). */
-  ts: number | null;
-  carried: boolean;
-  /** Raw message (may hold ANSI escapes). */
-  body: string;
-  /** Message without escapes: filtering, highlighting, copying. */
-  plain: string;
-  level: Level;
-  service?: string;
-  replica?: string;
-  stream?: string;
-};
 const p2 = (n: number) => String(n).padStart(2, "0");
 /** Local "YYYY-MM-DD HH:MM:SS". */
 function fmtLocal(d: Date) {
@@ -170,7 +154,7 @@ const CompactRowView = memo(function CompactRowView({ r, i, cols, terms }: { r: 
                 {m}
               </span>
             ))}
-            {r.stream === "stderr" && <span className="text-danger/80">err</span>}
+            {r.stream === "stderr" && <span className="text-red-700">err</span>}
           </div>
         )}
         <div className={cx("select-text whitespace-pre-wrap break-all text-[12.5px] leading-[18px]", TEXT[r.level])}>
@@ -213,7 +197,7 @@ const RowView = memo(function RowView({ r, i, cols, wrap, terms }: { r: Row; i: 
       {cols.replica && (
         <div role="cell" className={cx("truncate py-1 pl-2 pr-2 text-neutral-secondary", ROW_BG[r.level])} title={r.stream}>
           {r.replica ?? ""}
-          {r.stream === "stderr" && <span className="ml-1 text-danger/80">err</span>}
+          {r.stream === "stderr" && <span className="ml-1 text-red-700">err</span>}
         </div>
       )}
       <div role="cell" className={cx("min-w-0 py-1 pl-2 pr-2 tabular-nums", ROW_BG[r.level])}>
@@ -232,8 +216,8 @@ function gridCols(c: Cols, wrap = true) {
 
 export function LogToolbar({ children }: { children: ReactNode }) {
   return (
-    <div className="flex w-full max-w-[100vw] flex-col gap-y-3.5 border-b border-b-neutral bg-secondaryBg pb-2">
-      <div className="flex flex-wrap items-stretch gap-2 px-3 pt-2 sm:flex-nowrap sm:gap-3 sm:px-6">{children}</div>
+    <div className="log-toolbar flex min-w-0 flex-col border-b border-gray-200 bg-background py-3">
+      <div className="flex min-w-0 flex-wrap items-stretch gap-2 px-3 sm:gap-3 sm:px-6">{children}</div>
     </div>
   );
 }
@@ -269,7 +253,7 @@ export function LogFilter({
       </div>
       <div className="relative h-full w-full pt-1.5">
         {!value && (
-          <div className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden whitespace-pre-wrap pt-1.5 text-sm" aria-hidden="true">
+          <div className="pointer-events-none absolute inset-0 h-full w-full truncate pr-8 pt-1.5 text-sm" aria-hidden="true">
             <span className="font-sans text-neutral-secondary">{placeholder}</span>
           </div>
         )}
@@ -296,7 +280,7 @@ export function LogFilter({
   );
 }
 
-export function LogEmpty({ title, sub }: { title?: string; sub?: ReactNode }) {
+export function LogEmpty({ title, sub }: { title?: string | undefined; sub?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-1 px-6 py-14 text-center font-sans">
       {title && <div className="text-base font-semibold text-neutral">{title}</div>}
@@ -350,7 +334,6 @@ const LINE_H = 16;
 const ROW_PAD = 8;
 const CHAR_W = 7.2;
 const OVERSCAN = 800;
-const heightKey = (r: Row) => `${r.level}\u0000${r.body}`;
 
 const TOOL_BTN =
   "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-gray-600 hover:bg-gray-100 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 aria-pressed:bg-gray-100 aria-pressed:text-foreground [&_svg]:size-3.5";
@@ -405,38 +388,8 @@ export function LogTable({
   const [tz, setTz] = useState(t("현지"));
   useEffect(() => setTz(tzLabel() || t("현지")), []);
 
-  const rows = useMemo(() => {
-    const base = baseDate ? new Date(baseDate) : new Date();
-    const out: Row[] = new Array(lines.length);
-    let last: number | null = null;
-    for (let i = 0; i < lines.length; i++) {
-      const l = lines[i];
-      const m = TS_RE.exec(l.text);
-      let ts: number | null;
-      let carried = false;
-      if (m) ts = last = fromUtcHms(base, m[1]).getTime();
-      else if (l.at) ts = last = l.at;
-      else {
-        ts = last;
-        carried = true;
-      }
-      const body = m ? m[2] : l.text;
-      const plain = stripAnsi(body);
-      const lv = levelOf(plain);
-      out[i] = {
-        n: i + 1,
-        ts,
-        carried,
-        body,
-        plain,
-        level: lv === "info" && l.stream === "stderr" && /\bwarn/i.test(plain) ? "warn" : lv,
-        service: l.service,
-        replica: l.replica,
-        stream: l.stream,
-      };
-    }
-    return out;
-  }, [lines, baseDate]);
+  const readRows = useMemo(createRowReader, []);
+  const rows = useMemo(() => readRows(lines, baseDate ? new Date(baseDate) : new Date()), [readRows, lines, baseDate]);
   const counts = useMemo(() => {
     if (!tools) return { error: 0, warn: 0 };
     let error = 0;
@@ -460,7 +413,8 @@ export function LogTable({
   const filtered = !!q || level !== "all";
 
   /* ── Virtual window ── */
-  const heights = useRef(new Map<string, number>());
+  // Do not retain the text of lines that have scrolled out of the SSE buffer.
+  const heights = useRef(new WeakMap<Row, number>());
   const [hv, setHv] = useState(0);
   const [vp, setVp] = useState({ top: 0, h: 600, w: 800 });
   const fixedW = compact ? 40 : (time ? TIME_W : BAR_W) + (showService ? 140 : 0) + (showReplica ? 110 : 0) + 24;
@@ -474,7 +428,11 @@ export function LogTable({
     };
     const o = new Float64Array(shown.length + 1);
     const hs = heights.current;
-    for (let i = 0; i < shown.length; i++) o[i + 1] = o[i] + (hs.get(heightKey(shown[i])) ?? est(shown[i]));
+    let offset = 0;
+    shown.forEach((row, i) => {
+      offset += hs.get(row) ?? est(row);
+      o[i + 1] = offset;
+    });
     return o;
     // hv re-runs this after new measurements land in the cache.
   }, [shown, hv, wrap, vp.w, fixedW, compact]);
@@ -499,7 +457,7 @@ export function LogTable({
         const h = child.offsetHeight;
         const before = offsets[i + 1] - offsets[i];
         if (h && Math.abs(h - before) > 0.5) {
-          heights.current.set(heightKey(r), h);
+          heights.current.set(r, h);
           changed = true;
           if (offsets[i + 1] <= anchor) delta += h - before;
         }
@@ -516,7 +474,7 @@ export function LogTable({
     const ro = new ResizeObserver(() => {
       setVp((v) => {
         if (v.h === el.clientHeight && v.w === el.clientWidth) return v;
-        if (v.w !== el.clientWidth) heights.current.clear();
+        if (v.w !== el.clientWidth) heights.current = new WeakMap();
         return { top: el.scrollTop, h: el.clientHeight, w: el.clientWidth };
       });
     });
@@ -524,7 +482,7 @@ export function LogTable({
     return () => ro.disconnect();
   }, []);
   useEffect(() => {
-    heights.current.clear();
+    heights.current = new WeakMap();
     setHv((v) => v + 1);
   }, [wrap, cols, compact]);
 
@@ -590,7 +548,7 @@ export function LogTable({
               >
                 {label}
                 {n !== null && n > 0 && (
-                  <span className={cx("rounded-full px-1.5 tabular-nums", v === "error" ? "bg-red-100 text-red-600" : "bg-yellow-100 text-yellow-600")}>
+                  <span className={cx("rounded-full px-1.5 tabular-nums", v === "error" ? "bg-red-100 text-red-700" : "bg-yellow-100 text-yellow-700")}>
                     {n.toLocaleString()}
                   </span>
                 )}
@@ -712,9 +670,9 @@ export function LogTable({
             <div ref={rowsBox}>
               {shown.slice(first, last).map((r, k) => (
                 compact ? (
-                  <CompactRowView key={r.n} r={r} i={first + k} cols={cols} terms={terms} />
+                  <CompactRowView key={first + k} r={r} i={first + k} cols={cols} terms={terms} />
                 ) : (
-                  <RowView key={r.n} r={r} i={first + k} cols={cols} wrap={wrap} terms={terms} />
+                  <RowView key={first + k} r={r} i={first + k} cols={cols} wrap={wrap} terms={terms} />
                 )
               ))}
             </div>
@@ -781,34 +739,21 @@ export function HistogramBar({ n, err, max }: { n: number; err: number; max: num
   if (!n) return <div className="h-[2px] flex-1 rounded-[1px] bg-gray-100" />;
   return (
     <div className="flex flex-1 flex-col justify-end overflow-hidden rounded-[1px]" style={{ height: `${Math.max(8, (n / max) * 100)}%` }}>
-      {n > err && <div className="min-h-px bg-gray-300" style={{ flexGrow: n - err }} />}
+      {n > err && <div className="min-h-px bg-pink-300" style={{ flexGrow: n - err }} />}
       {err > 0 && <div className="min-h-[2px] bg-danger-button" style={{ flexGrow: err }} />}
     </div>
   );
 }
 
 export function LogHistogram({ lines, buckets = 64 }: { lines: LogLine[]; buckets?: number }) {
-  const data = useMemo(() => {
-    const pts = lines.filter((l) => l.at).map((l) => ({ t: l.at as number, err: l.stream === "stderr" || levelOf(l.text) === "error" }));
-    if (!pts.length) return null;
-    const t0 = Math.min(...pts.map((p) => p.t));
-    const t1 = Math.max(...pts.map((p) => p.t), t0 + 1);
-    const span = (t1 - t0) / buckets;
-    const bins = Array.from({ length: buckets }, () => ({ n: 0, err: 0 }));
-    for (const p of pts) {
-      const i = Math.min(buckets - 1, Math.floor((p.t - t0) / span));
-      bins[i].n++;
-      if (p.err) bins[i].err++;
-    }
-    return { t0, t1, bins, max: Math.max(...bins.map((b) => b.n), 1) };
-  }, [lines, buckets]);
+  const data = useMemo(() => logHistogram(lines, buckets), [lines, buckets]);
   if (!data) return null;
   const hm = (t: number) => {
     const d = new Date(t);
     return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   };
   return (
-    <div className="shrink-0 bg-secondaryBg px-6 pb-2" aria-hidden="true">
+    <div className="stream-controls shrink-0 bg-gray-50 px-6 py-2" aria-hidden="true">
       <div className="flex h-9 items-end gap-px">
         {data.bins.map((b, i) => (
           <HistogramBar key={i} n={b.n} err={b.err} max={data.max} />

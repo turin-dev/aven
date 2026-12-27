@@ -2,8 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { selectWorkspaceID, rememberedSelection } from "./workspaceSelection";
-import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
-import { api, isTerminal, type CanvasData, type Deployment, type ID, type MetricRange, type ProjectRole, type TemplateListQuery, type UsageGroupBy } from "./api";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { api, ApiError, isTerminal, type CanvasData, type Deployment, type ID, type MetricRange, type ProjectRole, type TemplateListQuery, type UsageGroupBy } from "./api";
 
 const POLL = 3000;
 
@@ -140,6 +140,9 @@ const canvasBusy = (c?: CanvasData) =>
   !!c?.services.some(
     (s) => s.instance.status === "deploying" || (s.latest_deployment && !isTerminal(s.latest_deployment.status)),
   );
+export const canvasInterval = (query: { state: { data: CanvasData | undefined; error: Error | null } }) =>
+  query.state.error instanceof ApiError && query.state.error.status === 403 ? false : canvasBusy(query.state.data) ? POLL : IDLE_POLL;
+
 const depsBusy = (d?: Deployment[]) => !!d?.some((x) => !isTerminal(x.status));
 
 export function useProjects() {
@@ -174,7 +177,7 @@ export function useCanvas(eid: ID | null | undefined, enabled = true) {
     queryKey: qk.canvas(eid ?? ""),
     queryFn: () => api.canvas(eid!),
     enabled: !!eid && enabled,
-    refetchInterval: (q) => (canvasBusy(q.state.data) ? POLL : IDLE_POLL),
+    refetchInterval: canvasInterval,
   });
 }
 
@@ -246,12 +249,12 @@ export function useMetrics(sid: ID, eid: ID, range: MetricRange) {
   });
 }
 
-export function useEnvMetrics(eid: ID | null | undefined, range: MetricRange) {
+export function useEnvMetrics(eid: ID | null | undefined, range: MetricRange, enabled = true) {
   const queryKey = qk.envMetrics(eid ?? "", range);
   return useQuery({
     queryKey,
     queryFn: () => api.envMetrics(eid!, range),
-    enabled: !!eid,
+    enabled: enabled && !!eid,
     refetchInterval: 15_000,
     placeholderData: keepPrevious(queryKey, 2),
   });
@@ -366,12 +369,4 @@ export function useSystem() {
 
 export function useGithub() {
   return useQuery({ queryKey: qk.github, queryFn: api.github, staleTime: 60_000 });
-}
-
-/** Instances per node across the given environments (node list "서비스 n개", force-remove warning). */
-export function usePlacedCount(envIds: ID[]): Record<ID, number> {
-  const qs = useQueries({ queries: envIds.map((eid) => ({ queryKey: qk.canvas(eid), queryFn: () => api.canvas(eid), staleTime: 10_000 })) });
-  const out: Record<ID, number> = {};
-  for (const q of qs) for (const s of q.data?.services ?? []) if (s.instance.node_id) out[s.instance.node_id] = (out[s.instance.node_id] ?? 0) + 1;
-  return out;
 }

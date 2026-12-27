@@ -11,9 +11,9 @@ import { BrandIcon } from "./ServiceIcon";
 import { useGuardrails } from "./AccessControlsSettings";
 import { ComposeImport } from "./ComposeImport";
 import { useKeyboardShortcuts } from "./KeyboardShortcuts";
-import { RegistryHint } from "./panel/SettingsTab";
+import { RegistryHint } from "./panel/RegistryHint";
 import { TemplateInputsForm, inputErrorsFrom, inputValues, validateInputs } from "./TemplateParts";
-import { Button, ErrorBox, IconButton, Spinner, cx, useEscape } from "./ui";
+import { Button, ErrorBox, IconButton, Spinner, cx, useEscape, useFocusTrap, useScrollLock } from "./ui";
 import { fuzzyMatch } from "./canvas/geometry";
 import { t } from "@/lib/i18n";
 
@@ -27,7 +27,7 @@ type Entry = {
   view?: NewView;
   run?: () => Promise<string | null | void>;
   keywords?: string;
-  /** Template entries with inputs open an inputs form instead of deploying right away. */
+  /** Selecting a template opens the target and service review, even when it has no inputs. */
   tpl?: Template;
   /** Repo entries open the branch step. */
   repo?: PickedRepo;
@@ -131,6 +131,7 @@ function repoKey(url: string) {
 
 export function CreatePalette({
   pid,
+  projectName,
   env,
   view,
   services,
@@ -139,6 +140,7 @@ export function CreatePalette({
   onCreated,
 }: {
   pid: string;
+  projectName: string;
   env: Environment;
   view: NewView;
   services: CanvasService[];
@@ -157,6 +159,7 @@ export function CreatePalette({
   const [tplValues, setTplValues] = useState<Record<string, string>>({});
   const [tplErrors, setTplErrors] = useState<Record<string, string>>({});
   const href = useCtxHref();
+  const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const templates = useTemplates(view === "template" || (view === "1" && q.trim().length > 0));
@@ -181,12 +184,16 @@ export function CreatePalette({
       setQ("");
     } else onClose();
   };
-  useEscape(back);
+  // ComposeImport mounts its own dialog and owns keyboard focus.
+  useEscape(back, view !== "compose");
+  useFocusTrap(dialog, view !== "compose");
+  useScrollLock(view !== "compose");
 
   useEffect(() => {
     setActive(0);
     setError(null);
     if (!tpl) input.current?.focus();
+    else dialog.current?.querySelector<HTMLElement>("form input, form textarea, form select, form button")?.focus();
   }, [view, volTarget, tpl, picked]);
 
   const done = async () => {
@@ -247,7 +254,7 @@ export function CreatePalette({
     if (view === "1") {
       const root: Entry[] = [
         { id: "repo", label: t("GitHub 저장소"), desc: t("저장소를 빌드해서 배포합니다"), icon: <BrandIcon name="github" className="size-[18px]" />, view: "repo", keywords: "git github repo 저장소" },
-        { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, Redis, MongoDB", icon: <Database className="size-[18px] text-gray-600" />, view: "database", keywords: "db postgres mysql redis mongo" },
+        { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, Redis, MongoDB", icon: <Database className="size-[18px] text-gray-600" />, view: "database", keywords: "database db postgres mysql redis mongo" },
         {
           id: "bucket",
           label: "Bucket",
@@ -294,7 +301,6 @@ export function CreatePalette({
           group: t("템플릿"),
           icon: <BrandIcon name={tp.icon} className="size-[18px]" />,
           tpl: tp,
-          run: async () => (await api.deployTemplate(pid, tp.key, env.id))[0]?.id ?? null,
         }));
       return [...top, ...dbs, ...tpls];
     }
@@ -309,7 +315,6 @@ export function CreatePalette({
             : t("{description} · 서비스 {count}개 · 사용자 템플릿", { description: tp.description, count: tp.services.length }),
           icon: <BrandIcon name={tp.icon} className="size-[18px]" />,
           tpl: tp,
-          run: async () => (await api.deployTemplate(pid, tp.key, env.id))[0]?.id ?? null,
         }));
     if (view === "image") {
       const typed = q.trim();
@@ -407,7 +412,9 @@ export function CreatePalette({
       setQ(e.repo.branch);
       return;
     }
-    if (e.tpl && e.tpl.inputs.length > 0) {
+    // A search can match a multi-service template before it matches a
+    // category. Enter selects a result, only the review form deploys it.
+    if (e.tpl) {
       setTpl(e.tpl);
       setTplValues({});
       setTplErrors({});
@@ -429,6 +436,7 @@ export function CreatePalette({
   }, [idx]);
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.key === "Process" || (e.key === "Enter" && e.repeat)) return;
     const n = entries.length;
     if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
       // Wraps around at the ends, like most command palettes.
@@ -439,14 +447,15 @@ export function CreatePalette({
       if (n) setActive((idx - 1 + n) % n);
     } else if (e.key === "PageDown") {
       e.preventDefault();
-      setActive(Math.min(n - 1, idx + 5));
+      if (n) setActive(Math.min(n - 1, idx + 5));
     } else if (e.key === "PageUp") {
       e.preventDefault();
       setActive(Math.max(0, idx - 5));
     } else if ((e.key === "Home" || e.key === "End") && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       setActive(e.key === "Home" ? 0 : Math.max(0, n - 1));
-    } else if (e.key === "ArrowRight" && (entries[idx]?.view || entries[idx]?.repo)) {
+    } else if (e.key === "ArrowRight" && e.currentTarget instanceof HTMLInputElement &&
+      e.currentTarget.selectionStart === q.length && (entries[idx]?.view || entries[idx]?.repo || entries[idx]?.tpl)) {
       e.preventDefault();
       choose(entries[idx]);
     } else if (e.key === "Enter") {
@@ -461,7 +470,7 @@ export function CreatePalette({
     { keys: "arrowup", label: t("명령 팔레트 결과 위로 이동"), group: t("명령 팔레트") },
     { keys: "arrowdown", label: t("명령 팔레트 결과 아래로 이동"), group: t("명령 팔레트") },
     { keys: "enter", label: t("선택한 명령 실행"), group: t("명령 팔레트") },
-    { keys: "arrowright", label: t("선택한 하위 메뉴 열기"), group: t("명령 팔레트"), enabled: !!(entries[idx]?.view || entries[idx]?.repo) },
+    { keys: "arrowright", label: t("선택한 하위 메뉴 열기"), group: t("명령 팔레트"), enabled: !!(entries[idx]?.view || entries[idx]?.repo || entries[idx]?.tpl) },
     { keys: "backspace", label: t("이전 메뉴로 돌아가기"), group: t("명령 팔레트"), enabled: q === "" && view !== "1" },
   ]);
 
@@ -473,14 +482,15 @@ export function CreatePalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-black/[.45] px-4 pt-[25vh] dark:bg-black/80"
+      className="fixed inset-0 z-[70] flex animate-fade-in items-start justify-center bg-black/[.45] overflow-y-auto px-3 pt-[10dvh] sm:px-4 sm:pt-[20dvh] dark:bg-black/80"
       onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="palette-root w-full max-w-[419px] animate-pop-in overflow-hidden rounded-lg border border-gray-200 bg-white text-sm dark:border-white/5 dark:bg-secondaryBg shadow-[0px_13px_29px_0px_rgba(20,17,29,0.15),0px_53px_53px_0px_rgba(20,17,29,0.13),0px_119px_71px_0px_rgba(20,17,29,0.08),0px_211px_84px_0px_rgba(20,17,29,0.02)]"
+        className="palette-root w-full max-w-[419px] animate-pop-in overflow-hidden rounded-lg border border-gray-200 bg-background text-sm dark:bg-secondaryBg shadow-dialog"
       >
         <div className="relative flex w-full items-center gap-2 p-1.5 pb-1">
           {view === "1" && !volTarget && !tpl ? (
@@ -491,10 +501,10 @@ export function CreatePalette({
             </IconButton>
           )}
           {((view !== "1" && view !== "repo") || tpl || picked) && (
-            <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600">{title}</span>
+            <span title={title} className={cx("min-w-0 truncate rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600", tpl ? "max-w-[68%]" : "max-w-[45%] shrink-0")}>{title}</span>
           )}
           {tpl ? (
-            <span className="min-w-0 flex-1 truncate text-sm text-gray-500">{t("배포할 때 쓸 값을 입력하세요")}</span>
+            <span className="min-w-0 flex-1 truncate text-sm text-gray-500">{tpl.inputs.length ? t("배포할 때 쓸 값을 입력하세요") : t("미리보기")}</span>
           ) : (
           <input
             ref={input}
@@ -508,8 +518,9 @@ export function CreatePalette({
             aria-label={title}
             role="combobox"
             aria-expanded="true"
+            aria-autocomplete="list"
             aria-controls="create-list"
-            aria-activedescendant={entries[idx] ? `create-${entries[idx].id}` : undefined}
+            aria-activedescendant={entries[idx] ? `create-option-${idx}` : undefined}
             spellCheck={false}
             autoComplete="off"
             className={cx(
@@ -523,13 +534,23 @@ export function CreatePalette({
 
         {tpl ? (
           <form
-            className="max-h-[min(460px,64vh)] space-y-3 overflow-y-auto px-4 py-3"
+            className="max-h-[min(460px,64dvh)] space-y-3 overflow-y-auto px-4 py-3"
             onSubmit={(e) => {
               e.preventDefault();
               deployTpl();
             }}
           >
             {tpl.description && <p className="text-sm text-gray-600">{tpl.description}</p>}
+            <dl className="space-y-2 rounded-md border border-gray-200 bg-secondaryBg px-3 py-2.5 text-sm">
+              <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+                <dt className="text-gray-600">{t("배포할 곳")}</dt>
+                <dd className="break-all font-medium">{projectName} · {env.name}</dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+                <dt className="text-gray-600">{t("서비스 {count}개", { count: tpl.services.length })}</dt>
+                <dd className="break-all font-medium">{tpl.services.map(s => s.name).join(", ")}</dd>
+              </div>
+            </dl>
             <TemplateInputsForm
               inputs={tpl.inputs}
               values={tplValues}
@@ -544,8 +565,8 @@ export function CreatePalette({
                 });
               }}
             />
-            <div className="flex items-center gap-2 pt-1">
-              <Link href={href("/templates/", { template: tpl.key })} className="text-xs text-pink-500 hover:underline">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Link href={href("/templates/", { template: tpl.key })} className="text-xs text-pink-600 hover:underline">
                 {t("자세히 보기")}
               </Link>
               <Button type="button" variant="ghost" className="ml-auto" onClick={back} disabled={!!busy}>
@@ -557,7 +578,7 @@ export function CreatePalette({
             </div>
           </form>
         ) : (
-        <div ref={listRef} id="create-list" role="listbox" aria-label={title} className="palette-list max-h-[min(480px,60vh)] overflow-y-auto overflow-x-hidden py-2">
+        <div className="palette-list max-h-[min(480px,60dvh)] overflow-y-auto overflow-x-hidden py-2">
           {view === "repo" && !picked && (
             <div className="mx-2 mb-1 flex items-center gap-x-4 rounded-lg px-3 py-1.5 text-gray-500">
               <Settings className="size-4 shrink-0" />
@@ -574,64 +595,69 @@ export function CreatePalette({
               </button>
             </div>
           )}
-          {(view === "template" && templates.isPending) || (view === "repo" && !picked && repos.isPending && !q.trim()) ? (
-            <div className="flex justify-center py-8">
-              <Spinner />
-            </div>
-          ) : entries.length === 0 ? (
-            <div className="px-3 py-6 text-center text-sm text-gray-500">
-              {view === "repo"
-                ? ghDisconnected
-                  ? t("GitHub 계정을 연결하면 저장소 목록이 보입니다. 공개 저장소는 URL이나 user/repo를 붙여넣으면 됩니다.")
-                  : q.trim()
-                    ? t("‘{query}’와 일치하는 저장소가 없습니다. URL이나 user/repo를 붙여넣어 보세요.", { query: q })
-                    : t("접근할 수 있는 저장소가 없습니다.")
-                : view === "volume" && !services.length
-                  ? t("볼륨을 연결할 서비스가 없습니다.")
-                  : t("‘{query}’와 일치하는 항목이 없습니다.", { query: q })}
-            </div>
-          ) : (
-            entries.map((e, i) => {
-              const header = e.group && e.group !== lastGroup ? e.group : null;
-              lastGroup = e.group;
-              return (
-                <div key={e.id}>
-                  {header && <div className="px-5 pb-1 pt-2.5 text-xs font-medium text-gray-500">{header}</div>}
-                  <button
-                    type="button"
-                    id={`create-${e.id}`}
-                    role="option"
-                    aria-selected={i === idx}
-                    data-idx={i}
-                    onMouseMove={() => setActive(i)}
-                    onClick={() => choose(e)}
-                    title={e.desc}
-                    className={cx(
-                      "group mx-2 grid w-[calc(100%-1rem)] cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-4 rounded-lg p-3 text-left",
-                      i === idx ? "bg-gray-100 text-foreground" : "text-gray-500",
-                    )}
-                  >
-                    <span className="flex size-4 shrink-0 items-center justify-center text-lg text-current [&_svg]:size-4">{e.icon}</span>
-                    <span className={cx("min-w-0 truncate", view === "image" && "font-mono")}>
-                      <Highlight text={e.label} q={picked || volTarget ? "" : q} />
-                      {e.desc && view !== "image" && (
-                        <span className={cx("ml-2 text-xs", i === idx ? "text-gray-500" : "text-gray-400")}>{e.desc}</span>
+          {/* Settings links and refresh stay in the dialog's tab order. The
+              combobox owns just the choices navigated with the arrow keys. */}
+          <div ref={listRef} id="create-list" role="listbox" aria-label={title}>
+            {(view === "template" && templates.isPending) || (view === "repo" && !picked && repos.isPending && !q.trim()) ? (
+              <div role="option" aria-selected="false" aria-disabled="true" className="flex justify-center py-8">
+                <Spinner />
+              </div>
+            ) : entries.length === 0 ? (
+              <div role="option" aria-selected="false" aria-disabled="true" className="px-3 py-6 text-center text-sm text-gray-500">
+                {view === "repo"
+                  ? ghDisconnected
+                    ? t("GitHub 계정을 연결하면 저장소 목록이 보입니다. 공개 저장소는 URL이나 user/repo를 붙여넣으면 됩니다.")
+                    : q.trim()
+                      ? t("‘{query}’와 일치하는 저장소가 없습니다. URL이나 user/repo를 붙여넣어 보세요.", { query: q })
+                      : t("접근할 수 있는 저장소가 없습니다.")
+                  : view === "volume" && !services.length
+                    ? t("볼륨을 연결할 서비스가 없습니다.")
+                    : t("‘{query}’와 일치하는 항목이 없습니다.", { query: q })}
+              </div>
+            ) : (
+              entries.map((e, i) => {
+                const header = e.group && e.group !== lastGroup ? e.group : null;
+                lastGroup = e.group;
+                return (
+                  <div key={e.id} role="presentation">
+                    {header && <div aria-hidden="true" className="px-5 pb-1 pt-2.5 text-xs font-medium text-gray-500">{header}</div>}
+                    <button
+                      type="button"
+                      id={`create-option-${i}`}
+                      tabIndex={-1}
+                      role="option"
+                      aria-selected={i === idx}
+                      data-idx={i}
+                      onMouseMove={() => setActive(i)}
+                      onClick={() => choose(e)}
+                      title={e.desc}
+                      className={cx(
+                        "group mx-2 grid w-[calc(100%-1rem)] cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-x-4 rounded-lg p-3 text-left",
+                        i === idx ? "bg-gray-100 text-foreground" : "text-gray-500",
                       )}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      {busy === e.id ? (
-                        <Spinner />
-                      ) : e.view || e.repo || (view === "volume" && !volTarget) ? (
-                        <ChevronRight className="size-4 shrink-0 text-current" />
-                      ) : i === idx ? (
-                        <CornerDownLeft className="size-4 shrink-0 text-gray-400" />
-                      ) : null}
-                    </span>
-                  </button>
-                </div>
-              );
-            })
-          )}
+                    >
+                      <span className="flex size-4 shrink-0 items-center justify-center text-lg text-current [&_svg]:size-4">{e.icon}</span>
+                      <span className={cx("min-w-0 truncate", view === "image" && "font-mono")}>
+                        <Highlight text={e.label} q={picked || volTarget ? "" : q} />
+                        {e.desc && view !== "image" && (
+                          <span className={cx("ml-2 text-xs", i === idx ? "text-gray-500" : "text-gray-400")}>{e.desc}</span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        {busy === e.id ? (
+                          <Spinner />
+                        ) : e.view || e.repo || e.tpl || (view === "volume" && !volTarget) ? (
+                          <ChevronRight className="size-4 shrink-0 text-current" />
+                        ) : i === idx ? (
+                          <CornerDownLeft className="size-4 shrink-0 text-gray-400" />
+                        ) : null}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
           {view === "image" && q.trim() && (
             <div className="px-3 pb-2">
               <RegistryHint pid={pid} image={q} />
@@ -645,7 +671,7 @@ export function CreatePalette({
           )}
           {view === "template" && (
             <div className="px-3 pb-2 pt-1 text-xs">
-              <Link href={href("/templates/")} className="text-pink-500 hover:underline">
+              <Link href={href("/templates/")} className="text-pink-600 hover:underline">
                 {t("템플릿 갤러리 열기")}
               </Link>
             </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { toast } from "@/lib/uiState";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { createPortal } from "react-dom";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -74,7 +74,7 @@ import {
   cx,
 } from "@/components/ui";
 import { t, tr } from "@/lib/i18n";
-import { UnsavedChangesProvider, useUnsavedGuard } from "@/components/SettingsGuard";
+import { useUnsavedGuard } from "@/components/SettingsGuard";
 import { SettingsNav, type SearchEntry } from "@/components/SettingsNav";
 import { rememberSelection } from "@/lib/workspaceSelection";
 
@@ -194,13 +194,16 @@ function General({ ws }: { ws: Workspace }) {
         className="space-y-6"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!dirty || busy) return;
           if (!name.trim()) return setError(t("이름을 비워 둘 수 없습니다."));
           setBusy(true);
           setError(null);
           try {
             await api.updateProject(p.id, { name: name.trim(), description: desc.trim() });
-            await qc.invalidateQueries({ queryKey: qk.project(p.id) });
-            await qc.invalidateQueries({ queryKey: qk.projects });
+            await Promise.all([
+              qc.invalidateQueries({ queryKey: qk.project(p.id) }),
+              qc.invalidateQueries({ queryKey: qk.projects }),
+            ]);
             toast(t("저장했습니다."));
           } catch (err) {
             setError(err);
@@ -211,10 +214,10 @@ function General({ ws }: { ws: Workspace }) {
       >
         <div className="space-y-6">
           <Field label={t("이름")}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
+            <Input disabled={busy} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label={t("설명")}>
-            <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("이 프로젝트가 하는 일")} />
+            <Input disabled={busy} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("이 프로젝트가 하는 일")} />
           </Field>
           {error ? <ErrorBox error={error} /> : null}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -240,7 +243,7 @@ function General({ ws }: { ws: Workspace }) {
 const WS_BADGE: Record<string, [string, string]> = {
   default: [t("기본"), "bg-blue-100 text-blue-700"],
   personal: [t("개인"), "bg-gray-100 text-gray-600"],
-  team: [t("팀"), "bg-green-100 text-success"],
+  team: [t("팀"), "bg-green-100 text-green-700"],
 };
 
 /** 프로젝트가 속한 작업 공간을 보여 주고, 다른 작업 공간으로 옮기고, 클론에 쓸 GitHub 계정을 고른다(프로젝트 admin). */
@@ -435,7 +438,7 @@ function ProjectWorkspaceGithub({ ws }: { ws: Workspace }) {
               {!myConnected && (
                 <span className="text-xs text-gray-500">
                   {tr("내 계정을 쓰려면 먼저 {link}에서 GitHub를 연결하세요.", {
-                    link: <Link href="/account/?section=integrations" className="text-pink-600 hover:underline">{t("계정 설정")}</Link>,
+                    link: <Link href="/account/?section=integrations" className="text-pink-600 underline underline-offset-2">{t("계정 설정")}</Link>,
                   })}
                 </span>
               )}
@@ -467,7 +470,7 @@ function EnvRow({ env, ws, onRename, onDelete }: { env: Environment; ws: Workspa
             {env.name}
           </Link>
           {ws.env?.id === env.id && <Check className="size-4 shrink-0 text-accent" aria-hidden />}
-          {def && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-success">{t("기본")}</span>}
+          {def && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-green-700">{t("기본")}</span>}
           {env.restricted && <RestrictedBadge />}
           <PRBadge env={env} link />
         </div>
@@ -931,7 +934,7 @@ function Pill({ ok, yes, no }: { ok: boolean; yes: string; no: string }) {
     <span
       className={cx(
         "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium",
-        ok ? "bg-green-100 text-success" : "bg-warn-surface text-warn",
+        ok ? "bg-green-100 text-green-700" : "bg-warn-surface text-warn",
       )}
     >
       {ok ? <Check className="size-3" /> : <X className="size-3" />}
@@ -976,7 +979,7 @@ function GitHubWebhook() {
               <p className="text-sm text-gray-600">
                 {tr("비공개 저장소를 클론하려면 {link}에서 GitHub를 연결하거나 서버에 {token}을 설정하세요.", {
                   link: (
-                    <Link href="/account/?section=integrations" className="text-pink-600 hover:underline">
+                    <Link href="/account/?section=integrations" className="text-pink-600 underline underline-offset-2">
                       {t("계정 설정")}
                     </Link>
                   ),
@@ -1338,27 +1341,25 @@ function SettingsInner() {
 
   if (adminSection) return <Spinner />;
   return (
-    <div className={cx("flex min-h-full min-w-0 flex-col bg-background dark:bg-secondaryBg", ws.env && !ws.isDefaultEnv && "[--settings-nav-top:1.375rem]")}>
-      <UnsavedChangesProvider render={(guard) => (
-        <SettingsNav
-          label={t("설정 메뉴")} groups={groups} index={index} value={section}
-          onChange={(id) => {
-            if (id === section) return;
-            const ctx = { ws: ws.wsid ?? params.get("ws"), project: ws.pid ?? params.get("project"), env: params.get("env") };
-            guard(() => window.history.replaceState(null, "", withCtx(window.location.pathname, ctx, { section: id === "general" ? null : id })));
-          }}
-        >
-          <header className="mb-6 max-w-3xl border-b border-border pb-5">
-            <p className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-              {workspaceScope ? <Building2 className="size-4 shrink-0" aria-hidden /> : <Folder className="size-4 shrink-0" aria-hidden />}
-              {scopeTitle}
-              {scopeName && <><span aria-hidden className="text-dim">/</span><span className="min-w-0 break-all font-medium text-foreground">{scopeName}</span></>}
-            </p>
-            <h1 className="text-h3 font-semibold text-foreground">{LABEL[section]}</h1>
-          </header>
-          <SettingsContent ws={ws} section={section} caps={caps} />
-        </SettingsNav>
-      )} />
+    <div className={cx("flex min-h-full min-w-0 flex-col bg-background", ws.env && !ws.isDefaultEnv && "[--settings-nav-top:1.375rem]")}>
+      <SettingsNav
+        label={t("설정 메뉴")} groups={groups} index={index} value={section}
+        onChange={(id) => {
+          if (id === section) return;
+          const ctx = { ws: ws.wsid ?? params.get("ws"), project: ws.pid ?? params.get("project"), env: params.get("env") };
+          window.history.replaceState(null, "", withCtx(window.location.pathname, ctx, { section: id === "general" ? null : id }));
+        }}
+      >
+        <header className="mb-6 max-w-3xl border-b border-border pb-5">
+          <p className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+            {workspaceScope ? <Building2 className="size-4 shrink-0" aria-hidden /> : <Folder className="size-4 shrink-0" aria-hidden />}
+            {scopeTitle}
+            {scopeName && <><span aria-hidden className="text-dim">/</span><span className="min-w-0 break-all font-medium text-foreground">{scopeName}</span></>}
+          </p>
+          <h1 className="text-h3 font-semibold text-foreground">{LABEL[section]}</h1>
+        </header>
+        <SettingsContent ws={ws} section={section} caps={caps} />
+      </SettingsNav>
     </div>
   );
 }

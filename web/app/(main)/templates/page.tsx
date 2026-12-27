@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, Rocket, Search, Trash2, X } from "lucide-react";
 import { api, type Template, type TemplateVisibility } from "@/lib/api";
 import { qk, useMe, useProject, useProjects, useTemplateDetail, useTemplateSearch } from "@/lib/queries";
-import { canvasHref, useCtxHref } from "@/lib/nav";
+import { canvasHref } from "@/lib/nav";
+import { replaceListParams, setListDetail } from "@/lib/listNavigation";
+import { useListSearch } from "@/lib/useListSearch";
 import { toast } from "@/lib/uiState";
 import { t } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
@@ -33,23 +35,23 @@ function TemplateCard({ t: tpl, onOpen }: { t: Template; onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
-      className="flex h-full w-full cursor-pointer flex-col rounded-lg border border-gray-200 bg-secondaryBg p-4 text-left transition-colors hover:border-gray-300 hover:bg-gray-100/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+      className="template-record w-full cursor-pointer text-left transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pink-500"
     >
-      <div className="flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex size-7 shrink-0 items-center justify-center">
           <BrandIcon name={tpl.icon || tpl.services[0]?.icon || "docker"} className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-base font-semibold text-foreground">{tpl.name}</span>
+          <span className="block truncate text-sm font-semibold text-foreground">{tpl.name}</span>
           <span className="block truncate font-mono text-xs text-gray-500">{tpl.key}</span>
         </span>
         {!tpl.builtin && (
           <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-600">{visibilityLabel(tpl.visibility)}</span>
         )}
       </div>
-      <p className="mt-3 line-clamp-2 min-h-[2.6em] text-sm leading-snug text-gray-600">{tpl.description || t("설명 없음")}</p>
-      <div className="mt-3 flex items-center gap-2 text-xs text-gray-500">
-        {tpl.category && <span className="rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">{catLabel(tpl.category)}</span>}
+      <p className="line-clamp-2 text-[13px] leading-5 text-gray-600">{tpl.description || t("설명 없음")}</p>
+      <div className="template-meta flex items-center gap-3 text-xs text-gray-600">
+        {tpl.category && <span className="font-medium text-gray-600">{catLabel(tpl.category)}</span>}
         <span>{t("서비스 {n}개", { n: tpl.services.length })}</span>
         <span className="ml-auto tabular-nums" aria-label={t("배포 {n}회", { n: tpl.deploy_count })}>
           <Rocket className="mr-1 inline size-3" aria-hidden="true" />
@@ -69,34 +71,30 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
   const tpl = detail.data;
   const projects = useProjects();
   const [pid, setPid] = useState<string>("");
-  const targetPid = pid || ws.pid || projects.data?.[0]?.id || "";
+  // An empty workspace must not silently select a different workspace's project.
+  const targetPid = pid || ws.pid || "";
   const project = useProject(targetPid || null);
   const [eid, setEid] = useState<string>("");
   const envs = project.data?.environments ?? [];
-  const targetEid =
-    (envs.find((e) => e.id === eid)?.id ?? (targetPid === ws.pid ? ws.env?.id : undefined)) || project.data?.default_environment_id || "";
+  const wantedEnv = eid || (targetPid === ws.pid ? ws.env?.id : project.data?.default_environment_id);
+  const targetEnv = envs.find(e => e.id === wantedEnv);
+  const targetEid = targetEnv?.id ?? "";
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const confirm = useConfirm();
 
-  useEffect(() => {
-    setValues({});
-    setErrors({});
-    setError(null);
-  }, [tkey]);
-
   const blueprint = useMemo(() => templateBlueprint(tpl?.definition), [tpl?.definition]);
   const role = me?.projects?.[targetPid];
-  const canDeploy = !me || role === "admin" || role === "member";
+  const canDeploy = role === "admin" || (role === "member" && !targetEnv?.restricted);
 
   const close = () => {
     if (!busy) onClose();
   };
 
   const deploy = async () => {
-    if (!tpl || !targetPid || !targetEid) return;
+    if (!tpl || !targetPid || !targetEid || !canDeploy || busy) return;
     const errs = validateInputs(tpl.inputs, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -113,8 +111,8 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
       ]);
       const env = envs.find((e) => e.id === targetEid);
       toast(t("템플릿 {name}을(를) {env} 환경에 배포합니다", { name: tpl.name, env: env?.name ?? "" }));
-      onClose();
-      router.push(canvasHref({ svc: svcs[0]?.id ?? null }, { project: targetPid, env: env?.name }));
+      // Replace the completed dialog. Back returns to the list without reopening the form.
+      router.replace(canvasHref({ svc: svcs[0]?.id ?? null }, { project: targetPid, env: targetEnv?.name ?? targetEid }));
     } catch (e) {
       const fieldErrs = inputErrorsFrom(e);
       if (fieldErrs) setErrors(fieldErrs);
@@ -198,7 +196,7 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
                   {tpl.category && <span>· {catLabel(tpl.category)}</span>}
                   <span>· {t("배포 {n}회", { n: tpl.deploy_count })}</span>
                   {tpl.tags.map((tag) => (
-                    <span key={tag} className="rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">
+                    <span key={tag} className="font-medium text-gray-600">
                       {tag}
                     </span>
                   ))}
@@ -254,12 +252,14 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t("프로젝트")}>
                   <Select
+                    disabled={busy}
                     value={targetPid}
                     onChange={(e) => {
                       setPid(e.target.value);
                       setEid("");
                     }}
                   >
+                    {!targetPid && <option value="" disabled>{t("프로젝트 선택")}</option>}
                     {(projects.data ?? []).map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
@@ -268,7 +268,8 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
                   </Select>
                 </Field>
                 <Field label={t("환경")}>
-                  <Select value={targetEid} onChange={(e) => setEid(e.target.value)} disabled={!envs.length}>
+                  <Select value={targetEid} onChange={(e) => setEid(e.target.value)} disabled={!envs.length || busy}>
+                    {!targetEid && <option value="" disabled>{t("환경 선택")}</option>}
                     {envs.map((e) => (
                       <option key={e.id} value={e.id}>
                         {e.name}
@@ -277,7 +278,12 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
                   </Select>
                 </Field>
               </div>
-              {!canDeploy && <p className="text-xs text-gray-500">{t("이 프로젝트에 배포하려면 member 이상 권한이 필요합니다.")}</p>}
+              <ErrorBox error={project.error ?? projects.error} />
+              {targetPid && me && !canDeploy && (
+                <p className="text-xs text-gray-600">
+                  {role === "member" && targetEnv?.restricted ? t("이 환경에는 프로젝트 관리자만 배포할 수 있습니다.") : t("이 프로젝트에 배포하려면 member 이상 권한이 필요합니다.")}
+                </p>
+              )}
               {projects.data && projects.data.length === 0 && <p className="text-xs text-gray-500">{t("프로젝트를 먼저 만드세요.")}</p>}
               <TemplateInputsForm
                 inputs={tpl.inputs}
@@ -323,37 +329,26 @@ function TemplateDetailDialog({ tkey, onClose }: { tkey: string | null; onClose:
 }
 
 function TemplatesInner() {
-  const href = useCtxHref();
-  const router = useRouter();
-  // ?template=KEY opens the detail dialog, so a template can be linked to and the back button closes it.
-  const open = useSearchParams().get("template");
-  const setOpen = (key: string | null) => router.replace(href("/templates/", { template: key }), { scroll: false });
-  const [q, setQ] = useState("");
-  const [debounced, setDebounced] = useState("");
-  const [category, setCategory] = useState("");
-  const [sort, setSort] = useState<SortKey>("");
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(q.trim()), 200);
-    return () => clearTimeout(id);
-  }, [q]);
-  useEffect(() => {
-    document.title = `${t("템플릿")} · aven`;
-    return () => {
-      document.title = "aven";
-    };
-  }, []);
-  const all = useTemplateSearch({ sort: sort || undefined });
-  const list = useTemplateSearch({ q: debounced || undefined, category: category || undefined, sort: sort || undefined });
+  const params = useSearchParams();
+  const open = params.get("template");
+  const setOpen = (key: string | null) => setListDetail("template", key);
+  const { text: q, change: setQ, query } = useListSearch(200);
+  const category = params.get("category") ?? "";
+  const requestedSort = params.get("sort");
+  const sort: SortKey = requestedSort === "popular" || requestedSort === "new" ? requestedSort : "";
+  const debounced = query.trim();
+  const all = useTemplateSearch({});
+  const list = useTemplateSearch({ ...(debounced && { q: debounced }), ...(category && { category }), ...(sort && { sort }) });
   const categories = useMemo(() => [...new Set((all.data ?? []).map((tp) => tp.category).filter(Boolean))].sort(), [all.data]);
 
   return (
     <div className="min-h-full">
-      <div className="mx-auto flex min-h-full max-w-[1120px] flex-col pt-12">
-        <div className="flex items-center px-6 pb-4 sm:px-12">
-          <h1 className="flex-1 text-h2 font-normal">{t("템플릿")}</h1>
+      <div className="console-content">
+        <div className="console-heading">
+          <h1 className="flex-1">{t("템플릿")}</h1>
         </div>
-        <p className="px-6 pb-4 text-sm text-gray-600 sm:px-12">{t("템플릿을 찾아 환경에 배포하거나, 내 템플릿을 공유·수정·삭제합니다.")}</p>
-        <div className="space-y-5 px-6 py-8 sm:px-12">
+        <p className="mt-5 text-sm text-gray-600">{t("템플릿을 찾아 환경에 배포하거나, 내 템플릿을 공유·수정·삭제합니다.")}</p>
+        <div className="space-y-4 py-5">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[220px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
@@ -369,7 +364,7 @@ function TemplatesInner() {
             <Segmented
               label={t("정렬")}
               value={sort}
-              onChange={setSort}
+              onChange={(sort) => replaceListParams({ sort })}
               options={[
                 { value: "", label: t("기본") },
                 { value: "popular", label: t("인기") },
@@ -383,18 +378,22 @@ function TemplatesInner() {
                 key={c || "all"}
                 type="button"
                 aria-pressed={category === c}
-                onClick={() => setCategory(c)}
+                onClick={() => replaceListParams({ category: c })}
                 className={cx(
-                  "h-7 cursor-pointer rounded-full border px-3 text-xs font-medium transition-colors",
-                  category === c ? "border-pink-500 bg-pink-100/40 text-foreground" : "border-gray-200 text-gray-500 hover:border-gray-300 hover:text-foreground",
+                  "h-8 cursor-pointer rounded-md border px-3 text-[13px] font-medium transition-colors",
+                  category === c ? "border-transparent bg-gray-100 text-pink-700" : "border-transparent text-gray-600 hover:bg-gray-50 hover:text-foreground",
                 )}
               >
                 {c ? catLabel(c) : t("전체")}
               </button>
             ))}
           </div>
-          <ErrorBox error={list.error} />
-          {list.isPending ? (
+          {list.isError ? (
+            <div className="space-y-3">
+              <ErrorBox error={list.error} />
+              <Button loading={list.isFetching} onClick={() => void list.refetch()}>{t("다시 시도")}</Button>
+            </div>
+          ) : list.isPending ? (
             <CenterSpinner />
           ) : (list.data ?? []).length === 0 ? (
             <EmptyState
@@ -407,8 +406,7 @@ function TemplatesInner() {
                     size="sm"
                     onClick={() => {
                       setQ("");
-                      setDebounced("");
-                      setCategory("");
+                      replaceListParams({ category: null });
                     }}
                   >
                     <X className="size-3.5" aria-hidden="true" /> {t("필터 지우기")}
@@ -419,9 +417,12 @@ function TemplatesInner() {
           ) : (
             <>
             <p className="text-xs tabular-nums text-gray-500" aria-live="polite">
-              {t("템플릿 {count}개", { count: list.data!.length })}
+              {t("템플릿 {count}개", { count: list.data.length })}
             </p>
-            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label={t("템플릿 목록")}>
+            <div className="template-record template-head console-columns" aria-hidden="true">
+              <span>{t("템플릿")}</span><span>{t("설명")}</span><span>{t("분류")}</span>
+            </div>
+            <ul aria-busy={list.isFetching} className="template-list" aria-label={t("템플릿 목록")}>
               {(list.data ?? []).map((tp) => (
                 <li key={tp.key}>
                   <TemplateCard t={tp} onOpen={() => setOpen(tp.key)} />
@@ -435,7 +436,7 @@ function TemplatesInner() {
           </p>
         </div>
       </div>
-      <TemplateDetailDialog tkey={open} onClose={() => setOpen(null)} />
+      {open && <TemplateDetailDialog key={open} tkey={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

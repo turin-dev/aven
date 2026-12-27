@@ -249,7 +249,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 function Shell({ children }: { children: ReactNode }) {
   return (
     <AuthShell wide>
-      <div className="p-6 sm:p-8">{children}</div>
+      <div className="py-4">{children}</div>
     </AuthShell>
   );
 }
@@ -266,8 +266,7 @@ function ConsentError({ message }: { message: string }) {
   return (
     <Shell>
       <div className="space-y-4">
-        <AvenMark className="size-10" />
-        <h1 className="text-lg font-semibold">{t("접근 요청을 처리할 수 없습니다")}</h1>
+        <h1 className="border-b border-gray-200 pb-4 text-xl font-bold tracking-tight">{t("접근 요청을 처리할 수 없습니다")}</h1>
         <p className="text-sm text-gray-600">{message}</p>
         <a href="/" className="inline-block text-sm font-medium text-pink-600 hover:underline">
           {t("Aven으로 돌아가기")}

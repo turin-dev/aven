@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { sse } from "./api";
+import { api, sse } from "./api";
 import { qk } from "./queries";
 
 /**
@@ -20,6 +20,7 @@ type Stream = {
   subscribers: number;
   live: boolean;
   revoked: boolean;
+  signingOut: boolean;
   es: EventSource | null;
   retry: ReturnType<typeof setTimeout> | undefined;
   attempt: number;
@@ -28,7 +29,7 @@ type Stream = {
   client: QueryClient | null;
 };
 
-const state: Stream = { subscribers: 0, live: false, revoked: false, es: null, retry: undefined, attempt: 0, opened: false, client: null };
+const state: Stream = { subscribers: 0, live: false, revoked: false, signingOut: false, es: null, retry: undefined, attempt: 0, opened: false, client: null };
 const listeners = new Set<() => void>();
 
 function setLive(v: boolean) {
@@ -50,7 +51,24 @@ function disconnect() {
 }
 
 function shouldRun() {
-  return state.subscribers > 0 && !state.revoked && document.visibilityState !== "hidden";
+  return state.subscribers > 0 && !state.revoked && !state.signingOut && document.visibilityState !== "hidden";
+}
+
+// A local sign-out revokes this very stream. Otherwise the revoked handler
+// can refetch /auth/me and race the intended redirect with a second one.
+// Other tabs keep their listeners. A failed sign-out must resume delivery.
+export async function signOutWithInboxPaused(): Promise<boolean> {
+  if (state.signingOut) return false;
+  state.signingOut = true;
+  disconnect();
+  try {
+    await api.logout();
+    return true;
+  } catch (error) {
+    state.signingOut = false;
+    connect();
+    throw error;
+  }
 }
 
 function connect() {
@@ -68,6 +86,7 @@ function connect() {
     state.client?.invalidateQueries({ queryKey: qk.notifications });
   });
   es.addEventListener("revoked", () => {
+    if (state.es !== es) return;
     state.revoked = true;
     disconnect();
     state.client?.invalidateQueries({ queryKey: qk.me });

@@ -130,7 +130,7 @@ export function VariableRow({
         className={cx(
           "variable-row group",
           staged && !r.deleted && "bg-pink-50 text-pink-600",
-          "rounded hover:bg-secondaryBg focus-within:bg-secondaryBg dark:hover:bg-gray-100 dark:focus-within:bg-gray-100",
+          "border-b border-gray-100 hover:bg-secondaryBg focus-within:bg-secondaryBg dark:hover:bg-gray-100 dark:focus-within:bg-gray-100",
           ROW_GRID,
           "min-h-[2.25rem] items-center justify-items-stretch px-4 font-mono",
           r.deleted && "opacity-50",

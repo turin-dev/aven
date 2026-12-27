@@ -7,7 +7,7 @@ const CACHE_PREFIX = "aven.appearance.";
 const TAB_ACCOUNT = "aven.appearance-account";
 const LEGACY_KEY = "theme";
 const BACKGROUNDS = {
-  classic: { dark: "#121410", light: "#ffffff" },
+  classic: { dark: "#101113", light: "#ffffff" },
   railway: { dark: "#13111c", light: "#faf9fc" },
 };
 

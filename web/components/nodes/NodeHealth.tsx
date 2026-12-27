@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "../IntentLink";
+import { listRequest } from "@/lib/listRequests";
 import { useQueries } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Cpu, HardDrive, MemoryStick, Server, XCircle } from "lucide-react";
 import { api, type ID, type AvenEvent, type AvenNode } from "@/lib/api";
@@ -74,7 +75,7 @@ export function useRecentProblems(enabled: boolean) {
   const qs = useQueries({
     queries: list.map((p) => ({
       queryKey: [...qk.events(p.id), "ui-admin-problems"],
-      queryFn: () => api.events(p.id, undefined, 50),
+      queryFn: ({ signal }) => listRequest(signal, () => api.events(p.id, undefined, 50)),
       enabled,
       staleTime: 30_000,
       refetchInterval: 60_000,
@@ -108,12 +109,12 @@ export function ProblemEventList({ events }: { events: ProblemEvent[] }) {
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-medium text-danger">{PROBLEM_KINDS[e.kind] ?? e.kind}</span>
               {e.service_id && e.environment_id ? (
-                <Link
+                <IntentLink
                   href={canvasHref({ svc: e.service_id }, { project: e.project_id, env: e.environment_id, ws: e.workspace_id })}
                   className="truncate font-medium hover:underline"
                 >
                   {e.service_name || t("서비스")}
-                </Link>
+                </IntentLink>
               ) : e.service_name ? <span className="truncate">{e.service_name}</span> : null}
               <span className="truncate text-xs text-gray-500">{e.project_name}</span>
             </div>
@@ -145,7 +146,7 @@ export function HealthItem({ label, state, detail, href }: { label: string; stat
   return (
     <li className="min-w-0">
       {href ? (
-        <Link href={href} className="flex min-w-0 items-start gap-2.5 rounded-md p-2 -m-2 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-pink-500">{body}</Link>
+        <IntentLink href={href} className="flex min-w-0 items-start gap-2.5 rounded-md py-2 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-pink-500">{body}</IntentLink>
       ) : (
         <div className="flex min-w-0 items-start gap-2.5">{body}</div>
       )}

@@ -296,7 +296,7 @@ function OwnersCard({ data }: { data: OwnerOverview }) {
           {data.owners.map((o) => (
             <li key={o.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{o.name || o.email}{o.id === me?.id && <span className="ml-2 text-xs text-pink-500">{t("나")}</span>}</div>
+                <div className="truncate font-medium">{o.name || o.email}{o.id === me?.id && <span className="ml-2 text-xs text-pink-600">{t("나")}</span>}</div>
                 <div className="truncate text-xs tabular-nums text-gray-500">{o.email} · {SOURCE_LABEL[o.source]}{o.superadmin && o.source !== "env" ? " · AVEN_SUPERADMINS" : ""} · 2FA {o.totp_enabled ? t("켬") : t("끔")}{o.last_login_at ? ` · ${t("마지막 로그인 {time}", { time: fmtRelative(o.last_login_at) })}` : ""}</div>
               </div>
               {o.disabled && <span className="text-xs text-danger">{t("비활성")}</span>}
@@ -411,7 +411,7 @@ export function OwnerSessions() {
             {ses.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{s.name || s.email}<span className="ml-2 text-xs text-gray-500">{s.user_role}</span>{s.current && <span className="ml-2 text-xs text-pink-500">{t("지금 이 세션")}</span>}</div>
+                  <div className="truncate font-medium">{s.name || s.email}<span className="ml-2 text-xs text-gray-500">{s.user_role}</span>{s.current && <span className="ml-2 text-xs text-pink-600">{t("지금 이 세션")}</span>}</div>
                   <div className="truncate text-xs tabular-nums text-gray-500" title={s.user_agent}>{s.email} · {s.ip || t("IP 없음")} · {t("마지막 사용 {time}", { time: fmtRelative(s.last_seen) })} · {t("로그인 {time}", { time: fmtTime(s.created_at) })}{s.saml_authenticated ? " · SAML" : ""}</div>
                 </div>
                 {!s.current && <Button size="sm" variant="ghost" loading={busy === s.id} onClick={() => run(s.id, () => api.ownerDeleteSession(s.id), t("세션을 끊었습니다"))}>{t("끊기")}</Button>}

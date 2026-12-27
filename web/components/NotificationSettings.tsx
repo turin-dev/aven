@@ -3,7 +3,7 @@
 import { toast } from "@/lib/uiState";
 import { t, tr } from "@/lib/i18n";
 import { useState } from "react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/IntentLink";
 import { useCtxHref } from "@/lib/nav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Mail, Pencil, Plus, Send, Trash2, Webhook } from "lucide-react";
@@ -471,7 +471,7 @@ export function UsageAlertSettings({ project, canEdit }: { project: Project; can
         title={t("사용량 알림 기준")}
         description={tr("월간 사용량이 기준에 닿으면 알림을 보냅니다. 현재 사용량은 {link}에서 봅니다.", {
           link: (
-            <Link href={href("/usage/")} className="text-pink-600 hover:underline">
+            <Link href={href("/usage/")} className="text-pink-600 underline underline-offset-2">
               {t("사용량")}
             </Link>
           ),

@@ -8,43 +8,29 @@ import { AvenMark, Input, cx } from "@/components/ui";
 
 /* Building blocks shared by the sign-in, invite, OAuth consent and account screens. */
 
-/**
- * Full-height page for signed-out screens: dot grid that fades out towards the edges and a soft
- * accent glow behind the card. Both layers are decorative and static (nothing to reduce for
- * prefers-reduced-motion).
- */
+/** Keep the brand and language selector in the same place across multi-step sign-in. */
 export function AuthShell({ children, footer, wide }: { children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   return (
-    <main className="relative isolate flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-background px-4 py-10">
-      <div
-        aria-hidden
-        className="dot-grid pointer-events-none absolute inset-0 -z-10 opacity-70 [mask-image:radial-gradient(ellipse_at_center,black_10%,transparent_65%)]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[460px] w-[min(760px,140vw)] -translate-x-1/2 -translate-y-[60%] rounded-full opacity-[0.18] blur-3xl dark:opacity-25"
-        style={{ background: "radial-gradient(closest-side, var(--color-pink-500), transparent)" }}
-      />
-      <div
-        className={cx(
-          "w-full rounded-xl border border-gray-200 bg-background/90 shadow-[0_12px_48px_-12px_rgba(0,0,0,0.25)] backdrop-blur-sm",
-          wide ? "max-w-[519px]" : "max-w-[400px]",
-        )}
-      >
-        {children}
-      </div>
-      {footer && <div className="mt-4 flex items-center justify-center gap-3 text-xs text-gray-500">{footer}</div>}
-    </main>
+    <div className="flex min-h-dvh flex-col bg-background">
+      <header className="console-bar pt-safe justify-between">
+        <span className="console-brand"><AvenMark /> Aven</span>
+        {footer}
+      </header>
+      <main className="flex flex-1 items-center justify-center px-5 py-10 sm:pb-28">
+        <div className={cx("auth-content min-w-0 w-full", wide ? "max-w-[550px]" : "max-w-[380px]")}>
+          {children}
+        </div>
+      </main>
+    </div>
   );
 }
 
-/** Brand mark, title and subtitle at the top of an AuthShell card. */
 export function AuthHeader({ title, subtitle, mark }: { title: ReactNode; subtitle?: ReactNode; mark?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center px-8 pb-6 pt-9 text-center">
-      {mark ?? <AvenMark className="size-12 drop-shadow-[0_6px_18px_rgba(96,132,38,0.35)]" />}
-      <h1 className="mt-5 text-lg font-semibold leading-7">{title}</h1>
-      {subtitle && <p className="mt-1 text-sm text-gray-500">{subtitle}</p>}
+    <div className="mb-6 border-b border-gray-200 pb-5">
+      {mark}
+      <h1 className="text-2xl font-bold leading-8 tracking-tight">{title}</h1>
+      {subtitle && <p className="mt-2 text-sm text-gray-600">{subtitle}</p>}
     </div>
   );
 }

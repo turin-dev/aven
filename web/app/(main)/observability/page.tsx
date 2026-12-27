@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { Suspense, useMemo, type ReactNode } from "react";
 import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import { METRIC_RANGES, isTerminal, sse, type CanvasService, type EnvLogLine, type MetricPoint, type MetricRange } from "@/lib/api";
@@ -9,10 +9,11 @@ import { fmtRelative, fmtTime } from "@/lib/format";
 import { fmtMem, fmtPct, pts } from "@/lib/metrics";
 import { canvasHref, ctxFrom, useCtxHref } from "@/lib/nav";
 import { useWorkspace } from "@/lib/workspace";
+import { isBucket, isFailed } from "@/lib/projectOverview";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
 import { Legend, LineChart, OTHER_SERIES, SERIES_COLORS, type Series } from "@/components/charts/LineChart";
 import { eventIcon } from "@/components/canvas/ActivityPanel";
-import { RANGE_LABEL } from "@/components/panel/MetricsTab";
+import { RANGE_LABEL } from "@/lib/metrics";
 import { BrandIcon, iconKey } from "@/components/ServiceIcon";
 import { StatusDot } from "@/components/StatusBadge";
 import { AlertRulesSection } from "@/components/AlertRules";
@@ -23,12 +24,12 @@ import { t } from "@/lib/i18n";
 
 function Widget({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx("flex min-w-0 flex-col rounded-lg border border-gray-200 bg-background dark:bg-secondaryBg", className)}>
-      <header className="flex h-11 shrink-0 items-center gap-2 px-4">
-        <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+    <section className={cx("flex min-w-0 flex-col bg-background", className)}>
+      <header className="flex min-h-14 flex-wrap shrink-0 items-center gap-2 py-3">
+        <h2 className="min-w-0 truncate text-[15px] font-semibold">{title}</h2>
         <span className="ml-auto shrink-0 text-xs text-gray-500">{aside}</span>
       </header>
-      <div className="min-h-0 flex-1 px-4 pb-4">{children}</div>
+      <div className="min-h-0 flex-1 pb-5">{children}</div>
     </section>
   );
 }
@@ -38,7 +39,7 @@ const TILE_DOT = { danger: "bg-red-500", warning: "bg-yellow-500", success: "bg-
 /** One cell of the stat strip: label with a status dot, big number. */
 function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: "danger" | "warning" | "success" }) {
   return (
-    <div className="min-w-0 px-4 py-3">
+    <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-sm text-gray-600">
         <span className={cx("size-1.5 shrink-0 rounded-full", tone ? TILE_DOT[tone] : "bg-gray-300")} aria-hidden="true" />
         {label}
@@ -61,7 +62,9 @@ function perService(data: { service_id: string; points: MetricPoint[] }[], servi
       .map((s) => rows.find((r) => r.service_id === s.id))
       .filter((r): r is NonNullable<typeof r> => !!r)
       .map((r) => ({ name: name.get(r.service_id)!, color: color.get(r.service_id)!, points: pts(r.points, f) }));
-  const ranked = [...rows].sort((a, b) => avg(b.points, f) - avg(a.points, f));
+  const ranked = rows.map(row => ({ row, average: avg(row.points, f) }))
+    .sort((a, b) => b.average - a.average)
+    .map(({ row }) => row);
   const top = ranked.slice(0, 5);
   const rest = ranked.slice(5);
   const other = new Map<number, number>();
@@ -81,7 +84,7 @@ function RecentErrors({ envId, names, onOpen }: { envId: string; names: Map<stri
       {stream.state === "connecting" ? <Spinner /> : t("최근 오류가 없습니다")}
     </div>
   ) : (
-    <ul className="-mx-2 space-y-0.5">
+    <ul className="space-y-0.5">
       {recent.map((l, i) => (
         <li key={i}>
           <button
@@ -116,29 +119,33 @@ function ObservabilityInner() {
   const rangeParam = params.get("range");
   const pickedRange = (METRIC_RANGES as string[]).includes(rangeParam ?? "") ? (rangeParam as MetricRange) : null;
   const range: MetricRange = pickedRange ?? "6h";
-  const metrics = useEnvMetrics(envId, range);
-  const events = useEvents(ws.pid, envId, 50);
-  const services = useMemo(() => canvas.data?.services ?? [], [canvas.data]);
-  const names = useMemo(() => new Map(services.map((s) => [s.id, s.name])), [services]);
-  const open = (sid: string, extra: { dep?: string } = {}) => canvasHref({ svc: sid, dep: extra.dep ?? null }, ctxFrom(params));
-  // v1.5 custom dashboards: ?dash=<id> (none = the built-in overview below).
-  const caps = useCaps(ws.pid);
   const dashboards = useDashboards(ws.pid);
   const dashId = params.get("dash");
   const dash = dashboards.data?.find((d) => d.id === dashId) ?? null;
+  const showOverview = !dash && !(dashId && dashboards.isPending);
+  const metrics = useEnvMetrics(envId, range, showOverview);
+  const events = useEvents(showOverview ? ws.pid : null, envId, 50);
+  const services = useMemo(() => canvas.data?.services ?? [], [canvas.data]);
+  const names = useMemo(() => new Map(services.map((s) => [s.id, s.name])), [services]);
+  const open = (sid: string, extra: { dep?: string } = {}) => canvasHref({ svc: sid, dep: extra.dep ?? null }, ctxFrom(params));
+  const caps = useCaps(ws.pid);
   const setDash = (id: string | null) => router.replace(href("/observability/", { dash: id, range: pickedRange }), { scroll: false });
   const setRange = (r: MetricRange | "widget") => router.replace(href("/observability/", { dash: dashId, range: r === "widget" ? null : r }), { scroll: false });
 
   const cpu = useMemo(() => perService(metrics.data?.services ?? [], services, (p) => p.cpu_percent), [metrics.data, services]);
   const mem = useMemo(() => perService(metrics.data?.services ?? [], services, (p) => p.memory_bytes), [metrics.data, services]);
+  const latest = useMemo(() => new Map(metrics.data?.services.map(({ service_id, points }) =>
+    [service_id, points.at(-1)])), [metrics.data]);
   const deployEvents = (events.data ?? []).filter((e) => e.kind.startsWith("deploy.")).slice(0, 12);
 
-  const count = (f: (s: CanvasService) => boolean) => services.filter(f).length;
-  const online = count((s) => s.instance.status === "online" || s.instance.status === "scheduled");
-  const failing = count((s) => s.instance.status === "failed" || s.instance.status === "crashed");
+  // Use the same definition as Projects. A scheduled job can be healthy while idle.
+  const instances = services.filter(s => !isBucket(s));
+  const count = (f: (s: CanvasService) => boolean) => instances.filter(f).length;
+  const online = count((s) => s.instance.status === "online");
+  const failing = count(isFailed);
   const deploying = count((s) => s.instance.status === "deploying" || (!!s.latest_deployment && !isTerminal(s.latest_deployment.status)));
 
-  if (ws.isPending || canvas.isPending)
+  if (ws.isPending || canvas.isPending || (dashId && dashboards.isPending))
     return (
       <div className="flex h-full items-center justify-center bg-background">
         <Spinner />
@@ -148,14 +155,15 @@ function ObservabilityInner() {
     return (
       <div className="p-6">
         <ErrorBox error={ws.error ?? canvas.error} />
+        <button type="button" className="mt-3 text-sm text-pink-600 underline" onClick={() => void canvas.refetch()}>{t("다시 시도")}</button>
       </div>
     );
 
   return (
-    <div className="min-h-full bg-background px-4 pb-10 pt-5 sm:px-6">
-      <div className="mx-auto max-w-[1400px]">
-        <div className="mb-5 flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">{t("관측")}</h1>
+    <div className="min-h-full bg-background">
+      <div className="console-content">
+        <div className="console-heading">
+          <h1 className="text-[23px] font-bold tracking-tight">{t("관측")}</h1>
           <span className="text-sm text-gray-500">{t("{env} 환경", { env: ws.env?.name ?? "" })}</span>
           <span className="h-5 w-px bg-gray-200" aria-hidden="true" />
           {ws.pid && <DashboardSelector pid={ws.pid} value={dash?.id ?? null} onChange={setDash} canEdit={caps.canEdit} />}
@@ -177,8 +185,8 @@ function ObservabilityInner() {
           <DashboardView dashboard={dash} pid={ws.pid} envs={ws.envs} currentEnv={envId} canEdit={caps.canEdit} ctx={ctxFrom(params)} range={pickedRange} />
         ) : (
         <>
-        <div className="mb-4 grid grid-cols-2 divide-gray-200 rounded-lg border border-gray-200 bg-background dark:bg-secondaryBg max-lg:[&>*:nth-child(n+3)]:border-t max-lg:[&>*:nth-child(even)]:border-l lg:grid-cols-4 lg:divide-x">
-          <Tile label={t("서비스|plural")} value={services.length} />
+        <div className="console-totals">
+          <Tile label={t("서비스|plural")} value={instances.length} />
           <Tile label={t("온라인")} value={online} tone={online ? "success" : undefined} />
           <Tile label={t("배포 중")} value={deploying} tone={deploying ? "warning" : undefined} />
           <Tile
@@ -193,7 +201,7 @@ function ObservabilityInner() {
           />
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="monitor-grid grid lg:grid-cols-2">
           <Widget title={t("CPU 사용률")} aside={t("서비스별 · 100% = 1코어")}>
             {metrics.error ? (
               <ErrorBox error={metrics.error} />
@@ -221,9 +229,9 @@ function ObservabilityInner() {
           <Widget
             title={t("최근 오류")}
             aside={
-              <Link href={href("/logs/", { q: "error" })} className="inline-flex items-center gap-1 hover:text-foreground">
+              <IntentLink href={href("/logs/", { q: "error" })} className="inline-flex items-center gap-1 hover:text-foreground">
                 {t("로그에서 보기")} <ArrowUpRight className="size-3.5" />
-              </Link>
+              </IntentLink>
             }
           >
             {envId && <RecentErrors envId={envId} names={names} onOpen={(sid) => router.push(open(sid))} />}
@@ -234,34 +242,33 @@ function ObservabilityInner() {
             ) : deployEvents.length === 0 ? (
               <div className="flex min-h-[120px] items-center justify-center text-sm text-gray-500">{t("아직 배포가 없습니다")}</div>
             ) : (
-              <ul className="-mx-2">
+              <ul>
                 {deployEvents.map((e) => (
                   <li key={e.id}>
-                    <Link href={e.service_id ? open(e.service_id) : href("/")} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-gray-100">
+                    <IntentLink href={e.service_id ? open(e.service_id) : href("/")} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-gray-100">
                       {eventIcon(e.kind)}
                       <span className="w-[110px] shrink-0 truncate text-sm font-medium">{(e.service_id && names.get(e.service_id)) || e.service_name || (e.service_id ? t("삭제된 서비스") : t("프로젝트"))}</span>
                       <span className="min-w-0 flex-1 truncate text-sm text-gray-600">{e.message}</span>
                       <span className="shrink-0 text-xs tabular-nums text-gray-500" title={fmtTime(e.created_at)}>
                         {fmtRelative(e.created_at)}
                       </span>
-                    </Link>
+                    </IntentLink>
                   </li>
                 ))}
               </ul>
             )}
           </Widget>
           <Widget title={t("서비스 상태")} aside={t("{count}개", { count: services.length })} className="lg:col-span-2">
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-x-5 sm:grid-cols-2 xl:grid-cols-3">
               {services.map((s) => {
-                const ps = metrics.data?.services.find((m) => m.service_id === s.id)?.points ?? [];
-                const last = ps[ps.length - 1];
+                const last = latest.get(s.id);
                 return (
-                  <Link key={s.id} href={open(s.id)} className="flex items-center gap-3 rounded-md border border-gray-200 px-3 py-2.5 hover:bg-gray-100">
+                  <IntentLink key={s.id} href={open(s.id)} className="flex min-w-0 items-center gap-3 border-t border-gray-200 px-2 py-3 hover:bg-gray-50">
                     <BrandIcon name={iconKey(s)} className="size-4" />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.name}</span>
                     <span className="shrink-0 text-xs tabular-nums text-gray-500">{last ? `${fmtPct(last.cpu_percent)} · ${fmtMem(last.memory_bytes)}` : "—"}</span>
                     <StatusDot status={s.instance.status} />
-                  </Link>
+                  </IntentLink>
                 );
               })}
             </div>

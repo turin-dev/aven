@@ -110,7 +110,7 @@ export function useTraces(eid: ID | null | undefined, q: TraceListQuery, live: b
     queryFn: () => tracingApi.list(eid!, q),
     enabled: !!eid,
     refetchInterval: live ? 5_000 : false,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previous) => previous?.queryKey[1] === eid ? prev : undefined,
   });
 }
 

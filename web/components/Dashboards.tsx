@@ -5,9 +5,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, LayoutDashboard, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
-import { METRIC_RANGES, api, sse, type CanvasService, type EnvLogLine, type Environment, type HttpLogLine, type MetricPoint, type MetricRange } from "@/lib/api";
+import { METRIC_RANGES, sse, type CanvasService, type EnvLogLine, type Environment, type HttpLogLine, type MetricPoint, type MetricRange } from "@/lib/api";
 import {
   DASHBOARD_COLUMNS,
   MAX_WIDGETS,
@@ -20,16 +20,18 @@ import {
   type WidgetMetric,
   type WidgetType,
 } from "@/lib/layouts";
-import { qk, useCanvas, useEnvMetrics, useEvents, useMetrics } from "@/lib/queries";
+import { useCanvasList } from "@/lib/listQueries";
+import { useCanvas, useEnvMetrics, useEvents, useMetrics } from "@/lib/queries";
 import { fmtMem, fmtPct, fmtRate, pts, rate } from "@/lib/metrics";
 import { fmtRelative, fmtTime } from "@/lib/format";
 import { canvasHref } from "@/lib/nav";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/uiState";
+import { streamLogLine } from "@/lib/logRows";
 import { useLogStream, useParsedLines } from "@/lib/useLogStream";
 import { Legend, LineChart, SERIES_COLORS, type Series } from "./charts/LineChart";
 import { eventIcon } from "./canvas/ActivityPanel";
-import { RANGE_LABEL } from "./panel/MetricsTab";
+import { RANGE_LABEL } from "@/lib/metrics";
 import { HttpLogTable } from "./HttpLogTable";
 import { LogTable, type LogLine } from "./LogTable";
 import { Button, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, Menu, MenuItem, Segmented, Select, Spinner, cx, useConfirm } from "./ui";
@@ -494,7 +496,7 @@ function LogsBody({ w, services }: { w: Widget; services: CanvasService[] }) {
   const parsed = useParsedLines<EnvLogLine>(stream.lines);
   const names = useMemo(() => new Map(services.map((s) => [s.id, s.name])), [services]);
   const lines: LogLine[] = useMemo(
-    () => parsed.map((l) => ({ text: l.msg, at: Date.parse(l.t), service: names.get(l.service_id) ?? l.service_id, replica: l.replica, stream: l.stream })),
+    () => parsed.map(l => streamLogLine(l, names.get(l.service_id) ?? l.service_id)),
     [parsed, names],
   );
   return (
@@ -632,8 +634,8 @@ function WidgetCard({
         onDropAt();
       }}
       className={cx(
-        "flex min-w-0 flex-col rounded-lg border bg-background transition-colors dark:bg-secondaryBg lg:col-span-(--w)",
-        over ? "border-pink-500" : "border-gray-200",
+        "flex min-w-0 flex-col border-t bg-background transition-colors lg:col-span-(--w)",
+        over ? "border-pink-500 ring-1 ring-pink-500" : "border-gray-200",
         dragging && "opacity-50",
       )}
       style={{ "--w": w.w } as CSSProperties}
@@ -727,14 +729,12 @@ export function DashboardView({
   const envName = useMemo(() => new Map(envs.map((e) => [e.id, e.name])), [envs]);
   // Service names of every environment used by a widget (one canvas query per environment, shared with other pages).
   const envIds = useMemo(() => [...new Set(widgets.map((w) => w.environment_id).filter((x): x is string => !!x))], [widgets]);
-  const canvases = useQueries({ queries: envIds.map((eid) => ({ queryKey: qk.canvas(eid), queryFn: () => api.canvas(eid), staleTime: 10_000 })) });
-  const canvasKey = canvases.map((c) => c.dataUpdatedAt).join(",");
+  const canvases = useCanvasList(envIds, false);
   const servicesByEnv = useMemo(() => {
     const m = new Map<string, CanvasService[]>();
-    for (const c of canvases) if (c.data) m.set(c.data.environment.id, c.data.services);
+    for (const c of canvases) if (c.data && !c.restricted) m.set(c.data.environment.id, c.data.services);
     return m;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvasKey]);
+  }, [canvases]);
   const allNames = useMemo(() => {
     const m = new Map<string, string>();
     for (const list of servicesByEnv.values()) for (const s of list) m.set(s.id, s.name);

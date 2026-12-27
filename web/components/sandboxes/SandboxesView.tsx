@@ -82,7 +82,7 @@ function Section({ title, description, action, children }: { title: ReactNode; d
     <section className="min-w-0 [&+&]:border-t [&+&]:border-gray-200 [&+&]:pt-8">
       <div className={cx("flex flex-wrap items-start gap-x-6 gap-y-3", !!children && "mb-4")}>
         <div className="min-w-0 flex-1">
-          <h3 className="text-[17px] font-semibold leading-6">{title}</h3>
+          <h2 className="text-[17px] font-semibold leading-6">{title}</h2>
           {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
         </div>
         {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
@@ -647,7 +647,7 @@ function SandboxDetail({
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border border-gray-200 bg-secondaryBg px-4 py-3.5 text-sm sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-gray-200 px-4 py-3.5 text-sm sm:grid-cols-4">
         {[
           [t("노드"), s.node_id],
           [t("네트워크"), s.network_mode === "private" ? t("비공개 네트워크") : t("격리")],
@@ -977,7 +977,7 @@ export function SandboxesView({
               onDestroyed={() => onSelect(null)}
             />
           ) : (
-            <div className="flex items-center justify-center rounded-lg border border-dashed border-gray-200 p-10 text-sm text-gray-500">
+            <div className="flex items-center justify-center border-y border-gray-200 p-10 text-sm text-gray-500">
               {t("왼쪽에서 샌드박스를 고르세요.")}
             </div>
           )}

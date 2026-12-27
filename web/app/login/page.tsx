@@ -251,7 +251,7 @@ export default function LoginPage() {
   return (
     <AuthShell footer={<LanguageSelectCompact />}>
       <AuthHeader title={t("Aven에 오신 것을 환영합니다")} subtitle={t("계정 이메일과 비밀번호를 입력하세요")} />
-      <div className="px-8 pb-8">
+      <div className="min-w-0">
         <Suspense fallback={null}>
           <LoginForm />
         </Suspense>

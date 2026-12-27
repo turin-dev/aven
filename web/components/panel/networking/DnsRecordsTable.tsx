@@ -56,7 +56,7 @@ export function DnsRecordsTable({
   const notes = [...new Set([...d.dns.map((r) => r.note), ...(d.warnings ?? [])].filter((n): n is string => !!n))];
   const optionalTxt = main.some((r) => r.type === "TXT");
   return (
-    <div className="mt-2 space-y-3" data-testid="dns-records">
+    <div className="mt-2 min-w-0 space-y-3 [overflow-wrap:anywhere]" data-testid="dns-records">
       <p className="text-sm text-gray-600">
         {tunnel
           ? t("이 노드는 Cloudflare 터널로만 들어옵니다. DNS 제공자에 아래 CNAME을 프록시(주황 구름)로 추가하세요.")
@@ -118,7 +118,7 @@ export function DnsRecordsTable({
             />
             <p className="text-xs leading-[18px] text-gray-600">
               {t("이 도메인의 Cloudflare 존에 Zone:Read 권한이 필요합니다. 토큰은 확인에만 쓰고 저장하지 않으며 DNS를 변경하지 않습니다.")}{" "}
-              <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer" className="text-pink-600 hover:underline">
+              <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer" className="text-pink-600 underline underline-offset-2">
                 {t("토큰 만들기")}
               </a>
             </p>
@@ -133,7 +133,7 @@ export function DnsRecordsTable({
           {t("마지막 확인 오류: {reason}", { reason: d.last_error })}
         </p>
       )}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 text-xs leading-[18px] text-gray-600" aria-live="polite">
           <DomainStateLabel d={d} />
           {d.cert?.status === "valid" && d.cert.not_after ? ` · ${t("{date}까지", { date: new Date(d.cert.not_after).toLocaleDateString(dateLocale()) })}` : null}
@@ -158,8 +158,8 @@ export function DnsRecordsTable({
 
 function RecordTable({ rows }: { rows: DnsRecord[] }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-gray-200">
-      <table className="w-full min-w-[480px] table-fixed text-left text-xs">
+    <div className="dns-record-table min-w-0 rounded-md border border-gray-200">
+      <table className="w-full table-fixed text-left text-xs">
         <thead className="bg-secondaryBg text-gray-600">
           <tr>
             <th scope="col" className="w-[56px] px-2.5 py-2 font-semibold">
@@ -190,12 +190,15 @@ function RecordTable({ rows }: { rows: DnsRecord[] }) {
                   {r.type === "TXT" && <span className="block font-sans text-[10px] text-gray-500">{t("선택")}</span>}
                 </td>
                 <td className="px-2.5 py-2">
+                  <span className="dns-field">{t("이름")}</span>
                   <CopyCell value={r.name} title={t("이름 복사")} />
                 </td>
                 <td className="px-2.5 py-2">
+                  <span className="dns-field">{t("값")}</span>
                   <CopyCell value={r.value} title={t("{type} 값 복사", { type: r.type })} />
                 </td>
                 <td className={cx("truncate px-2.5 py-2", r.status === "mismatch" ? "text-red-600" : "text-gray-500")} title={cur || undefined}>
+                  <span className="dns-field">{t("현재 값")}</span>
                   {cur || "—"}
                 </td>
                 <td className="py-2">

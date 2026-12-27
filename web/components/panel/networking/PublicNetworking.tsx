@@ -92,7 +92,7 @@ export function PublicNetworking({ svc, env, inst, view }: { svc: CanvasService;
           {form === null && (
             <div className="flex flex-wrap gap-2">
               <div className="flex flex-col space-y-2">
-                <div className="flex space-x-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="accent"
                     onClick={() => setForm("generate")}
@@ -104,7 +104,7 @@ export function PublicNetworking({ svc, env, inst, view }: { svc: CanvasService;
                     </span>
                     <span className="inline-block min-w-0">{t("도메인 생성")}</span>
                   </Button>
-                  <Button variant="accent" name="사용자 지정 도메인 추가" onClick={() => setForm("custom")}>
+                  <Button variant="accent" aria-label={t("사용자 지정 도메인 추가")} onClick={() => setForm("custom")}>
                     <span className={ACCENT_ICON} aria-hidden="true">
                       <Plus />
                     </span>

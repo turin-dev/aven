@@ -13,6 +13,7 @@ const en: Record<string, string> = {
   "샌드박스 닫기": "Close sandboxes",
   "프로젝트를 먼저 만드세요.": "Create a project first.",
   "사용자 지정 도메인": "Custom domain",
+  "사용자 지정 도메인 추가": "Add custom domain",
   "도메인 생성": "Generate domain",
   "TCP 프록시": "TCP proxy",
   "*.{domain} 와일드카드 DNS가 이 서버를 가리켜야 접속됩니다": "The *.{domain} wildcard DNS must point to this server to connect",

@@ -27,3 +27,12 @@ export function rememberSelection(key: "workspace" | "project", id: string | nul
   if (id) writeStorage(storageKey, id);
   else removeStorage(storageKey);
 }
+
+/** An explicit environment can be a name or a notification's ID. Only an omitted
+ * environment may fall back to the default, especially on mutation screens. */
+export function selectEnvironment<T extends { id: string; name: string }>(
+  environments: readonly T[], requested: string | null, defaultID: string | undefined,
+): T | undefined {
+  if (requested) return environments.find(e => e.name === requested) ?? environments.find(e => e.id === requested);
+  return environments.find(e => e.id === defaultID) ?? environments[0];
+}

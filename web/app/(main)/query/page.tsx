@@ -42,7 +42,6 @@ function QueryInner() {
   const whole = params.get("step") === "0";
   const submitted = params.get("q") ?? "";
   const [text, setText] = useState(submitted);
-  const [runs, setRuns] = useState(0);
   const [schemaOpen, setSchemaOpen] = useState(false);
 
   useEffect(() => setText(submitted), [submitted]);
@@ -52,18 +51,21 @@ function QueryInner() {
     router.replace(href("/query/", { q: next.q || null, range: next.range === "1h" ? null : next.range, step: next.whole ? "0" : null }), { scroll: false });
   };
   const run = (query = text) => {
-    setRuns((n) => n + 1);
-    go({ q: query.trim() });
+    const next = query.trim();
+    if (!eid || !next || result.isFetching) return;
+    // Bumping a counter before the URL changed also executed the previous query.
+    if (next === submitted) void result.refetch();
+    else go({ q: next });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (!e.nativeEvent.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       run();
     }
   };
 
   const result = useQuery({
-    queryKey: ["avenql", eid, submitted, range, whole, runs],
+    queryKey: ["avenql", eid, submitted, range, whole],
     queryFn: () => avenqlApi.query(eid!, { query: submitted, since: range, step: whole ? "0" : undefined }),
     enabled: !!eid && !!submitted.trim(),
     retry: false,
@@ -75,10 +77,10 @@ function QueryInner() {
   };
 
   return (
-    <div className="min-h-full bg-background px-4 pb-10 pt-5 sm:px-6">
-      <div className="mx-auto max-w-[1400px]">
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">{t("쿼리")}</h1>
+    <div className="min-h-full bg-background">
+      <div className="console-content">
+        <div className="console-heading">
+          <h1 className="text-[23px] font-bold tracking-tight">{t("쿼리")}</h1>
           <span className="text-sm text-gray-500">{t("{env} 환경", { env: ws.env?.name ?? "" })}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <Segmented label={t("기간")} value={range} options={RANGES.map((r) => ({ value: r.value, label: r.label }))} onChange={(v) => go({ range: v })} />
@@ -94,7 +96,7 @@ function QueryInner() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-gray-200 bg-background focus-within:border-gray-400 dark:bg-secondaryBg">
+        <div className="query-editor mt-6 overflow-hidden rounded-md border border-gray-300 bg-background focus-within:border-pink-500">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -105,7 +107,7 @@ function QueryInner() {
             placeholder="http{service=api http_status>=500} rollup count by path | rate"
             className="block w-full resize-y rounded-t-lg bg-transparent px-4 py-3 font-mono text-sm outline-none placeholder:text-gray-400"
           />
-          <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 bg-gray-50 px-3 py-2">
             <Button variant="primary" size="sm" onClick={() => run()} disabled={!eid || !text.trim()} loading={result.isFetching}>
               <Play />
               {t("실행")}
@@ -276,7 +278,7 @@ function SeriesView({ result }: { result: AvenqlResult }) {
     const ranked = series.map((s) => ({ name: s.name, v: s.points[0]?.v ?? null }));
     const top = Math.max(...ranked.map((r) => r.v ?? 0), 0) || 1;
     return (
-      <section className="rounded-lg border border-gray-200 p-4">
+      <section className="border-y border-gray-200 py-5">
         {header}
         <ul className="space-y-1.5">
           {ranked.map((r) => (
@@ -296,7 +298,7 @@ function SeriesView({ result }: { result: AvenqlResult }) {
   }
 
   return (
-    <section className="rounded-lg border border-gray-200 p-4">
+    <section className="border-y border-gray-200 py-5">
       {header}
       <LineChart series={series} format={format} height={280} area={false} />
       <div className="mt-3">
@@ -391,7 +393,7 @@ function RowsView({ first, eid }: { first: AvenqlResult; eid: string }) {
           </tbody>
         </table>
       </div>
-      <div className="flex items-center gap-3 border-t border-gray-200 px-3 py-2 text-xs text-gray-500">
+      <div className="flex items-center gap-3 border-t border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500">
         <span>{t("이벤트 {count}개, 최신 것부터", { count: rows.length })}</span>
         {older && (
           <Button variant="outline" size="sm" className="ml-auto" onClick={loadOlder} loading={loading}>

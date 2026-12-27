@@ -14,10 +14,10 @@ import {
   type ServiceInstance,
   type Volume,
 } from "@/lib/api";
-import { qk, useCaps, useEnvVolumes, useNodes, useRegistries } from "@/lib/queries";
+import { qk, useCaps, useEnvVolumes, useNodes } from "@/lib/queries";
 import { t, tr } from "@/lib/i18n";
 import { PermFieldset } from "../Perm";
-import { imageHost } from "../nodes/RegistriesView";
+import { RegistryHint } from "./RegistryHint";
 import { NODE_STATUS } from "../nodes/NodesView";
 import { cronError, describeCron } from "@/lib/cron";
 import { fmtBytes, fmtRelative } from "@/lib/format";
@@ -405,23 +405,6 @@ function fmtSec(s: number) {
   if (s < 60) return t("{n}초", { n: s });
   if (s < 3600) return t("{n}분", { n: Math.round(s / 6) / 10 });
   return t("{n}시간", { n: Math.round(s / 360) / 10 });
-}
-export function RegistryHint({ pid, image }: { pid: string; image: string }) {
-  const regs = useRegistries(pid);
-  const host = imageHost(image);
-  if (!host) return null;
-  if (regs.isPending || regs.error) return null;
-  const hit = regs.data?.find((r) => r.host === host || (host === "docker.io" && ["index.docker.io", "registry-1.docker.io"].includes(r.host)));
-  return hit ? (
-    <p className="mt-2 flex items-center gap-1.5 text-xs text-success">
-      <Check className="size-3.5" />{" "}
-      {tr("{host} 레지스트리의 {username} 계정으로 받습니다.", { host: <span className="font-mono">{host}</span>, username: hit.username })}
-    </p>
-  ) : (
-    <p className="mt-2 text-xs text-gray-400">
-      {tr("비공개 이미지라면 프로젝트 설정 › 레지스트리에 {host}을 추가하세요.", { host: <span className="font-mono text-gray-500">{host}</span> })}
-    </p>
-  );
 }
 /* ── scaling ─────────────────────────────────────────────────────────── */
 const numOrNull = (s: string): number | null => {
@@ -862,8 +845,8 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
   const [teardownOpen, setTeardownOpen] = useState(false);
   const restart = RESTART[draft.restart_policy] ?? RESTART.on_failure;
   return (
-    <div className="relative -mx-5 -mt-8 md:-mx-12">
-      <div className="sticky top-[var(--sticky-offset,0px)] z-[99] border-b border-gray-100 bg-gray-50 px-9 py-3 dark:bg-secondaryBg">
+    <div className="relative -mx-4 -mt-6 md:-mx-8">
+      <div className="sticky top-[var(--sticky-offset,0px)] z-[99] border-b border-gray-200 bg-background px-4 py-3 md:px-8">
         <div className="relative">
           <Input
             ref={search}
@@ -903,11 +886,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
           )}
         </div>
       </div>
-      <div className="relative grid grid-cols-1 gap-16 lg:grid-cols-[1fr_auto]">
+      <div className="relative grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_auto]">
         {/* Timeline rail: the group icon circles (40px, left -22px) sit on the 2px rail. */}
         <div
           ref={body}
-          className={cx("mx-6 mt-12 grid gap-16 pb-40 sm:mx-12 sm:pb-12", !empty && "sm:border-l-2 sm:border-black/[0.08] dark:sm:border-white/[0.08]")}
+          className={cx("mx-4 mt-7 grid gap-10 pb-40 sm:mx-10 sm:pb-12", !empty && "sm:border-l-2 sm:border-black/[0.08] dark:sm:border-white/[0.08]")}
         >
           <PermFieldset readOnly={!canEdit} note={t("서비스 설정, 도메인, 볼륨, 백업을 바꾸려면 member 이상 역할이 필요합니다.")}>
             {self && (
@@ -1317,7 +1300,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
           )}
         </div>
         <aside className="hidden lg:block" aria-label={t("설정 목차")}>
-          <ul className="sticky top-28 mr-12 mt-12 grid gap-3">
+          <ul className="sticky top-24 mr-8 mt-7 grid gap-3">
             {sections.map((s) => {
               const on = isVisible(s.id);
               return (
