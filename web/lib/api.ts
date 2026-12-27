@@ -373,6 +373,8 @@ export type ServiceInstance = {
   healthcheck_type: HealthcheckType;
   healthcheck_path: string;
   healthcheck_timeout_s: number;
+  /** Health checks of running replicas. Absent, null or "" = notify; stage null so that it equals the absent default. Applies immediately, never a pending change. */
+  liveness_check?: LivenessCheck | null;
   restart_policy: RestartPolicy;
   restart_max_retries: number;
   replicas: number;
@@ -430,6 +432,8 @@ export type ServiceInstance = {
   current_replicas?: number;
   /** v1.5: present only while autoscaling is enabled. */
   autoscale_status?: AutoscaleStatus | null;
+  /** Running replicas that fail their health check. */
+  unhealthy_replicas?: ReplicaHealth[];
   /** v1.5: sealed variable names; their `variables` value is always SEALED_VALUE. */
   sealed_variables?: string[];
   /** Present only when this service is aven-server itself (Aven on Aven, docs/aven-on-aven.md). */
@@ -505,6 +509,9 @@ export type AutoscaleStatus = {
 
 export type ScaleResult = { from: number; to: number; nodes: Placement[]; instance: ServiceInstance };
 
+export type LivenessCheck = "" | "off" | "restart";
+export type ReplicaHealth = { container: string; node_id: ID; since: string; detail: string; restarts: number };
+
 /** Fields a client may PATCH on an instance. */
 export type InstancePatch = Partial<
   Pick<
@@ -528,6 +535,7 @@ export type InstancePatch = Partial<
     | "healthcheck_type"
     | "healthcheck_path"
     | "healthcheck_timeout_s"
+    | "liveness_check"
     | "restart_policy"
     | "restart_max_retries"
     | "replicas"
@@ -1045,6 +1053,8 @@ export type OwnerOverview = {
 export type OwnerSession = Omit<SessionInfo, "current"> & {
   current: boolean; saml_authenticated: boolean; email: string; name: string; user_role: InstanceRole; builtin: boolean; disabled: boolean;
 };
+/** GET /workspaces/{wsid}/tokens: a token bound to the workspace and who created it. */
+export type WorkspaceToken = ApiToken & { email: string; user_name: string; can_revoke: boolean };
 export type OwnerToken = ApiToken & { email: string; user_name: string; user_role: InstanceRole | "" };
 export type AvenBackup = { name: string; bytes: number; modified_at: string };
 
@@ -2009,6 +2019,8 @@ export const api = {
   createInvite: (input: { email: string; role?: InstanceRole; project_id?: ID; project_role?: ProjectRole; send_email?: boolean }) =>
     request<{ invite: Invite; token: string; url: string; email_sent?: boolean; email_error?: string }>("POST", "/invites", input),
   deleteInvite: (id: ID) => request<void>("DELETE", `/invites/${enc(id)}`),
+  workspaceTokens: (wsid: ID) => request<WorkspaceToken[]>("GET", `/workspaces/${enc(wsid)}/tokens`),
+  revokeWorkspaceToken: (wsid: ID, id: ID) => request<void>("DELETE", `/workspaces/${enc(wsid)}/tokens/${enc(id)}`),
   tokens: () => request<ApiToken[]>("GET", "/tokens"),
   createToken: (input: { name: string; scope?: TokenScope; workspace_id?: ID; project_id?: ID; environment_id?: ID; role?: ProjectRole; expires_in_days?: number | null }) =>
     request<ApiToken & { token: string }>("POST", "/tokens", input),

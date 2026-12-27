@@ -119,6 +119,7 @@ type ServiceInstance = {
   start_command: string | null; pre_deploy_command: string | null;
   port: number | null;                // null: use the PORT env (default 8080)
   healthcheck_type: HealthcheckType; healthcheck_path: string; healthcheck_timeout_s: number;
+  liveness_check?: "off" | "restart";  // health checks of running replicas; absent = notify only (see "Continuous health checks")
   restart_policy: RestartPolicy; restart_max_retries: number;
   replicas: number;                   // 1..10; Caddy load-balances across them
   cron_schedule: string | null;       // 5-field cron. When set, the service runs as a job, not a long-lived container
@@ -771,6 +772,17 @@ When `AVEN_GITHUB_TOKEN` is set, deployments that have a commit SHA on a `github
 - `deploy.requiredMountPath` (absolute path): the deploy fails before pre-deploy/start with `deploy.requiredMountPath: <path> 경로에 마운트된 볼륨이 없습니다…` when no volume of the instance is mounted at exactly that path.
 - Snapshot only: `Deployment.spec` may contain `build_command` and `required_mount_path` (set from the file); they are not instance settings.
 
+### Continuous health checks
+
+After a deployment is live, aven-server keeps running its healthcheck (the deployed type, path and port) against every replica each 30 seconds, on every connected node. It covers a process that still runs but no longer answers, which crash detection cannot see.
+
+- Three failures in a row mark the replica unhealthy and emit `service.unhealthy` once. The first success afterwards emits `service.recovered`. The replica stays in the proxy.
+- `liveness_check` in `PATCH /services/{sid}/instances/{eid}` is `notify` (default, omitted from responses), `off` or `restart`. It applies immediately and never appears in `pending_changes`.
+- `restart` restarts an unhealthy replica that keeps failing, up to `restart_max_retries` times without a recovery, and emits `service.restarted` each time. It then stops and emits `service.unhealthy` again. The `aven-server` service itself is never restarted this way.
+- A replica that has just started gets `healthcheck_timeout_s` to answer for the first time before failures count.
+- Skipped while the healthcheck type is `none`, for cron services, for services that are not online, while Aven stops or replaces the container, and while the node is disconnected. A check that Aven could not run, for example because the agent timed out, is not counted as a failure.
+- The instance view has `unhealthy_replicas: {container, node_id, since, detail, restarts}[]`. The state is kept in memory and starts over when aven-server restarts.
+
 ### Deployment overlap and draining
 ```ts
 type ServiceInstance = { ...existing,
@@ -841,7 +853,7 @@ Bring the changes of one environment into another . Both environments must belon
   }
   ```
   - Only services with at least one change are listed. `action` is `create` when the target instance was never configured (no current deployment, no `repo_url`/`image`, no variables) while the source instance is; otherwise `update`.
-  - `settings` covers these instance fields (`from` = target's current value, `to` = source value, raw JSON): `repo_url, branch, root_dir, image, builder, dockerfile_path, watch_paths, auto_deploy, start_command, pre_deploy_command, port, healthcheck_type, healthcheck_path, healthcheck_timeout_s, restart_policy, restart_max_retries, replicas, cron_schedule, sleep_when_idle, sleep_after_s, memory_limit_mb, cpu_limit, gpu_count, gpu_memory_mb, gpu_percent, build_secrets, skip_builds, overlap_seconds, draining_seconds, wait_for_ci`.
+  - `settings` covers these instance fields (`from` = target's current value, `to` = source value, raw JSON): `repo_url, branch, root_dir, image, builder, dockerfile_path, watch_paths, auto_deploy, start_command, pre_deploy_command, port, healthcheck_type, healthcheck_path, healthcheck_timeout_s, liveness_check, restart_policy, restart_max_retries, replicas, cron_schedule, sleep_when_idle, sleep_after_s, memory_limit_mb, cpu_limit, gpu_count, gpu_memory_mb, gpu_percent, build_secrets, skip_builds, overlap_seconds, draining_seconds, wait_for_ci`.
   - `variables` / `shared_variables`: `added | changed | removed` per key. Values are shown only when they contain a `${{ }}` reference; anything else is masked as `"•••"`.
   - `volumes`: mount paths present on the source instance but not on the target (a new, **empty** volume is created; data is never copied). `size_limit_mb`, `storage_class`, and `access_mode` are copied.
   - Never touched: domains, TCP proxy, node placement (`node_id`), deploy keys, compose runtime settings. For database services (`database_kind` set) the generated password variables (`POSTGRES_PASSWORD`/`PGPASSWORD`, `MYSQL_ROOT_PASSWORD`/`MYSQLPASSWORD`, `REDIS_PASSWORD`/`REDISPASSWORD`, `MONGO_INITDB_ROOT_PASSWORD`/`MONGOPASSWORD`) are neither copied nor removed; they are listed in `protected_variables`. This matches how a new environment generates its own database credentials.
@@ -970,7 +982,7 @@ type NotificationChannel = { id, project_id: ID | null /* null = workspace-wide 
   url: string | null /* "•••" below project member */, secret_set: boolean, recipients: string[], events: string[], enabled: boolean, created_at };
 type Delivery = { id, channel_id, event_id, event_kind, status: "ok"|"failed", attempts, status_code: number|null, error, duration_ms, created_at };
 ```
-- Project: `GET /projects/{pid}/notification-channels` (viewer+), `POST` (project admin) `{kind, name, url?, secret?, recipients?, events? = ["deploy.failed","deploy.crashed","alert.*","volume.limit_exceeded","node.disk_critical","usage.threshold_reached"], enabled? = true}` → `201`, `PATCH /projects/{pid}/notification-channels/{cid}` (same fields; `kind` is fixed; `secret: ""` removes the signing key) → `200`, `DELETE …/{cid}` → `204`, `POST …/{cid}/test` → `{ok, attempts, status_code, duration_ms, error}` (sends `notification.test` synchronously), `GET …/{cid}/deliveries` (member+) → last 100 `Delivery`.
+- Project: `GET /projects/{pid}/notification-channels` (viewer+), `POST` (project admin) `{kind, name, url?, secret?, recipients?, events? = ["deploy.failed","deploy.crashed","service.unhealthy","alert.*","volume.limit_exceeded","node.disk_critical","usage.threshold_reached"], enabled? = true}` → `201`, `PATCH /projects/{pid}/notification-channels/{cid}` (same fields; `kind` is fixed; `secret: ""` removes the signing key) → `200`, `DELETE …/{cid}` → `204`, `POST …/{cid}/test` → `{ok, attempts, status_code, duration_ms, error}` (sends `notification.test` synchronously), `GET …/{cid}/deliveries` (member+) → last 100 `Delivery`.
 - Instance (instance admin): the same under `/notification-channels` and `/notification-channels/{cid}`. Instance channels receive the events of every project. A project channel is `404` through the workspace routes and vice versa.
 - Config (`url`, `secret`, `recipients`) is stored as one JSON blob encrypted with the store secret box; `secret` is never returned. Max 50 channels per project / workspace; email channels need 1–20 plain addresses; HTTP channels need an `http(s)` URL without userinfo (≤ 2000 chars).
 - Bodies: `webhook` → `{id, kind, message, project: {id, name}, environment: {id, name}|null, service: {id, name}|null, deployment_id, created_at, actor}`; `slack` → `{text}`; `discord` → `{content}` (≤ 1900 chars). Headers `X-Aven-Event`, `X-Aven-Delivery` (event id), and when a secret is set `X-Aven-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>` (verify with a constant-time compare; the body contains `id`/`created_at` for replay checks).
@@ -983,7 +995,7 @@ type Delivery = { id, channel_id, event_id, event_kind, status: "ok"|"failed", a
 - `POST /invites` accepts `send_email: true`; the response adds `email_sent: boolean` and `email_error?` (the invite is created either way). The link uses `AVEN_PUBLIC_URL` when set.
 
 **In-app notifications.** Each event is copied into the inbox of every active user who can see the project (workspace owner/admin, or a project member) and whose preferences match the kind (last 200 per user).
-- `GET /auth/notification-preferences` → `{events, defaults, available}`; `PUT /auth/notification-preferences {events: string[]}` → same. Default `["deploy.failed","deploy.crashed","volume.limit_exceeded","node.disk_critical","alert.*"]`. (Session or `AVEN_API_TOKEN`; scoped tokens `403`.)
+- `GET /auth/notification-preferences` → `{events, defaults, available}`; `PUT /auth/notification-preferences {events: string[]}` → same. Default `["deploy.failed","deploy.crashed","service.unhealthy","volume.limit_exceeded","node.disk_critical","alert.*"]`. (Session or `AVEN_API_TOKEN`; scoped tokens `403`.)
 - `GET /notifications?unread=1&limit=50` → `{notifications: [{id, event_id, project_id, environment_id, service_id, kind, message, created_at, read_at}], unread}` (items of projects you can no longer see are omitted; `unread` counts all).
 - `POST /notifications/read {ids: string[]} | {all: true}` → `{updated}`.
 
@@ -1043,7 +1055,7 @@ Built-in templates are now JSON definitions embedded in the server (`internal/ca
 }
 ```
 
-- **Instance settings** sit flat on the service and use the instance `PATCH` names: `port`, `start_command`, `pre_deploy_command`, `builder`, `dockerfile_path`, `watch_paths`, `auto_deploy`, `healthcheck_type`, `healthcheck_path`, `healthcheck_timeout_s`, `restart_policy`, `restart_max_retries`, `replicas`, `cron_schedule`, `sleep_when_idle`, `sleep_after_s`, `memory_limit_mb`, `cpu_limit`, `gpu_count`, `gpu_memory_mb`, `gpu_percent`, `build_secrets`, `wait_for_ci`, `overlap_seconds`, `draining_seconds` (same ranges as `PATCH`). The source (image/repo) is set with `source`, not with `image`/`repo_url`.
+- **Instance settings** sit flat on the service and use the instance `PATCH` names: `port`, `start_command`, `pre_deploy_command`, `builder`, `dockerfile_path`, `watch_paths`, `auto_deploy`, `healthcheck_type`, `healthcheck_path`, `healthcheck_timeout_s`, `liveness_check` (`notify`, `off` or `restart`), `restart_policy`, `restart_max_retries`, `replicas`, `cron_schedule`, `sleep_when_idle`, `sleep_after_s`, `memory_limit_mb`, `cpu_limit`, `gpu_count`, `gpu_memory_mb`, `gpu_percent`, `build_secrets`, `wait_for_ci`, `overlap_seconds`, `draining_seconds` (same ranges as `PATCH`). The source (image/repo) is set with `source`, not with `image`/`repo_url`.
 - **Database services** (`source.database`: postgres, mysql, redis, mongo) get the usual image, port, data volume and connection variables; a new password is generated per environment. `variables`, settings and `volumes` (for example a `size_limit_mb` on the data path) are applied on top.
 - **Expressions** (evaluated once per deploy, never written back into the template):
   - `${{ secret(n) }}`: `n` (1..512) random characters from `abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789`; `${{ secret(n, "abcdef0123") }}`: from the given charset (2..256 unique printable ASCII). Uniform (rejection sampling, crypto/rand).

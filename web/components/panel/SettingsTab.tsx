@@ -10,6 +10,7 @@ import {
   type CanvasService,
   type Environment,
   type HealthcheckType,
+  type LivenessCheck,
   type RestartPolicy,
   type ServiceInstance,
   type Volume,
@@ -1186,6 +1187,27 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                       </>
                     )}
                   </Item>
+                  {draft.healthcheck_type !== "none" && !draft.cron_schedule && (
+                    <Item
+                      label={t("실행 중 헬스체크")}
+                      keywords="liveness continuous health check unhealthy restart"
+                      badge={<Changed on={stage.changed("liveness_check")} />}
+                      description={t("배포가 끝난 뒤에도 30초마다 모든 레플리카를 검사합니다. 3번 연속 실패하면 비정상으로 표시합니다.")}
+                    >
+                      <Select
+                        aria-label={t("실행 중 헬스체크")}
+                        value={draft.liveness_check ?? ""}
+                        onChange={(e) => stage.set("liveness_check", (e.target.value || null) as LivenessCheck | null)}
+                      >
+                        <option value="">{t("알림만 보내기")}</option>
+                        <option value="restart">{t("알리고 레플리카 다시 시작")}</option>
+                        <option value="off">{t("검사하지 않기")}</option>
+                      </Select>
+                      {draft.liveness_check === "restart" && (
+                        <Hint>{t("회복하지 않으면 최대 {count}번까지 다시 시작한 뒤 멈춥니다.", { count: draft.restart_max_retries })}</Hint>
+                      )}
+                    </Item>
+                  )}
                   <Item
                     label={t("서버리스")}
                     keywords={SERVICE_TERMS.sleep}

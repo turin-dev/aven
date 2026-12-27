@@ -270,14 +270,20 @@ func (d *kubernetesDriver) Stats(ctx context.Context, names []string) ([]node.St
 }
 
 func (d *kubernetesDriver) Probe(ctx context.Context, name, network, kind string, port int, path string) (bool, string) {
+	ok, detail, err := d.CheckProbe(ctx, name, network, kind, port, path)
+	if err != nil {
+		return false, err.Error()
+	}
+	return ok, detail
+}
+
+// CheckProbe는 Probe와 같지만 controller가 검사하지 못한 경우를 err로 구분한다.
+func (d *kubernetesDriver) CheckProbe(ctx context.Context, name, network, kind string, port int, path string) (bool, string, error) {
 	var result agentprotocol.ProbeResult
 	err := d.call(ctx, agentprotocol.OpKubernetesWorkloadProbe, agentprotocol.KubernetesWorkloadProbeRequest{
 		Namespace: d.namespace, Name: name, Network: network, Kind: kind, Port: port, Path: path,
 	}, &result)
-	if err != nil {
-		return false, err.Error()
-	}
-	return result.OK, result.Detail
+	return result.OK, result.Detail, err
 }
 
 func (d *kubernetesDriver) ExportVolume(ctx context.Context, volume, name string, dst io.Writer) error {

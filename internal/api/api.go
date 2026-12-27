@@ -294,6 +294,8 @@ func (s *Server) Handler() http.Handler {
 	h("DELETE /api/workspaces/{wsid}/members/{uid}", selfOnly(), s.removeWorkspaceMember)
 
 	h("GET /api/workspaces/{wsid}", ws(lvViewer), s.getWorkspace)
+	h("GET /api/workspaces/{wsid}/tokens", wsAdminNoToken(), s.listWorkspaceTokens)
+	h("DELETE /api/workspaces/{wsid}/tokens/{tid}", wsAdminNoToken(), s.deleteWorkspaceToken)
 	h("GET /api/workspaces/{wsid}/access-groups", ws(lvAdmin), s.listAccessGroups)
 	h("POST /api/workspaces/{wsid}/access-groups", wsAdminNoToken(), s.saveAccessGroup)
 	h("PUT /api/workspaces/{wsid}/access-groups/{gid}", wsAdminNoToken(), s.saveAccessGroup)

@@ -83,6 +83,13 @@ func SettingsDiff(base, cur store.Spec) Settings {
 	st.HealthcheckType = s(base.HealthcheckType, cur.HealthcheckType)
 	st.HealthcheckPath = s(base.HealthcheckPath, cur.HealthcheckPath)
 	st.HealthcheckTimeoutS = i(base.HealthcheckTimeoutS, cur.HealthcheckTimeoutS)
+	if cur.LivenessCheck != base.LivenessCheck {
+		v := cur.LivenessCheck
+		if v == store.LivenessNotify {
+			v = "notify"
+		}
+		st.LivenessCheck = &v
+	}
 	st.RestartPolicy = s(base.RestartPolicy, cur.RestartPolicy)
 	st.RestartMaxRetries = i(base.RestartMaxRetries, cur.RestartMaxRetries)
 	st.Replicas = i(base.Replicas, cur.Replicas)
