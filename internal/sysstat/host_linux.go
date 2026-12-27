@@ -31,15 +31,16 @@ func hostMemoryUsed() (total, used uint64) {
 	return total, used
 }
 
-func DiskFreeBytes(path string) uint64 {
+// DiskFree는 path가 있는 파일 시스템의 여유 공간이다. 재지 못하면 false.
+func DiskFree(path string) (uint64, bool) {
 	if path == "" {
 		path = "/"
 	}
 	var fs syscall.Statfs_t
 	if syscall.Statfs(path, &fs) != nil {
-		return 0
+		return 0, false
 	}
-	return fs.Bavail * uint64(fs.Bsize)
+	return fs.Bavail * uint64(fs.Bsize), true
 }
 
 func hostNet() (rx, tx uint64, ok bool) {

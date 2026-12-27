@@ -13,6 +13,7 @@ type Sample struct {
 	MemoryBytes   uint64  // 사용 중인 메모리(MemTotal - MemAvailable)
 	MemoryTotal   uint64
 	DiskFreeBytes uint64
+	DiskFreeOK    bool // false면 여유 공간을 재지 못했다(0은 가득 찬 디스크일 수 있다)
 }
 
 type Sampler struct {
@@ -121,7 +122,7 @@ func (s *Sampler) Sample(dataDir string) Sample {
 	}
 	r.MemoryTotal, r.MemoryBytes = hostMemoryUsed()
 	s.mu.Unlock()
-	r.DiskFreeBytes = DiskFreeBytes(dataDir)
+	r.DiskFreeBytes, r.DiskFreeOK = DiskFree(dataDir)
 	return r
 }
 
@@ -129,4 +130,10 @@ func (s *Sampler) Sample(dataDir string) Sample {
 func MemoryTotalBytes() uint64 {
 	total, _ := hostMemory()
 	return total
+}
+
+// DiskFreeBytes는 여유 공간이다. 재지 못하면 0이다.
+func DiskFreeBytes(path string) uint64 {
+	n, _ := DiskFree(path)
+	return n
 }

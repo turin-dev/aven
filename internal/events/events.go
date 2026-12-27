@@ -103,6 +103,11 @@ func WithDeployment(ctx context.Context, id string) context.Context {
 
 // EmitNamed는 서비스 이름을 직접 넘긴다(이미 지워진 서비스의 이벤트 등).
 func (b *Bus) EmitNamed(ctx context.Context, projectID string, envID, serviceID, serviceName *string, kind, message string) {
+	_ = b.TryEmitNamed(ctx, projectID, envID, serviceID, serviceName, kind, message)
+}
+
+// TryEmitNamed는 EmitNamed와 같지만 이벤트를 저장하지 못하면 오류를 돌려준다(다시 보내야 하는 알림용).
+func (b *Bus) TryEmitNamed(ctx context.Context, projectID string, envID, serviceID, serviceName *string, kind, message string) error {
 	ctx = context.WithoutCancel(ctx)
 	e := &store.Event{ProjectID: projectID, EnvironmentID: envID, ServiceID: serviceID, ServiceName: serviceName, Kind: kind, Message: message}
 	if a := ActorFrom(ctx); a != "" {
@@ -115,7 +120,7 @@ func (b *Bus) EmitNamed(ctx context.Context, projectID string, envID, serviceID,
 		if b.Log != nil {
 			b.Log.Warn("event store", "err", err)
 		}
-		return
+		return err
 	}
 	b.mu.Lock()
 	for ch, pid := range b.subs {
@@ -131,6 +136,7 @@ func (b *Bus) EmitNamed(ctx context.Context, projectID string, envID, serviceID,
 	if b.Notifier != nil {
 		b.dispatch(e)
 	}
+	return nil
 }
 
 func (b *Bus) dispatch(e *store.Event) {
