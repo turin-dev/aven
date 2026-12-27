@@ -56,6 +56,9 @@ func TestOfficialDatabaseImage(t *testing.T) {
 	if !OfficialDatabaseImage("postgres", "postgres:16") || !OfficialDatabaseImage("postgres", "postgres@sha256:abc") {
 		t.Error("other tags of the official image should be allowed")
 	}
+	if !OfficialDatabaseImage(catalog.BucketKind, "pgsty/minio:RELEASE.2026-08-04T00-00-00Z") {
+		t.Error("the image of existing buckets must stay allowed")
+	}
 	if !OfficialDatabaseImage(catalog.BucketKind, catalog.BucketImage) {
 		t.Error("bucket image rejected")
 	}

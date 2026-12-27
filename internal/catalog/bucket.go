@@ -13,15 +13,17 @@ import (
 
 const (
 	BucketKind   = "bucket"
-	BucketImage  = "pgsty/minio:RELEASE.2026-08-04T00-00-00Z"
+	BucketImage  = "pgsty/silo:RELEASE.2026-12-26T00-00-00Z"
 	BucketPort   = 9000
 	BucketRegion = "us-east-1"
 )
 
+// 이미지는 MinIO의 커뮤니티 fork인 SILO다. 예전 이미지(pgsty/minio)에는 실행 파일이 minio로 들어 있어서 둘 다 찾는다.
+//
 // BucketStart는 MinIO를 띄우고, 뜨면 기본 bucket($BUCKET)을 만든다(이미 있으면 그대로). 이미지에 든 mc를
 // 컨테이너 안(127.0.0.1)에서 쓰므로 로컬/원격 노드 모두 같다. 자격 증명은 환경변수(MC_HOST_*)로만 넘긴다(argv에 없음).
 // sh(PID 1)가 SIGTERM을 minio에 넘기고 minio의 종료 코드로 끝난다.
-const BucketStart = `minio server /data --console-address :9001 & p=$!; trap 'kill -TERM $p' TERM INT; ` +
+const BucketStart = `S=$(command -v silo || command -v minio); "$S" server /data --console-address :9001 & p=$!; trap 'kill -TERM $p' TERM INT; ` +
 	`(i=0; until MC_CONFIG_DIR=/tmp/.mc MC_HOST_aven="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@127.0.0.1:9000" mc mb --ignore-existing "aven/$BUCKET" >/dev/null 2>&1; ` +
 	`do i=$((i+1)); if [ $i -ge 60 ]; then echo "aven: bucket $BUCKET를 만들지 못했습니다" >&2; break; fi; sleep 1; done) & ` +
 	`wait $p; trap - TERM INT; wait $p`
