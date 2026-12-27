@@ -268,10 +268,8 @@ sudo systemctl start aven-server
 
 Aven 0.5.0은 서버 데이터, 에이전트 유닛, Docker 리소스와 사설 DNS에 Aven 이름을 사용합니다. 이전 Aven 설치 스크립트로 설치한 리전 노드도 `keel-agent.service`를 사용하므로 각 노드를 확인하세요. 메인 서버를 먼저 올리면 이 에이전트들은 각 노드에서 이전을 마치고 새 설치 스크립트를 실행할 때까지 기존 바이너리를 유지합니다.
 
-이전 Aven 설치 스크립트로 설치해 `keel-agent.service`로 실행 중인 리전 노드에서는 업그레이드한 메인 서버의 `install-agent.sh --server <url>`을 실행하거나 `install-server.sh`를 리전 서버로 실행하세요. 토큰 없이 설치 스크립트가 에이전트를 직접 옮깁니다. 새 바이너리를 받아 확인한 뒤 `keel-agent.service`를 멈추고, `/etc/keel-agent`, `/var/lib/keel-agent`와 유닛 drop-in을 Aven 경로로 옮깁니다. `agent.env`의 `KEEL_*` 설정은 `AVEN_*`로 바꾸고 같은 자격 증명으로 `aven-agent.service`를 시작합니다. 컨테이너와 프록시는 계속 돌고, 업데이트할 때처럼 에이전트만 다시 시작합니다. `aven-agent`가 안정적으로 뜨지 않으면 `keel-agent.service`, 파일과 이전 바이너리를 되돌립니다. 노드에 Keel 컨테이너, `keel-proxy`, `keel` 브리지 네트워크만 남아 있거나 Aven 에이전트 경로에 이미 파일이 있으면 옮기지 않습니다. 이런 노드와 메인 서버는 아래 1, 2단계를 따르세요.
-
 1. 앱 데이터를 백업하세요. 기존 서버와 에이전트를 멈추고, 복사할 볼륨에 쓰는 서비스도 중지하세요. `master.key`, `session.key`와 에이전트 CA를 포함한 서버 데이터 디렉터리 전체를 백업하세요. DB가 `keel.db`이면 `aven.db`로 옮기고, 옆에 있는 `-wal`과 `-shm` 파일도 같은 기본 이름으로 바꾸세요. 기본 경로는 `/var/lib/aven`이며 다른 경로를 쓸 때는 `AVEN_DATA`를 지정합니다.
-2. 서버 env 파일을 `/etc/aven/aven.env`로 옮기고 플랫폼 설정을 `KEEL_*`에서 `AVEN_*`로 바꾸세요. 예전 systemd 유닛을 비활성화하세요. 설치 스크립트가 옮기지 못하는 리전 노드에서는 `keel-agent.service`를 비활성화하고 `/etc/keel-agent`와 `/var/lib/keel-agent`를 각각 `/etc/aven-agent`와 `/var/lib/aven-agent`로 옮기세요. 자격 증명과 파일 권한을 보존하세요. `agent.env`에서도 `KEEL_*` 설정을 `AVEN_*`로 바꾸고 CA 파일 등 경로를 수정하세요.
+2. 서버 env 파일을 `/etc/aven/aven.env`로 옮기고 플랫폼 설정을 `KEEL_*`에서 `AVEN_*`로 바꾸세요. 리전 노드의 `keel-agent.service`를 포함해 예전 systemd 유닛을 비활성화하세요. 각 리전 노드에서 `/etc/keel-agent`와 `/var/lib/keel-agent`를 각각 `/etc/aven-agent`와 `/var/lib/aven-agent`로 옮기세요. 자격 증명과 파일 권한을 보존하세요. `agent.env`에서도 `KEEL_*` 설정을 `AVEN_*`로 바꾸고 CA 파일 등 경로를 수정하세요.
 3. 메인 서버와 각 리전 노드에서 `keel-proxy`가 실행 중이면 `docker stop keel-proxy`로 중지해 HTTP와 HTTPS 포트를 비우세요. 인증서 볼륨은 그대로 보관하세요. `keel-caddy-data`를 사용했다면 소유권과 권한을 유지한 채 내용을 `aven-caddy-data`로 복사하세요.
 4. Keel 이름이나 Keel 라벨만 있는 Docker 리소스는 대응하는 Aven 리소스를 만드세요. 새 앱 볼륨은 같은 마운트 경로에 연결하고 서비스를 시작하기 전에 데이터를 복사하세요. 연결 문자열과 HA 멤버 설정의 `.keel.internal`을 `.aven.internal`로 바꾸세요. Redis HA는 저장된 Sentinel 설정과 서비스 시작 명령의 그룹 이름을 `aven`으로 바꾸세요. PostgreSQL PITR이 `keel-pitr/wal`에 기록한다면 남아 있는 WAL 파일을 옮기고 `archive_command`의 경로를 `aven-pitr/wal`로 바꾸세요.
 5. 0.5.0 서버를 시작하세요. 이전을 마친 각 리전 노드에서 새 서버의 `install-agent.sh --server <URL>`을 한 번 실행하세요. 이 스크립트는 저장된 자격 증명을 사용하고 `aven-agent.service`를 시작합니다. 해당 서비스를 다시 배포하고 데이터, 연결, IPv6 송신 규칙을 확인하세요. 새 규칙이 적용된 뒤 예전 리소스와 `keel:egress6:` 규칙을 정리하세요.
@@ -304,53 +302,6 @@ Windows Server에서는 [Hyper-V 리전 안내](windows-hyperv-region.ko.md)에 
 토큰을 만들기 전에 메인 서버의 `AVEN_PUBLIC_URL`은 `https://`여야 합니다. 아니면 API가 503을 주고 `AVEN_PUBLIC_URL`을 이름에 넣습니다. agent는 등록 중 HTTP 리다이렉트를 따라가지 않으므로, URL은 `/api/agent/enroll`을 직접 제공하는 주소여야 합니다.
 
 서버들이 사설망(WireGuard, Tailscale)으로 이어져 있으면 각 서버의 그 주소를 `AVEN_PRIVATE_ADDRESS`로 두세요. 메인 서버는 `/etc/aven/aven.env`입니다. 리전 설치 스크립트는 주소를 받으면 `/etc/aven-agent/agent.env`에 `AVEN_PRIVATE_ADDRESS`를 씁니다. mesh 게이트웨이는 그 주소만 듣고, 포트는 7443입니다(`AVEN_MESH_PORT`).
-
-<a id="gpu-nodes"></a>
-
-### GPU 노드
-
-서비스는 메인 서버와 리전 서버의 NVIDIA GPU를 쓸 수 있습니다. GPU 서버마다 다음을 하세요.
-
-1. NVIDIA 드라이버와 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)을 설치하고, `sudo nvidia-ctk runtime configure --runtime=docker`를 실행한 뒤 Docker를 다시 시작합니다. Docker를 다시 시작하면 그 서버의 컨테이너가 잠시 멈춥니다.
-2. Docker만으로 확인합니다: `docker run --rm --gpus all ubuntu nvidia-smi`.
-3. 리전 서버면 `sudo systemctl restart aven-agent`를 실행합니다. agent는 연결할 때 GPU를 보고하므로 드라이버나 GPU를 바꿀 때마다 필요합니다.
-
-그러면 노드 화면에 GPU가 나옵니다. *설정 → 레플리카 제한*에서 **GPU 추가**를 누르고 개수를 고르거나 API의 `gpu_count`로 정합니다.
-
-- Docker는 GPU를 독점 배정하지 않습니다. 같은 노드의 컨테이너는 GPU를 나눠 쓰고, GPU를 하나씩 쓰는 두 서비스는 대개 같은 GPU를 받습니다.
-- 롤링 배포는 이전 컨테이너가 GPU 메모리를 쓰는 동안 새 컨테이너를 띄웁니다. 모델이 두 번 올라갈 만큼 메모리가 없으면 배포하기 전에 서비스를 멈추세요.
-- AMD·Intel GPU, ID로 GPU 고르기, GPU 사용량 지표는 지원하지 않습니다.
-
-#### VRAM과 사용률 제한
-
-**VRAM**과 **GPU 사용률** 슬라이더는 GPU 하나를 여러 서비스가 나눠 쓰게 합니다. [NVIDIA MPS](https://docs.nvidia.com/deploy/mps/index.html)로 제한하며 Volta 이후 GPU가 필요합니다. GPU 서버에 아래 유닛을 만들고 `sudo systemctl enable --now aven-nvidia-mps`를 실행하세요.
-
-```ini
-# /etc/systemd/system/aven-nvidia-mps.service
-[Unit]
-Description=NVIDIA MPS for Aven GPU limits
-Before=docker.service
-
-[Service]
-Type=forking
-RuntimeDirectory=nvidia-mps nvidia-mps/pipe nvidia-mps/shm
-LogsDirectory=nvidia-mps
-Environment=CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe
-Environment=CUDA_MPS_LOG_DIRECTORY=/var/log/nvidia-mps
-BindPaths=/run/nvidia-mps/shm:/dev/shm
-ExecStart=/usr/bin/nvidia-cuda-mps-control -d
-ExecStop=/bin/sh -c 'echo quit | /usr/bin/nvidia-cuda-mps-control'
-
-[Install]
-WantedBy=multi-user.target
-```
-
-이 구성은 아직 실제 GPU에서 시험하지 않았습니다. 처음 배포한 뒤 앱이 GPU를 쓰는 동안 `echo get_server_list | sudo env CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps/pipe nvidia-cuda-mps-control`을 실행하세요. 서버 PID가 나와야 하고, 아무것도 나오지 않으면 제한이 걸리지 않은 것입니다.
-
-- 유닛이 멈춰 있으면 CUDA가 제한 없이 실행되므로, Aven은 제한이 있는 컨테이너를 시작하지 않습니다. 유닛을 다시 시작했으면 제한이 있는 서비스를 다시 배포해 연결하세요.
-- MPS 서버는 같은 사용자만 받으므로 제한이 있는 컨테이너는 root로 실행해야 합니다.
-- 제한이 있는 컨테이너는 `/dev/shm`을 함께 쓰고, 한 컨테이너의 치명적인 GPU 오류가 같은 GPU의 다른 컨테이너를 멈출 수 있습니다. 서로 믿지 못하는 서비스는 GPU를 따로 쓰세요.
-- 제한이 없는 서비스는 MPS를 쓰지 않으며 여전히 GPU를 가득 채울 수 있습니다.
 
 <a id="uninstall-and-roll-back"></a>
 
