@@ -639,6 +639,10 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &patch) {
 		return
 	}
+	if _, ok := patch["gpus"]; ok { // 0.6.0 후보 버전의 이름. 모르는 키처럼 조용히 무시하면 바뀐 줄 안다.
+		writeErr(w, 400, "gpus was renamed: use gpu_count (1 or more, or null for none)")
+		return
+	}
 	in := c.in
 	nodeChanged := false
 	if raw, ok := patch["node_id"]; ok {

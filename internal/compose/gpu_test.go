@@ -56,8 +56,8 @@ func TestGPURequests(t *testing.T) {
 				t.Fatalf("gpu_count %d, want %d", got, c.want)
 			}
 			// compose에 GPU가 없으면 다시 가져와도 대시보드에서 정한 값이 남는다.
-			set := 3
-			in := &store.Instance{Spec: store.Spec{GPUCount: &set}}
+			set, mem := 3, 8192
+			in := &store.Instance{Spec: store.Spec{GPUCount: &set, GPUMemoryMB: &mem}}
 			p.Services[0].ApplyTo(in)
 			want := c.want
 			if want == 0 {
@@ -65,6 +65,9 @@ func TestGPURequests(t *testing.T) {
 			}
 			if *in.GPUCount != want {
 				t.Fatalf("applied gpu_count %d, want %d", *in.GPUCount, want)
+			}
+			if err := store.CheckGPULimits(in.GPUCount, in.GPUMemoryMB, in.GPUPercent); err != nil {
+				t.Fatalf("applied limits: %v", err)
 			}
 		})
 	}

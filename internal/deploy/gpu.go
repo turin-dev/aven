@@ -21,6 +21,20 @@ func (m *Manager) nodeGPUs(ctx context.Context, nodeID string) int {
 	return len(n.GPUs)
 }
 
+// isKubernetes는 노드가 Kubernetes 클러스터인지다.
+func (m *Manager) isKubernetes(ctx context.Context, nodeID string) bool {
+	if isLocal(nodeID) {
+		return false
+	}
+	n, err := m.Store.GetNode(ctx, nodeID)
+	return err == nil && n.Runtime == node.RuntimeKubernetes
+}
+
+// kubernetesGPUs는 GPU 설정을 Kubernetes 노드에서 쓸 수 있는지다(정해진 개수만 되고 MPS 제한은 안 된다).
+func kubernetesGPUs(sp *store.Spec) bool {
+	return sp.GPUCount != nil && *sp.GPUCount > 0 && sp.GPUMemoryMB == nil && sp.GPUPercent == nil
+}
+
 // gpusNeeded는 replica 하나를 띄우려면 노드에 있어야 하는 GPU 수다(전체를 쓰는 서비스는 하나 이상).
 func gpusNeeded(sp *store.Spec) int {
 	switch {
@@ -47,10 +61,8 @@ func (m *Manager) warnGPU(ctx context.Context, d *store.Deployment, b *logbook.B
 	}
 	for _, id := range ids {
 		// Kubernetes 노드는 GPU를 보고하지 않는다. GPU가 있는 노드는 클러스터의 스케줄러가 고른다.
-		if !isLocal(id) {
-			if n, err := m.Store.GetNode(ctx, id); err == nil && n.Runtime == node.RuntimeKubernetes {
-				continue
-			}
+		if m.isKubernetes(ctx, id) {
+			continue
 		}
 		if have := m.nodeGPUs(ctx, id); have < need {
 			b.Printf("WARN: 이 서비스는 GPU %d개가 필요한데 노드 %s에서 찾은 GPU는 %d개입니다. NVIDIA 드라이버와 NVIDIA Container Toolkit을 확인하고, 원격 노드면 aven-agent를 최신 버전으로 다시 시작하세요", need, id, have)

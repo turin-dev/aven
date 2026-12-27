@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/sysstat"
 )
@@ -77,5 +78,36 @@ func TestDrainKeepsGPUServicesOnGPUNodes(t *testing.T) {
 	moves, skips, err = f.m.DrainNode(ctx, f.rid, "")
 	if err != nil || len(skips) != 0 || len(moves) != 1 || moves[0].To != gn.ID {
 		t.Fatalf("enough GPUs: moves %+v skips %+v err %v", moves, skips, err)
+	}
+}
+
+func TestDrainMovesGPUServicesToClusters(t *testing.T) {
+	f := newScaleFixture(t)
+	ctx := context.Background()
+	if err := f.st.CreateJoinToken(ctx, "h-k8s", "cluster", time.Now().Add(time.Hour), store.NodeTraits{}); err != nil {
+		t.Fatal(err)
+	}
+	cn, err := f.st.ConsumeJoinToken(ctx, "h-k8s", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.m.Agents.(*nodesHub).nodes[cn.ID] = newFakeNode("cluster", f.log)
+	if err := f.st.SetNodeInfo(ctx, cn.ID, store.NodeAddress{}, store.NodeInfo{Runtime: node.RuntimeKubernetes, RuntimeCapabilities: []string{node.RuntimeCapabilityAvenWorkloads}}); err != nil {
+		t.Fatal(err)
+	}
+	two, half := 2, 50
+	f.in.Placement, f.in.Replicas, f.in.NodeID, f.in.GPUCount, f.in.GPUPercent = nil, 1, f.rid, &two, &half
+	if err := f.st.UpdateInstanceConfig(ctx, f.in); err != nil {
+		t.Fatal(err)
+	}
+	if moves, skips, err := f.m.DrainNode(ctx, f.rid, ""); err != nil || len(moves) != 0 || len(skips) != 1 {
+		t.Fatalf("MPS limit: moves %+v skips %+v err %v", moves, skips, err)
+	}
+	f.in.GPUPercent = nil
+	if err := f.st.UpdateInstanceConfig(ctx, f.in); err != nil {
+		t.Fatal(err)
+	}
+	if moves, skips, err := f.m.DrainNode(ctx, f.rid, ""); err != nil || len(skips) != 0 || len(moves) != 1 || moves[0].To != cn.ID {
+		t.Fatalf("fixed count: moves %+v skips %+v err %v", moves, skips, err)
 	}
 }

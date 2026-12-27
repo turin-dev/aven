@@ -414,6 +414,11 @@ func (s *Server) syncEnvironment(w http.ResponseWriter, r *http.Request) {
 			}
 			sp.Domains, sp.TCPProxy = ss.target.Domains, ss.target.TCPProxy
 			in.Spec, wk.nSet = sp, len(ss.Settings)
+			// 노드는 대상 것을 유지하므로, 원본에서 온 GPU 설정을 대상 노드가 지원하는지 본다.
+			if err := s.checkKubernetesGPU(ctx, &in); err != nil {
+				writeErr(w, 400, fmt.Sprintf("%s: %s", ss.ServiceName, err.Error()))
+				return
+			}
 			// 배포 출처 guardrail: 소스가 바뀌는 서비스는 검사한다.
 			if !sameStr(in.RepoURL, ss.target.RepoURL) || !sameStr(in.Image, ss.target.Image) {
 				if err := s.checkSourcePolicy(ctx, guardrails.SourceOf(ss.svc, &in.Spec)); err != nil {

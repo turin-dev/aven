@@ -1251,6 +1251,9 @@ func (sp *ServicePlan) ApplyTo(in *store.Instance) {
 	s.RestartPolicy, s.RestartMaxRetries, s.Replicas = sp.Spec.RestartPolicy, sp.Spec.RestartMaxRetries, sp.Spec.Replicas
 	if sp.Spec.GPUCount != nil { // compose에 GPU가 없으면 대시보드에서 정한 값을 둔다
 		s.GPUCount = sp.Spec.GPUCount
+		if *s.GPUCount == store.GPUAll { // VRAM 상한은 "모든 GPU"와 함께 쓸 수 없다
+			s.GPUMemoryMB = nil
+		}
 	}
 	cp := *sp.Spec.Compose
 	s.Compose = &cp
