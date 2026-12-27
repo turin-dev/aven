@@ -123,6 +123,7 @@ const en: Record<string, string> = {
   // permission notes
   "알림 채널은 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change notification channels.",
   "사용량 알림 기준과 한도는 프로젝트 admin만 바꿀 수 있습니다.": "Only project admins can change usage alerts and limits.",
+  "노드 디스크 부족": "Node disk space low",
   "CPU 소켓": "CPU socket",
   "모든 CPU": "All CPUs",
   "CPU {id}": "CPU {id}",

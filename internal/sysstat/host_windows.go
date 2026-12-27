@@ -68,19 +68,20 @@ func hostMemoryUsed() (total, used uint64) {
 	return total, used
 }
 
-func DiskFreeBytes(path string) uint64 {
+// DiskFree는 path가 있는 볼륨의 여유 공간이다. 재지 못하면 false.
+func DiskFree(path string) (uint64, bool) {
 	if path == "" {
 		path = "."
 	}
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	var available, total, free uint64
 	if windows.GetDiskFreeSpaceEx(name, &available, &total, &free) != nil {
-		return 0
+		return 0, false
 	}
-	return available
+	return available, true
 }
 
 // hostNet은 Windows에서 아직 읽지 않는다(데이터 상한 집계는 Linux 노드만).
