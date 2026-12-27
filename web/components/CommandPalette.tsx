@@ -3,10 +3,9 @@
 import { useLogout } from "@/lib/useLogout";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import { Building2, CornerDownLeft, FolderKanban, Languages, LayoutGrid, LogOut, Monitor, Moon, Palette, Plus, Search, Sparkles, Sun, UserRound } from "lucide-react";
 import type { ServiceTarget } from "@/lib/projectOverview";
-import { qk, useCanvas, useCaps, useMe } from "@/lib/queries";
+import { useCanvas, useCaps, useMe } from "@/lib/queries";
 import { SHELL_NAV, canvasHref, withCtx } from "@/lib/nav";
 import { useLeaveGuard } from "@/lib/leaveGuard";
 import { useTheme } from "./ThemeProvider";
@@ -74,15 +73,15 @@ function PaletteDialog({ ws, targets, onClose }: { ws: Workspace; targets: Servi
   const { guard, guardExit } = useLeaveGuard();
   const logout = useLogout();
   const pathname = usePathname() || "/";
-  const qc = useQueryClient();
   const me = useMe().data;
   const caps = useCaps(ws.pid, ws.wsid);
   const { change, canSave, saving } = useTheme();
   // The dashboard already has each project's default canvas. Other pages may
-  // not have opened the current environment yet, so fetch it on demand.
+  // not have opened the current environment yet, so fetch it on demand. Stay
+  // subscribed when it is cached, or old services would never be refreshed.
   const inShell = !pathname.startsWith("/projects");
   const canRead = inShell && !!ws.env && (!ws.env.restricted || caps.canAdmin);
-  const canvas = useCanvas(ws.env?.id, canRead && !qc.getQueryData(qk.canvas(ws.env?.id ?? "")));
+  const canvas = useCanvas(ws.env?.id, canRead);
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(dialog, true);
   useScrollLock(true);

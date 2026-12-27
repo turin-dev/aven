@@ -1,30 +1,37 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { replaceListParams } from "./listNavigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { listScope, replaceListParams } from "./listNavigation";
 
 /** A synchronous text field with a URL-backed applied filter. Server searches
- * debounce requests. A restored URL always takes precedence over pending edits. */
+ * debounce requests. A restored URL or another project, environment or workspace
+ * always takes precedence over pending edits. */
 export function useListSearch(delay = 0) {
-  const query = useSearchParams().get("q") ?? "";
-  const [draft, setDraft] = useState({ source: query, text: query });
-  if (draft.source !== query) setDraft({ source: query, text: query });
-  const text = draft.source === query ? draft.text : query;
+  const params = useSearchParams();
+  const scope = listScope(usePathname() ?? "", params);
+  const query = params.get("q") ?? "";
+  const [draft, setDraft] = useState({ scope, source: query, text: query });
+  const current = draft.scope === scope && draft.source === query;
+  if (!current) setDraft({ scope, source: query, text: query });
+  const text = current ? draft.text : query;
 
   useEffect(() => {
     if (!delay || text === query) return;
-    const origin = location.pathname;
+    // The address can change before React renders the new list. Compare live
+    // URLs here because usePathname leaves out the base path.
+    const origin = listScope(location.pathname, new URLSearchParams(location.search));
     const timer = setTimeout(() => {
-      if (location.pathname === origin && (new URLSearchParams(location.search).get("q") ?? "") === query) {
+      const live = new URLSearchParams(location.search);
+      if (listScope(location.pathname, live) === origin && (live.get("q") ?? "") === query) {
         replaceListParams({ q: text });
       }
     }, delay);
     return () => clearTimeout(timer);
-  }, [text, query, delay]);
+  }, [text, query, scope, delay]);
 
   function change(value: string) {
-    setDraft({ source: query, text: value });
+    setDraft({ scope, source: query, text: value });
     if (!delay || !value) replaceListParams({ q: value });
   }
   return { text, query, change, apply: () => replaceListParams({ q: text }) };

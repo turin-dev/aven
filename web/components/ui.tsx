@@ -296,10 +296,10 @@ export function CenterSpinner() {
 const FOCUSABLE =
   'a[href],area[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),iframe,summary,[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
 
-/** Focusable, visible descendants of `root` in tab order (positive tabindex is not used in this app). */
+/** Tabbable, visible descendants of `root` in tab order (positive tabindex is not used in this app). */
 export function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => !el.closest("[inert]") && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
+    (el) => el.tabIndex >= 0 && !el.closest("[inert]") && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
   );
 }
 
@@ -319,10 +319,13 @@ function onTrapKey(e: KeyboardEvent) {
   const last = items[items.length - 1];
   const active = document.activeElement as HTMLElement | null;
   const inside = !!active && root.contains(active);
-  if (e.shiftKey && (!inside || active === first || active === root)) {
+  // A clicked option can hold focus without being a tab stop, so check whether
+  // any tab stop remains in the direction of travel.
+  const remains = (direction: number) => !!active && active !== root && items.some(el => el !== active && active.compareDocumentPosition(el) & direction);
+  if (e.shiftKey && (!inside || !remains(Node.DOCUMENT_POSITION_PRECEDING))) {
     e.preventDefault();
     last?.focus();
-  } else if (!e.shiftKey && (!inside || active === last)) {
+  } else if (!e.shiftKey && (!inside || !remains(Node.DOCUMENT_POSITION_FOLLOWING))) {
     e.preventDefault();
     first?.focus();
   }

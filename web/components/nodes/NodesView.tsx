@@ -890,6 +890,7 @@ function PlacedList({ list }: { list: Placement[] }) {
 function NodeRow({
   n,
   placed,
+  partial = false,
   scope,
   placements,
   placementsLoading,
@@ -906,6 +907,8 @@ function NodeRow({
 }: {
   n: AvenNode;
   placed?: number | undefined;
+  /** Some environments could not be read, so the count is not a total. */
+  partial?: boolean;
   /** "project": `placed` counts this project only; "all": every project the caller can open. */
   scope: "project" | "all";
   placements?: Placement[] | undefined;
@@ -1167,7 +1170,7 @@ function NodeRow({
               <ChevronDown className={cx("size-3.5 text-gray-500 transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
             </button>
           ) : (
-            <div className="mt-1 text-sm tabular-nums">{count === undefined ? "—" : t("{count}개", { count })}</div>
+            <div className="mt-1 text-sm tabular-nums">{count === undefined ? "—" : partial ? t("확인된 서비스 {count}개", { count }) : t("{count}개", { count })}</div>
           )}
         </div>
       </div>
@@ -1232,9 +1235,9 @@ function NodeRow({
 
 /**
  * Node list with add/rename/labels/drain/remove. `placedCount` maps node id → instances placed there in the
- * current project; without it (어드민 › 서버 노드) the view counts services across every project the caller can open.
+ * current project (partial when some environments could not be read); without it (어드민 › 서버 노드) the view counts services across every project the caller can open.
  */
-export function NodesView({ placedCount, titled = true }: { placedCount?: Record<string, number> | null; titled?: boolean }) {
+export function NodesView({ placedCount, partial = false, titled = true }: { placedCount?: Record<string, number> | null; partial?: boolean; titled?: boolean }) {
   const nodes = useNodes();
   const admin = useMe().data?.instance_admin === true;
   const [adding, setAdding] = useState(false);
@@ -1296,6 +1299,7 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
               n={n}
               scope={scope}
               placed={placedOf(n.id)}
+              partial={partial}
               placements={scope === "all" && byNode && !placements.data?.incomplete ? byNode[n.id] ?? [] : undefined}
               placementsLoading={placements.isFetching}
               admin={admin}
@@ -1324,7 +1328,7 @@ export function NodesView({ placedCount, titled = true }: { placedCount?: Record
       <KubernetesStacksDialog node={kubernetesNode} onClose={() => setKubernetesNode(null)} />
       <KubernetesHelmDialog node={helmNode} onClose={() => setHelmNode(null)} />
       <DrainNodeDialog node={draining} placements={draining && !placements.data?.incomplete ? byNode?.[draining.id] : undefined} onClose={() => setDraining(null)} />
-      <RemoveNode node={removing} placed={removing ? placedOf(removing.id) : undefined} onClose={() => setRemoving(null)} onDrain={(n) => setDraining(n)} />
+      <RemoveNode node={removing} placed={removing && !partial ? placedOf(removing.id) : undefined} onClose={() => setRemoving(null)} onDrain={(n) => setDraining(n)} />
     </section>
   );
 }

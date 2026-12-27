@@ -9,6 +9,12 @@ export function listURL(href: string, patch: Record<string, string | null>) {
   return url.href;
 }
 
+/** Identifies the list a search belongs to. Filters and open details may change
+ * while typing, but text must never carry over to another project or environment. */
+export function listScope(pathname: string, params: Pick<URLSearchParams, "get">) {
+  return JSON.stringify([pathname, ...["ws", "project", "env"].map(key => params.get(key))]);
+}
+
 export function replaceListParams(patch: Record<string, string | null>) {
   const url = listURL(location.href, patch);
   if (url !== location.href) {

@@ -78,6 +78,46 @@ try {
   await page.waitForURL(url => url.pathname === "/traces/" && !url.searchParams.has("trace"));
   await page.waitForFunction(() => document.activeElement?.matches("button.trace-row"));
 
+  // A pending search must not follow the user into another environment.
+  for (const route of ["logs", "traces"]) {
+    await page.goto("/" + route + "/?project=prj_sample&env=production");
+    const field = page.getByLabel("로그 필터", { exact: true });
+    await field.fill("draft");
+    await page.evaluate(() => history.pushState(null, "", location.pathname + "?project=prj_sample&env=staging"));
+    await page.waitForTimeout(700);
+    assert.equal(new URL(page.url()).searchParams.get("q"), null);
+    assert.equal(await field.inputValue(), "");
+    await field.fill("kept");
+    await page.waitForURL(url => url.searchParams.get("q") === "kept" && url.searchParams.get("env") === "staging");
+  }
+
+  // The palette refreshes a canvas that was cached by an earlier page.
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.goto("/?project=prj_sample&env=production");
+  await page.locator('[data-svc-id="svc_hello"]').first().waitFor();
+  await page.locator('.console-sidebar a[href^="/templates/"]').click();
+  await page.locator("button.template-record").first().waitFor();
+  await page.evaluate(async () => {
+    if (!window.__avenMock) throw new Error("Expected development fixtures");
+    const response = await fetch("/api/services/svc_hello", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "renamed-service" }) });
+    if (!response.ok) throw new Error("Rename failed");
+  });
+  await page.waitForTimeout(2200);
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "명령 검색" }).fill("renamed-service");
+  await page.getByRole("option").filter({ hasText: "renamed-service" }).waitFor();
+  await page.keyboard.press("Escape");
+
+  // One restricted environment must not hide the counts of the others.
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (...args) => String(args[0]).includes("/environments/env_stg/canvas")
+      ? Promise.resolve(Response.json({ error: "forbidden" }, { status: 403 })) : original(...args);
+  });
+  await page.locator('.console-sidebar a[href^="/nodes/"]').click();
+  await page.getByText("접근 권한이 없는 환경 1개의 서비스는 노드별 개수에 포함되지 않습니다.", { exact: true }).waitFor();
+  await page.getByText(/^확인된 서비스 [1-9][0-9]*개$/).first().waitFor();
+
   // Disabled queries do not become successful on their own in empty workspaces.
   for (const route of ["logs", "observability", "traces", "query", "sandboxes"]) {
     await page.goto(`/${route}/?ws=ws_team_acme`);
@@ -204,6 +244,30 @@ try {
     const box = tip?.getBoundingClientRect();
     return box && box.left >= 0 && box.right <= innerWidth && tip.textContent.includes("%");
   });
+  // A live update shifts the sample window. The tapped time stays selected
+  // until it leaves the window, then the tooltip closes.
+  const tip = page.locator('main svg[role="img"][tabindex] + [aria-live]').first();
+  const tapped = await tip.locator("> div").first().textContent();
+  await page.evaluate(() => {
+    if (!window.__avenMock) throw new Error("Expected development fixtures");
+    const original = window.fetch;
+    window.metricReads = 0;
+    window.keepSamples = 5;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (!/\/environments\/[^/]+\/metrics/.test(String(args[0]))) return response;
+      const body = await response.json();
+      for (const service of body.services) service.points = service.points.slice(window.keepSamples);
+      window.metricReads++;
+      return Response.json(body);
+    };
+  });
+  const beforeShift = await chart.locator("path[stroke]").first().getAttribute("d");
+  await page.waitForFunction(() => window.metricReads > 0, null, { timeout: 25000 });
+  await page.waitForFunction(old => document.querySelector('main svg[role="img"][tabindex] path[stroke]')?.getAttribute("d") !== old, beforeShift);
+  assert.equal(await tip.locator("> div").first().textContent(), tapped);
+  await page.evaluate(() => { window.keepSamples = -5; });
+  await tip.waitFor({ state: "hidden", timeout: 25000 });
   await touch.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await touch.detach();
   await chart.press("Escape");
@@ -235,6 +299,15 @@ try {
   const create = page.getByRole("dialog").first();
   const combo = create.getByRole("combobox");
   await combo.waitFor();
+  // The options are not tab stops, so the search field is the only one here.
+  for (const key of ["Tab", "Shift+Tab"]) {
+    await combo.focus();
+    await page.keyboard.press(key);
+    assert.ok(await combo.evaluate(el => el === document.activeElement), key + " left the creation dialog");
+    await create.getByRole("option").first().focus();
+    await page.keyboard.press(key);
+    assert.ok(await combo.evaluate(el => el === document.activeElement), key + " from an option left the creation dialog");
+  }
   await combo.fill("database");
   await combo.dispatchEvent("keydown", { key: "Enter", isComposing: true, bubbles: true });
   assert.equal(new URL(page.url()).searchParams.get("new"), "1");

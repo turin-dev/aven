@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CREATE_TERMS, SERVICE_TERMS } from "../i18n/search.ts";
-import { listURL, replaceListParams, setListDetail } from "../listNavigation.ts";
-import { serviceTargets, matchesService } from "../projectOverview.ts";
+import { listScope, listURL, replaceListParams, setListDetail } from "../listNavigation.ts";
+import { placementCounts, serviceTargets, matchesService } from "../projectOverview.ts";
 import { selectEnvironment } from "../workspaceSelection.ts";
 import { canRollback, hasDumps } from "../serviceActions.ts";
 
@@ -25,6 +25,28 @@ test("list filters keep basePath, hash and workspace scope and encode search inp
   assert.deepEqual(Object.fromEntries(next.searchParams), {
     project: "p", env: "staging", ws: "w", filterProject: "p2", q: "메일 & api+worker",
   });
+});
+
+test("a search draft belongs to one page, workspace, project and environment, whatever the filters", () => {
+  const scope = (search, path = "/logs/") => listScope(path, new URLSearchParams(search));
+  const base = scope("ws=w&project=p&env=production&q=error");
+  assert.equal(scope("env=production&project=p&ws=w&type=dns&services=a&trace=t"), base);
+  for (const other of ["ws=w&project=p&env=staging&q=error", "ws=w&project=p2&env=production&q=error", "ws=w2&project=p&env=production&q=error", "ws=w&project=p&q=error"]) {
+    assert.notEqual(scope(other), base);
+  }
+  assert.notEqual(scope("ws=w&project=p&env=production", "/traces/"), base);
+});
+
+test("node placement counts keep readable environments and mark missing ones as partial", () => {
+  const row = (...nodes) => ({ isPending: false, isError: false, data: { services: nodes.map(node_id => ({ instance: { node_id } })) } });
+  const denied = { isPending: false, isError: true, data: undefined };
+  assert.deepEqual(placementCounts([row("a", "b"), row("a", null)]), { counts: { a: 2, b: 1 }, partial: false });
+  assert.deepEqual(placementCounts([row("a"), denied]), { counts: { a: 1 }, partial: true });
+  // Data kept from before access was lost must not be counted.
+  assert.deepEqual(placementCounts([row("a"), { ...row("b"), isError: true }]), { counts: { a: 1 }, partial: true });
+  assert.equal(placementCounts([denied]), null);
+  assert.equal(placementCounts([row("a"), { isPending: true, isError: false, data: undefined }]), null);
+  assert.deepEqual(placementCounts([]), { counts: {}, partial: false });
 });
 
 test("detail close reverses a local open; deep links and modified filters stay on the list", (t) => {

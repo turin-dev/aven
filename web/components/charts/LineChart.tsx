@@ -66,6 +66,8 @@ export function LineChart({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
+  // The selected timestamp. An index would point at another sample once a live
+  // update shifts the window.
   const [hover, setHover] = useState<number | null>(null);
   const gid = useId().replace(/:/g, "");
 
@@ -79,6 +81,8 @@ export function LineChart({
   }, []);
 
   const { times, values, min, max } = useMemo(() => indexChart(series), [series]);
+  // Clear an expired selection so it cannot reappear with later data.
+  if (hover !== null && !values.some(points => points.has(hover))) setHover(null);
   const geo = useMemo(() => {
     const t0 = times[0];
     const t1 = times[times.length - 1];
@@ -134,30 +138,32 @@ export function LineChart({
     );
 
   const { x, y, labels, gridTicks, t0, t1, left, xt, ih } = geo;
-  const ht = hover !== null ? times[hover] ?? null : null;
+  const ht = hover;
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - r.left;
     if (px < left - 4 || px > w - PAD.r + 4) return setHover(null);
-    if (t1 === t0) return setHover(0);
+    if (t1 === t0) return setHover(t0);
     const fraction = (px - left - geo.slot / 2) / Math.max(1, geo.iw - geo.slot);
-    setHover(nearestSlot(times, t0 + fraction * (t1 - t0)));
+    const slot = nearestSlot(times, t0 + fraction * (t1 - t0));
+    setHover(slot === null ? null : times[slot] ?? null);
   };
 
   // Keyboard: focus the chart, then arrows / Home / End step through the time slots; Esc clears.
   const onKey = (e: React.KeyboardEvent<SVGSVGElement>) => {
     const last = times.length - 1;
+    const index = hover === null ? -1 : times.indexOf(hover);
     let next: number | null | undefined;
-    if (e.key === "ArrowRight") next = hover === null ? 0 : Math.min(last, hover + 1);
-    else if (e.key === "ArrowLeft") next = hover === null ? last : Math.max(0, hover - 1);
+    if (e.key === "ArrowRight") next = Math.min(last, index + 1);
+    else if (e.key === "ArrowLeft") next = hover === null ? last : Math.max(0, index - 1);
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = last;
     else if (e.key === "Escape" && hover !== null) next = null;
     if (next === undefined) return;
     e.preventDefault();
     e.stopPropagation();
-    setHover(next);
+    setHover(next === null ? null : times[next] ?? null);
   };
 
   const tipLeft = ht !== null ? x(ht) : 0;

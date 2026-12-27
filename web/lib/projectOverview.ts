@@ -65,3 +65,18 @@ export function matchesService(target: ServiceTarget, search: string) {
   return !!term && (service.name.toLowerCase().includes(term) ||
     service.instance.domains.some(d => d.host.toLowerCase().includes(term)));
 }
+
+/** Services per node in the environments that could be read. Null until every
+ * request settles, or when none succeeded. */
+export function placementCounts(canvases: (CanvasResult & { isPending: boolean })[]) {
+  const loaded = canvases.filter(c => !c.isError);
+  if (canvases.some(c => c.isPending) || (canvases.length > 0 && loaded.length === 0)) return null;
+  const counts: Record<string, number> = {};
+  for (const canvas of loaded) {
+    for (const service of canvas.data?.services ?? []) {
+      const id = service.instance.node_id;
+      if (id) counts[id] = (counts[id] ?? 0) + 1;
+    }
+  }
+  return { counts, partial: loaded.length < canvases.length };
+}
