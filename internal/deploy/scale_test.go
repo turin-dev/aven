@@ -415,6 +415,10 @@ func (l *localFake) Stop(_ context.Context, name string, grace int) error {
 	l.n.log.add(fmt.Sprintf("local:stop:%s:%d", name, grace))
 	return nil
 }
+func (l *localFake) Restart(_ context.Context, name string, _ int) error {
+	l.n.log.add("local:restart:" + name)
+	return nil
+}
 func (l *localFake) Inspect(_ context.Context, name string) (*node.ContainerState, error) {
 	if st := l.n.states([]string{name})[name]; st != nil {
 		return st, nil
@@ -461,6 +465,8 @@ func (h *nodesHub) CallStream(_ context.Context, nodeID, op string, req, res any
 	case agentprotocol.OpContainerStop:
 		r := req.(agentprotocol.ContainerRequest)
 		h.log.add(fmt.Sprintf("%s:stop:%s:%d", n.name, r.Name, r.Grace))
+	case agentprotocol.OpContainerRestrt:
+		h.log.add(n.name + ":restart:" + req.(agentprotocol.ContainerRequest).Name)
 	case agentprotocol.OpContainerInspct:
 		return setResult(res, n.states(req.(agentprotocol.NamesRequest).Names))
 	case agentprotocol.OpContainerProbe:

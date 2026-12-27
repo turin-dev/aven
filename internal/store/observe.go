@@ -178,7 +178,7 @@ func (s *Store) ListDeliveries(ctx context.Context, channelID string) ([]*Delive
 // ---------------- In-app notifications ----------------
 
 // DefaultNotificationEvents는 구독 설정을 바꾸지 않은 사용자가 받는 이벤트다.
-var DefaultNotificationEvents = []string{"deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"}
+var DefaultNotificationEvents = []string{"deploy.failed", "deploy.crashed", "service.unhealthy", "volume.limit_exceeded", "alert.*"}
 
 // UserNotification은 사용자 알림함의 한 항목이다.
 type UserNotification struct {

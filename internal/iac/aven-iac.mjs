@@ -10,6 +10,7 @@ export const FIELDS = Object.freeze({
   healthcheck: "healthcheck_path",
   healthcheckType: "healthcheck_type",
   healthcheckTimeout: "healthcheck_timeout_s",
+  livenessCheck: "liveness_check",
   replicas: "replicas",
   placement: "placement",
   port: "port",

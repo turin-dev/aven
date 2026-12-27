@@ -37,6 +37,8 @@ type instanceView struct {
 	CurrentReplicas int `json:"current_replicas"`
 	// AutoscaleStatus는 자동 확장이 켜져 있을 때만 있다.
 	AutoscaleStatus *deploy.AutoscaleStatus `json:"autoscale_status"`
+	// UnhealthyReplicas는 실행 중 헬스체크에 실패하고 있는 replica다.
+	UnhealthyReplicas []deploy.ReplicaHealth `json:"unhealthy_replicas"`
 	// SealedVariables는 봉인된 변수 이름이다(variables의 값은 SealedValue).
 	SealedVariables []string `json:"sealed_variables"`
 	// Self는 이 서비스가 aven-server 자신일 때만 있다(지금 도는 서버의 방식과 버전).
@@ -46,7 +48,7 @@ type instanceView struct {
 }
 
 func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *store.Environment, in *store.Instance) *instanceView {
-	v := &instanceView{Instance: in, Domains: []domainView{}, PendingChanges: []string{}}
+	v := &instanceView{Instance: in, Domains: []domainView{}, PendingChanges: []string{}, UnhealthyReplicas: []deploy.ReplicaHealth{}}
 	_, v.PrivateDomain, _ = privateDNS(in, svc, env)
 	for _, d := range in.Domains {
 		v.Domains = append(v.Domains, s.domainView(ctx, in, d))
@@ -62,6 +64,7 @@ func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *stor
 	}
 	if s.Deploy != nil {
 		v.AutoscaleStatus = s.Deploy.AutoscaleStatusOf(in)
+		v.UnhealthyReplicas = s.Deploy.UnhealthyReplicas(in)
 		if s.Deploy.IsSelfService(svc.ID) {
 			v.Self = s.selfInfo()
 			u := s.selfUpdateView(ctx)
@@ -126,9 +129,9 @@ func PendingChanges(in *store.Instance, d *store.Deployment) []string {
 		all[k] = true
 	}
 	for k := range all {
-		// wait_for_ci는 다음 push부터, private_ports는 mesh에, autoscale은 자동 확장 루프에, outbound_ipv6는 노드 ip6tables에 바로 적용된다
+		// wait_for_ci는 다음 push부터, private_ports는 mesh에, autoscale은 자동 확장 루프에, outbound_ipv6는 노드 ip6tables에, liveness_check는 검사 루프에 바로 적용된다
 		if k == "domains" || k == "tcp_proxy" || k == "wait_for_ci" || k == "skip_builds" || k == "build_node" || k == "private_ports" || k == "autoscale" ||
-			k == "outbound_ipv6" || strings.HasPrefix(k, "image_update_") {
+			k == "outbound_ipv6" || k == "liveness_check" || strings.HasPrefix(k, "image_update_") {
 			continue
 		}
 		if string(snap[k]) != string(cur[k]) {
@@ -621,7 +624,7 @@ var specKeys = map[string]bool{
 	"image_update_policy": true, "image_update_window": true, "image_update_days": true,
 	"image_update_start_hour": true, "image_update_end_hour": true,
 	"watch_paths": true, "auto_deploy": true, "start_command": true, "pre_deploy_command": true, "port": true,
-	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "restart_policy": true,
+	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "liveness_check": true, "restart_policy": true,
 	"restart_max_retries": true, "replicas": true, "cron_schedule": true, "sleep_when_idle": true, "sleep_after_s": true, "domains": true,
 	"memory_limit_mb": true, "cpu_limit": true, "gpu_count": true, "gpu_memory_mb": true, "gpu_percent": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
@@ -894,6 +897,9 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 	sp.Defaults()
+	if sp.LivenessCheck == "notify" { // 기본값은 비워서 저장한다
+		sp.LivenessCheck = store.LivenessNotify
+	}
 	switch {
 	case sp.RepoURL != nil && *sp.RepoURL != "" && !s.validRepoURL(*sp.RepoURL):
 		return errors.New("repo_url must be an https://, ssh:// or git@ URL")
@@ -915,6 +921,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("healthcheck_type must be http, tcp or none")
 	case sp.HealthcheckTimeoutS < 1 || sp.HealthcheckTimeoutS > 3600:
 		return errors.New("healthcheck_timeout_s must be 1..3600")
+	case sp.LivenessCheck != store.LivenessNotify && sp.LivenessCheck != store.LivenessOff && sp.LivenessCheck != store.LivenessRestart:
+		return errors.New("liveness_check must be notify, off or restart")
 	case sp.RestartPolicy != "always" && sp.RestartPolicy != "on_failure" && sp.RestartPolicy != "never":
 		return errors.New("restart_policy must be always, on_failure or never")
 	case sp.RestartMaxRetries < 0 || sp.RestartMaxRetries > 100:

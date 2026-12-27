@@ -14,12 +14,13 @@ import { useUnsavedGuard } from "./SettingsGuard";
 import { Button, Card, Dialog, EmptyState, ErrorBox, Field, IconButton, Input, RowList, Select, Spinner, Textarea, Toggle, ToggleRow, cx, errorMessage, useConfirm } from "./ui";
 
 const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Slack", discord: "Discord", email: t("이메일") };
-const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"];
+const DEFAULT_EVENTS = ["deploy.failed", "deploy.crashed", "service.unhealthy", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"];
 
 /** Common subscriptions offered as one-click chips; the textarea still accepts any kind or pattern. */
 const EVENT_PRESETS: { value: string; label: string }[] = [
   { value: "deploy.failed", label: t("배포 실패") },
   { value: "deploy.crashed", label: t("크래시") },
+  { value: "service.unhealthy", label: t("헬스체크 응답 없음") },
   { value: "deploy.live", label: t("배포 성공") },
   { value: "alert.*", label: t("지표 알림") },
   { value: "volume.limit_exceeded", label: t("볼륨 상한 초과") },

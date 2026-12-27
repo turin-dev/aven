@@ -34,6 +34,7 @@ export const SETTING_LABEL: Record<string, string> = {
   healthcheck_type: t("헬스체크 방식"),
   healthcheck_path: t("헬스체크 경로"),
   healthcheck_timeout_s: t("헬스체크 제한 시간"),
+  liveness_check: t("실행 중 헬스체크"),
   restart_policy: t("재시작 정책"),
   restart_max_retries: t("최대 재시도"),
   replicas: t("레플리카"),

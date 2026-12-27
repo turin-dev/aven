@@ -3804,9 +3804,9 @@ route("POST", "/github/webhooks", (_, r) => {
 const CHANNELS: (NotificationChannel & { secret?: string })[] = [];
 const DELIVERIES: NotificationDelivery[] = [];
 const NOTIFS: UserNotification[] = [];
-let notifPrefs = ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"];
+let notifPrefs = ["deploy.failed", "deploy.crashed", "service.unhealthy", "volume.limit_exceeded", "alert.*"];
 const KNOWN_KINDS = [
-  "deploy.requested", "deploy.started", "deploy.live", "deploy.failed", "deploy.crashed", "deploy.rollback", "service.restarted", "service.scaled",
+  "deploy.requested", "deploy.started", "deploy.live", "deploy.failed", "deploy.crashed", "deploy.rollback", "service.restarted", "service.unhealthy", "service.recovered", "service.scaled",
   "service.sleeping", "volume.near_limit", "volume.limit_exceeded", "backup.failed", "dbbackup.failed", "cron.failed",
   "alert.firing", "alert.resolved", "usage.threshold_reached", "member.added", "variables.updated",
 ];
@@ -3859,7 +3859,7 @@ function channelRoutes(prefix: string, pidOf: (m: string[]) => string | null) {
     const b = (r.body ?? {}) as NotificationChannelInput;
     if (!b.kind || !["webhook", "slack", "discord", "email"].includes(b.kind)) throw new HttpError(400, "kind must be webhook, slack, discord or email");
     const c: NotificationChannel & { secret?: string } = { id: rid("nch"), project_id: pidOf(m), kind: b.kind, name: "", url: null, secret_set: false,
-      recipients: [], events: ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"], enabled: true, created_at: iso(now()) };
+      recipients: [], events: ["deploy.failed", "deploy.crashed", "service.unhealthy", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"], enabled: true, created_at: iso(now()) };
     channelInput(c, b);
     CHANNELS.push(c);
     return [201, viewCh(c)];
@@ -3914,13 +3914,13 @@ route("POST", "/notifications/read", (_, r) => {
   }
   return { updated };
 });
-route("GET", "/auth/notification-preferences", () => ({ events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS }));
+route("GET", "/auth/notification-preferences", () => ({ events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "service.unhealthy", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS }));
 route("PUT", "/auth/notification-preferences", (_, r) => {
   const b = (r.body ?? {}) as { events?: string[] };
   if (!b.events) throw new HttpError(400, "events is required");
   if (b.events.some((e) => !/^[a-z0-9_.*]{1,100}$/.test(e))) throw new HttpError(400, "invalid event pattern");
   notifPrefs = b.events;
-  return { events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS };
+  return { events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "service.unhealthy", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS };
 });
 
 const ALERTS: AlertRule[] = [];

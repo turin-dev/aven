@@ -161,6 +161,7 @@ type Manager struct {
 	meshKick    coalescer         // syncMeshAsync: 전체 mesh 동기화를 몰아서 한 번씩
 	egressKick  coalescer         // syncEgressAsync: 전체 egress 동기화를 몰아서 한 번씩
 	ipv6St      ipv6State         // 도메인별 공개 IPv6 반영 상태(ipv6addr.go)
+	liveness    livenessState     // 실행 중 헬스체크 기록(liveness.go)
 	cfSt        cloudflareState   // Cloudflare 연동(cloudflare.go)
 
 	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
