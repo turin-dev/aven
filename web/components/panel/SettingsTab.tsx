@@ -1189,7 +1189,7 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                   {draft.healthcheck_type !== "none" && !draft.cron_schedule && (
                     <Item
                       label={t("실행 중 헬스체크")}
-                      keywords="liveness continuous health check unhealthy restart 헬스체크 재시작"
+                      keywords="liveness continuous health check unhealthy restart"
                       badge={<Changed on={stage.changed("liveness_check")} />}
                       description={t("배포가 끝난 뒤에도 30초마다 모든 레플리카를 검사합니다. 3번 연속 실패하면 비정상으로 표시합니다.")}
                     >
