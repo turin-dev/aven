@@ -131,6 +131,7 @@ const en: Record<string, string> = {
   "회복하지 않으면 최대 {count}번까지 다시 시작한 뒤 멈춥니다.": "Restarts at most {count} times without a recovery, then stops trying.",
   "레플리카 {count}개가 헬스체크에 응답하지 않습니다.": "{count} replicas are not passing the healthcheck.",
   "헬스체크 응답 없음": "Healthcheck failing",
+  "노드 디스크 부족": "Node disk space low",
   "CPU 소켓": "CPU socket",
   "모든 CPU": "All CPUs",
   "CPU {id}": "CPU {id}",

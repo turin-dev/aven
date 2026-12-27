@@ -43,7 +43,8 @@ type Collector struct {
 	sampler sysstat.Sampler
 
 	mu       sync.Mutex
-	volSizes map[string]int64 // docker volume name → bytes
+	volSizes map[string]int64      // docker volume name → bytes
+	disks    map[string]*diskState // node ID → 마지막 디스크 부족 단계(diskfree.go)
 }
 
 func (c *Collector) Run(ctx context.Context) {
