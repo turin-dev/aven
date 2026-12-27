@@ -161,12 +161,14 @@ type Manager struct {
 	instMu      sync.Mutex
 	instLocks   map[string]*sync.Mutex // instanceID → 상태 확인·변경 직렬화(instLock)
 	autoscale   autoscaleState
+	imageUpdMu  sync.Mutex  // 데이터베이스 이미지 업데이트의 시작과 HA 전환을 직렬화한다(LockImageUpdates)
 	egressSt    egressState // 아웃바운드 IPv6 상태 캐시와 차단 규칙 동기화(egress.go)
 	tcpAllocMu  sync.Mutex
 	tcpReserved map[int]time.Time // AllocateTCPPortFor가 막 고른 공개 포트(저장되기 전)
 	meshKick    coalescer         // syncMeshAsync: 전체 mesh 동기화를 몰아서 한 번씩
 	egressKick  coalescer         // syncEgressAsync: 전체 egress 동기화를 몰아서 한 번씩
 	ipv6St      ipv6State         // 도메인별 공개 IPv6 반영 상태(ipv6addr.go)
+	liveness    livenessState     // 실행 중 헬스체크 기록(liveness.go)
 	cfSt        cloudflareState   // Cloudflare 연동(cloudflare.go)
 
 	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
@@ -213,6 +215,9 @@ func (m *Manager) Init(ctx context.Context) error {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
+	}
+	if err := m.Store.ReleaseImageUpdates(ctx); err != nil {
+		return err
 	}
 	m.loadSelfService(ctx)
 	// self 배포의 교체 결과를 먼저 반영한다(새 aven-server로 바뀌었으면 그 배포는 실패가 아니라 live다).

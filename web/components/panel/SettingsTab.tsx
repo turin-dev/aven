@@ -10,6 +10,7 @@ import {
   type CanvasService,
   type Environment,
   type HealthcheckType,
+  type LivenessCheck,
   type RestartPolicy,
   type ServiceInstance,
   type Volume,
@@ -815,10 +816,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
   const self = !!inst.self;
   const sections = SECTIONS.filter((s) => (s.id !== "build" || isRepo) && (self ? s.id === "server" || s.id === "source" || s.id === "build" : s.id !== "server"));
   const { isVisible, empty } = useSettingsFilter(body, q);
-  const { active, jump } = useScrollSpy(body, sections.map((s) => s.id));
+  const { active, jump } = useScrollSpy(body, sections.map((s) => s.id), svc.id);
   const cronErr = draft.cron_schedule ? cronError(draft.cron_schedule) : null;
   const running = ["online", "crashed", "failed", "sleeping", "scheduled"].includes(inst.status);
   // Same limits as the server's validateSpec (internal/api/services.go), shown before the deploy fails on them.
+  const canAutoUpdate = svc.source_type === "image" || (svc.source_type === "database" && svc.database_kind !== "bucket");
   const hcTimeoutErr = draft.healthcheck_type !== "none" && (draft.healthcheck_timeout_s < 1 || draft.healthcheck_timeout_s > 3600);
   const hcPathErr = draft.healthcheck_type === "http" && !!draft.healthcheck_path && !draft.healthcheck_path.startsWith("/");
   const retriesErr = draft.restart_max_retries < 0 || draft.restart_max_retries > 100;
@@ -929,11 +931,11 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     env={env}
                     image={draft.image ?? ""}
                     onImage={(v) => stage.set("image", strOrNull(v))}
-                    onConfigure={svc.source_type === "image" ? () => setAutoUpdates((o) => !o) : undefined}
+                    onConfigure={canAutoUpdate ? () => setAutoUpdates((o) => !o) : undefined}
                     configureOpen={autoUpdates}
                     hint={<RegistryHint pid={svc.project_id} image={draft.image ?? ""} />}
                   />
-                  {autoUpdates && svc.source_type === "image" && (
+                  {autoUpdates && canAutoUpdate && (
                     <div className="mt-4 rounded-md border border-gray-200 p-4">
                       <ImageUpdateSettings svc={svc} env={env} inst={inst} />
                     </div>
@@ -1194,6 +1196,27 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                       </>
                     )}
                   </Item>
+                  {draft.healthcheck_type !== "none" && !draft.cron_schedule && (
+                    <Item
+                      label={t("실행 중 헬스체크")}
+                      keywords="liveness continuous health check unhealthy restart"
+                      badge={<Changed on={stage.changed("liveness_check")} />}
+                      description={t("배포가 끝난 뒤에도 30초마다 모든 레플리카를 검사합니다. 3번 연속 실패하면 비정상으로 표시합니다.")}
+                    >
+                      <Select
+                        aria-label={t("실행 중 헬스체크")}
+                        value={draft.liveness_check ?? ""}
+                        onChange={(e) => stage.set("liveness_check", (e.target.value || null) as LivenessCheck | null)}
+                      >
+                        <option value="">{t("알림만 보내기")}</option>
+                        <option value="restart">{t("알리고 레플리카 다시 시작")}</option>
+                        <option value="off">{t("검사하지 않기")}</option>
+                      </Select>
+                      {draft.liveness_check === "restart" && (
+                        <Hint>{t("회복하지 않으면 최대 {count}번까지 다시 시작한 뒤 멈춥니다.", { count: draft.restart_max_retries })}</Hint>
+                      )}
+                    </Item>
+                  )}
                   <Item
                     label={t("서버리스")}
                     keywords={SERVICE_TERMS.sleep}

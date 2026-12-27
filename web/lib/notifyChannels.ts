@@ -4,8 +4,10 @@
 export const DEFAULT_CHANNEL_EVENTS = [
   "deploy.failed",
   "deploy.crashed",
+  "service.unhealthy",
   "alert.*",
   "volume.limit_exceeded",
+  "node.disk_critical",
   "usage.threshold_reached",
   "usage.limit_reached",
   "serverbackup.failed",

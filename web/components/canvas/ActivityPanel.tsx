@@ -46,7 +46,8 @@ export function eventIcon(kind: string): ReactNode {
   if (kind === "service.restarted") return <RotateCw className={cx(c, "text-yellow-600")} />;
   if (kind === "service.updated" || kind === "project.created") return <Pencil className={cx(c, "text-gray-600")} />;
   if (kind === "deploy.failed" || kind.endsWith(".failed") || kind.endsWith("_failed")) return <XCircle className={cx(c, "text-danger")} />;
-  if (kind === "deploy.crashed") return <AlertTriangle className={cx(c, "text-danger")} />;
+  if (kind === "service.recovered") return <CheckCircle2 className={cx(c, "text-success")} />;
+  if (kind === "deploy.crashed" || kind === "service.unhealthy") return <AlertTriangle className={cx(c, "text-danger")} />;
   if (kind === "deploy.started") return <Rocket className={cx(c, "text-pink-600")} />;
   if (kind === "deploy.approval_required" || kind === "deploy.frozen" || kind === "deploy.waiting") return <Clock className={cx(c, "text-yellow-600")} />;
   if (kind === "deploy.rejected") return <XCircle className={cx(c, "text-gray-400")} />;

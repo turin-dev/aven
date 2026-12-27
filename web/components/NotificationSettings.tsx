@@ -20,6 +20,7 @@ const KIND_LABEL: Record<ChannelKind, string> = { webhook: "Webhook", slack: "Sl
 const EVENT_PRESETS: { value: string; label: string; values?: string[] }[] = [
   { value: "deploy.failed", label: t("배포 실패") },
   { value: "deploy.crashed", label: t("크래시") },
+  { value: "service.unhealthy", label: t("헬스체크 응답 없음") },
   { value: "deploy.live", label: t("배포 성공") },
   { value: "deploy.approval_required", label: t("배포 승인 요청") },
   { value: "deploy.frozen", label: t("배포 정지로 대기") },
@@ -33,6 +34,7 @@ const EVENT_PRESETS: { value: string; label: string; values?: string[] }[] = [
   { value: "usage.limit_reached", label: t("사용량 한도 도달") },
   { value: "domain.cert_*", label: t("인증서 문제") },
   { value: "node.unavailable", label: t("노드 연결 끊김") },
+  { value: "node.disk_*", label: t("노드 디스크 부족") },
   { value: "node.data_cap_*", label: t("노드 월 데이터 상한") },
   { value: "serverbackup.*", label: t("서버 백업") },
   { value: "*", label: t("모든 이벤트") },

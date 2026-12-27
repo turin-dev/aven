@@ -18,6 +18,8 @@ export interface ServiceConfig {
   healthcheckType?: "http" | "tcp" | "none";
   /** healthcheck_timeout_s */
   healthcheckTimeout?: number;
+  /** What to do when a running replica stops passing the healthcheck (default "notify") */
+  livenessCheck?: "notify" | "off" | "restart";
   replicas?: number;
   placement?: { node_id: string; replicas: number }[];
   port?: number | null;

@@ -737,7 +737,10 @@ export function InstanceUsers() {
 export function AuditLog() {
   const audit = useQuery({ queryKey: qk.audit, queryFn: () => api.audit(50) });
   return (
-    <Card title={t("감사 기록")}>
+    <Card
+      title={t("감사 기록")}
+      description={t("로그인, 사용자와 권한, 작업 공간, 서버 설정을 바꾼 기록입니다. 배포와 변수 변경 같은 서비스 작업은 상단의 활동에 남습니다.")}
+    >
       <ErrorBox error={audit.error} className="mb-3" />
       {audit.isPending ? (
         <CenterSpinner />
@@ -751,6 +754,69 @@ export function AuditLog() {
               <div className="truncate text-xs tabular-nums text-gray-500">
                 <span className="font-mono">{a.kind}</span> · {a.actor || t("시스템")} · <span className="font-mono">{a.ip}</span> · {fmtRelative(a.created_at)}
               </div>
+            </li>
+          ))}
+        </RowList>
+      )}
+    </Card>
+  );
+}
+
+/** API tokens of every member that are bound to this workspace (workspace admins, browser session only). */
+function WorkspaceTokens({ wsid }: { wsid: ID }) {
+  const qc = useQueryClient();
+  const tokens = useQuery({ queryKey: qk.workspaceTokens(wsid), queryFn: () => api.workspaceTokens(wsid), retry: false });
+  const { confirm, node } = useConfirm();
+  const [error, setError] = useState<unknown>(null);
+  const scope = { workspace: t("작업 공간 전체"), project: t("프로젝트"), environment: t("환경"), instance: "" };
+  return (
+    <Card title={t("API 토큰")} description={t("멤버들이 만든 이 작업 공간의 토큰입니다. 폐기하면 그 토큰을 쓰는 자동화가 바로 멈춥니다.")} className="mt-8">
+      {node}
+      <ErrorBox error={tokens.error ?? error} className="mb-3" />
+      {tokens.isPending ? (
+        <CenterSpinner />
+      ) : !tokens.data?.length ? (
+        !tokens.error && <p className="text-sm text-gray-500">{t("이 작업 공간에 묶인 토큰이 없습니다.")}</p>
+      ) : (
+        <RowList>
+          {tokens.data.map((x) => (
+            <li key={x.id} className="flex items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">
+                  {x.name} <span className="font-mono text-xs font-normal text-gray-500">{x.prefix}…</span>
+                </div>
+                <div className="truncate text-xs text-gray-500">
+                  {x.email || x.user_id} · {scope[x.scope]} · {t("만든 날 {date}", { date: fmtTime(x.created_at) })} ·{" "}
+                  {x.last_used_at ? t("마지막 사용 {time}", { time: fmtRelative(x.last_used_at) }) : t("사용한 적 없음")}
+                </div>
+              </div>
+              <span className={roleBadge}>{ROLE_LABEL[x.role] ?? x.role}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!x.can_revoke}
+                title={x.can_revoke ? undefined : t("나보다 높은 역할의 멤버가 만든 토큰입니다.")}
+                onClick={() =>
+                  confirm({
+                    title: t("토큰 폐기"),
+                    message: t("{email}이(가) 만든 토큰 {name}을(를) 폐기합니다. 되돌릴 수 없습니다.", { email: x.email || x.user_id, name: x.name }),
+                    confirmLabel: t("폐기"),
+                    danger: true,
+                    run: async () => {
+                      setError(null);
+                      try {
+                        await api.revokeWorkspaceToken(wsid, x.id);
+                      } catch (err) {
+                        setError(err);
+                      } finally {
+                        await qc.invalidateQueries({ queryKey: qk.workspaceTokens(wsid) });
+                      }
+                    },
+                  })
+                }
+              >
+                {t("폐기")}
+              </Button>
             </li>
           ))}
         </RowList>
@@ -793,7 +859,12 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
   const smtp = !!useSystem().data?.smtp_configured;
   const { confirm, node } = useConfirm();
 
-  const refreshMembers = () => qc.invalidateQueries({ queryKey: qk.workspaceMembers(wsid ?? "") });
+  // The token list carries what the viewer may revoke, which depends on both roles.
+  const refreshMembers = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: qk.workspaceMembers(wsid ?? "") }),
+      qc.invalidateQueries({ queryKey: qk.workspaceTokens(wsid ?? "") }),
+    ]);
   const refreshWorkspaces = async () => {
     await qc.invalidateQueries({ queryKey: qk.workspaces });
     await qc.invalidateQueries({ queryKey: qk.me });
@@ -936,6 +1007,8 @@ export function WorkspaceMembersSettings({ ws }: { ws: Workspace }) {
           </PeopleSection>
           {canManage && <PendingInvites filter={(i) => i.workspace_id === cur.id} roleOf={(i) => i.workspace_role} />}
       </Card>
+
+      {canManage && !me?.token && <WorkspaceTokens wsid={cur.id} />}
 
       <WorkspaceResourceSummary wsid={cur.id} />
 

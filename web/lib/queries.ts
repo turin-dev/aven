@@ -68,6 +68,7 @@ export const qk = {
   avenBackups: ["owner", "backups"] as const,
   serverBackups: ["owner", "server-backups"] as const,
   cloudflare: ["owner", "cloudflare"] as const,
+  workspaceTokens: (wsid: ID) => ["workspace-tokens", wsid] as const,
   workspaceResources: (wsid: ID) => ["workspace-resources", wsid] as const,
   members: (pid: ID) => ["members", pid] as const,
   audit: ["audit"] as const,

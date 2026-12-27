@@ -17,7 +17,7 @@ import (
 // ---- 알림 채널 ----
 
 // defaultChannelEvents는 events를 주지 않은 새 채널이 받는 이벤트다.
-var defaultChannelEvents = []string{"deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached", "usage.limit_reached",
+var defaultChannelEvents = []string{"deploy.failed", "deploy.crashed", "service.unhealthy", "alert.*", "volume.limit_exceeded", "node.disk_critical", "usage.threshold_reached", "usage.limit_reached",
 	"serverbackup.failed", "serverbackup.stale"}
 
 const maxChannelsPerScope = 50

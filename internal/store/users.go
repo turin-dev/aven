@@ -569,12 +569,19 @@ func (s *Store) GetAPIToken(ctx context.Context, id string) (*APIToken, error) {
 
 // ListAPITokens는 사용자의 토큰을 돌려준다(userID가 비면 전체).
 func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]*APIToken, error) {
-	q, args := `SELECT `+tokenCols+` FROM api_tokens`, []any{}
-	if userID != "" {
-		q += ` WHERE user_id=?`
-		args = append(args, userID)
+	if userID == "" {
+		return s.queryAPITokens(ctx, "")
 	}
-	rows, err := s.q.QueryContext(ctx, q+` ORDER BY created_at DESC`, args...)
+	return s.queryAPITokens(ctx, ` WHERE user_id=?`, userID)
+}
+
+// ListWorkspaceAPITokens는 작업 공간에 묶인 모든 사용자의 토큰이다(인스턴스 토큰은 빠진다).
+func (s *Store) ListWorkspaceAPITokens(ctx context.Context, wsID string) ([]*APIToken, error) {
+	return s.queryAPITokens(ctx, ` WHERE workspace_id=? AND scope<>?`, wsID, ScopeInstance)
+}
+
+func (s *Store) queryAPITokens(ctx context.Context, where string, args ...any) ([]*APIToken, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT `+tokenCols+` FROM api_tokens`+where+` ORDER BY created_at DESC`, args...)
 	if err != nil {
 		return nil, err
 	}

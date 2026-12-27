@@ -56,3 +56,14 @@ export const DANGER_TERMS = {
   stop: "stop pause 멈춤",
   delete: "delete service remove 제거",
 } as const;
+
+export const PALETTE_TERMS = {
+  addService: "new service create add database template postgres postgresql mysql redis mongodb docker image github repo 데이터베이스 템플릿 이미지 저장소",
+  deploy: "deploy redeploy build release 배포 재배포 빌드",
+  variables: "variables env environment secrets 변수 환경 변수",
+  logs: "deployments logs history 배포 로그 기록",
+  metrics: "metrics cpu memory 지표 메모리",
+  shell: "shell terminal exec ssh 셸 터미널",
+  settings: "settings config 설정 재시작 restart",
+  domain: "domain public url networking https 도메인 공개 네트워킹",
+} as const;

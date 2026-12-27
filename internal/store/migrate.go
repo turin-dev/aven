@@ -74,6 +74,7 @@ var migrations = []func(ctx context.Context, tx *Store) error{
 	migrateKubernetesVolumeProvisioning,
 	migrateVolumeBackupMethod,
 	migrateNodeCPUPlan,
+	migrateBucketImage,
 	migrateNotificationAlerts,
 	migrateDeployGates,
 	migrateBackupConfidence,

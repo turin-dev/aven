@@ -121,6 +121,7 @@ type ServiceInstance = {
   start_command: string | null; pre_deploy_command: string | null;
   port: number | null;                // null: use the PORT env (default 8080)
   healthcheck_type: HealthcheckType; healthcheck_path: string; healthcheck_timeout_s: number;
+  liveness_check?: "off" | "restart";  // health checks of running replicas; absent = notify only (see "Continuous health checks")
   restart_policy: RestartPolicy; restart_max_retries: number;
   replicas: number;                   // 1..10; Caddy load-balances across them
   cron_schedule: string | null;       // 5-field cron. When set, the service runs as a job, not a long-lived container
@@ -270,7 +271,7 @@ Status values, ownership checks, ACME gating, node ingress, the TCP proxy on rem
 
 ### Deployments
 - `POST /services/{sid}/instances/{eid}/deploy` `{force_build?: boolean}` → `202 Deployment` (repo services build the latest commit, image services pull again and the Aven self service rebuilds the installed release, pinned to its tag and commit; before any release is installed it accepts only the channel release that matches the running version, otherwise `409`. A different release is installed only through `POST /owner/self-service/update`)
-- `POST /deployments/{did}/redeploy` → `202 Deployment` (redeploys with the same image and current variables)
+- `POST /deployments/{did}/redeploy` → `202 Deployment` (redeploys with the same image and current variables). With `?if_current=1` it returns `409` unless the deployment is the live one, no other deployment is waiting or running, and only variables changed since
 - `POST /deployments/{did}/rollback` → `202 Deployment` (restores that deployment's image **and its variable snapshot**)
 - `POST /deployments/{did}/cancel` → `204`
 - `POST /services/{sid}/instances/{eid}/restart` → `204` (restarts the current deployment's containers)
@@ -428,7 +429,7 @@ Also added (additive, no contract change):
 - **Services with volumes deploy with a short downtime.** The old container is stopped before the new one starts so two processes never open the same data directory . If the new deployment fails, the old containers are started again. Services without volumes keep the zero-downtime blue-green cutover.
 - **The TCP proxy is a small forwarder container** (`alpine/socat`, label `aven.role=tcpproxy`) that publishes the assigned port and forwards to the service's private alias. It is still a docker port publish on a server-assigned port (20000–29999) that stays stable across deploys, but a forwarder is needed because blue-green cutover and multiple replicas can't share one published host port. The forwarder binds to `AVEN_PROXY_BIND` when set; otherwise it binds to all addresses, IPv6 and IPv4. Databases don't enable a TCP proxy by default, so `DATABASE_PUBLIC_URL` and the other `*_PUBLIC_URL` values have an empty host until one is added.
 - **Railpack builds use the docker daemon's built-in BuildKit.** The server runs `railpack prepare` to produce a plan, then `docker buildx build --builder default` with `BUILDKIT_SYNTAX=ghcr.io/railwayapp/railpack-frontend:v0.42.0`. No separate BuildKit container is needed. Variables reach the build as BuildKit secrets (names are added to the plan), so values never appear in argv or image layers. Only `RAILPACK_*`/`NIXPACKS_*` variables are passed to `prepare`. Railpack images carry no `aven.*` labels, so old images are pruned by repository name (`aven/<service-id>`), keeping the last 5 successful deployments per instance.
-- **MinIO template** uses `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`. Official `minio/minio` images are no longer published on Docker Hub.
+- **MinIO template** uses `pgsty/silo:RELEASE.2026-12-26T00-00-00Z`. Official `minio/minio` images are no longer published on Docker Hub.
 - **Cron** runs on UTC. A run is skipped if the previous run of the same job is still going (`POST .../cron/run` returns `409`). Each run is limited to 24h.
 - **Backups** are crash-consistent snapshots of the live volume (tar via a short-lived `busybox` helper container, compressed with zstd by the server), stored under `<data>/backups/<volume-id>/`. Restore stops the containers, replaces the volume contents, and then enqueues a `redeploy` of the current deployment.
 - **Custom domain `status`** is checked in the background by the domain status engine (`active`, `proxied` behind Cloudflare or a tunnel, `pending_dns`, `error`); see "Networking". Generated domains served from one node are always `active`.
@@ -858,6 +859,17 @@ type Approval = { deployment: Deployment, service_name: string, environment: str
 - `deploy.requiredMountPath` (absolute path): the deploy fails before pre-deploy/start with `deploy.requiredMountPath: <path> 경로에 마운트된 볼륨이 없습니다…` when no volume of the instance is mounted at exactly that path.
 - Snapshot only: `Deployment.spec` may contain `build_command` and `required_mount_path` (set from the file); they are not instance settings.
 
+### Continuous health checks
+
+After a deployment is live, aven-server keeps running its healthcheck (the deployed type, path and port) against every replica each 30 seconds, on every connected node. It covers a process that still runs but no longer answers, which crash detection cannot see.
+
+- Three failures in a row mark the replica unhealthy and emit `service.unhealthy` once. The first success afterwards emits `service.recovered`. The replica stays in the proxy.
+- `liveness_check` in `PATCH /services/{sid}/instances/{eid}` is `notify` (default, omitted from responses), `off` or `restart`. It applies immediately and never appears in `pending_changes`.
+- `restart` restarts an unhealthy replica that keeps failing, up to `restart_max_retries` times without a recovery, and emits `service.restarted` each time. It then stops and emits `service.unhealthy` again. The `aven-server` service itself is never restarted this way.
+- A replica that has just started gets `healthcheck_timeout_s` to answer for the first time before failures count.
+- Skipped while the healthcheck type is `none`, for cron services, for services that are not online, while Aven stops or replaces the container, and while the node is disconnected. A check that Aven could not run, for example because the agent timed out, is not counted as a failure.
+- The instance view has `unhealthy_replicas: {container, node_id, since, detail, restarts}[]`. The state is kept in memory and starts over when aven-server restarts.
+
 ### Deployment overlap and draining
 ```ts
 type ServiceInstance = { ...existing,
@@ -928,7 +940,7 @@ Bring the changes of one environment into another . Both environments must belon
   }
   ```
   - Only services with at least one change are listed. `action` is `create` when the target instance was never configured (no current deployment, no `repo_url`/`image`, no variables) while the source instance is; otherwise `update`.
-  - `settings` covers these instance fields (`from` = target's current value, `to` = source value, raw JSON): `repo_url, branch, root_dir, image, builder, dockerfile_path, watch_paths, auto_deploy, start_command, pre_deploy_command, port, healthcheck_type, healthcheck_path, healthcheck_timeout_s, restart_policy, restart_max_retries, replicas, cron_schedule, sleep_when_idle, sleep_after_s, memory_limit_mb, cpu_limit, gpu_count, gpu_memory_mb, gpu_percent, build_secrets, skip_builds, overlap_seconds, draining_seconds, wait_for_ci`.
+  - `settings` covers these instance fields (`from` = target's current value, `to` = source value, raw JSON): `repo_url, branch, root_dir, image, builder, dockerfile_path, watch_paths, auto_deploy, start_command, pre_deploy_command, port, healthcheck_type, healthcheck_path, healthcheck_timeout_s, liveness_check, restart_policy, restart_max_retries, replicas, cron_schedule, sleep_when_idle, sleep_after_s, memory_limit_mb, cpu_limit, gpu_count, gpu_memory_mb, gpu_percent, build_secrets, skip_builds, overlap_seconds, draining_seconds, wait_for_ci`.
   - `variables` / `shared_variables`: `added | changed | removed` per key. Values are shown only when they contain a `${{ }}` reference; anything else is masked as `"•••"`.
   - `volumes`: mount paths present on the source instance but not on the target (a new, **empty** volume is created; data is never copied). `size_limit_mb`, `storage_class`, and `access_mode` are copied.
   - Never touched: domains, TCP proxy, node placement (`node_id`), deploy keys, compose runtime settings. For database services (`database_kind` set) the generated password variables (`POSTGRES_PASSWORD`/`PGPASSWORD`, `MYSQL_ROOT_PASSWORD` or `MARIADB_ROOT_PASSWORD`/`MYSQLPASSWORD`, `REDIS_PASSWORD`/`REDISPASSWORD`, `MONGO_INITDB_ROOT_PASSWORD`/`MONGOPASSWORD`) are neither copied nor removed; they are listed in `protected_variables`. This matches how a new environment generates its own database credentials.
@@ -1065,7 +1077,7 @@ type NotificationChannel = { id, project_id: ID | null /* null = workspace-wide 
   bot_token_set: boolean, chat_id: string | null, topic_id: number | null /* Telegram */, events: string[], enabled: boolean, created_at };
 type Delivery = { id, channel_id, event_id, event_kind, status: "ok"|"failed", attempts, status_code: number|null, error, duration_ms, created_at };
 ```
-- Project: `GET /projects/{pid}/notification-channels` (viewer+), `POST` (project admin) `{kind, name, url?, secret?, recipients?, bot_token?, chat_id?, topic_id?, events? = ["deploy.failed","deploy.crashed","alert.*","volume.limit_exceeded","usage.threshold_reached","usage.limit_reached"], enabled? = true}` → `201`, `PATCH /projects/{pid}/notification-channels/{cid}` (same fields; `kind` is fixed; `secret: ""` removes the signing key) → `200`, `DELETE …/{cid}` → `204`, `POST …/{cid}/test` → `{ok, attempts, status_code, duration_ms, error}` (sends `notification.test` synchronously), `GET …/{cid}/deliveries` (member+) → last 100 `Delivery`.
+- Project: `GET /projects/{pid}/notification-channels` (viewer+), `POST` (project admin) `{kind, name, url?, secret?, recipients?, bot_token?, chat_id?, topic_id?, events? = ["deploy.failed","deploy.crashed","service.unhealthy","alert.*","volume.limit_exceeded","node.disk_critical","usage.threshold_reached","usage.limit_reached"], enabled? = true}` → `201`, `PATCH /projects/{pid}/notification-channels/{cid}` (same fields; `kind` is fixed; `secret: ""` removes the signing key) → `200`, `DELETE …/{cid}` → `204`, `POST …/{cid}/test` → `{ok, attempts, status_code, duration_ms, error}` (sends `notification.test` synchronously), `GET …/{cid}/deliveries` (member+) → last 100 `Delivery`.
 - Instance (instance admin): the same under `/notification-channels` and `/notification-channels/{cid}`. Instance channels receive the events of every project. A project channel is `404` through the workspace routes and vice versa.
 - Config (`url`, `secret`, `recipients`, `bot_token`, `chat_id`, `topic_id`) is stored as one JSON blob encrypted with the store secret box; `secret` and `bot_token` are never returned. Max 50 channels per project / workspace; email channels need 1–20 plain addresses; HTTP channels need an `http(s)` URL without userinfo (≤ 2000 chars).
 - Bodies: `webhook` → `{id, kind, message, project: {id, name}, environment: {id, name}|null, service: {id, name}|null, deployment_id, created_at, actor}`; `slack` → `{text}`; `discord` → `{content}` (≤ 1900 chars). Headers `X-Aven-Event`, `X-Aven-Delivery` (event id), and when a secret is set `X-Aven-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>` (verify with a constant-time compare; the body contains `id`/`created_at` for replay checks).
@@ -1079,7 +1091,7 @@ type Delivery = { id, channel_id, event_id, event_kind, status: "ok"|"failed", a
 - `POST /invites` accepts `send_email: true`; the response adds `email_sent: boolean` and `email_error?` (the invite is created either way). The link uses `AVEN_PUBLIC_URL` when set.
 
 **In-app notifications.** Each event is copied into the inbox of every active user who can see the project (workspace owner/admin, or a project member) and whose preferences match the kind (last 200 per user).
-- `GET /auth/notification-preferences` → `{events, defaults, available}`; `PUT /auth/notification-preferences {events: string[]}` → same. Default `["deploy.failed","deploy.crashed","volume.limit_exceeded","alert.*","deploy.approval_required"]`. (Session or `AVEN_API_TOKEN`; scoped tokens `403`.)
+- `GET /auth/notification-preferences` → `{events, defaults, available}`; `PUT /auth/notification-preferences {events: string[]}` → same. Default `["deploy.failed","deploy.crashed","service.unhealthy","volume.limit_exceeded","node.disk_critical","alert.*","deploy.approval_required"]`. (Session or `AVEN_API_TOKEN`; scoped tokens `403`.)
 - `GET /notifications?unread=1&limit=50` → `{notifications: [{id, event_id, project_id, environment_id, service_id, kind, message, created_at, read_at}], unread}` (items of projects you can no longer see are omitted; `unread` counts all).
 - `POST /notifications/read {ids: string[]} | {all: true}` → `{updated}`.
 
@@ -1139,7 +1151,7 @@ Built-in templates are now JSON definitions embedded in the server (`internal/ca
 }
 ```
 
-- **Instance settings** sit flat on the service and use the instance `PATCH` names: `port`, `start_command`, `pre_deploy_command`, `builder`, `dockerfile_path`, `watch_paths`, `auto_deploy`, `healthcheck_type`, `healthcheck_path`, `healthcheck_timeout_s`, `restart_policy`, `restart_max_retries`, `replicas`, `cron_schedule`, `sleep_when_idle`, `sleep_after_s`, `memory_limit_mb`, `cpu_limit`, `gpu_count`, `gpu_memory_mb`, `gpu_percent`, `build_secrets`, `wait_for_ci`, `overlap_seconds`, `draining_seconds` (same ranges as `PATCH`). The source (image/repo) is set with `source`, not with `image`/`repo_url`.
+- **Instance settings** sit flat on the service and use the instance `PATCH` names: `port`, `start_command`, `pre_deploy_command`, `builder`, `dockerfile_path`, `watch_paths`, `auto_deploy`, `healthcheck_type`, `healthcheck_path`, `healthcheck_timeout_s`, `liveness_check` (`notify`, `off` or `restart`), `restart_policy`, `restart_max_retries`, `replicas`, `cron_schedule`, `sleep_when_idle`, `sleep_after_s`, `memory_limit_mb`, `cpu_limit`, `gpu_count`, `gpu_memory_mb`, `gpu_percent`, `build_secrets`, `wait_for_ci`, `overlap_seconds`, `draining_seconds` (same ranges as `PATCH`). The source (image/repo) is set with `source`, not with `image`/`repo_url`.
 - **Database services** (`source.database`: postgres, mysql, mariadb, redis, mongo) get the usual image, port, data volume and connection variables; a new password is generated per environment. `variables`, settings and `volumes` (for example a `size_limit_mb` on the data path) are applied on top.
 - **Expressions** (evaluated once per deploy, never written back into the template):
   - `${{ secret(n) }}`: `n` (1..512) random characters from `abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789`; `${{ secret(n, "abcdef0123") }}`: from the given charset (2..256 unique printable ASCII). Uniform (rejection sampling, crypto/rand).
@@ -1260,7 +1272,7 @@ Horizontal scaling (replica changes apply live) plus "multi-region" replicas acr
 
 A bucket is a database service with `database_kind: "bucket"`: `POST /projects/{pid}/services {"source_type":"database","database_kind":"bucket"}` (or the shorthand `{"source_type":"bucket"}`; the stored `source_type` is still `database`). Templates use `"source": {"database": "bucket"}`. CLI: `aven add --database bucket`.
 
-**What gets created** (per environment): image `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (same pinned image as the `minio` template), port 9000, http healthcheck `/minio/health/live`, volume at `/data`, and a generated domain when `AVEN_BASE_DOMAIN` is set. Variables:
+**What gets created** (per environment): image `pgsty/silo:RELEASE.2026-12-26T00-00-00Z` (same pinned image as the `minio` template), port 9000, http healthcheck `/minio/health/live`, volume at `/data`, and a generated domain when `AVEN_BASE_DOMAIN` is set. Variables:
 
 | Variable | Value |
 |---|---|
@@ -1275,7 +1287,9 @@ A bucket is a database service with `database_kind: "bucket"`: `POST /projects/{
 
 `BUCKET` and `ACCESS_KEY_ID` are derived from the secret with HMAC-SHA256, so every environment gets its own three values. They are treated like database passwords: environment sync and template export never copy them. Use path-style addressing (`forcePathStyle: true` in AWS SDKs).
 
-**Default bucket.** The start command runs `minio server` and then creates `$BUCKET` with the `mc` binary that ships in the image (`mc mb --ignore-existing` against `127.0.0.1:9000` inside the container, credentials passed via `MC_HOST_*` in the environment, not argv). This runs on every start and works the same on local and remote nodes. The browser endpoints below also create the bucket if it is missing (S3 `CreateBucket`).
+**Image.** `pgsty/silo` is SILO, the maintained community fork of MinIO, published until August 2026 as `pgsty/minio`. Buckets that still had the old default image and start command get the new ones as pending changes when aven-server is upgraded; the running container changes on the next deploy. Buckets with another image or start command are left alone.
+
+**Default bucket.** The start command runs `silo server` and then creates `$BUCKET` with the `mc` binary that ships in the image (`mc mb --ignore-existing` against `127.0.0.1:9000` inside the container, credentials passed via `MC_HOST_*` in the environment, not argv). This runs on every start and works the same on local and remote nodes. The browser endpoints below also create the bucket if it is missing (S3 `CreateBucket`).
 
 **Browser endpoints.** aven-server signs S3 requests (SigV4) with the running container's `MINIO_ROOT_*` credentials. On the local node it connects to the container IP on the environment network (port 9000, same path as healthchecks). On a remote node it uses the instance's public domain over https, because aven-server cannot reach container IPs on other nodes. A remote bucket without a domain returns 409. All return 409 when the bucket is not running and 400 for non-bucket services.
 
@@ -1326,6 +1340,7 @@ Object keys: valid UTF-8, at most 1024 bytes, no control characters, no leading 
 - Failover: `mesh.Import` gains `nodes: string[]` (all nodes serving the service, primary first; omitted when there is only one). `node` is kept (the primary). Each forwarded connection tries candidates with status `ok` in ascending RTT, then `pending`, and skips `unreachable` ones unless no other candidate is left. A failed dial marks the peer `unreachable` until the next successful probe. An agent that rejects the `nodes` field is sent the same config without it.
 - Offline nodes: `DesiredMesh` leaves out nodes whose agent is not connected (they are neither peers nor import targets), and `Domain.dns` leaves out the records of offline serving nodes (unless every serving node is offline, in which case all records stay).
 - Events `node.data_cap_warning` and `node.data_cap_reached` (project scoped, no service): see "Node traits". Listed in the notification kinds.
+- Events `node.disk_low` (less than 10 GB free) and `node.disk_critical` (less than 2 GB free): checked with every 10 s node sample on the filesystem that holds the node's Aven data directory, and sent to every project with an instance whose primary node is that node. Each is sent once and again only after free space rose 20% above the threshold. After an aven-server restart a node that is still short is reported once more. Nodes that do not report free space (Kubernetes clusters) are skipped.
 - Event `node.unavailable` (project scoped, one per affected service): emitted once when a remote node that was connected is seen disconnected by the 30 s mesh/reconcile pass, for each service that has replicas on it. It is listed in the notification kinds.
 
 ### Functions (single-file Bun services)
@@ -1469,6 +1484,7 @@ Image services can check registries for newer image versions and redeploy them o
 
 - `image_update_policy`: `disabled` (default; stored as an omitted field), `patch` (patches only), or `minor` (minor updates and patches). For a stable `MAJOR.MINOR.PATCH` tag (optional `v` prefix), `patch` stays within the configured minor version and `minor` stays within the configured major version; the major version is never changed. Aven updates the configured tag (`:v1.2.3` → `:v1.2.4`).
 - Non-semver tags (`:latest`, `:canary`, a major-only pin such as `:1`, …) keep their name; Aven redeploys when a different digest is pushed to that tag. Digest-pinned references (`image@sha256:…`) are immutable and never checked.
+- **Databases** (Postgres, MySQL, Redis, MongoDB; not buckets) take the `patch` policy only and need a tag that fixes the compatible version: a major for Postgres (`postgres:17-alpine`), `major.minor` for the others (`mysql:8.4`). The default images qualify; they are rebuilt under the same tag for minor releases and security fixes, which Aven detects by digest. An update, manual or automatic, stops the database, backs up its volumes and then deploys, so the database is down for as long as the backup takes. If the backup or deployment fails, the previous container starts again. Applying one returns `202 {status: "backing_up"}`, and the deployment appears after the backup. An update cannot start during a conversion to high availability, and the conversion and a major upgrade return `409` while an update runs. Members of a high availability cluster are refused with `409` and skipped if the policy was on before the conversion. This follows new images; it does not match CVE databases.
 - `image_update_window`: `anytime` (default), `weekends` (Saturday/Sunday), `night` (02:00–06:00), or `custom`. Custom schedules use `image_update_days` (Sunday = 0 through Saturday = 6, at least one), `image_update_start_hour` (0–23) and `image_update_end_hour` (1–24, exclusive, greater than the start). All times are UTC; one custom range per instance.
 - Registry checks run every 5 minutes for instances with a policy, with a 30-minute cache per instance. Aven talks to the Docker/OCI Registry API (Docker Hub, GHCR and any other registry) and uses the matching project registry credentials (`/projects/{pid}/registries`) for private registries. The deployment pulls the discovered manifest digest, so it runs exactly the version that was checked; the instance keeps the tag.
 - `ImageUpdate`: `{id, instance_id, current_image, target_image, digest, digest_image, status, automatic, detected_at, started_at, finished_at, deployment_id?, error}`. `status`: `available`, `deploying`, `applied`, `failed`, `skipped`, `superseded` (replaced by a newer version, by a manual image change, or already rolled out by a regular deploy). A digest is recorded once; failed and skipped versions are not offered for automatic updates again.

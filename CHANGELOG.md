@@ -10,6 +10,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Added
 
+- Image auto-updates for databases. Postgres, MySQL, Redis and MongoDB services can install patch releases and security rebuilds of their image in a maintenance window. The database is stopped while its volume is backed up first. Off by default; set it under Settings → Source. High availability clusters are not supported yet.
+- Continuous health checks. Aven keeps checking every running replica with the service's healthcheck each 30 seconds. After three failures in a row it shows the replica as unhealthy and sends `service.unhealthy`, and `service.recovered` when it answers again. This is on for every service with a healthcheck. Under Settings → Deploy a service can also restart unhealthy replicas, or turn the checks off (`liveness_check`). Existing notification channels need `service.unhealthy` added to their events.
+- Workspace admins can review every API token bound to their workspace, with its creator and last use, and revoke it, under Settings → Workspace members → API tokens. Until now only the creator and server admins could.
+- Alerts for low disk space on nodes: `node.disk_low` below 10 GB free and `node.disk_critical` below 2 GB, sent to the projects with services on the node. New notification channels include `node.disk_critical`; add `node.disk_*` to existing ones.
 - Documentation on the website at [aven.turin.my/docs](https://aven.turin.my/docs), in English and Korean. Its 26 pages cover installing, deploying and operating Aven, and each has an exercise in the example dashboard or a recorded video.
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
 - Deploy protection per environment: required approvals and weekly freeze windows, with `aven approve` and `aven reject`. Every way to start a deployment respects them. See [deploy protection](docs/deploy-protection.md).
@@ -48,6 +52,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Changed
 
+- Buckets and the MinIO template use `pgsty/silo:RELEASE.2026-12-26T00-00-00Z`. The `pgsty/minio` image has had no new versions since August, and later releases fix critical vulnerabilities such as [SN-2026-020](https://silo.pgsty.com/blog/security/20261110-bulk-delete-path-traversal/).
 - The install-report console at admin.aven.turin.my has a new design in the olive brand colour, with dark mode and a phone layout. The list adds counts for the last 24 hours and 7 days, the most common cause and a 30-day chart. A report shows its error first, and its log has line numbers and links to each section.
 - The website and link previews use the new olive brand colour. The web console has an SVG favicon, a cobalt accent in Aven Classic and improved secondary text contrast in Railway.
 - Projects opens in list view on first use. Search for a service or domain, filter by failures, or open recent deployments directly. The command palette shares these shortcuts. Saved layout and theme preferences are preserved.
@@ -74,6 +79,26 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - "Backup failed" notifications now include volume and database backup failures, and new channels include `usage.limit_reached`.
 - A failed settings change no longer removes or replaces a domain's basic auth password, and changing only the password takes effect immediately.
 - Containers are kept when their deployment record cannot be read.
+- A new repo service gets the GitHub push webhook automatically when its creator has GitHub connected. Before, push-to-deploy needed the webhook to be added by hand under Account › GitHub.
+- The branch card suggests connecting GitHub when your account is not connected, so that Aven can add the push webhook.
+- A deployment that failed before building or pulling (for example, a missing image tag) no longer shows the GitHub mark.
+- The installer's final summary lists only DNS names that do not resolve yet.
+- A failed deployment explains the common causes in words (image or branch not found, repository not reachable, no way to build the app, app exited on start, healthcheck timeout, disk full) next to the raw error, and a build failure's error keeps the line that says why (`fatal:`, `ERROR:`) instead of only the last lines of output.
+- "View logs" opens the log that matters: the deploy log for running or crashed deployments, the build log for failed builds.
+- Deploy logs list platform and app lines in time order; "Listening on 8080" no longer appears after "Deploy complete".
+- Variables staged while a deployment was running no longer stay in the "unapplied changes" bar after that deployment picks them up.
+- The staged changes bar no longer wraps its title on narrow panels, and the first-run onboarding no longer jumps between steps while GitHub connection status loads.
+- A live service with only a private address offers "Make it public" on its deployments tab.
+- The traces page opens tracing setup by itself only on the first visit to an environment.
+- The web shell and the sandbox terminal accept Korean and other IME input, phone keyboards and dictation. Before, only text that arrived as single key presses reached the shell.
+- The web shell starts with `LANG=C.UTF-8` when the image sets no locale, so Korean and other non-ASCII text you type is shown as text instead of octal escapes such as `\353\252\250`.
+- When only variables changed on a service built from a repository, the changes bar offers "Deploy without building", which starts the current image again with the new values. A normal deploy still rebuilds, because Railpack passes every variable to the build.
+- The changes bar is no longer cut off when the service panel leaves only a narrow strip of canvas, or on phones.
+- The command palette finds services by what you want to do with them: typing "deploy", "variables", "domain", "shell", "logs" or "restart" (or 배포, 변수, 도메인, 셸, 로그, 재시작) lists actions such as "web › Deploy" and "web › Domain", and "postgres" or "database" finds "Add service".
+- The GitHub connection page links to GitHub's "New OAuth App" form and says where the settings go on an installer-made server.
+- The admin audit log says what it records and that deploys and variable changes are under Activity.
+- The deployments tab no longer points phone users to a changes banner "above the canvas"; on phones it is at the bottom.
+- The trace receiver on port 4318 refuses connections from public addresses unless `AVEN_OTLP_ENDPOINT` points apps at a public address or `AVEN_OTLP_ALLOW_PUBLIC=1` is set.
 - A project's Nodes page shows service counts from the environments you can open and says when restricted environments are left out.
 - Database tables preserve the original row when filtering and sorting staged changes. Empty log search terms no longer stall highlighting.
 - Back now restores filters after opening deployment, template and trace details. Stale environment links ask for a selection, and empty workspaces offer next steps.
@@ -95,6 +120,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Domains that were open because their basic auth password was missing now answer `503`. Save the password again to reopen them.
 - For *Wait for CI*, subscribe the GitHub webhook to Workflow runs as well, and give the token read access to Actions and Checks.
 - Update remote agents before you turn on *Require Aven login* for services on them. Downgrading Aven makes these apps public again.
+- Buckets with the default image show a pending change to the new image after the upgrade. Back up the volume, then deploy the bucket to apply it; it is briefly unavailable. Services made from the MinIO template keep their image. To update one, set the image to `pgsty/silo:RELEASE.2026-12-26T00-00-00Z` and replace `minio` with `silo` in the start command.
 
 ## [0.5.1] - 2026-12-13
 

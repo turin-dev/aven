@@ -29,7 +29,7 @@ import (
 // syncFields는 동기화가 옮기는 설정 키다(store.Spec의 JSON 이름).
 var syncFields = []string{
 	"repo_url", "branch", "root_dir", "image", "builder", "dockerfile_path", "watch_paths", "auto_deploy",
-	"start_command", "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s",
+	"start_command", "pre_deploy_command", "port", "healthcheck_type", "healthcheck_path", "healthcheck_timeout_s", "liveness_check",
 	"restart_policy", "restart_max_retries", "replicas", "cron_schedule", "sleep_when_idle", "sleep_after_s",
 	"memory_limit_mb", "cpu_limit", "gpu_count", "gpu_memory_mb", "gpu_percent", "scheduling", "build_secrets", "skip_builds", "overlap_seconds", "draining_seconds", "wait_for_ci",
 }

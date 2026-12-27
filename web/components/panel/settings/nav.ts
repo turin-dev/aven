@@ -61,7 +61,24 @@ export function useSettingsFilter(root: RefObject<HTMLElement | null>, term: str
  * Right-hand table of contents: highlights the group at the top of the pane while scrolling and scrolls smoothly on click.
  * The scroll container is the metro pane content (`.metro-pane-content`).
  */
-export function useScrollSpy(root: RefObject<HTMLElement | null>, ids: string[], offset = 140) {
+/**
+ * A section the settings tab of one service scrolls to, set by links elsewhere. A mounted tab of that service picks it up
+ * right away, otherwise the tab does when it mounts. It expires, so a cancelled navigation has no effect later.
+ */
+let pendingSection: { service: string; id: string; at: number } | null = null;
+const OPEN_SECTION = "aven:settings-section";
+export function openSettingsAt(service: string, id: string) {
+  pendingSection = { service, id, at: Date.now() };
+  window.dispatchEvent(new Event(OPEN_SECTION));
+}
+function takeSection(service: string): string | null {
+  if (pendingSection?.service !== service) return null;
+  const { id, at } = pendingSection;
+  pendingSection = null;
+  return Date.now() - at < 10_000 ? id : null;
+}
+
+export function useScrollSpy(root: RefObject<HTMLElement | null>, ids: string[], service: string, offset = 140) {
   const [active, setActive] = useState<string | null>(ids[0] ?? null);
   const lockUntil = useRef(0);
   const key = ids.join(",");
@@ -113,5 +130,55 @@ export function useScrollSpy(root: RefObject<HTMLElement | null>, ids: string[],
     },
     [root],
   );
+  // A link on another tab asked for a section. Sections above it are still loading (GitHub connection,
+  // domains…) and push it down, so a single smooth scroll landed short: jump without animation and
+  // re-align until the layout holds still for a moment, or until the user scrolls themselves.
+  useEffect(() => {
+    const scrollToSection = (id: string) => {
+      const started = Date.now();
+      let stable = 0;
+      let stop = false;
+      const scroller = () => root.current?.closest<HTMLElement>(".metro-pane-content") ?? null;
+      const userScroll = () => (stop = true);
+      const sc0 = scroller();
+      sc0?.addEventListener("wheel", userScroll, { passive: true });
+      sc0?.addEventListener("touchmove", userScroll, { passive: true });
+      const tick = () => {
+        const sc = scroller();
+        const sec = root.current?.querySelector<HTMLElement>(`[data-settings-section="${id}"]`);
+        if (stop || !sc || Date.now() - started > 3000) return;
+        if (sec) {
+          const off = sec.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+          const want = parseFloat(getComputedStyle(sec).scrollMarginTop) || 0;
+          if (Math.abs(off - want) > 4 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1) {
+            setActive(id);
+            lockUntil.current = Date.now() + 600;
+            sec.scrollIntoView({ behavior: "auto", block: "start" });
+            stable = 0;
+          } else if (++stable >= 4) return;
+        }
+        timer = setTimeout(tick, 120);
+      };
+      let timer = setTimeout(tick, 200);
+      return () => {
+        clearTimeout(timer);
+        sc0?.removeEventListener("wheel", userScroll);
+        sc0?.removeEventListener("touchmove", userScroll);
+      };
+    };
+    let cancel: (() => void) | undefined;
+    const open = () => {
+      const id = takeSection(service);
+      if (!id) return;
+      cancel?.();
+      cancel = scrollToSection(id);
+    };
+    open();
+    window.addEventListener(OPEN_SECTION, open);
+    return () => {
+      window.removeEventListener(OPEN_SECTION, open);
+      cancel?.();
+    };
+  }, [root, service]);
   return { active, jump };
 }

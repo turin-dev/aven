@@ -649,28 +649,31 @@ type Canvas struct {
 
 // Spec은 환경별 서비스 설정이다. 배포마다 스냅샷을 남긴다.
 type Spec struct {
-	RepoURL             *string   `json:"repo_url"`
-	Branch              string    `json:"branch"`
-	RootDir             string    `json:"root_dir"`
-	Image               *string   `json:"image"`
-	Builder             string    `json:"builder"`
-	DockerfilePath      string    `json:"dockerfile_path"`
-	WatchPaths          []string  `json:"watch_paths"`
-	AutoDeploy          bool      `json:"auto_deploy"`
-	StartCommand        *string   `json:"start_command"`
-	PreDeployCommand    *string   `json:"pre_deploy_command"`
-	Port                *int      `json:"port"`
-	HealthcheckType     string    `json:"healthcheck_type"`
-	HealthcheckPath     string    `json:"healthcheck_path"`
-	HealthcheckTimeoutS int       `json:"healthcheck_timeout_s"`
-	RestartPolicy       string    `json:"restart_policy"`
-	RestartMaxRetries   int       `json:"restart_max_retries"`
-	Replicas            int       `json:"replicas"`
-	CronSchedule        *string   `json:"cron_schedule"`
-	SleepWhenIdle       bool      `json:"sleep_when_idle"`
-	SleepAfterS         int       `json:"sleep_after_s"`
-	Domains             []Domain  `json:"domains"`
-	TCPProxy            *TCPProxy `json:"tcp_proxy"`
+	RepoURL             *string  `json:"repo_url"`
+	Branch              string   `json:"branch"`
+	RootDir             string   `json:"root_dir"`
+	Image               *string  `json:"image"`
+	Builder             string   `json:"builder"`
+	DockerfilePath      string   `json:"dockerfile_path"`
+	WatchPaths          []string `json:"watch_paths"`
+	AutoDeploy          bool     `json:"auto_deploy"`
+	StartCommand        *string  `json:"start_command"`
+	PreDeployCommand    *string  `json:"pre_deploy_command"`
+	Port                *int     `json:"port"`
+	HealthcheckType     string   `json:"healthcheck_type"`
+	HealthcheckPath     string   `json:"healthcheck_path"`
+	HealthcheckTimeoutS int      `json:"healthcheck_timeout_s"`
+	// LivenessCheck는 배포가 끝난 뒤 실행 중인 replica를 healthcheck로 계속 검사하는 방식이다(LivenessNotify, LivenessOff, LivenessRestart).
+	// 재배포 없이 바로 반영된다(pending_changes에 넣지 않는다).
+	LivenessCheck     string    `json:"liveness_check,omitempty"`
+	RestartPolicy     string    `json:"restart_policy"`
+	RestartMaxRetries int       `json:"restart_max_retries"`
+	Replicas          int       `json:"replicas"`
+	CronSchedule      *string   `json:"cron_schedule"`
+	SleepWhenIdle     bool      `json:"sleep_when_idle"`
+	SleepAfterS       int       `json:"sleep_after_s"`
+	Domains           []Domain  `json:"domains"`
+	TCPProxy          *TCPProxy `json:"tcp_proxy"`
 	// 자원 제한(docker --memory / --cpus). nil이면 제한 없음.
 	MemoryLimitMB *int     `json:"memory_limit_mb,omitempty"`
 	CPULimit      *float64 `json:"cpu_limit,omitempty"`
@@ -759,6 +762,13 @@ func (sp *Spec) migrateGPUs() {
 
 // ValidGPUCount는 gpu_count로 쓸 수 있는 값인지다(nil은 GPU 없음).
 func ValidGPUCount(n *int) bool { return n == nil || *n == GPUAll || (*n >= 1 && *n <= MaxGPUs) }
+
+// Spec.LivenessCheck 값.
+const (
+	LivenessNotify  = ""        // 기본: 검사하고 알린다
+	LivenessOff     = "off"     // 검사하지 않는다
+	LivenessRestart = "restart" // 알리고 응답하지 않는 replica를 재시작한다
+)
 
 // BuildNodeLocal은 Spec.BuildNode의 값으로, aven-server가 도는 로컬 노드에서 빌드한다는 뜻이다.
 const BuildNodeLocal = "local"

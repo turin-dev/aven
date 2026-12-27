@@ -160,7 +160,7 @@
   },
   "minio": {
     "name": "MinIO",
-    "description": "S3-compatible object storage (community build pgsty/minio)",
+    "description": "S3-compatible object storage (SILO, a community fork of MinIO)",
     "icon": "minio",
     "primary": "minio",
     "services": [
@@ -173,12 +173,12 @@
           "repo_url": null,
           "branch": "main",
           "root_dir": "/",
-          "image": "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
+          "image": "pgsty/silo:RELEASE.2026-12-26T00-00-00Z",
           "builder": "auto",
           "dockerfile_path": "Dockerfile",
           "watch_paths": [],
           "auto_deploy": false,
-          "start_command": "minio server /data --console-address :9001",
+          "start_command": "silo server /data --console-address :9001",
           "pre_deploy_command": null,
           "port": 9000,
           "healthcheck_type": "http",

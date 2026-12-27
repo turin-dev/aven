@@ -37,6 +37,8 @@ type instanceView struct {
 	CurrentReplicas int `json:"current_replicas"`
 	// AutoscaleStatus는 자동 확장이 켜져 있을 때만 있다.
 	AutoscaleStatus *deploy.AutoscaleStatus `json:"autoscale_status"`
+	// UnhealthyReplicas는 실행 중 헬스체크에 실패하고 있는 replica다.
+	UnhealthyReplicas []deploy.ReplicaHealth `json:"unhealthy_replicas"`
 	// SealedVariables는 봉인된 변수 이름이다(variables의 값은 SealedValue).
 	SealedVariables []string `json:"sealed_variables"`
 	// Self는 이 서비스가 aven-server 자신일 때만 있다(지금 도는 서버의 방식과 버전).
@@ -46,14 +48,20 @@ type instanceView struct {
 }
 
 func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *store.Environment, in *store.Instance) *instanceView {
-	v := &instanceView{Instance: in, Domains: []domainView{}, PendingChanges: []string{}}
+	v := &instanceView{Instance: in, Domains: []domainView{}, PendingChanges: []string{}, UnhealthyReplicas: []deploy.ReplicaHealth{}}
 	_, v.PrivateDomain, _ = privateDNS(in, svc, env)
 	for _, d := range in.Domains {
 		v.Domains = append(v.Domains, s.domainView(ctx, in, d))
 	}
 	if in.CurrentDeploymentID != nil {
 		if d, err := s.Store.GetDeployment(ctx, *in.CurrentDeploymentID); err == nil {
-			v.PendingChanges = s.functionPending(ctx, svc, in, d, PendingChanges(in, d))
+			// A deploy that is still running already carries the saved changes. Comparing only with
+			// the live one kept "1 change, saved, not deployed" on screen for the whole build.
+			base := d
+			if l, err := s.Store.LatestDeployment(ctx, in.ID); err == nil && l.ID != d.ID && !l.Status.Terminal() && l.Status != store.DepWaiting {
+				base = l
+			}
+			v.PendingChanges = s.functionPending(ctx, svc, in, base, PendingChanges(in, base))
 			v.CurrentReplicas = len(d.AllContainers())
 		}
 	}
@@ -62,6 +70,7 @@ func (s *Server) instanceView(ctx context.Context, svc *store.Service, env *stor
 	}
 	if s.Deploy != nil {
 		v.AutoscaleStatus = s.Deploy.AutoscaleStatusOf(in)
+		v.UnhealthyReplicas = s.Deploy.UnhealthyReplicas(in)
 		if s.Deploy.IsSelfService(svc.ID) {
 			v.Self = s.selfInfo()
 			u := s.selfUpdateView(ctx)
@@ -126,9 +135,9 @@ func PendingChanges(in *store.Instance, d *store.Deployment) []string {
 		all[k] = true
 	}
 	for k := range all {
-		// wait_for_ci는 다음 push부터, private_ports는 mesh에, autoscale은 자동 확장 루프에, outbound_ipv6는 노드 ip6tables에 바로 적용된다
+		// wait_for_ci는 다음 push부터, private_ports는 mesh에, autoscale은 자동 확장 루프에, outbound_ipv6는 노드 ip6tables에, liveness_check는 검사 루프에 바로 적용된다
 		if k == "domains" || k == "tcp_proxy" || k == "wait_for_ci" || k == "skip_builds" || k == "build_node" || k == "private_ports" || k == "autoscale" ||
-			k == "outbound_ipv6" || strings.HasPrefix(k, "image_update_") {
+			k == "outbound_ipv6" || k == "liveness_check" || strings.HasPrefix(k, "image_update_") {
 			continue
 		}
 		if string(snap[k]) != string(cur[k]) {
@@ -519,6 +528,9 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if repo != nil {
+		s.autoRepoWebhook(r, *repo)
+	}
 	if env != nil {
 		if inst, err := s.Store.GetInstanceFor(ctx, svc.ID, env.ID); err == nil {
 			if _, err := s.Deploy.Enqueue(ctx, inst, deploy.EnqueueOpts{Trigger: "manual"}); err != nil {
@@ -621,7 +633,7 @@ var specKeys = map[string]bool{
 	"image_update_policy": true, "image_update_window": true, "image_update_days": true,
 	"image_update_start_hour": true, "image_update_end_hour": true,
 	"watch_paths": true, "auto_deploy": true, "start_command": true, "pre_deploy_command": true, "port": true,
-	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "restart_policy": true,
+	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "liveness_check": true, "restart_policy": true,
 	"restart_max_retries": true, "replicas": true, "cron_schedule": true, "sleep_when_idle": true, "sleep_after_s": true, "domains": true,
 	"memory_limit_mb": true, "cpu_limit": true, "gpu_count": true, "gpu_memory_mb": true, "gpu_percent": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
@@ -701,6 +713,15 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 		if err := s.validateSpec(c.svc, &sp); err != nil {
 			writeErr(w, 400, err.Error())
 			return
+		}
+		if _, ok := patch["image_update_policy"]; ok && c.svc.SourceType == "database" && imageupdate.Enabled(sp.ImageUpdatePolicy) {
+			if _, err := s.Store.GetHAClusterForService(ctx, c.svc.ID, c.env.ID); err == nil {
+				writeErr(w, 409, deploy.ErrImageUpdateHA.Error())
+				return
+			} else if !errors.Is(err, store.ErrNotFound) {
+				s.storeErr(w, err)
+				return
+			}
 		}
 		if _, ok := patch["private_dns_name"]; ok {
 			sp.PrivateDNSName = normalizePrivateDNSName(c.svc, sp.PrivateDNSName)
@@ -904,6 +925,9 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 	sp.Defaults()
+	if sp.LivenessCheck == "notify" { // 기본값은 비워서 저장한다
+		sp.LivenessCheck = store.LivenessNotify
+	}
 	switch {
 	case sp.RepoURL != nil && *sp.RepoURL != "" && !s.validRepoURL(*sp.RepoURL):
 		return errors.New("repo_url must be an https://, ssh:// or git@ URL")
@@ -913,8 +937,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("invalid image")
 	case sp.ImageUpdatePolicy != "" && sp.ImageUpdatePolicy != "disabled" && sp.ImageUpdatePolicy != "patch" && sp.ImageUpdatePolicy != "minor":
 		return errors.New("image_update_policy must be disabled, patch or minor")
-	case imageupdate.Enabled(sp.ImageUpdatePolicy) && svc.SourceType != "image":
-		return errors.New("image auto updates are available for image services only")
+	case imageupdate.Enabled(sp.ImageUpdatePolicy) && !deploy.ImageUpdatable(svc):
+		return deploy.ErrImageUpdateNotImage
 	case imageupdate.Enabled(sp.ImageUpdatePolicy) && (sp.Image == nil || *sp.Image == ""):
 		return errors.New("set an image before enabling image auto updates")
 	case sp.Builder != "auto" && sp.Builder != "dockerfile" && sp.Builder != "railpack":
@@ -925,6 +949,8 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("healthcheck_type must be http, tcp or none")
 	case sp.HealthcheckTimeoutS < 1 || sp.HealthcheckTimeoutS > 3600:
 		return errors.New("healthcheck_timeout_s must be 1..3600")
+	case sp.LivenessCheck != store.LivenessNotify && sp.LivenessCheck != store.LivenessOff && sp.LivenessCheck != store.LivenessRestart:
+		return errors.New("liveness_check must be notify, off or restart")
 	case sp.RestartPolicy != "always" && sp.RestartPolicy != "on_failure" && sp.RestartPolicy != "never":
 		return errors.New("restart_policy must be always, on_failure or never")
 	case sp.RestartMaxRetries < 0 || sp.RestartMaxRetries > 100:
@@ -962,6 +988,11 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 	}
 	if err := validateAutoscale(sp.Autoscale); err != nil {
 		return err
+	}
+	if sp.Image != nil {
+		if err := deploy.CheckImageUpdatePolicy(svc, *sp.Image, sp.ImageUpdatePolicy); err != nil {
+			return err
+		}
 	}
 	if err := imageupdate.ValidateWindow(sp.ImageUpdateWindow, sp.ImageUpdateDays, sp.ImageUpdateStartHour, sp.ImageUpdateEndHour); err != nil {
 		return err
