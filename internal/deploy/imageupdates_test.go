@@ -70,7 +70,7 @@ func newImageUpdateFixture(t *testing.T, image string, tags map[string]string) *
 	}
 	t.Cleanup(func() { st.Close() })
 	f := &imageUpdateFixture{st: st}
-	f.m = &Manager{Store: st, Agents: &fakeHub{}, localDrv: &localFake{n: newFakeNode("local", &opLog{})},
+	f.m = &Manager{Cfg: Config{DataDir: t.TempDir()}, paused: map[string]bool{}, drain: map[string]bool{}, Store: st, Agents: &fakeHub{}, localDrv: &localFake{n: newFakeNode("local", &opLog{})},
 		Dispatch: func(_, dep string) { f.mu.Lock(); f.dispatched = append(f.dispatched, dep); f.mu.Unlock() }}
 	p := &store.Project{Name: "acme"}
 	env, err := st.CreateProject(ctx, p)

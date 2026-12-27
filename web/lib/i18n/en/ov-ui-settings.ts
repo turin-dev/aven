@@ -141,6 +141,7 @@ const en: Record<string, string> = {
   "노드 디스크 부족": "Node disk space low",
   "CPU 소켓": "CPU socket",
   "모든 CPU": "All CPUs",
+  "업데이트할 때 볼륨 백업이 끝날 때까지 데이터베이스가 멈춥니다. 쓰기가 적은 유지보수 시간을 고르세요. 고가용성 클러스터에는 쓸 수 없습니다.": "The database is down while its volume is backed up during an update, so pick a maintenance window with few writes. Not available for high availability clusters.",
   "CPU {id}": "CPU {id}",
   "CPU {id} · {cores}코어 {threads}스레드": "CPU {id} · {cores} cores, {threads} threads",
   "CPU {id} (노드에 없음)": "CPU {id} (not on this node)",

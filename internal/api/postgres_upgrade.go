@@ -516,6 +516,15 @@ func (s *Server) startPostgresUpgrade(w http.ResponseWriter, r *http.Request) {
 		writePostgresBusy(w, cur)
 		return
 	}
+	if running, err := s.Store.ImageUpdateRunning(ctx, c.in.ID); err != nil || running {
+		release()
+		if err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		writeErr(w, 409, "이미지 업데이트가 진행 중입니다. 끝난 뒤에 업그레이드하세요")
+		return
+	}
 	if !plan.Ready {
 		release()
 		writeJSON(w, 409, map[string]any{"error": "preflight 검사에 blocker가 있어 업그레이드를 시작하지 않았습니다", "preflight": plan})
