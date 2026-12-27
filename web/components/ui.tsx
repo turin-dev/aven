@@ -1200,7 +1200,7 @@ export function Disclosure({ label, className, children }: { label: ReactNode; c
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={id}
-        className="flex cursor-pointer items-center gap-1.5 rounded-sm text-xs font-semibold text-gray-600 hover:text-foreground focus-visible:text-pink-500 focus-visible:outline-none"
+        className="flex cursor-pointer items-center gap-1.5 rounded-sm text-xs font-semibold text-gray-600 hover:text-foreground focus-visible:text-pink-600 focus-visible:outline-none"
       >
         <ChevronRight aria-hidden className={cx("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
         {label}

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
@@ -95,14 +94,16 @@ func migrateDatabaseHA(ctx context.Context, tx *Store) error {
 const haCols = `id, project_id, environment_id, root_service_id, kind, companion_template, standalone_template,
 	primary_service_id, status, auto_failover, message, saved, created_at, updated_at`
 
-func scanHACluster(r scanner) (*HACluster, error) {
+func (s *Store) scanHACluster(r scanner) (*HACluster, error) {
 	var c HACluster
 	var saved, created, updated string
 	if err := r.Scan(&c.ID, &c.ProjectID, &c.EnvironmentID, &c.RootServiceID, &c.Kind, &c.CompanionTemplate, &c.StandaloneTemplate,
 		&c.PrimaryServiceID, &c.Status, &c.AutoFailover, &c.Message, &saved, &created, &updated); err != nil {
 		return nil, notFound(err)
 	}
-	json.Unmarshal([]byte(saved), &c.Saved)
+	if err := s.openVarsJSON("saved settings of database cluster "+c.ID, saved, &c.Saved); err != nil {
+		return nil, err
+	}
 	c.CreatedAt, c.UpdatedAt = parseTS(created), parseTS(updated)
 	return &c, nil
 }
@@ -115,7 +116,7 @@ func (s *Store) CreateHACluster(ctx context.Context, c *HACluster, members []HAM
 	return s.Tx(ctx, func(tx *Store) error {
 		if _, err := tx.q.ExecContext(ctx, `INSERT INTO ha_clusters (`+haCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			c.ID, c.ProjectID, c.EnvironmentID, c.RootServiceID, c.Kind, c.CompanionTemplate, c.StandaloneTemplate,
-			c.PrimaryServiceID, c.Status, c.AutoFailover, c.Message, jsonStr(c.Saved), ts(c.CreatedAt), ts(c.UpdatedAt)); err != nil {
+			c.PrimaryServiceID, c.Status, c.AutoFailover, c.Message, s.sealVars(jsonStr(c.Saved)), ts(c.CreatedAt), ts(c.UpdatedAt)); err != nil {
 			return conflict(err)
 		}
 		for _, m := range members {
@@ -140,12 +141,12 @@ func (s *Store) RemoveHAMember(ctx context.Context, clusterID, serviceID string)
 }
 
 func (s *Store) GetHACluster(ctx context.Context, id string) (*HACluster, error) {
-	return scanHACluster(s.q.QueryRowContext(ctx, `SELECT `+haCols+` FROM ha_clusters WHERE id=?`, id))
+	return s.scanHACluster(s.q.QueryRowContext(ctx, `SELECT `+haCols+` FROM ha_clusters WHERE id=?`, id))
 }
 
 // GetHAClusterForService는 서비스가 (root 또는 구성원으로) 속한 환경의 클러스터다. 없으면 ErrNotFound.
 func (s *Store) GetHAClusterForService(ctx context.Context, serviceID, envID string) (*HACluster, error) {
-	return scanHACluster(s.q.QueryRowContext(ctx, `SELECT `+haCols+` FROM ha_clusters WHERE environment_id=? AND id IN
+	return s.scanHACluster(s.q.QueryRowContext(ctx, `SELECT `+haCols+` FROM ha_clusters WHERE environment_id=? AND id IN
 		(SELECT cluster_id FROM ha_cluster_members WHERE service_id=?)`, envID, serviceID))
 }
 
@@ -163,7 +164,7 @@ func (s *Store) ListHAClusters(ctx context.Context, envID string) ([]*HACluster,
 	defer rows.Close()
 	out := []*HACluster{}
 	for rows.Next() {
-		c, err := scanHACluster(rows)
+		c, err := s.scanHACluster(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -176,7 +177,7 @@ func (s *Store) ListHAClusters(ctx context.Context, envID string) ([]*HACluster,
 func (s *Store) UpdateHACluster(ctx context.Context, c *HACluster) error {
 	c.UpdatedAt = time.Now().UTC()
 	return affected(s.q.ExecContext(ctx, `UPDATE ha_clusters SET primary_service_id=?, status=?, auto_failover=?, message=?, saved=?, updated_at=? WHERE id=?`,
-		c.PrimaryServiceID, c.Status, c.AutoFailover, c.Message, jsonStr(c.Saved), ts(c.UpdatedAt), c.ID))
+		c.PrimaryServiceID, c.Status, c.AutoFailover, c.Message, s.sealVars(jsonStr(c.Saved)), ts(c.UpdatedAt), c.ID))
 }
 
 // ListHAMembers는 구성원을 역할(root, replica, internal, edge)과 번호 순서로 돌려준다.

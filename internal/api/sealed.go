@@ -153,7 +153,7 @@ func (s *Server) sealedResolved(ctx context.Context, in *store.Instance) (map[st
 		return nil, err
 	}
 	out := map[string]bool{}
-	if len(recs) == 0 {
+	if recs.Empty() {
 		return out, nil
 	}
 	for k := range recs.Sealed(shared, scope.Shared) {

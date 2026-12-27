@@ -821,7 +821,7 @@ function AccountMenu({ user, side = "bottom" }: { user?: string; side?: "bottom"
           type="button"
           {...p}
           aria-label={t("계정 메뉴")}
-          className="account-dropdown !flex !h-10 !w-10 cursor-pointer items-center justify-center rounded-lg border border-gray-200 border-none p-0 hover:bg-transparent focus:outline-none data-[state=open]:bg-gray-100 dark:data-[state=open]:bg-white/10"
+          className="account-dropdown !flex !h-10 !w-10 cursor-pointer items-center justify-center rounded-lg border border-gray-200 border-none p-0 hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 data-[state=open]:bg-gray-100 dark:data-[state=open]:bg-white/10"
         >
           <span className="relative flex items-center">
             <span

@@ -69,7 +69,7 @@ function ToggleChip({ on, onToggle, children }: { on: boolean; onToggle: () => v
       role="switch"
       aria-checked={on}
       onClick={onToggle}
-      className={on ? "!border-gray-300 bg-secondaryBg text-pink-500" : "text-gray-600 hover:text-foreground"}
+      className={on ? "!border-gray-300 bg-secondaryBg text-pink-600" : "text-gray-600 hover:text-foreground"}
     >
       {children}
     </Button>

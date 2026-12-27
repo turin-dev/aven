@@ -722,7 +722,17 @@
     "logs": {
       "access": {
         "encoder": {
-          "format": "json"
+          "fields": {
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "^(/+api/+webhooks/+deploy/+)[^/?#]+",
+              "value": "${1}REDACTED"
+            }
+          },
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          }
         },
         "include": [
           "http.log.access.aven"
@@ -732,6 +742,19 @@
         }
       },
       "default": {
+        "encoder": {
+          "fields": {
+            "request\u003euri": {
+              "filter": "regexp",
+              "regexp": "^(/+api/+webhooks/+deploy/+)[^/?#]+",
+              "value": "${1}REDACTED"
+            }
+          },
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          }
+        },
         "exclude": [
           "http.log.access.aven"
         ]

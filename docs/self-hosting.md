@@ -1,6 +1,6 @@
 # Self-hosting Aven
 
-[한국어](self-hosting.ko.md) · [Native Windows host](windows-native.md)
+[Documentation index](overview.md) · [한국어](self-hosting.ko.md) · [Native Windows host](windows-native.md)
 
 This guide installs Aven on one Linux server, signs in for the first time, and walks through the first-run checklist. Adding more servers comes at the end.
 
@@ -178,7 +178,7 @@ For GitHub, create an OAuth App under *GitHub → Settings → Developer setting
 - Homepage URL: `https://aven.example.com`
 - Authorization callback URL: `https://aven.example.com/api/github/oauth/callback`
 
-Generate the webhook secret with `openssl rand -hex 32`. Repository webhooks point at `https://aven.example.com/api/webhooks/github`; once GitHub is connected, Aven can create them for you.
+Generate the webhook secret with `openssl rand -hex 32`. Repository webhooks point at `https://aven.example.com/api/webhooks/github`; once GitHub is connected, Aven can create them for you. GitLab, Gitea and Forgejo are connected per project in the dashboard and need no server setting. See [Git push deploys](git-webhooks.md).
 
 ## 6. Start
 
@@ -216,24 +216,63 @@ Settings that come from environment variables take effect after `sudo systemctl 
 Everything Aven knows about users, projects, variables, and encrypted secrets lives in `AVEN_DATA` (default `/var/lib/aven`).
 
 - `aven.db` holds the SQLite database.
-- `master.key`: the key that encrypts secrets in that database. **Without the same key, a database backup cannot be decrypted.**
+- `master.key`: the key that encrypts variables and secrets in that database. **Without the same key, a database backup cannot be used: the server refuses to start with it.** [What master.key protects](#what-masterkey-protects) lists what is covered.
+- `agent-ca.key` and `agent-ca.crt`: the CA that signs region node certificates. **Without both files, every region node has to join again with a new token.**
 - `session.key`, `logs/`, and files under `backups/`
 
-Copy the whole directory, and keep `master.key` with the database. *Admin → Owner · DB backups* (Korean: *Owner · DB 백업*) writes a consistent copy with SQLite `VACUUM INTO` while the server is running, and you can download it. A manual copy of a **running** database should use the SQLite backup API, not `cp`:
+Copy the whole directory. A usable backup needs both `aven.db` and its `master.key`, and region nodes also need the agent CA files. Store the copy of the key in a different place from the database copies, because anyone who has both can read everything. Database backups made in the dashboard do not contain the key. *Admin → Owner · DB backups* (Korean: *Owner · DB 백업*) writes a consistent copy with SQLite `VACUUM INTO` while the server is running, and you can download it. A manual copy of a **running** database should use the SQLite backup API, not `cp`:
 
 ```sh
 sudo mkdir -p /var/lib/aven/backups
 sudo sqlite3 /var/lib/aven/aven.db ".backup '/var/lib/aven/backups/aven-$(date +%F).db'"
-sudo cp -p /var/lib/aven/master.key /secure/place/master.key
+sudo cp -p /var/lib/aven/master.key /var/lib/aven/agent-ca.key /var/lib/aven/agent-ca.crt /var/lib/aven/session.key /secure/place/
 ```
 
-Stop the server first if `sqlite3` is not installed: `sudo systemctl stop aven-server`, copy `aven.db` (and `aven.db-wal` / `aven.db-shm` if they exist), copy `master.key`, then start it again.
+Stop the server first if `sqlite3` is not installed: `sudo systemctl stop aven-server`, copy `aven.db` (and `aven.db-wal` / `aven.db-shm` if they exist), copy `master.key`, `agent-ca.key`, `agent-ca.crt` and `session.key`, then start it again.
 
-**Restore the control plane.** Stop `aven-server`. Replace `aven.db` with the backup. Remove `aven.db-wal` and `aven.db-shm` so SQLite does not replay a log from a different file. Put back the `master.key` that belongs to that backup. Start `aven-server`. App containers keep running across this stop (`KillMode=process`), but the dashboard is down until the server is up. This restores users, projects, and settings. It does not restore the bytes inside a Postgres or MySQL volume.
+**Off-host server backups.** *Admin → Owner · DB backups → Off-host server backups* encrypts the control plane and uploads it to an S3 backup destination on a schedule. It is off until an instance owner turns it on.
 
-**Database service backups.** A database service can take logical dumps to a local file or to an S3-compatible destination you add under *Settings → DB backups*. Restore writes into a database service of the same engine in the same project and replaces that service's current data. Nothing in the server turns this on by itself.
+- **Contents**: `aven.db`, `agent-ca.key`, `agent-ca.crt`, `session.key`, `wake.key` on Windows, and the settings file (`/etc/aven/aven.env`). A file that cannot be read is named in a warning on that backup.
+- **Not included**: volumes and databases of your services, `logs/`, uploaded sources, local files under `backups/` and `dbbackups/`, proxy certificates (they are issued again), and files that the settings only point to, such as `AVEN_TLS_CERT`, `AVEN_TLS_KEY` and `AVEN_GATEWAY_SECRET_FILE`. Back up service data with the database and volume backups below.
+- **Recovery passphrase** (default): the whole backup is encrypted with a key derived from your passphrase (Argon2id, AES-256-GCM), and `master.key` is inside it. The server stores the derived key, encrypted with `master.key`, and never the passphrase. A lost passphrase cannot be recovered. After a change, older backups still need the passphrase they were made with.
+- **Keep master.key separately**: the backup is encrypted with a key derived from `master.key`, which is left out. The dashboard asks you to confirm that you saved the file outside the server. Without that copy the backups cannot be opened.
+- **Schedule and retention**: a UTC cron expression, at most once an hour. A run missed while the server was off starts once it is back. A failed run is not retried until the next scheduled time, so press *Back up now* after fixing the cause. Aven keeps the newest N successful backups and deletes only objects in its own history. After a restore, objects uploaded after the restored backup was made are no longer in that history. Delete those yourself.
+- **Checks**: each backup passes a SQLite check before the upload and is read back from storage afterwards, so every run also downloads the file once.
+- **Warnings**: `serverbackup.failed` and `serverbackup.stale` go to the inbox of instance owners who subscribe to them, to server-wide notification channels that subscribe to them, and to the audit log. `serverbackup.stale` means no backup has succeeded 6 hours after one was due. Owners also see a banner in the dashboard. Channels and users with a customized event list have to add `serverbackup.*`.
 
-**Point-in-time recovery.** `aven pitr` (and *Settings* on a Postgres or MySQL service) archives Postgres WAL or MySQL binlogs to the same kind of backup storage, or locally when no destination is set. Enabling Postgres may restart that database once. `aven pitr restore --at <time>` restores to a new service named `<name>-restored-...` unless you pass `--in-place`, which overwrites the service. The time is RFC3339, a local `YYYY-MM-DD HH:MM[:SS]`, or a duration ago (`30m`, `2h`, `1d`, `1w`). The command reference is [docs/cli.md](cli.md). Redis and MongoDB are not covered by that PITR path.
+Keep these outside the server, because the dashboard is gone when the server is: the recovery passphrase or `master.key`, the S3 endpoint, region, bucket and prefix, and an S3 access key that can list and read the bucket.
+
+<a id="disaster-recovery"></a>
+
+**Disaster recovery on a new server.**
+
+1. Install Aven without starting it, with the version that made the backup or a newer one: `sudo sh install-server.sh --no-start`. An older `aven-server` does not know the `restore` command and would start a server instead.
+2. Restore the newest backup. Nothing in the data directory changes until the download, the key, the database and the agent CA have been verified.
+
+   ```sh
+   export AVEN_RESTORE_S3_ACCESS_KEY=... AVEN_RESTORE_S3_SECRET_KEY=...
+   sudo -E aven-server restore --s3-endpoint https://s3.example.com --s3-region us-east-1 \
+     --s3-bucket my-backups --s3-prefix my-prefix --passphrase-file passphrase.txt
+   ```
+
+   Use `--master-key master.key` instead of `--passphrase-file` if you keep the key separately. `--list` shows the backups in the bucket, `--object KEY` picks one, and `--file PATH` reads a downloaded `.avenbak` file. If the bucket holds backups of several servers under the same prefix, `--object` is required.
+3. Compare `/var/lib/aven/restored-aven.env`, the settings of the old server, with `/etc/aven/aven.env` and copy over what you need. Leave out addresses that belonged to the old machine, such as `AVEN_PUBLIC_IPV4`, `AVEN_LISTEN` and `AVEN_PRIVATE_ADDRESS`. The file contains passwords, so delete it afterwards.
+4. Make sure the old server is off. Then point the DNS records of the dashboard and your services at the new server and run `sudo systemctl enable --now aven-server`.
+5. Region nodes reconnect with their existing certificates once the dashboard address answers, because the agent CA was restored. If they stay offline, check that `agent-ca.key` and `agent-ca.crt` are in the data directory.
+6. Redeploy the services that ran on the old main server and restore their volumes and databases from their own backups. Local dumps under `dbbackups/` were lost with the old disk.
+7. Open *Admin → Owner · DB backups*, review the settings and save them. Scheduled server backups stay paused after a restore, so that a test copy cannot delete the backups of the real server. Until you save the settings, *Back up now* does not delete older backups either.
+
+Before you need it, run the same command with `--verify-only`. It checks the backup and the passphrase or key, changes nothing, and works next to a running server.
+
+**Restore over an existing installation.** Stop the server with `sudo systemctl stop aven-server` and add `--replace`. The current files are moved to `pre-restore-<time>/` in the data directory. Without `--replace` the command refuses, and it always refuses while `aven-server` has the database open. To undo the restore, stop the server, remove the restored files including `aven.db-wal` and `aven.db-shm`, and move the files back.
+
+**Restore by hand.** Use this for a copy from *Aven DB backup* or your own `sqlite3 .backup`. Stop `aven-server`. Replace `aven.db` with the backup. Remove `aven.db-wal` and `aven.db-shm` so SQLite does not replay a log from a different file. Put back the `master.key`, `agent-ca.key`, `agent-ca.crt` and `session.key` that belong to that backup, owned by root with mode 0600. Start `aven-server`. If `master.key` is missing or is a different one, the server stops at startup with an error that names it and changes nothing. If both agent CA files are missing, the server creates a new CA and region nodes have to join again. App containers keep running across this stop (`KillMode=process`), but the dashboard is down until the server is up. This restores users, projects, and settings. It does not restore the bytes inside a Postgres or MySQL volume.
+
+**Database service backups.** A database service can take logical dumps to a local file or to an S3-compatible destination you add under *Settings → DB backups*. Restore writes into a database service of the same engine in the same project and replaces that service's current data. A MySQL backup can also be restored into MariaDB. Use a new service for that, because MySQL 8-only features may not load. Nothing in the server turns this on by itself.
+
+**Check that backups can be restored.** In the database service's *Backups* tab, *Restore verification* loads the latest backup into a temporary database without network access, reads every table, records the result and deletes the temporary database. Run it with *Verify now* or on a schedule. It uses the main server's disk and memory, needs roughly eight to ten times the backup size plus 2 GiB of free disk, and skips the run when there is not enough. Databases on remote nodes are not supported yet. *Missing backup alert* sends one alert when a database with scheduled backups has had no successful backup for the set time, and another when backups work again. The default follows the schedule (26 hours for a daily backup). *Restore history* keeps past restores, including those interrupted by a server restart. Details are in [docs/api-v1.md](api-v1.md#restore-verification-restore-history-and-missing-backup-alerts).
+
+**Point-in-time recovery.** `aven pitr` (and *Settings* on a Postgres or MySQL service) archives Postgres WAL or MySQL binlogs to the same kind of backup storage, or locally when no destination is set. Enabling Postgres may restart that database once. `aven pitr restore --at <time>` restores to a new service named `<name>-restored-...` unless you pass `--in-place`, which overwrites the service. The time is RFC3339, a local `YYYY-MM-DD HH:MM[:SS]`, or a duration ago (`30m`, `2h`, `1d`, `1w`). The command reference is [docs/cli.md](cli.md). MariaDB, Redis and MongoDB are not covered by that PITR path.
 
 **Upgrade with the installer.** Run `install-server.sh` again. It keeps the env file, stops `aven-server`, copies the database files as described in [What the installer changes](#what-the-installer-changes), replaces the binaries, and starts the server. Migrations run on start. Read the release notes first. Copy `master.key` yourself before you start. Running app containers stay up. Agents running under `aven-agent.service` update themselves. When the main server restarts, each agent compares its binary with the server's `/downloads/aven-agent-v2-linux-<arch>.sha256` before it reconnects, and if they differ it downloads the server's binary, checks the SHA-256, replaces `/usr/local/bin/aven-agent` and exits so systemd starts the new one. The previous binary is kept as `aven-agent.prev` until the new one connects; if the new one does not connect within 5 minutes or keeps failing to start, the unit puts the previous binary back on its fourth start. The restored agent skips that failed digest while the server still offers it. An agent waiting to confirm an update will not stage another one. A download that takes longer than 3 minutes is skipped and the agent reconnects with its current binary. For nodes still running `keel-agent.service`, follow [Upgrading from Keel](#upgrading-from-keel). Set `AVEN_AGENT_AUTO_UPDATE=off` in `/etc/aven-agent/agent.env` to turn it off and update by re-running `install-agent.sh` (the same command, without a token once the node has enrolled).
 
@@ -252,7 +291,54 @@ sudo systemctl start aven-server
 
 Copy the `-wal` and `-shm` siblings when they exist.
 
-**Roll an upgrade back.** Stop `aven-server`. Copy `/usr/local/bin/aven-server.prev` back to `/usr/local/bin/aven-server` and restore the matching release's `aven-agent-linux-*` files in `AVEN_AGENT_BIN_DIR`. Restore the database files from the `pre-upgrade` copy, and remove any `-wal` / `-shm` that were not part of that copy. Start the server. The old binary may refuse a database a newer migration already rewrote, so restore the database together with the binary.
+**Roll an upgrade back.** Stop `aven-server`. Copy `/usr/local/bin/aven-server.prev` back to `/usr/local/bin/aven-server` and restore the matching release's `aven-agent-linux-*` files in `AVEN_AGENT_BIN_DIR`. Restore the database files from the `pre-upgrade` copy, and remove any `-wal` / `-shm` that were not part of that copy. Start the server. The old binary may refuse a database a newer migration already rewrote, so restore the database together with the binary. Going back to a version without variable encryption always needs the database copy from before the upgrade, see below.
+
+### What master.key protects
+
+Encrypted in `aven.db` with AES-256-GCM:
+
+- service variables, shared variables, and the variables stored with every deployment (needed for rollbacks)
+- the Compose file and env files saved with a stack, the definitions of your own templates, and the variables Aven keeps to convert a high-availability database back
+- Aven Agent conversations, answers and pending actions (they can contain variable values)
+- registry passwords, S3 secret keys, deploy keys, connected GitHub and Cloudflare tokens, two-factor secrets, and notification channel settings
+
+Not encrypted: variable **names** in events, service settings (start commands, Compose build arguments and labels, domains), function source code, feature flags, edge settings, Aven Agent conversation titles and errors, build and runtime logs, volumes and database dumps. Do not put secrets in those settings. Use a variable instead. Running containers receive their variables in plain text, so `docker inspect` on the host shows them.
+
+The key lies next to the database in `AVEN_DATA`. Encryption protects a database file or backup that leaves the server without the key. It does not protect against someone with root on the server.
+
+There is no way to recover variables without the key. If `master.key` is lost, restore it from your copy.
+
+### Upgrading to encrypted variables
+
+Copy `master.key` to a place outside the server first. On a terminal, `install-server.sh` asks whether you have done this before it stops the server, and stops unless you confirm. With `--yes` or without a terminal it prints the warning and continues. When you upgrade from the dashboard, the warning is at the top of the release notes. After the upgrade, the dashboard reminds server owners until they dismiss it or delete the plaintext copy.
+
+Older versions stored variables as plain JSON. The first start of a version with variable encryption converts them:
+
+1. It writes a copy of the database to `backups/aven-pre-encryption-<time>.db` in `AVEN_DATA`. This needs free disk space for one more copy of the database. If the copy fails, the server stops with an error and the database stays as it was.
+2. It encrypts all rows in one transaction. If that fails or is interrupted, nothing is changed and the next start tries again.
+3. It rewrites the database file with `VACUUM` and empties the write-ahead log, because old plain text can remain in free pages. This needs temporary space of up to about twice the size of the database. If it fails, the server still starts, logs a warning and tries again at the next start.
+
+Databases larger than 512 MiB skip the third step so that startup stays short, and the server logs a warning at each start. Do it yourself at a convenient time:
+
+```sh
+sudo systemctl stop aven-server
+sudo sqlite3 /var/lib/aven/aven.db "VACUUM; UPDATE variable_encryption SET scrub_pending=0; PRAGMA wal_checkpoint(TRUNCATE);"
+sudo systemctl start aven-server
+```
+
+**Delete the plain text copies.** `aven-pre-encryption-*.db`, the installer's `aven-pre-upgrade-*.db` and any older backup still contain variables in plain text. Keep them until you are sure you will not go back, then delete them here and in the places you copied them to. *Admin → Owner · DB backups* marks the `aven-pre-encryption-*` copies. Deleting a file does not erase the disk blocks it used. If the disk itself was exposed, change the affected secrets.
+
+**Going back to an older version.** Versions without variable encryption cannot read the new format. They refuse to start with an encrypted database and report `variables are encrypted: this aven-server is too old for this database`. Stop the server and put back the copy from before the upgrade together with the old binary:
+
+```sh
+sudo systemctl stop aven-server
+sudo cp -p /usr/local/bin/aven-server.prev /usr/local/bin/aven-server
+sudo rm -f /var/lib/aven/aven.db-wal /var/lib/aven/aven.db-shm
+sudo cp -p /var/lib/aven/backups/aven-pre-encryption-<time>.db /var/lib/aven/aven.db
+sudo systemctl start aven-server
+```
+
+Everything changed in Aven after the upgrade is lost, so do this soon after the upgrade or not at all.
 
 If `aven-server` is the Docker container from [Aven on Aven](aven-on-aven.md) (label `aven.self=server`), the installer refuses to continue. Upgrade that container by deploying the `aven-server` service. Do not run the systemd unit and that container against the same data directory.
 
@@ -355,6 +441,7 @@ If an installation step fails after changes begin, the installer checks local lo
 - **The agent does not connect.** On the new machine, `systemctl status aven-agent` and `journalctl -u aven-agent`. The installer exits with `the agent did not join within 60s` when `/var/lib/aven-agent/credentials.json` never appears, and says the token may be invalid or expired. The agent log shows `enrollment HTTP 401`. The API body for that status is `invalid join token` (the token is not 64 characters) or `invalid or expired join token`. The agent records the status code, not that body. Create a new token. The main server must be reachable from the agent at the `https://` URL you passed (`curl -fsSI https://aven.example.com/install-agent.sh` from that machine). A redirect is not followed. Docker on the agent machine has to answer `docker info`. After enrollment, a later disconnect is logged as `disconnected from server; containers keep running` and the agent retries. The node is shown offline until that WebSocket is back. No inbound port is required on the agent machine for this connection.
 - **`AVEN_ADMIN_PASSWORD must be set to at least 8 characters`:** set that in `/etc/aven/aven.env` and restart. The installer rejects a password shorter than 8 characters, and rejects tabs, line breaks, quotes, backslashes, `$`, backticks, and spaces, because the value is one line of the env file.
 - **Builds fail with `railpack을 찾을 수 없습니다 (AVEN_RAILPACK_BIN)`:** install Railpack to `/usr/local/bin/railpack` or set `AVEN_RAILPACK_BIN`.
+- **A domain with basic auth answers `503 authentication is misconfigured`** (or refuses every password on a node with an older agent): its stored password is missing or unreadable, so Aven blocks the domain. `journalctl -u aven-server` shows `basic auth has no usable password` with the host. The dashboard marks the domain under the service's networking settings. Save the basic auth password again, or remove basic auth to make the domain public. Earlier versions served such a domain without a password, so check who could reach it before the upgrade.
 - **Signing in over plain HTTP on a LAN** (evaluation only): set `AVEN_INSECURE_COOKIE=1`. Session cookies are `Secure` by default. The installer sets this itself when the dashboard URL is `http://localhost`.
 
 ## Known limitations
@@ -362,8 +449,10 @@ If an installation step fails after changes begin, the installer checks local lo
 These match the code and the [feature stability](feature-stability.md) table.
 
 - The control plane is one SQLite database on the main server. There is no second control-plane replica in this tree.
-- This tree has no git receive-pack server. Push deploys are GitHub webhooks.
+- This tree has no git receive-pack server. Push deploys use webhooks from GitHub, GitLab, Gitea or Forgejo.
 - App sleeping, cron schedules, the web dashboard, Cloudflare Tunnel ingress, and the AI assistant are experimental. The table says why. The dashboard is the UI you install. It has no component or end-to-end tests under `web/`.
+- Certificate alerts (`domain.cert_expiring`, `domain.cert_invalid`) cover custom domains whose DNS points straight at a node, and generated domains served by several nodes. Domains behind the Cloudflare proxy or a tunnel, wildcard domains, generated domains on a single node, domains with TLS `off` or `internal`, stopped services, and the dashboard's own address are not covered. Add those to your own monitoring. Details are in [the API reference](api-v1.md#notifications-metric-alerts-and-usage).
+- Off-host server backups cover the control plane only, and they do not run until an instance owner turns them on.
 - Logical backups and PITR do not run until you turn them on. PITR here is Postgres WAL and MySQL binlog, not every database.
 - The installer can only tell whether a DNS name resolves to an address on this server's own network interfaces. Behind NAT or a cloud public IP it cannot confirm it and only says so.
 - Certificates are issued on the first handshake for each hostname, and only if 80 and 443 are reachable. The installer sends that first request for the dashboard name only.

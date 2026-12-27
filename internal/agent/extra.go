@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
+	"github.com/turin-dev/aven/internal/applogin"
 	"github.com/turin-dev/aven/internal/config"
 	"github.com/turin-dev/aven/internal/node"
 	"github.com/turin-dev/aven/internal/proxy"
@@ -550,8 +551,9 @@ func ValidateWakeResult(r agentprotocol.WakeResult) error {
 // 서버에 깨워 달라고 요청한 뒤, 깨어난 컨테이너(이 노드의 aven 앱)로 요청을 넘긴다.
 // 같은 socket에서 와일드카드 도메인의 on-demand TLS 허가 확인(proxy.TLSAskHost)도 받는다.
 func (h *Handler) WakeHandler() http.Handler {
+	gate := h.appLoginGate()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if proxy.HandleTLSAsk(w, r, h.TLSAllowed) {
+		if applogin.Handle(w, r, gate) || proxy.HandleTLSAsk(w, r, h.TLSAllowed) {
 			return
 		}
 		host := strings.ToLower(r.Host)

@@ -36,6 +36,7 @@ import {
 import { api, NOTIFY_EVENTS, type Environment, type NotifyEvent, type PREnvironmentSettings } from "@/lib/api";
 import { qk, useCanvas, useCaps, useGithub, useMe, useSharedVariables, useSystem } from "@/lib/queries";
 import { ProjectMembers, WorkspaceMembersSettings } from "@/components/MembersSettings";
+import { EnvProtectionButton, PendingDeployments } from "@/components/DeployProtection";
 import { AccessGroupsSettings, EnvRestrictionToggle, ProjectAccessGroups, RestrictedBadge } from "@/components/AccessControlsSettings";
 import { lock, PermFieldset } from "@/components/Perm";
 import { NotificationChannels, UsageAlertSettings } from "@/components/NotificationSettings";
@@ -45,6 +46,7 @@ import { IACSettings } from "@/components/IACSettings";
 import { RegistriesView } from "@/components/nodes/RegistriesView";
 import { MCPSettings } from "@/components/MCPSettings";
 import { FeatureFlags } from "@/components/FeatureFlags";
+import { GitConnections } from "@/components/GitConnections";
 import { fmtRelative, fmtTime } from "@/lib/format";
 import { parseEnvPairs } from "@/lib/dotenv";
 import { withCtx } from "@/lib/nav";
@@ -144,6 +146,7 @@ const SEARCH: SearchEntry<SectionId>[] = [
   { section: "general", title: t("작업 공간"), keywords: "workspace move transfer" },
   { section: "general", title: t("GitHub 계정"), keywords: "github account clone private repository token" },
   { section: "environments", title: t("PR 환경"), keywords: "pull request preview fork bot" },
+  { section: "environments", title: t("배포 보호"), keywords: "deploy protection approval approve freeze window" },
   { section: "environments", title: LABEL.environments, keywords: "environment staging production restrict rename" },
   { section: "shared", title: t("공유 변수"), keywords: "shared variables env secret raw dotenv" },
   { section: "flags", title: t("기능 플래그"), keywords: "feature flag toggle rollout targeting" },
@@ -158,9 +161,10 @@ const SEARCH: SearchEntry<SectionId>[] = [
   { section: "access-groups", title: t("그룹"), keywords: "new edit access groups people roles" },
   { section: "registries", title: t("레지스트리"), keywords: "docker registry credentials private image" },
   { section: "integrations", title: t("GitHub 웹훅"), keywords: "github webhook push deploy secret" },
+  { section: "integrations", title: "GitLab · Gitea · Forgejo", keywords: "gitlab gitea forgejo codeberg self-hosted webhook push deploy secret" },
   { section: "mcp", title: t("MCP 주소"), keywords: "mcp ai agent claude cursor vscode token" },
   { section: "mcp", title: t("연결 방식"), keywords: "mcp cli http token" },
-  { section: "notifications", title: t("알림 채널"), keywords: "notification channel webhook slack discord email test" },
+  { section: "notifications", title: t("알림 채널"), keywords: "notification channel webhook slack discord telegram email test" },
   { section: "usage", title: t("사용량 알림 기준"), keywords: "usage alert threshold cpu memory egress" },
   { section: "usage", title: t("사용량 한도"), keywords: "usage limit stop billing cap" },
   { section: "danger", title: t("프로젝트 삭제"), keywords: "delete project remove" },
@@ -466,7 +470,7 @@ function EnvRow({ env, ws, onRename, onDelete }: { env: Environment; ws: Workspa
           <Link href={href} aria-current={ws.env?.id === env.id || undefined} className="min-w-0 break-all font-medium hover:underline">
             {env.name}
           </Link>
-          {ws.env?.id === env.id && <Check className="size-4 shrink-0 text-accent" aria-hidden />}
+          {ws.env?.id === env.id && <Check className="size-4 shrink-0 text-pink-600" aria-hidden />}
           {def && <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-success">{t("기본")}</span>}
           {env.restricted && <RestrictedBadge />}
           <PRBadge env={env} link />
@@ -476,6 +480,7 @@ function EnvRow({ env, ws, onRename, onDelete }: { env: Environment; ws: Workspa
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <EnvProtectionButton env={env} canAdmin={caps.canAdmin} hidden={!!hidden} />
         <EnvRestrictionToggle env={env} canAdmin={caps.canAdmin} />
         <IconButton label={t("{name} 이름 바꾸기", { name: env.name })} onClick={onRename} {...lock(caps.canEdit && !hidden)}>
           <Pencil className="size-4" />
@@ -496,6 +501,11 @@ function Environments({ ws }: { ws: Workspace }) {
   const caps = useCaps(ws.pid);
   return (
     <>
+      {ws.env && !(ws.env.restricted && !caps.canAdmin) && (
+        <div className="mb-6 empty:hidden">
+          <PendingDeployments env={ws.env} pid={ws.pid} />
+        </div>
+      )}
       <Card
         description={t("환경마다 서비스 설정, 변수, 도메인, 볼륨이 따로 있습니다.")}
         action={
@@ -530,7 +540,7 @@ function Environments({ ws }: { ws: Workspace }) {
   );
 }
 
-const PR_DEFAULTS: PREnvironmentSettings = { enabled: false, base_environment_id: null, auto_delete: true, domain: true, focused: false };
+const PR_DEFAULTS: PREnvironmentSettings = { enabled: false, base_environment_id: null, auto_delete: true, domain: true, focused: false, comment: false };
 
 /** PR preview environments: one `pr-<number>` environment per GitHub pull request, forked from a base environment. */
 function PREnvironments({ ws }: { ws: Workspace }) {
@@ -699,6 +709,22 @@ function PRForm({ ws }: { ws: Workspace }) {
           onChange={(v) => (setBots(v), setSaved(false))}
           disabled={!cfg.enabled}
         />
+        <ToggleRow
+          label={t("PR에 댓글 남기기")}
+          description={t("서비스별 배포 상태, 미리보기 주소, 로그 링크를 PR 댓글 하나에 적고 계속 고칩니다.")}
+          checked={!!cfg.comment}
+          onChange={(v) => set({ comment: v })}
+          disabled={!cfg.enabled}
+        >
+          {cfg.comment && (
+            <Hint className="!mt-0">
+              {p.github_account?.connected && p.github_account.login
+                ? t("댓글은 이 프로젝트에 연결된 GitHub 계정(@{login}) 이름으로 올라갑니다.", { login: p.github_account.login })
+                : tr("댓글은 {token}의 계정 이름으로 올라갑니다.", { token: <span className="font-mono">AVEN_GITHUB_TOKEN</span> })}{" "}
+              {t("공개 저장소에서는 누구나 서비스 이름, 미리보기 주소, 대시보드 주소를 볼 수 있습니다. 토큰에 Issues 또는 Pull requests 쓰기 권한이 필요합니다.")}
+            </Hint>
+          )}
+        </ToggleRow>
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primary" disabled={!dirty} loading={busy}>
             {t("저장")}
@@ -1210,7 +1236,7 @@ function SettingsContent({ section, ws, caps }: { section: SectionId; ws: Worksp
     return (
       <div className="space-y-2 text-sm">
         <p className="text-muted">{t("설정을 보려면 프로젝트를 선택하세요.")}</p>
-        <Link href={withCtx("/projects/", { ws: ws.wsid })} className="text-accent hover:underline">{t("프로젝트 목록 열기")}</Link>
+        <Link href={withCtx("/projects/", { ws: ws.wsid })} className="text-pink-600 hover:underline">{t("프로젝트 목록 열기")}</Link>
       </div>
     );
   }
@@ -1253,13 +1279,18 @@ function SettingsContent({ section, ws, caps }: { section: SectionId; ws: Worksp
     case "registries":
       return <RegistriesView key={project.id} pid={project.id} />;
     case "integrations":
-      return <GitHubWebhook />;
+      return (
+        <>
+          <GitHubWebhook />
+          <GitConnections key={project.id} pid={project.id} canAdmin={caps.canAdmin} />
+        </>
+      );
     case "mcp":
       return <MCPSettings project={project.name} env={ws.env?.name} />;
     case "notifications":
       return (
         <>
-          <p className="mb-5 max-w-3xl text-sm text-muted">{t("프로젝트 이벤트를 webhook, Slack, Discord, 이메일로 보냅니다.")}</p>
+          <p className="mb-5 max-w-3xl text-sm text-muted">{t("프로젝트 이벤트를 webhook, Slack, Discord, Telegram, 이메일로 보냅니다.")}</p>
           <PermFieldset readOnly={!caps.canAdmin} note={t("알림 채널은 프로젝트 admin만 바꿀 수 있습니다.")} className="max-w-3xl">
             <NotificationChannels key={project.id} pid={project.id} canEdit={caps.canAdmin} title={t("{name} 프로젝트", { name: project.name })} />
           </PermFieldset>

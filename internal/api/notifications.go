@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -16,20 +17,31 @@ import (
 // ---- 알림 채널 ----
 
 // defaultChannelEvents는 events를 주지 않은 새 채널이 받는 이벤트다.
-var defaultChannelEvents = []string{"deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached", "usage.limit_reached"}
+var defaultChannelEvents = []string{"deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached", "usage.limit_reached",
+	"serverbackup.failed", "serverbackup.stale"}
 
 const maxChannelsPerScope = 50
 
-// channelView는 채널의 API 모양이다. 서명 키는 내보내지 않고(secret_set), URL은 member 미만에게 가린다.
+// channelView는 채널의 API 모양이다. 서명 키와 봇 토큰은 내보내지 않고(secret_set, bot_token_set), URL은 member 미만에게 가린다.
 type channelView struct {
 	*store.NotificationChannel
 	URL        *string  `json:"url"`
 	SecretSet  bool     `json:"secret_set"`
 	Recipients []string `json:"recipients"`
+	// Telegram: 봇 토큰은 내보내지 않고 있는지만 알린다.
+	BotTokenSet bool    `json:"bot_token_set"`
+	ChatID      *string `json:"chat_id"`
+	TopicID     *int    `json:"topic_id"`
 }
 
 func viewChannel(c *store.NotificationChannel, secrets bool) channelView {
-	v := channelView{NotificationChannel: c, SecretSet: c.Config.Secret != "", Recipients: c.Config.Recipients}
+	v := channelView{NotificationChannel: c, SecretSet: c.Config.Secret != "", Recipients: c.Config.Recipients, BotTokenSet: c.Config.BotToken != ""}
+	if c.Config.ChatID != "" {
+		v.ChatID = &c.Config.ChatID
+	}
+	if c.Config.TopicID != 0 {
+		v.TopicID = &c.Config.TopicID
+	}
 	if v.Recipients == nil {
 		v.Recipients = []string{}
 	}
@@ -51,6 +63,9 @@ type channelInput struct {
 	Recipients *[]string `json:"recipients"`
 	Events     *[]string `json:"events"`
 	Enabled    *bool     `json:"enabled"`
+	BotToken   *string   `json:"bot_token"` // 쓰기 전용
+	ChatID     *string   `json:"chat_id"`
+	TopicID    *int      `json:"topic_id"` // 0이면 지운다
 }
 
 func validEventPatterns(ev []string) string {
@@ -74,7 +89,7 @@ func (s *Server) applyChannel(c *store.NotificationChannel, in *channelInput) st
 		c.Kind = *in.Kind
 	}
 	if !store.ValidChannelKind(c.Kind) {
-		return "kind must be webhook, slack, discord or email"
+		return "kind must be webhook, slack, discord, telegram or email"
 	}
 	if in.Name != nil {
 		c.Name = strings.TrimSpace(*in.Name)
@@ -104,7 +119,12 @@ func (s *Server) applyChannel(c *store.NotificationChannel, in *channelInput) st
 			c.Config.Recipients = append(c.Config.Recipients, a)
 		}
 	}
-	if c.Kind == store.ChannelEmail {
+	if c.Kind == store.ChannelTelegram {
+		c.Config = store.ChannelConfig{BotToken: c.Config.BotToken, ChatID: c.Config.ChatID, TopicID: c.Config.TopicID}
+		if msg := applyTelegram(&c.Config, in); msg != "" {
+			return msg
+		}
+	} else if c.Kind == store.ChannelEmail {
 		c.Config.URL, c.Config.Secret = "", ""
 		if len(c.Config.Recipients) == 0 || len(c.Config.Recipients) > 20 {
 			return "email channels need 1-20 recipients"
@@ -129,6 +149,28 @@ func (s *Server) applyChannel(c *store.NotificationChannel, in *channelInput) st
 	}
 	if in.Enabled != nil {
 		c.Enabled = *in.Enabled
+	}
+	return ""
+}
+
+// applyTelegram은 Telegram 채널 설정을 반영하고 검사한다. 오류 메시지에 토큰을 넣지 않는다.
+func applyTelegram(cfg *store.ChannelConfig, in *channelInput) string {
+	if in.BotToken != nil {
+		cfg.BotToken = strings.TrimSpace(*in.BotToken)
+	}
+	if in.ChatID != nil {
+		cfg.ChatID = strings.TrimSpace(*in.ChatID)
+	}
+	if in.TopicID != nil {
+		cfg.TopicID = *in.TopicID
+	}
+	switch {
+	case !notify.ValidTelegramToken(cfg.BotToken):
+		return "bot_token must be a Telegram bot token (<number>:<key>, from @BotFather)"
+	case !notify.ValidTelegramChat(cfg.ChatID):
+		return "chat_id must be a numeric chat ID or @channelname"
+	case cfg.TopicID < 0 || cfg.TopicID > math.MaxInt32:
+		return "topic_id must be a positive number (0 removes it)"
 	}
 	return ""
 }

@@ -57,7 +57,10 @@ const PROBLEM_KINDS: Record<string, string> = {
   "deploy.crashed": t("크래시"),
   "service.offline": t("서비스 중단"),
   "alert.firing": t("알림 발생"),
-  "backup.failed": t("백업 실패"),
+  "volume.backup.failed": t("백업 실패"),
+  "dbbackup.failed": t("백업 실패"),
+  "alert.backup_stale": t("백업 누락 알림"),
+  "dbbackup.verify_failed": t("복원 검증 실패"),
   "backup.restore_failed": t("복원 실패"),
   "cron.failed": t("cron 실패"),
 };

@@ -204,3 +204,12 @@ func TestPostSkipsUnsupportedTargets(t *testing.T) {
 		t.Errorf("%d requests sent for unsupported targets", n)
 	}
 }
+
+// Asking for the token can refresh it at GitHub.
+func TestPostAsksNoTokenForOtherHosts(t *testing.T) {
+	sha, gl := "0123456789abcdef0123456789abcdef01234567", "https://gitlab.com/o/r"
+	p := &Poster{TokenFunc: func(context.Context, *store.Deployment) string { t.Error("token requested"); return "" }}
+	if err := p.Post(context.Background(), &store.Deployment{Status: store.DepLive, CommitSHA: &sha, Spec: store.Spec{RepoURL: &gl}}); err != nil {
+		t.Fatal(err)
+	}
+}

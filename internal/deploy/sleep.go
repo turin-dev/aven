@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/turin-dev/aven/internal/applogin"
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/proxy"
 	"github.com/turin-dev/aven/internal/store"
@@ -292,10 +293,11 @@ func (m *Manager) wake(ctx context.Context, instanceID string) error {
 }
 
 // WakeHandler는 aven-proxy가 잠든 서비스로 보낸 요청을 받는다.
-// 같은 socket에서 와일드카드 도메인의 on-demand TLS 허가 확인(proxy.TLSAskHost)도 받는다.
+// 같은 socket에서 와일드카드 도메인의 on-demand TLS 허가 확인(proxy.TLSAskHost)과 aven 로그인 확인(applogin.Host)도 받는다.
 func (m *Manager) WakeHandler() http.Handler {
+	gate := m.initAppLogin()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if proxy.HandleTLSAsk(w, r, m.TLSAllowed) {
+		if applogin.Handle(w, r, gate) || proxy.HandleTLSAsk(w, r, m.TLSAllowed) {
 			return
 		}
 		host := strings.ToLower(r.Host)

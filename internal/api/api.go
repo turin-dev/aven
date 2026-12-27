@@ -22,6 +22,8 @@ import (
 	"github.com/turin-dev/aven/internal/events"
 	"github.com/turin-dev/aven/internal/metrics"
 	"github.com/turin-dev/aven/internal/notify"
+	"github.com/turin-dev/aven/internal/proxy"
+	"github.com/turin-dev/aven/internal/serverbackup"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/sysstat"
 	"github.com/turin-dev/aven/internal/tracing"
@@ -74,10 +76,14 @@ type Server struct {
 
 	// Notifier는 알림 채널 전송(시험 전송 포함)과 메일(Notifier.Mailer)이다. nil이면 시험 전송·메일은 503.
 	Notifier *notify.Notifier
+	// ProxyTLS는 이 서버 aven-proxy의 기본 TLS 모드(AVEN_TLS)다. 공인 인증서를 쓰지 않는 모드면 인증서 알림을 내지 않는다.
+	ProxyTLS proxy.TLSMode
 	// Pricing이 있으면 사용량 응답에 추정 비용을 붙인다(AVEN_PRICE_*).
 	Pricing *usage.Pricing
 	// Traces는 OTLP 수신기다. 컨테이너가 AVEN_OTLP_LISTEN 대신 API 주소(AVEN_PUBLIC_URL)로 보낼 수도 있게 /v1/traces에도 단다.
 	Traces *tracing.Receiver
+	// PreviewComments는 PR 미리보기 댓글을 올린다(previewcomment.go). nil이면 댓글을 쓰지 않는다.
+	PreviewComments previewCommenter
 
 	dns     dnsCache
 	limOnce sync.Once
@@ -101,6 +107,10 @@ type Server struct {
 	netImpl networkingBackend
 
 	agentRuns agentRuntime
+
+	// serverBackups는 제어 평면 원격 백업이다(serverbackups.go가 처음 쓸 때 만든다).
+	serverBackupsOnce sync.Once
+	serverBackups     *serverbackup.Runner
 
 	// routes는 Handler()가 등록한 인증 라우트와 권한 선언이다(Routes()).
 	routes []Route
@@ -151,7 +161,10 @@ func (s *Server) Handler() http.Handler {
 	pubF("POST /api/auth/passkeys/login/begin", s.beginPasskeyLogin)
 	pubF("POST /api/auth/passkeys/login/factor/{challenge}/finish", s.finishPasskeyFactorLogin)
 	pubF("POST /api/auth/passkeys/login/discoverable/{challenge}/finish", s.finishPasskeyDiscoverableLogin)
+	pubF("GET "+appLoginAuthorizePath, s.appLoginAuthorize) // 도메인의 aven 로그인(applogin.go)
 	pubF("POST /api/webhooks/github", s.githubWebhook)
+	pubF("POST /api/webhooks/git/{cid}", s.gitForgeWebhook)    // 연결의 비밀로 서명을 확인한다(gitforge_webhook.go)
+	pubF("POST /api/webhooks/deploy/{token}", s.runDeployHook) // URL의 토큰이 자격이다(deployhook.go)
 	// GitHub에서 돌아오는 cross-site 이동에는 SameSite=Strict 세션 쿠키가 붙지 않으므로 핸들러가 직접 세션을 확인한다
 	// (없으면 같은 origin에서 한 번 다시 이동). 권한(작업 공간 admin, 세션만)은 githubOAuthReturn이 검사한다.
 	pubF("GET /api/github/oauth/callback", s.githubOAuthReturn)
@@ -315,9 +328,17 @@ func (s *Server) Handler() http.Handler {
 	h("PUT /api/projects/{pid}/members/{uid}", projNoToken(lvAdmin), s.putMember)
 	h("DELETE /api/projects/{pid}/members/{uid}", projNoToken(lvAdmin), s.deleteMember)
 	h("POST /api/projects/{pid}/environments", M, s.createEnvironment)
+	// 웹훅 비밀은 자격 증명이므로 범위 있는 토큰으로는 만들거나 바꿀 수 없다(docs/permissions.md)
+	h("GET /api/projects/{pid}/git-connections", R, s.listGitConnections)
+	h("POST /api/projects/{pid}/git-connections", projNoToken(lvAdmin), s.createGitConnection)
+	h("POST /api/projects/{pid}/git-connections/{cid}/rotate", projNoToken(lvAdmin), s.rotateGitConnection)
+	h("DELETE /api/projects/{pid}/git-connections/{cid}", projNoToken(lvAdmin), s.deleteGitConnection)
 	h("GET /api/projects/{pid}/registries", A, s.getRegistries)
 	h("PUT /api/projects/{pid}/registries", A, s.putRegistries)
 	h("PATCH /api/environments/{eid}", M, s.updateEnvironment)
+	h("GET /api/environments/{eid}/protection", R, s.getProtection)
+	h("PUT /api/environments/{eid}/protection", A, s.putProtection)
+	h("GET /api/environments/{eid}/pending-deployments", R, s.listPendingDeployments)
 	h("DELETE /api/environments/{eid}", A, s.deleteEnvironment)
 	h("GET /api/environments/{eid}/canvas", R, s.canvas)
 	h("GET /api/environments/{eid}/sandboxes", R, s.listSandboxes)
@@ -406,6 +427,11 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/services/{sid}/instances/{eid}/postgres/upgrade/revert", M, s.revertPostgresUpgrade)
 	h("GET /api/services/{sid}/instances/{eid}/db-backups/config", R, s.getDBBackupConfig)
 	h("PUT /api/services/{sid}/instances/{eid}/db-backups/config", M, s.putDBBackupConfig)
+	h("GET /api/services/{sid}/instances/{eid}/db-backups/freshness", R, s.getDBBackupFreshness)
+	h("GET /api/services/{sid}/instances/{eid}/db-verifications", R, s.listDBVerifications)
+	h("POST /api/services/{sid}/instances/{eid}/db-verifications", M, s.startDBVerification)
+	h("PUT /api/services/{sid}/instances/{eid}/db-verifications/config", M, s.putDBVerifyConfig)
+	h("GET /api/services/{sid}/instances/{eid}/db-restores", R, s.listDBRestores)
 	h("GET /api/services/{sid}/instances/{eid}/pitr", R, s.getPITR)
 	h("PUT /api/services/{sid}/instances/{eid}/pitr", M, s.putPITR)
 	h("POST /api/services/{sid}/instances/{eid}/pitr/base", M, s.createPITRBase)
@@ -428,6 +454,10 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/services/{sid}/instances/{eid}/tcp-proxy", R, s.getTCPProxy)
 	h("GET /api/services/{sid}/instances/{eid}/networking", R, s.getNetworking)
 	h("POST /api/services/{sid}/instances/{eid}/deploy", M, s.deployInstance)
+	h("GET /api/services/{sid}/instances/{eid}/deploy-hook", R, s.getDeployHook)
+	h("POST /api/services/{sid}/instances/{eid}/deploy-hook", projNoToken(lvMember), s.createDeployHook)
+	h("POST /api/services/{sid}/instances/{eid}/deploy-hook/rotate", projNoToken(lvMember), s.rotateDeployHook)
+	h("DELETE /api/services/{sid}/instances/{eid}/deploy-hook", projNoToken(lvMember), s.deleteDeployHook)
 	h("POST /api/services/{sid}/instances/{eid}/restart", M, s.restartInstance)
 	h("POST /api/services/{sid}/instances/{eid}/scale", M, s.scaleInstance)
 	h("POST /api/services/{sid}/instances/{eid}/stop", M, s.stopInstance)
@@ -468,6 +498,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/deployments/{did}/redeploy", M, s.redeploy)
 	h("POST /api/deployments/{did}/rollback", M, s.rollback)
 	h("POST /api/deployments/{did}/cancel", M, s.cancelDeployment)
+	h("GET /api/deployments/{did}/approval", R, s.getApproval)
+	h("POST /api/deployments/{did}/approve", A, s.approveDeployment)
+	h("POST /api/deployments/{did}/reject", A, s.rejectDeployment)
 	h("GET /api/deployments/{did}/build-logs", R, s.buildLogs)
 	h("GET /api/deployments/{did}/deploy-logs", R, s.deployLogs)
 	h("GET /api/deployments/{did}/cron-runs", R, s.cronRuns)
@@ -579,6 +612,11 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/owner/backups", ownerOnly(), s.createOwnerBackup)
 	h("GET /api/owner/backups/{name}", ownerOnly(), s.downloadOwnerBackup)
 	h("DELETE /api/owner/backups/{name}", ownerOnly(), s.deleteOwnerBackup)
+	h("GET /api/owner/server-backups", ownerOnly(), s.getServerBackups)
+	h("PUT /api/owner/server-backups/config", ownerOnly(), s.putServerBackupConfig)
+	h("POST /api/owner/server-backups", ownerOnly(), s.startServerBackup)
+	h("GET /api/owner/server-backups/{id}/download", ownerOnly(), s.downloadServerBackup)
+	h("DELETE /api/owner/server-backups/{id}", ownerOnly(), s.deleteServerBackup)
 	h("POST /api/owner/restart", ownerOnly(), s.restartServer)
 	h("GET /api/owner/github-connections", ownerOnly(), s.listGitHubConnectionOwners)
 	h("PUT /api/owner/workspaces/{wsid}/owner", ownerOnly(), s.forceWorkspaceOwner)
@@ -661,7 +699,7 @@ func (s *Server) logRequests(h http.Handler) http.Handler {
 		start := time.Now()
 		h.ServeHTTP(w, r)
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			s.Log.Debug("http", "method", r.Method, "path", r.URL.Path, "dur", time.Since(start))
+			s.Log.Debug("http", "method", r.Method, "path", redactSecretPath(r.URL.Path), "dur", time.Since(start))
 		}
 	})
 }

@@ -14,15 +14,10 @@ type dbTool = agentprotocol.DBTool
 // IsDBKind는 논리 백업을 지원하는 DB 종류인지 알려준다.
 func IsDBKind(kind string) bool { return agentprotocol.IsDBKind(kind) }
 
-// SameDBFamily는 백업을 이 종류의 DB에 복원할 수 있는지 알려준다(mysql과 mariadb는 서로 복원 가능).
-func SameDBFamily(a, b string) bool {
-	norm := func(k string) string {
-		if k == "mariadb" {
-			return "mysql"
-		}
-		return k
-	}
-	return norm(a) == norm(b)
+// CanRestoreKind는 backup 종류의 백업을 target 종류의 DB에 복원할 수 있는지 알려준다. 다른 종류로는 mysql → mariadb만
+// 받는다. 반대로는 덤프의 sandbox 주석과 uca1400 collation을 MySQL이 몰라 표를 지운 뒤 중간에 멈출 수 있다.
+func CanRestoreKind(backup, target string) bool {
+	return backup == target || backup == "mysql" && target == "mariadb"
 }
 
 func first(vars map[string]string, keys ...string) string {

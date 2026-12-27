@@ -63,7 +63,7 @@ export function GitHubOnboarding({ me }: { me: Me | undefined }) {
         <ol className="space-y-2">
           {[t("GitHub 연결을 누르면 GitHub 승인 화면으로 이동합니다."), t("GitHub에서 Aven 앱을 승인합니다."), t("계정 화면으로 돌아오면 바로 저장소를 배포할 수 있습니다.")].map((step, i) => (
             <li key={i} className="flex items-start gap-3">
-              <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-pink-500/15 text-xs font-semibold tabular-nums text-pink-500">
+              <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-pink-500/15 text-xs font-semibold tabular-nums text-pink-600">
                 {i + 1}
               </span>
               <span className="pt-px">{step}</span>

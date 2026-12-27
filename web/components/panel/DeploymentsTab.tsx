@@ -46,6 +46,7 @@ import { pendingSummary, useStaged } from "@/lib/staged";
 import type { PanelTab } from "@/lib/nav";
 import type { ServiceActions } from "@/lib/useServiceActions";
 import { StatusBadge, TRIGGER_LABEL } from "../StatusBadge";
+import { GateNotice, waitingLabel } from "../DeployProtection";
 import { BrandIcon } from "../ServiceIcon";
 import { Button, ErrorBox, Menu, MenuItem, Spinner, cx, useConfirm } from "../ui";
 import { openAvenAgent } from "../AgentPanel";
@@ -243,7 +244,7 @@ const GRID = "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto
 /* ── Avatar ──────────────────────────────────────────────────────────── */
 function Avatar({ d }: { d: Deployment }) {
   const who = d.commit_author ?? "Aven";
-  const src = d.trigger === "cli" ? "cli" : d.builder_used === "image" ? "docker" : "github";
+  const src = d.trigger === "cli" ? "cli" : d.builder_used === "image" ? "docker" : ["gitlab", "gitea", "forgejo"].includes(d.trigger) ? d.trigger : "github";
   return (
     <div className="relative h-9 w-9 shrink-0" aria-hidden="true" title={who}>
       <span className="absolute left-0 top-0 inline-block size-6 overflow-hidden rounded-full">
@@ -255,7 +256,7 @@ function Avatar({ d }: { d: Deployment }) {
       <span
         className={cx(
           "icon-container icon-lg absolute bottom-0 right-0 flex items-center justify-center rounded-full border border-secondaryBg",
-          src === "github" && "bg-white text-black dark:bg-black dark:text-white",
+          src !== "docker" && src !== "cli" && "bg-white text-black dark:bg-black dark:text-white",
           src === "docker" && "bg-blue-600 p-1 text-white",
           src === "cli" && "bg-gray-600 p-1 text-white",
         )}
@@ -263,7 +264,7 @@ function Avatar({ d }: { d: Deployment }) {
         {src === "cli" ? (
           <span className="font-mono text-[10px] font-bold leading-none">&gt;_</span>
         ) : (
-          <BrandIcon name={src} mono className={src === "github" ? "size-[18px]" : "size-3.5"} />
+          <BrandIcon name={src} mono className={src === "docker" ? "size-3.5" : "size-[18px]"} />
         )}
       </span>
     </div>
@@ -559,7 +560,7 @@ export function ReplicaChips({ replicas }: { replicas: Replica[] }) {
   );
 }
 
-type RowProps = DepMenuProps & { onLogs: () => void };
+type RowProps = DepMenuProps & { onLogs: () => void; pid: string };
 
 /**
  * Deployment card, modeled on Railway's dashboard (§4.3): `flex items-center justify-between rounded-md px-3 py-4 bg-gray-100 select-none` + status tint.
@@ -751,7 +752,7 @@ function ProgressCard(p: RowProps) {
           <CardRow
             d={d}
             className={T.bg}
-            badge={<StatusBadge status={d.status} />}
+            badge={<StatusBadge status={d.status} label={waitingLabel(d)} />}
             actions={
               <>
                 <DeploymentMenu {...p} ring={T.ring} />
@@ -772,7 +773,7 @@ function ProgressCard(p: RowProps) {
         </div>
       ) : (
         <div className={cx("mx-1 mb-1 rounded-md py-2 pl-4 pr-5 text-sm sm:pl-24", T.bg, T.text)}>
-          {d.status === "waiting" ? t("커밋의 CI가 끝나면 배포를 시작합니다") : t("앞선 배포가 끝나면 시작합니다")}
+          {d.status === "waiting" ? <GateNotice d={d} pid={p.pid} /> : t("앞선 배포가 끝나면 시작합니다")}
         </div>
       )}
     </div>
@@ -793,7 +794,7 @@ function HistoryRow(p: RowProps) {
           className={T.bg}
           badge={<StatusBadge status={d.status} />}
           note={
-            skipped ? (
+            skipped && !d.error ? (
               <p className="flex items-center gap-1.5 text-xs text-gray-500">
                 <SkipForward className="size-3.5 shrink-0" aria-hidden /> {t("감시 경로에 해당하는 변경이 없어 배포하지 않았습니다")}
               </p>
@@ -806,7 +807,7 @@ function HistoryRow(p: RowProps) {
           actions={
             <>
               <DeploymentMenu {...p} ring={T.ring} />
-              <div className="flex flex-row-reverse gap-x-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+              <div className="flex flex-row-reverse gap-x-3 transition-opacity [@media(hover:hover)]:opacity-0 focus-within:opacity-100 group-hover:opacity-100">
                 <LogsButton tone={tone} onClick={onLogs} />
               </div>
             </>
@@ -967,7 +968,7 @@ export function DeploymentsTab({
   const skippedCount = past.filter((d) => d.status === "skipped").length;
   const history = hideSkipped ? past.filter((d) => d.status !== "skipped") : past;
   const canEdit = useCaps(svc.project_id).canEdit;
-  const props = (d: Deployment): RowProps => ({ d, inst, actions, confirm, onLogs: () => onOpenDep(d.id), canEdit, envName: env.name });
+  const props = (d: Deployment): RowProps => ({ d, inst, actions, confirm, onLogs: () => onOpenDep(d.id), canEdit, envName: env.name, pid: svc.project_id });
   const domain = inst.domains[0]?.host;
   const nodes = useNodes();
   const nodeName = nodes.data?.find((n) => n.id === inst.node_id)?.name;

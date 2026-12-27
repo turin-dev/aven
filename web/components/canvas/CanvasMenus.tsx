@@ -421,6 +421,7 @@ const DB_ITEMS: { kind: DatabaseKind; label: string }[] = [
   { kind: "postgres", label: "PostgreSQL" },
   { kind: "redis", label: "Redis" },
   { kind: "mysql", label: "MySQL" },
+  { kind: "mariadb", label: "MariaDB" },
   { kind: "mongo", label: "MongoDB" },
 ];
 export function CanvasContextMenu({

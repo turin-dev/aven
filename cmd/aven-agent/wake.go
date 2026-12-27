@@ -35,6 +35,7 @@ func startWake(ctx context.Context, h *agent.Handler, docker *node.Docker, log *
 		return
 	}
 	srv := &http.Server{Handler: h.WakeHandler(), ReadHeaderTimeout: 10 * time.Second}
+	h.AppLoginReady.Store(true) // 도메인의 aven 로그인 확인도 이 socket으로 받는다
 	go srv.Serve(l)
 	go func() { <-ctx.Done(); srv.Close() }()
 	log.Info("wake handler listening", "socket", sock)

@@ -1,6 +1,6 @@
 # Windows 네이티브 서버
 
-[English](windows-native.md) · [Linux 셀프 호스팅](self-hosting.ko.md)
+[문서 목록](overview.ko.md) · [English](windows-native.md) · [Linux 셀프 호스팅](self-hosting.ko.md)
 
 Windows Server에서 Hyper-V Ubuntu 리전 노드를 만들려면 [Windows Server Hyper-V 리전 설치 안내](windows-hyperv-region.ko.md)를 보세요.
 
@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File .\install-server.ps1 -PublicUrl https:/
 
 처음 설치하면 `-AdminPassword`를 지정하지 않은 경우 관리자 비밀번호를 생성해 마지막에 한 번 보여 줍니다. 이를 저장하세요. 공개 URL을 지정했다면 그 주소로 접속하고, 생략했다면 호스트에서 `http://localhost:7070`을 엽니다.
 
-특정 릴리스 설치와 업그레이드에도 `-Version vX.Y.Z`를 사용합니다. 기존 설정과 데이터는 유지됩니다. `aven.env`를 수정한 뒤 다음처럼 반영하고 로그를 확인할 수 있습니다.
+특정 릴리스 설치와 업그레이드에도 `-Version vX.Y.Z`를 사용합니다. 기존 설정과 데이터는 유지됩니다. 저장된 변수를 암호화하는 업그레이드라면 설치 프로그램이 `master.key`를 복사하라고 경고하고 30초를 기다립니다. 그동안 Ctrl+C로 중단할 수 있습니다. `aven.env`를 수정한 뒤 다음처럼 반영하고 로그를 확인할 수 있습니다.
 
 ```powershell
 Restart-Service AvenServer

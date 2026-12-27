@@ -144,13 +144,15 @@ var dbJobs = struct {
 	restores map[string]*RestoreStatus
 }{busy: map[string]bool{}, restores: map[string]*RestoreStatus{}}
 
-// RestoreStatus는 마지막 복원 작업의 진행 상태다(메모리에만 둔다).
+// RestoreStatus는 마지막 복원 작업의 진행 상태다. 작업 기록은 db_restore_jobs에 남는다(dbrestorejobs.go).
 type RestoreStatus struct {
-	Status     string     `json:"status"` // running | done | failed
-	Error      string     `json:"error,omitempty"`
-	TargetID   string     `json:"target_instance_id"`
-	StartedAt  time.Time  `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at"`
+	ID          string     `json:"id"`
+	Status      string     `json:"status"` // running | done | failed
+	Error       string     `json:"error,omitempty"`
+	Interrupted bool       `json:"interrupted,omitempty"` // 서버가 재시작해 끊겼다(status는 failed)
+	TargetID    string     `json:"target_instance_id"`
+	StartedAt   time.Time  `json:"started_at"`
+	FinishedAt  *time.Time `json:"finished_at"`
 }
 
 func lockInstance(id string) bool {
@@ -169,7 +171,7 @@ func unlockInstance(id string) {
 	dbJobs.Unlock()
 }
 
-// LastRestore는 백업의 마지막 복원 상태다(없으면 nil).
+// LastRestore는 이 프로세스가 실행한 백업의 마지막 복원 상태다(없으면 nil). 재시작 전의 기록까지 보려면 LastRestoreOf를 쓴다.
 func LastRestore(backupID string) *RestoreStatus {
 	dbJobs.Lock()
 	defer dbJobs.Unlock()
@@ -441,7 +443,7 @@ func (m *Manager) pruneDBBackups(ctx context.Context, instanceID string) {
 const failedBackupsKept = 10
 
 // pruneDBBackupPlan은 정리할 백업을 고른다(bs는 최신순). 성공한 백업은 최신 retention개(0이면 모두),
-// 실패 기록은 최신 failedBackupsKept개를 남긴다. 진행 중인 백업과 지금 복원에 쓰는 백업은 건드리지 않는다.
+// 실패 기록은 최신 failedBackupsKept개를 남긴다. 진행 중인 백업과 지금 복원이나 검증에 쓰는 백업은 건드리지 않는다.
 func pruneDBBackupPlan(bs []*store.DBBackup, retention int) []*store.DBBackup {
 	var out []*store.DBBackup
 	done, failed := 0, 0
@@ -449,7 +451,7 @@ func pruneDBBackupPlan(bs []*store.DBBackup, retention int) []*store.DBBackup {
 		switch b.Status {
 		case "done":
 			done++
-			if retention > 0 && done > retention && !restoreRunning(b.ID) {
+			if retention > 0 && done > retention && !backupInUse(b.ID) {
 				out = append(out, b)
 			}
 		case "failed":
@@ -468,8 +470,8 @@ func restoreRunning(backupID string) bool {
 	return r != nil && r.Status == "running"
 }
 
-// ErrBackupInUse는 복원에 쓰는 중인 백업을 지우려 할 때다.
-var ErrBackupInUse = errors.New("this backup is being restored; wait for the restore to finish")
+// ErrBackupInUse는 복원이나 검증에 쓰는 중인 백업을 지우려 할 때다.
+var ErrBackupInUse = errors.New("this backup is being restored or verified; wait for it to finish")
 
 // deleteDBBackupFiles는 저장소의 백업 파일을 지운다. 목적지 설정이 지워졌으면 지울 파일도 찾을 수 없으므로 nil이다.
 func (m *Manager) deleteDBBackupFiles(ctx context.Context, b *store.DBBackup) error {
@@ -491,9 +493,9 @@ func (m *Manager) deleteDBBackupFiles(ctx context.Context, b *store.DBBackup) er
 	return nil
 }
 
-// DeleteDBBackup은 백업 기록과 저장소의 파일을 지운다. 진행 중인 백업이나 복원에 쓰는 백업은 지우지 않는다.
+// DeleteDBBackup은 백업 기록과 저장소의 파일을 지운다. 진행 중인 백업이나 복원·검증에 쓰는 백업은 지우지 않는다.
 func (m *Manager) DeleteDBBackup(ctx context.Context, b *store.DBBackup) error {
-	if restoreRunning(b.ID) {
+	if backupInUse(b.ID) {
 		return ErrBackupInUse
 	}
 	if b.Status == "running" {
@@ -529,7 +531,7 @@ func (m *Manager) RestoreDBBackup(ctx context.Context, b *store.DBBackup, target
 	} else if err := checkRestoreProject(env.ProjectID, dt.t.Project.ID); err != nil {
 		return err
 	}
-	if !SameDBFamily(b.Kind, dt.kind) {
+	if !CanRestoreKind(b.Kind, dt.kind) {
 		return fmt.Errorf("backup is %s but the target is %s", b.Kind, dt.kind)
 	}
 	if dt.kind != "redis" && (!liveStatus(target.Status) || target.Status == store.InstDeploying) {
@@ -554,7 +556,13 @@ func (m *Manager) RestoreDBBackup(ctx context.Context, b *store.DBBackup, target
 	if !lockInstance(target.ID) {
 		return ErrDBBusy
 	}
-	rs := &RestoreStatus{Status: "running", TargetID: target.ID, StartedAt: time.Now().UTC()}
+	job := &store.DBRestoreJob{Type: store.RestoreJobBackup, BackupID: b.ID, SourceInstanceID: b.InstanceID, TargetInstanceID: target.ID,
+		TargetServiceID: target.ServiceID, InPlace: b.InstanceID == target.ID, Status: "running", StartedAt: time.Now().UTC()}
+	if err := m.Store.CreateDBRestoreJob(ctx, job); err != nil {
+		unlockInstance(target.ID)
+		return fmt.Errorf("record the restore: %w", err)
+	}
+	rs := &RestoreStatus{ID: job.ID, Status: "running", TargetID: target.ID, StartedAt: job.StartedAt}
 	dbJobs.Lock()
 	dbJobs.restores[b.ID] = rs
 	dbJobs.Unlock()
@@ -563,6 +571,7 @@ func (m *Manager) RestoreDBBackup(ctx context.Context, b *store.DBBackup, target
 		bg := context.Background()
 		err := dt.scrub(m.runRestore(bg, dt, tool, vol, b, target))
 		now := time.Now().UTC()
+		m.finishRestoreJob(bg, job.ID, err, now)
 		dbJobs.Lock()
 		rs.FinishedAt = &now
 		if err != nil {
@@ -732,9 +741,8 @@ func (m *Manager) dbBackupTick(ctx context.Context, now time.Time) {
 		if err != nil {
 			continue
 		}
-		if _, err := m.CreateDBBackup(ctx, in, "schedule", c.DestinationID); err != nil {
-			m.log().Warn("scheduled db backup", "instance", id, "err", err)
-		}
+		_, err = m.CreateDBBackup(ctx, in, "schedule", c.DestinationID)
+		m.scheduledDBBackupResult(ctx, in, now, err)
 	}
 }
 

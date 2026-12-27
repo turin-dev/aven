@@ -80,6 +80,14 @@ func (p *Poster) logWarn(msg string, args ...any) {
 func State(d *store.Deployment) (state, desc string, ok bool) {
 	switch d.Status {
 	case store.DepWaiting:
+		if g := d.Gate; g != nil && len(g.WaitingFor) > 0 {
+			switch g.WaitingFor[0] {
+			case store.WaitApproval:
+				return "pending", "배포 승인을 기다리는 중", true
+			case store.WaitFreeze:
+				return "pending", "배포 정지 시간이 끝나기를 기다리는 중", true
+			}
+		}
 		return "pending", "CI 통과를 기다리는 중", true
 	case store.DepQueued:
 		return "pending", "배포 대기 중", true
@@ -136,8 +144,7 @@ func Context(service, env string) string { return "aven/" + service + "-" + env 
 
 // Post는 배포 하나의 상태를 바로 올린다. 올릴 대상이 아니면(토큰 없음, github 저장소 아님, sha 없음) nil.
 func (p *Poster) Post(ctx context.Context, d *store.Deployment) error {
-	token := p.token(ctx, d)
-	if token == "" || d.CommitSHA == nil || !shaRe.MatchString(*d.CommitSHA) || d.Spec.RepoURL == nil {
+	if d.CommitSHA == nil || !shaRe.MatchString(*d.CommitSHA) || d.Spec.RepoURL == nil {
 		return nil
 	}
 	owner, repo, ok := OwnerRepo(*d.Spec.RepoURL)
@@ -146,6 +153,10 @@ func (p *Poster) Post(ctx context.Context, d *store.Deployment) error {
 	}
 	state, desc, ok := State(d)
 	if !ok {
+		return nil
+	}
+	token := p.token(ctx, d) // 토큰을 갱신할 수 있으므로 GitHub 저장소일 때만 묻는다
+	if token == "" {
 		return nil
 	}
 	timeout := p.Timeout

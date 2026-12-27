@@ -41,7 +41,7 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID string, run *AgentRun
 	created.Revision, created.Cursor = 0, 0
 	err := affected(s.q.ExecContext(ctx, `INSERT INTO agent_runs (id,thread_id,status,pending,response,error,round)
 		SELECT ?,id,?,?,?,?,? FROM agent_threads WHERE id=? AND user_id=?`,
-		created.ID, created.Status, created.Pending, created.Response, created.Error, created.Round, created.ThreadID, userID))
+		created.ID, created.Status, s.sealVars(created.Pending), s.sealVars(created.Response), created.Error, created.Round, created.ThreadID, userID))
 	if err == nil {
 		*run = created
 	}
@@ -51,10 +51,17 @@ func (s *Store) CreateAgentRun(ctx context.Context, userID string, run *AgentRun
 const selectAgentRun = `SELECT r.id,r.thread_id,r.status,r.pending,r.response,r.error,r.round,r.revision,r.cursor
 	FROM agent_runs r JOIN agent_threads t ON t.id=r.thread_id WHERE t.user_id=?`
 
-func scanAgentRun(row scanner) (*AgentRun, error) {
+func (s *Store) scanAgentRun(row scanner) (*AgentRun, error) {
 	var r AgentRun
 	if err := row.Scan(&r.ID, &r.ThreadID, &r.Status, &r.Pending, &r.Response, &r.Error, &r.Round, &r.Revision, &r.Cursor); err != nil {
 		return nil, notFound(err)
+	}
+	var err error
+	if r.Pending, err = s.openVars("pending action of agent run "+r.ID, r.Pending); err != nil {
+		return nil, err
+	}
+	if r.Response, err = s.openVars("response of agent run "+r.ID, r.Response); err != nil {
+		return nil, err
 	}
 	return &r, nil
 }
@@ -65,16 +72,16 @@ func (s *Store) GetAgentRun(ctx context.Context, userID, id string) (*AgentRun, 
 
 // GetAgentRunForToken also checks the credential that owns the thread when a scoped token is used.
 func (s *Store) GetAgentRunForToken(ctx context.Context, userID, id, tokenID string) (*AgentRun, error) {
-	return scanAgentRun(s.q.QueryRowContext(ctx, selectAgentRun+` AND r.id=? AND (?='' OR t.token_id=?)`, userID, id, tokenID, tokenID))
+	return s.scanAgentRun(s.q.QueryRowContext(ctx, selectAgentRun+` AND r.id=? AND (?='' OR t.token_id=?)`, userID, id, tokenID, tokenID))
 }
 
 func (s *Store) ActiveAgentRun(ctx context.Context, userID, threadID string) (*AgentRun, error) {
-	return scanAgentRun(s.q.QueryRowContext(ctx, selectAgentRun+` AND t.id=? AND `+activeAgentRunSQL, userID, threadID))
+	return s.scanAgentRun(s.q.QueryRowContext(ctx, selectAgentRun+` AND t.id=? AND `+activeAgentRunSQL, userID, threadID))
 }
 
 // LatestAgentRun returns the last run created for the thread, including terminal runs.
 func (s *Store) LatestAgentRun(ctx context.Context, userID, threadID string) (*AgentRun, error) {
-	return scanAgentRun(s.q.QueryRowContext(ctx, selectAgentRun+` AND t.id=? ORDER BY r.created_seq DESC LIMIT 1`, userID, threadID))
+	return s.scanAgentRun(s.q.QueryRowContext(ctx, selectAgentRun+` AND t.id=? ORDER BY r.created_seq DESC LIMIT 1`, userID, threadID))
 }
 
 // An API transaction can handle a failed run write and continue. Roll back both the
@@ -110,7 +117,7 @@ func (s *Store) UpdateAgentRun(ctx context.Context, userID string, run *AgentRun
 	err := s.agentRunWrite(ctx, func(tx *Store) error {
 		err := tx.q.QueryRowContext(ctx, `UPDATE agent_runs SET status=?,pending=?,response=?,error=?,round=?,
 			revision=revision+1,cursor=cursor+? WHERE `+ownedRun+` AND revision=? RETURNING revision,cursor`,
-			run.Status, run.Pending, run.Response, run.Error, run.Round, len(events), run.ID, run.ThreadID, userID, run.Revision).Scan(&revision, &cursor)
+			run.Status, tx.sealVars(run.Pending), tx.sealVars(run.Response), run.Error, run.Round, len(events), run.ID, run.ThreadID, userID, run.Revision).Scan(&revision, &cursor)
 		if errors.Is(err, sql.ErrNoRows) {
 			var one int
 			if err := tx.q.QueryRowContext(ctx, `SELECT 1 FROM agent_runs WHERE `+ownedRun, run.ID, run.ThreadID, userID).Scan(&one); err != nil {
@@ -128,7 +135,7 @@ func (s *Store) UpdateAgentRun(ctx context.Context, userID string, run *AgentRun
 			}
 			seq++
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO agent_run_events (run_id,seq,kind,data) VALUES (?,?,?,?)`,
-				run.ID, seq, event.Kind, event.Data); err != nil {
+				run.ID, seq, event.Kind, tx.sealVars(event.Data)); err != nil {
 				return err
 			}
 		}
@@ -159,6 +166,9 @@ func (s *Store) AgentRunEvents(ctx context.Context, userID, id string, after int
 		if event.Seq == 0 { // The owned run exists and the LEFT JOIN found an empty page.
 			return []AgentRunEvent{}, nil
 		}
+		if event.Data, err = s.openVars("event of agent run "+id, event.Data); err != nil {
+			return nil, err
+		}
 		events = append(events, event)
 	}
 	if err := rows.Err(); err != nil {
@@ -175,7 +185,7 @@ func (s *Store) InterruptAgentRuns(ctx context.Context) error {
 	const message = "The server restarted during this run. Any external effects of actions already started are unknown."
 	return s.agentRunWrite(ctx, func(tx *Store) error {
 		_, err := tx.q.ExecContext(ctx, `INSERT INTO agent_run_events (run_id,seq,kind,data)
-			SELECT id,cursor+1,'error',json_object('message',?) FROM agent_runs WHERE status='running'`, message)
+			SELECT id,cursor+1,'error',? FROM agent_runs WHERE status='running'`, tx.sealVars(jsonStr(map[string]string{"message": message})))
 		if err != nil {
 			return err
 		}

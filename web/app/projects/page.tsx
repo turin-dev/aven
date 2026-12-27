@@ -20,6 +20,7 @@ import { ProjectCard, ProjectRow, ProjectSkeleton, LIST_FRAME } from "@/componen
 import { DashboardSidebar, MobileNav } from "@/components/projects/DashboardSidebar";
 import { t } from "@/lib/i18n";
 import { readStorage, writeStorage } from "@/lib/storage";
+import { onRadioKeyDown } from "@/lib/roving";
 
 const FAV_KEY = "aven.favorites.v1";
 const VIEW_KEY = "aven.projects.view.v1";
@@ -71,7 +72,7 @@ function ViewToggle({ view, onChange }: { view: "grid" | "list"; onChange: (v: "
     { value: "list" as const, label: t("목록으로 보기"), icon: <List /> },
   ];
   return (
-    <div role="group" aria-label={t("보기 방식")} className="flex rounded-lg border border-black/5 bg-gray-50 dark:border-white/5">
+    <div role="radiogroup" aria-label={t("보기 방식")} onKeyDown={onRadioKeyDown} className="flex rounded-lg border border-black/5 bg-gray-50 dark:border-white/5">
       {items.map((it) => {
         const on = view === it.value;
         return (
@@ -80,11 +81,12 @@ function ViewToggle({ view, onChange }: { view: "grid" | "list"; onChange: (v: "
             type="button"
             role="radio"
             aria-checked={on}
+            tabIndex={on ? 0 : -1}
             aria-label={it.label}
             title={it.label}
             data-state={on ? "on" : "off"}
             onClick={() => onChange(it.value)}
-            className="relative flex h-[32px] w-[32px] cursor-pointer items-center justify-center border-transparent text-sm focus:outline-none focus-visible:rounded-lg focus-visible:outline-offset-0 focus-visible:outline-pink-200 data-[state=off]:text-gray-600 data-[state=on]:text-foreground data-[state=off]:hover:text-gray-800"
+            className="relative flex h-[32px] w-[32px] cursor-pointer items-center justify-center border-transparent text-sm focus:outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-pink-500 data-[state=off]:text-gray-600 data-[state=on]:text-foreground data-[state=off]:hover:text-gray-800"
           >
             {on && <div className="absolute inset-0 rounded-lg border-[0.5px] border-black/10 bg-white dark:border-black/60 dark:bg-secondaryBg" />}
             <div className="z-10 flex items-center justify-center">
@@ -104,7 +106,7 @@ function EmptyProjects({ canCreate, workspace, onCreate, templatesHref }: { canC
   return (
     <div className="dot-grid flex flex-col items-center rounded-lg border border-dashed border-gray-200 px-6 py-16 text-center">
       <div className="flex size-12 items-center justify-center rounded-xl border border-gray-200 bg-secondaryBg">
-        <FolderPlus className="size-5 text-pink-500" aria-hidden />
+        <FolderPlus className="size-5 text-pink-600" aria-hidden />
       </div>
       <h2 className="mt-4 text-base font-semibold text-foreground">{t("프로젝트가 아직 없습니다")}</h2>
       <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-gray-500">

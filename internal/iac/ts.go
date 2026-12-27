@@ -221,7 +221,7 @@ func init() {
 	for _, w := range strings.Fields(`break case catch class const continue debugger default delete do else enum export extends
 		false finally for function if import in instanceof new null return super switch this throw true try typeof var void
 		while with yield let static implements interface package private protected public await
-		defineAven project service database postgres mysql redis mongo bucket functionService group github git image preserve ctx`) {
+		defineAven project service database postgres mysql mariadb redis mongo bucket functionService group github git image preserve ctx`) {
 		reserved[w] = true
 	}
 }
@@ -310,7 +310,7 @@ func RenderTS(d *Definition) []byte {
 		switch {
 		case s.SourceType == "database" && s.DatabaseKind != "":
 			switch s.DatabaseKind {
-			case "postgres", "mysql", "redis", "mongo", "bucket":
+			case "postgres", "mysql", "mariadb", "redis", "mongo", "bucket":
 				ctor = fmt.Sprintf("%s(%s", s.DatabaseKind, jsString(s.Name))
 				helpers[s.DatabaseKind] = true
 			default:

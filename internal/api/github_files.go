@@ -37,6 +37,9 @@ func (s *Server) pullRequestChangedFiles(ctx context.Context, projectID string, 
 		token = s.Deploy.ProjectGitHubToken(ctx, projectID)
 	}
 	client := &http.Client{Timeout: 20 * time.Second}
+	if s.Deploy != nil && s.Deploy.GitHubHTTP != nil {
+		client = s.Deploy.GitHubHTTP
+	}
 	changed := map[string]bool{}
 	for page := 1; page <= githubMaxPullRequestFiles/githubFilesPerPage; page++ {
 		endpoint := fmt.Sprintf("%s/repos/%s/%s/pulls/%d/files?per_page=%d&page=%d",

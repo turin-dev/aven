@@ -33,7 +33,7 @@ const STATUS_LABEL: Record<ImageUpdate["status"], string> = {
 };
 const STATUS_TONE: Record<ImageUpdate["status"], string> = {
   available: "text-warn",
-  deploying: "text-pink-500",
+  deploying: "text-pink-600",
   applied: "text-success",
   failed: "text-danger",
   skipped: "text-gray-500",
@@ -141,7 +141,7 @@ export function ImageUpdateSettings({ svc, env, inst }: { svc: CanvasService; en
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("업데이트 요일")}>
                   {DAYS.map((label, day) => (
                     <button key={day} type="button" disabled={!canEdit} aria-pressed={days.includes(day)} onClick={() => toggleDay(day)}
-                      className={cx("size-[34px] cursor-pointer rounded-md border text-sm hover:border-gray-300", days.includes(day) ? "border-gray-300 bg-secondaryBg text-pink-500" : "border-gray-200 text-gray-500", !canEdit && "cursor-not-allowed opacity-60")}>
+                      className={cx("size-[34px] cursor-pointer rounded-md border text-sm hover:border-gray-300", days.includes(day) ? "border-gray-300 bg-secondaryBg text-pink-600" : "border-gray-200 text-gray-500", !canEdit && "cursor-not-allowed opacity-60")}>
                       {label}
                     </button>
                   ))}

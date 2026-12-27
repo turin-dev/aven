@@ -15,6 +15,7 @@ import {
   parseResolved,
   parseTcpAllow,
   pathRuleProblems,
+  publicPathProblem,
   reservedRuleHeader,
   shortDuration,
 } from "./validate.ts";
@@ -159,4 +160,10 @@ test("parseTcpAllow splits on commas, spaces and new lines and flags non-IPv4 en
   assert.deepEqual(parseTcpAllow(" 203.0.113.7,\n10.0.0.0/8  10.0.0.0/8 "), { list: ["203.0.113.7", "10.0.0.0/8"], bad: [] });
   assert.deepEqual(parseTcpAllow("2001:db8::/32 10.0.0.0/33 office"), { list: ["2001:db8::/32", "10.0.0.0/33", "office"], bad: ["2001:db8::/32", "10.0.0.0/33", "office"] });
   assert.deepEqual(parseTcpAllow(""), { list: [], bad: [] });
+});
+
+test("publicPathProblem mirrors the server", () => {
+  for (const ok of ["/healthz", "/webhooks/*", "/a.b/c_d-e"]) assert.equal(publicPathProblem(ok), null, ok);
+  assert.equal(publicPathProblem("/*"), "all");
+  for (const bad of ["x", "/a b", "/a//b", "/a/../b", "/a%2f", "/a/*/b", "/a//*", "/.well-known/aven/app-login/x"]) assert.equal(publicPathProblem(bad), "path", bad);
 });

@@ -8,6 +8,7 @@ import { fmtMem, fmtRate, pts, rate } from "@/lib/metrics";
 import { t } from "@/lib/i18n";
 import { Legend, LineChart } from "../charts/LineChart";
 import { Button, ErrorBox, Menu, cx } from "../ui";
+import { onRadioKeyDown } from "@/lib/roving";
 
 /** Short range names (also used by the observability page and dashboards). */
 export const RANGE_LABEL: Record<MetricRange, string> = { "1h": t("1시간"), "6h": t("6시간"), "24h": t("24시간"), "7d": t("7일") };
@@ -67,7 +68,7 @@ function EmptyCard({ title, heading, children }: { title: string; heading: strin
 }
 
 function SumLegend({ replicas }: { replicas: number }) {
-  const item = "shrink-0 select-none text-foreground transition data-[active=true]:text-pink-500 data-[active=false]:opacity-50";
+  const item = "shrink-0 select-none text-foreground transition data-[active=true]:text-pink-600 data-[active=false]:opacity-50";
   return (
     <div className="flex flex-wrap justify-start gap-x-3 gap-y-1.5 px-4">
       <button type="button" data-active="true" aria-pressed="true" title={t("레플리카 {count}개 합계", { count: replicas })} className={cx(item, "cursor-pointer")}>
@@ -141,7 +142,7 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
   const emptyMsg = offline ? t("서비스가 실행되면 지표가 여기에 나옵니다") : t("이 기간에 수집된 지표가 없습니다");
 
   const toggleItem =
-    "relative -ml-px flex h-[34px] cursor-pointer items-center justify-center border border-gray-200 px-3 py-2 text-sm first:ml-0 first:rounded-l-md last:rounded-r-md hover:z-50 hover:border-gray-300 hover:bg-secondaryBg focus:outline-none focus-visible:z-[100] focus-visible:ring-2 focus-visible:ring-pink-500 data-[state=on]:z-50 data-[state=on]:border-gray-300 data-[state=on]:bg-secondaryBg data-[state=on]:text-pink-500 [&_svg]:size-5";
+    "relative -ml-px flex h-[34px] cursor-pointer items-center justify-center border border-gray-200 px-3 py-2 text-sm first:ml-0 first:rounded-l-md last:rounded-r-md hover:z-50 hover:border-gray-300 hover:bg-secondaryBg focus:outline-none focus-visible:z-[100] focus-visible:ring-2 focus-visible:ring-pink-500 data-[state=on]:z-50 data-[state=on]:border-gray-300 data-[state=on]:bg-secondaryBg data-[state=on]:text-pink-600 [&_svg]:size-5";
 
   return (
     <div className="flex h-full flex-col pb-12">
@@ -152,7 +153,7 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
               <Pause className="size-3.5" aria-hidden /> {t("일시정지됨 · 화면의 값이 갱신되지 않습니다")}
             </span>
           )}
-          <div role="radiogroup" aria-label={t("차트 배치")} className="hidden max-w-max rounded-md text-gray-300 md:flex">
+          <div role="radiogroup" aria-label={t("차트 배치")} onKeyDown={onRadioKeyDown} className="hidden max-w-max rounded-md text-gray-300 md:flex">
             {(
               [
                 ["list", t("한 줄에 하나"), <ListIcon key="l" />],
@@ -164,6 +165,7 @@ export function MetricsTab({ svc, env }: { svc: CanvasService; env: Environment 
                 type="button"
                 role="radio"
                 aria-checked={layout === v}
+                tabIndex={layout === v ? 0 : -1}
                 aria-label={label}
                 title={label}
                 data-state={layout === v ? "on" : "off"}

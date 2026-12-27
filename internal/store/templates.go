@@ -37,7 +37,7 @@ type UserTemplate struct {
 
 const templateCols = `id, key, name, description, readme, icon, category, tags, definition, visibility, owner_user_id, created_at, updated_at, deploy_count, workspace_id`
 
-func scanTemplate(r scanner) (*UserTemplate, error) {
+func (s *Store) scanTemplate(r scanner) (*UserTemplate, error) {
 	var t UserTemplate
 	var tags, def, created, updated string
 	if err := r.Scan(&t.ID, &t.Key, &t.Name, &t.Description, &t.Readme, &t.Icon, &t.Category, &tags, &def, &t.Visibility,
@@ -47,6 +47,10 @@ func scanTemplate(r scanner) (*UserTemplate, error) {
 	json.Unmarshal([]byte(tags), &t.Tags)
 	if t.Tags == nil {
 		t.Tags = []string{}
+	}
+	def, err := s.openVars("definition of template "+t.ID, def)
+	if err != nil {
+		return nil, err
 	}
 	t.Definition = json.RawMessage(def)
 	t.CreatedAt, t.UpdatedAt = parseTS(created), parseTS(updated)
@@ -64,13 +68,13 @@ func (s *Store) CreateTemplate(ctx context.Context, t *UserTemplate) error {
 		t.Tags = []string{}
 	}
 	_, err := s.q.ExecContext(ctx, `INSERT INTO templates (`+templateCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)`,
-		t.ID, t.Key, t.Name, t.Description, t.Readme, t.Icon, t.Category, jsonStr(t.Tags), string(t.Definition), t.Visibility,
+		t.ID, t.Key, t.Name, t.Description, t.Readme, t.Icon, t.Category, jsonStr(t.Tags), s.sealVars(string(t.Definition)), t.Visibility,
 		t.OwnerUserID, ts(t.CreatedAt), ts(t.UpdatedAt), t.WorkspaceID)
 	return conflict(err)
 }
 
 func (s *Store) GetTemplateByKey(ctx context.Context, key string) (*UserTemplate, error) {
-	return scanTemplate(s.q.QueryRowContext(ctx, `SELECT `+templateCols+` FROM templates WHERE key=?`, key))
+	return s.scanTemplate(s.q.QueryRowContext(ctx, `SELECT `+templateCols+` FROM templates WHERE key=?`, key))
 }
 
 // ListTemplates는 모든 사용자 템플릿이다(공개 범위는 호출자가 거른다).
@@ -82,7 +86,7 @@ func (s *Store) ListTemplates(ctx context.Context) ([]*UserTemplate, error) {
 	defer rows.Close()
 	out := []*UserTemplate{}
 	for rows.Next() {
-		t, err := scanTemplate(rows)
+		t, err := s.scanTemplate(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +101,7 @@ func (s *Store) UpdateTemplate(ctx context.Context, t *UserTemplate) error {
 		t.Tags = []string{}
 	}
 	return affected(s.q.ExecContext(ctx, `UPDATE templates SET name=?, description=?, readme=?, icon=?, category=?, tags=?, definition=?, visibility=?, updated_at=? WHERE id=?`,
-		t.Name, t.Description, t.Readme, t.Icon, t.Category, jsonStr(t.Tags), string(t.Definition), t.Visibility, ts(t.UpdatedAt), t.ID))
+		t.Name, t.Description, t.Readme, t.Icon, t.Category, jsonStr(t.Tags), s.sealVars(string(t.Definition)), t.Visibility, ts(t.UpdatedAt), t.ID))
 }
 
 func (s *Store) DeleteTemplate(ctx context.Context, id string) error {

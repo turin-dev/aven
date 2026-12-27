@@ -587,6 +587,9 @@ func (s *Server) convertHA(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "이미 HA 클러스터에 속한 서비스입니다")
 		return
 	}
+	if s.blockProtectedOperation(w, r, c.env.ID) {
+		return
+	}
 	plan, probs := s.haEligibility(ctx, r, c)
 	if len(probs) > 0 {
 		writeJSON(w, 409, map[string]any{"error": probs[0], "problems": probs})
@@ -933,19 +936,20 @@ func (s *Server) haMigrateRefs(ctx context.Context, hc *haCluster, from, to stri
 		}
 	}
 	shared, err := s.Store.GetSharedVars(ctx, hc.c.EnvironmentID)
-	if err == nil {
-		changed := false
-		for k, v := range shared {
-			if nv := ha.MigrateRefs(v, from, to, keys); nv != v {
-				shared[k], changed = nv, true
-			}
+	if err != nil {
+		return nil, err
+	}
+	changed := false
+	for k, v := range shared {
+		if nv := ha.MigrateRefs(v, from, to, keys); nv != v {
+			shared[k], changed = nv, true
 		}
-		if changed {
-			if err := s.Store.SetSharedVars(ctx, hc.c.EnvironmentID, shared); err != nil {
-				return nil, err
-			}
-			names = append(names, "shared")
+	}
+	if changed {
+		if err := s.Store.SetSharedVars(ctx, hc.c.EnvironmentID, shared); err != nil {
+			return nil, err
 		}
+		names = append(names, "shared")
 	}
 	sort.Strings(names)
 	return names, nil
@@ -974,7 +978,7 @@ func (s *Server) haEnqueue(ctx context.Context, hc *haCluster, serviceID, trigge
 	if err != nil {
 		return err
 	}
-	if _, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: trigger}); err != nil {
+	if _, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: trigger, Operation: true}); err != nil {
 		s.Log.Warn("ha: deploy member", "service", hc.name(serviceID), "err", err)
 		return err
 	}
@@ -1020,6 +1024,9 @@ func (s *Server) patchHA(w http.ResponseWriter, r *http.Request) {
 		Replicas     *int  `json:"replicas"`
 	}
 	if !decode(w, r, &body) {
+		return
+	}
+	if body.Replicas != nil && s.blockProtectedOperation(w, r, hc.c.EnvironmentID) {
 		return
 	}
 	if body.AutoFailover != nil && *body.AutoFailover != hc.c.AutoFailover {
@@ -1239,7 +1246,7 @@ func (s *Server) haDeleteMember(ctx context.Context, hc *haCluster, serviceID st
 func (s *Server) revertHA(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_, hc, ok := s.loadHAFor(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, hc.c.EnvironmentID) {
 		return
 	}
 	rt := haRT(hc.c.ID)
@@ -1347,7 +1354,7 @@ func (s *Server) revertHA(w http.ResponseWriter, r *http.Request) {
 func (s *Server) switchoverHA(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_, hc, ok := s.loadHAFor(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, hc.c.EnvironmentID) {
 		return
 	}
 	var body struct {

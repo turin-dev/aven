@@ -1,5 +1,7 @@
 # Hyper-V region node on Windows Server
 
+[Documentation index](overview.md) · [한국어](windows-hyperv-region.ko.md)
+
 Use Windows Server as the Hyper-V host. Run the Aven region agent and app containers inside an Ubuntu VM. Keep the main Aven server on its existing host.
 
 ## 1. Prepare Hyper-V

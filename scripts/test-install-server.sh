@@ -93,6 +93,36 @@ main_install
 set -- /var/lib/keel/backups/*.db
 test "$#" -eq 1
 for suffix in '' -shm -wal; do cmp "/var/lib/keel/aven.db$suffix" "$1$suffix"; done
+
+# A release that encrypts variables warns before it touches a database that is still in plain text, and only then.
+mark='variables are encrypted: this aven-server is too old'
+new=aven_v1.1.0_linux_$arch
+cp -R "$name" "$new"
+printf 'server %s\n' "$mark" >"$new/aven-server"
+tar -czf "$new.tar.gz" "$new"
+sha256sum "$new.tar.gz" >>checksums.txt
+encrypting_install() { installer --role main --version v1.1.0 --no-start "$@"; }
+main_install >/tmp/upgrade 2>&1
+if grep -F master.key /tmp/upgrade; then exit 1; fi
+encrypting_install >/tmp/upgrade 2>&1
+grep -Fq 'with /var/lib/keel/master.key' /tmp/upgrade
+encrypting_install --lang ko >/tmp/upgrade 2>&1
+grep -Fq '키를 잃으면 복구할 수 없습니다' /tmp/upgrade
+# Refusing on a terminal, which is the default answer, leaves the server alone.
+printf 'old server\n' >/usr/local/bin/aven-server
+: >/run/systemctl-changes
+{ sleep 3; printf '1\n'; sleep 3; printf '\n'; sleep 1; } |
+	script -qec "sh /src/install-server.sh --lang en --no-report --no-railpack --skip-checks --role main --version v1.1.0 --no-start" /dev/null >/tmp/upgrade 2>&1
+grep -Fq 'aven-server was not changed' /tmp/upgrade || { cat /tmp/upgrade >&2; exit 1; }
+grep -qx 'old server' /usr/local/bin/aven-server
+test ! -s /run/systemctl-changes
+for suffix in '' -wal; do
+	cp "/var/lib/keel/aven.db$suffix" /tmp/plain
+	printf '42 (%s)\n' "$mark" >>"/var/lib/keel/aven.db$suffix"
+	encrypting_install >/tmp/upgrade 2>&1
+	if grep -F master.key /tmp/upgrade; then exit 1; fi
+	cp /tmp/plain "/var/lib/keel/aven.db$suffix"
+done
 installer --uninstall --purge
 test -f /var/lib/keel/aven.db
 test -f /var/lib/keel/keel.db

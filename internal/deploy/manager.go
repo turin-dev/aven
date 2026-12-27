@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -60,6 +61,7 @@ type Config struct {
 	GitHubClientID     string
 	GitHubClientSecret string
 	GitHubOAuthBase    string // 기본 https://github.com
+	GitHubAPIBase      string // CI 상태를 읽을 GitHub REST API(AVEN_GITHUB_API_URL, 비우면 https://api.github.com)
 	// ExternalUpstreams는 로컬 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다(AVEN_EXTERNAL_UPSTREAMS).
 	ExternalUpstreams []string
 	// ProxyNetworks는 로컬 aven-proxy를 더 붙일 docker 네트워크다(AVEN_PROXY_NETWORKS, 외부 upstream이 사는 네트워크).
@@ -118,6 +120,9 @@ type Manager struct {
 	StatusHook func(d store.Deployment)
 	// EnqueueHook은 배포를 큐에 넣을 때(건너뛴 배포 제외) 요청 ctx와 함께 불린다(API의 감사 기록 등). 빨리 돌아와야 한다.
 	EnqueueHook func(ctx context.Context, d *store.Deployment)
+	// GitHubHTTP는 GitHub API 요청에 쓸 client다(nil이면 기본값). RemoteHead가 있으면 git ls-remote 대신 부른다(테스트용).
+	GitHubHTTP *http.Client
+	RemoteHead func(ctx context.Context, repo, branch string) (string, error)
 	// Dispatch가 있으면 큐에 넣을 배포를 worker 대신 이 함수로 넘긴다(테스트용).
 	Dispatch func(instanceID, depID string)
 
@@ -129,7 +134,8 @@ type Manager struct {
 	MeshCA      *agentpki.CA
 	LocalMesh   *mesh.Gateway
 	meshSt      meshState
-	proxyCompat proxyCompat // 원격 노드: 도메인 확인 필드(CheckToken/Unverified)를 모르는 옛 agent(proxycompat.go)
+	appLogin    appLoginState // 도메인의 aven 로그인 확인(applogin.go)
+	proxyCompat proxyCompat   // 원격 노드: 도메인 확인 필드(CheckToken/Unverified)를 모르는 옛 agent(proxycompat.go)
 
 	mu        sync.Mutex
 	queues    map[string]chan string             // instanceID → 대기 중인 deployment ID
@@ -240,6 +246,7 @@ func (m *Manager) Init(ctx context.Context) error {
 	}
 	m.Store.FailRunningBackups(ctx)
 	m.Store.FailRunningDBBackups(ctx)
+	m.recoverDBJobs(ctx)
 	runs, _ := m.Store.ListRunningCron(ctx)
 	for _, r := range runs {
 		r.Status = "failed"
@@ -264,16 +271,23 @@ type EnqueueOpts struct {
 	ReqSpec      *store.Spec       // pending_changes 비교 기준. nil이면 Spec
 	VarsRaw      map[string]string // nil이면 인스턴스 현재 변수
 	Source       string            // "upload:<path>"
-	Commit       *node.Commit      // checkout pin for github/self-update, original commit metadata for image redeploys
+	Commit       *node.Commit      // checkout pin for git push/self-update, original commit metadata for image redeploys
 	Branch       *string
 	BuilderUsed  *string
 	ChangedFiles []string
-	Status       store.DeployStatus // 비우면 queued. skipped면 큐에 넣지 않는다
+	Status       store.DeployStatus // 비우면 queued. skipped면 큐에 넣지 않는다. waiting이면 커밋의 CI를 기다린다
 	Error        string
+
+	// RequestedBy는 요청 ctx에 사용자가 없는 배포(웹훅 등)의 요청자 표시다. 비우면 ctx의 사용자를 쓴다.
+	RequestedBy string
+	// Operation은 시작할 때 권한과 정지 시간을 이미 확인한 여러 단계 작업(DB 업그레이드, HA)의 배포다(gate.go). 승인·정지로 멈추지 않는다.
+	Operation bool
 
 	// ImageUpdateID가 있으면 이 배포를 이미지 업데이트 기록(image_updates)에 연결한다.
 	ImageUpdateID    string
 	restoreVariables bool
+	rollbackOf       string // 롤백 대상 배포(승인을 물려받는다)
+	continues        string // 노드를 옮기며 다시 만드는 배포의 원래 배포
 }
 
 // EnqueueRollback restores the target's variable snapshot only if its rollback
@@ -287,60 +301,76 @@ func (m *Manager) EnqueueRollback(ctx context.Context, in *store.Instance, targe
 		vars = map[string]string{}
 	}
 	return m.Enqueue(ctx, in, EnqueueOpts{Trigger: "rollback", Image: target.Image, Spec: &target.Spec, ReqSpec: &target.ReqSpec,
-		VarsRaw: vars, Commit: CommitOf(target), Branch: target.Branch, BuilderUsed: target.BuilderUsed, restoreVariables: true})
+		VarsRaw: vars, Commit: CommitOf(target), Branch: target.Branch, BuilderUsed: target.BuilderUsed, restoreVariables: true, rollbackOf: target.ID})
 }
 
-// Enqueue는 새 배포를 만들고 인스턴스 큐에 넣는다.
-func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts) (*store.Deployment, error) {
+// checkEnqueue는 배포를 큐에 넣어도 되는지 본다. 새 배포와, 기다리던 배포를 풀 때(advance) 똑같이 적용한다.
+func (m *Manager) checkEnqueue(ctx context.Context, in *store.Instance, o EnqueueOpts, nodeID string) error {
 	if err := m.checkDeploymentSource(ctx, in, o); err != nil {
-		return nil, err
+		return err
 	}
 	if o.Status != store.DepSkipped {
 		if err := m.checkSuspended(ctx, in); err != nil { // 사용량 한도 정지(usagelimit.go)
-			return nil, err
+			return err
 		}
 		if err := m.checkDeployBlocked(ctx, in); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	var n *store.Node
-	var err error
-	if isLocal(in.NodeID) {
-		n, err = m.Store.LocalNode(ctx)
-	} else {
-		n, err = m.Store.GetNode(ctx, in.NodeID)
+	check := func(id, kind string) error {
+		var n *store.Node
+		var err error
+		if isLocal(id) {
+			n, err = m.Store.LocalNode(ctx)
+		} else {
+			n, err = m.Store.GetNode(ctx, id)
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("%w: %s %s does not exist", ErrNodeUnavailable, kind, id)
+		}
+		if err != nil {
+			return err
+		}
+		if !n.Schedulable {
+			return fmt.Errorf("%w: %s %s is not schedulable", ErrNodeUnavailable, kind, n.Name)
+		}
+		return nil
 	}
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, fmt.Errorf("%w: node %s does not exist", ErrNodeUnavailable, in.NodeID)
+	if err := check(nodeID, "node"); err != nil {
+		return err
 	}
-	if err != nil {
+	sp := &in.Spec
+	if o.Spec != nil {
+		sp = o.Spec
+	}
+	for _, p := range sp.Placement {
+		if nodeKey(p.NodeID) == nodeKey(nodeID) {
+			continue
+		}
+		if err := check(p.NodeID, "placement node"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Enqueue는 새 배포를 만들고 인스턴스 큐에 넣는다. CI, 승인, 정지 시간을 기다려야 하면 waiting으로 남긴다(gate.go).
+func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts) (*store.Deployment, error) {
+	if err := m.checkEnqueue(ctx, in, o, in.NodeID); err != nil {
 		return nil, err
-	}
-	if !n.Schedulable {
-		return nil, fmt.Errorf("%w: node %s is not schedulable", ErrNodeUnavailable, n.Name)
 	}
 	sp := in.Spec
 	if o.Spec != nil {
 		sp = *o.Spec
 	}
-	for _, p := range sp.Placement {
-		if nodeKey(p.NodeID) == nodeKey(in.NodeID) {
-			continue
-		}
-		var pn *store.Node
-		if isLocal(p.NodeID) {
-			pn, err = m.Store.LocalNode(ctx)
-		} else {
-			pn, err = m.Store.GetNode(ctx, p.NodeID)
-		}
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, fmt.Errorf("%w: placement node %s does not exist", ErrNodeUnavailable, p.NodeID)
-		}
-		if err != nil {
+	var gate *store.DeployGate
+	var err error
+	if o.Status != store.DepSkipped {
+		if gate, err = m.newGate(ctx, in, o, time.Now().UTC()); err != nil {
 			return nil, err
 		}
-		if !pn.Schedulable {
-			return nil, fmt.Errorf("%w: placement node %s is not schedulable", ErrNodeUnavailable, pn.Name)
+		if len(gate.WaitingFor) > 0 {
+			o.Status = store.DepWaiting
 		}
 	}
 	vr := in.Variables
@@ -368,30 +398,47 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 		now := time.Now().UTC()
 		d.FinishedAt = &now
 	}
-	if o.restoreVariables {
-		err = m.Store.Tx(ctx, func(tx *store.Store) error {
-			current, err := tx.GetInstance(ctx, in.ID)
-			if err != nil {
-				return err
-			}
-			current.Variables = d.VarsRaw
-			if err := tx.UpdateInstanceConfig(ctx, current); err != nil {
-				return err
-			}
-			return tx.CreateDeployment(ctx, d)
-		})
-	} else {
-		err = m.Store.CreateDeployment(ctx, d)
+	// 승인은 정확한 커밋에 한다: 커밋 없이 요청한 배포(수동 배포 등)는 지금 브랜치 HEAD로 고정한다.
+	if gate != nil && gate.Approval != "" && m.needsCommit(ctx, d) {
+		if sha, err := m.remoteHead(ctx, d.ServiceID, &d.Spec); err != nil {
+			m.log().Warn("resolve commit for approval", "service", d.ServiceID, "err", err) // 승인할 때 다시 확인한다
+		} else {
+			d.CommitSHA = &sha
+		}
 	}
+	err = m.Store.Tx(ctx, func(tx *store.Store) error {
+		if o.restoreVariables {
+			if d.Status == store.DepWaiting {
+				gate.RestoreVariables = true // 큐에 넣을 때 되돌린다. 거절된 롤백은 변수를 바꾸지 않는다
+			} else {
+				current, err := tx.GetInstance(ctx, in.ID)
+				if err != nil {
+					return err
+				}
+				current.Variables = d.VarsRaw
+				if err := tx.UpdateInstanceConfig(ctx, current); err != nil {
+					return err
+				}
+			}
+		}
+		if err := tx.CreateDeployment(ctx, d); err != nil {
+			return err
+		}
+		// 기다리는 배포는 재시작 뒤에도 이어지므로 이미지 업데이트 기록과의 연결이 빠진 채로 남으면 안 된다.
+		if o.ImageUpdateID != "" {
+			if err := tx.SetImageUpdateDeployment(ctx, o.ImageUpdateID, d.ID); err != nil {
+				return err
+			}
+		}
+		if gate == nil {
+			return nil
+		}
+		return m.saveGate(ctx, tx, d, gate)
+	})
 	if err != nil {
 		return nil, err
 	}
-	if o.ImageUpdateID != "" {
-		if err := m.Store.SetImageUpdateDeployment(ctx, o.ImageUpdateID, d.ID); err != nil {
-			m.finish(ctx, d, store.DepFailed, err.Error())
-			return nil, err
-		}
-	}
+	d.Gate = gate
 	// function 서비스는 배포를 만들 때의 코드를 스냅샷으로 남긴다(pending_changes와 재빌드 기준). 다른 서비스는 복사할 행이 없다.
 	if err := m.Store.SnapshotFunctionCode(ctx, d); err != nil && m.Log != nil {
 		m.log().Warn("function snapshot", "deployment", d.ID, "err", err)
@@ -402,6 +449,9 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 			if t.Env.Kind == store.EnvPreview {
 				message = fmt.Sprintf("%s: PR 변경 파일이 서비스 경로에 맞지 않아 base 환경을 사용합니다", t.Service.Name)
 			}
+			if o.Error != "" {
+				message = fmt.Sprintf("%s: %s", t.Service.Name, o.Error)
+			}
 			m.emit(ctx, t, "deploy.skipped", message)
 		}
 		return d, nil
@@ -410,12 +460,11 @@ func (m *Manager) Enqueue(ctx context.Context, in *store.Instance, o EnqueueOpts
 		m.EnqueueHook(ctx, d)
 	}
 	// 새 배포가 생기면 같은 인스턴스에서 CI를 기다리던 이전 배포는 의미가 없다(나중에 풀리면 오래된 코드를 배포하게 된다).
-	m.supersedeWaiting(ctx, in.ID, d.ID)
+	m.supersedeWaiting(ctx, d)
 	m.notifyStatus(d)
 	if d.Status == store.DepWaiting {
-		if t, err := m.Load(ctx, in.ID); err == nil {
-			m.emit(ctx, t, "deploy.waiting", fmt.Sprintf("%s (%s): CI 결과를 기다립니다%s", t.Service.Name, t.Env.Name, commitSuffix(d)))
-		}
+		m.emitWaiting(ctx, d, gate.WaitingFor)
+		m.DescribeGates(ctx, d)
 		return d, nil
 	}
 	m.dispatch(in.ID, d.ID)
@@ -481,7 +530,7 @@ func (m *Manager) dispatch(instanceID, depID string) {
 func (m *Manager) supersedeQueued(depID string) {
 	ctx := context.Background()
 	if d, err := m.Store.GetDeployment(ctx, depID); err == nil && d.Status == store.DepQueued {
-		m.finishFrom(ctx, d, store.DepQueued, store.DepRemoved, "superseded by a newer deployment")
+		m.finishFrom(ctx, d, store.DepQueued, store.DepRemoved, supersededMsg)
 	}
 }
 
@@ -502,8 +551,7 @@ func (m *Manager) finishFrom(ctx context.Context, d *store.Deployment, from, s s
 	if msg != nil {
 		d.Error = msg
 	}
-	m.finishImageUpdate(ctx, d, s, errMsg, now)
-	m.notifyStatus(d)
+	m.afterFinish(ctx, d, errMsg, now)
 	return true
 }
 
@@ -524,53 +572,32 @@ func (m *Manager) instLock(instanceID string) func() {
 	return l.Unlock
 }
 
-// supersedeWaiting은 인스턴스의 CI 대기 배포 중 keep이 아닌 것을 removed로 끝낸다.
-func (m *Manager) supersedeWaiting(ctx context.Context, instanceID, keep string) {
-	ws, err := m.Store.ListWaitingByInstance(ctx, instanceID)
+// supersedeWaiting은 새 배포 by가 생겼을 때 같은 인스턴스에서 기다리던 이전 배포를 removed로 끝낸다.
+func (m *Manager) supersedeWaiting(ctx context.Context, by *store.Deployment) {
+	ws, err := m.Store.ListWaitingByInstance(ctx, by.InstanceID)
 	if err != nil {
 		return
 	}
-	msg := "superseded by a newer deployment"
 	for _, w := range ws {
-		if w.ID == keep {
+		// 동시에 만든 더 새 배포는 건드리지 않는다. 서로를 대체하면 둘 다 사라진다.
+		if w.ID == by.ID || w.CreatedAt.After(by.CreatedAt) {
 			continue
 		}
-		if ok, _ := m.Store.TransitionDeployment(ctx, w.ID, store.DepWaiting, store.DepRemoved, &msg); ok {
-			w.Status, w.Error = store.DepRemoved, &msg
-			m.notifyStatus(w)
-		}
+		m.closeImageUpdate(ctx, w.ID, "superseded", supersededMsg, by)
+		m.finishFrom(ctx, w, store.DepWaiting, store.DepRemoved, supersededMsg)
 	}
 }
 
-// ReleaseWaiting은 CI가 통과한 waiting 배포를 큐에 넣는다. 이미 처리된 배포면 false.
-func (m *Manager) ReleaseWaiting(ctx context.Context, depID string) (bool, error) {
-	ok, err := m.Store.TransitionDeployment(ctx, depID, store.DepWaiting, store.DepQueued, nil)
-	if err != nil || !ok {
-		return false, err
-	}
-	d, err := m.Store.GetDeployment(ctx, depID)
-	if err != nil {
-		return false, err
-	}
-	m.notifyStatus(d)
-	m.dispatch(d.InstanceID, d.ID)
-	return true, nil
-}
-
-// SkipWaiting은 CI가 실패한 waiting 배포를 skipped로 끝낸다. 이미 처리된 배포면 false.
+// SkipWaiting은 기다리던 배포를 이유와 함께 skipped로 끝낸다(CI 실패 등). 이미 처리된 배포면 false.
 func (m *Manager) SkipWaiting(ctx context.Context, depID, reason string) (bool, error) {
-	ok, err := m.Store.TransitionDeployment(ctx, depID, store.DepWaiting, store.DepSkipped, &reason)
-	if err != nil || !ok {
-		return false, err
-	}
 	d, err := m.Store.GetDeployment(ctx, depID)
 	if err != nil {
 		return false, err
 	}
-	m.notifyStatus(d)
-	if t, err := m.Load(ctx, d.InstanceID); err == nil {
-		m.emit(ctx, t, "deploy.skipped", fmt.Sprintf("%s (%s): %s — 배포하지 않습니다%s", t.Service.Name, t.Env.Name, reason, commitSuffix(d)))
+	if !m.finishFrom(ctx, d, store.DepWaiting, store.DepSkipped, reason) {
+		return false, nil
 	}
+	m.emitDeploy(ctx, d, "deploy.skipped", reason+" — 배포하지 않습니다")
 	return true, nil
 }
 
@@ -602,6 +629,8 @@ func checkoutSHA(d *store.Deployment) (string, error) {
 		return strings.ToLower(sha), nil
 	case "github":
 		return sha, nil
+	case store.GitProviderGitLab, store.GitProviderGitea, store.GitProviderForgejo:
+		return forgeCommit(d.Trigger, sha)
 	default:
 		return "", nil
 	}
@@ -610,7 +639,7 @@ func checkoutSHA(d *store.Deployment) (string, error) {
 // setCommit은 clone한 커밋을 배포에 기록한다. 배포에 SHA가 없었으면(수동 배포 등) 이제야 commit status를 올릴 수 있으므로
 // 진행 중 상태를 한 번 알린다(initializing 때는 SHA가 없어 건너뛰었으니, 안 하면 GitHub에 끝 상태만 올라간다).
 func (m *Manager) setCommit(ctx context.Context, d *store.Deployment, c *node.Commit, pin string) error {
-	if fullCommitSHA.MatchString(pin) && !strings.EqualFold(c.SHA, pin) {
+	if pinnedCommitSHA.MatchString(pin) && !strings.EqualFold(c.SHA, pin) {
 		return fmt.Errorf("expected Git commit %s, checked out %q", pin, c.SHA)
 	}
 	hadSHA := d.CommitSHA != nil
@@ -731,7 +760,7 @@ func containerName(svc string, depID string, i int) string {
 func (m *Manager) execute(depID string) {
 	base := context.Background()
 	d, err := m.Store.GetDeployment(base, depID)
-	if err != nil || d.Status != store.DepQueued {
+	if err != nil || d.Status != store.DepQueued || !m.startable(base, d) {
 		return
 	}
 	// 취소 함수를 먼저 등록한 뒤 queued → initializing으로 가져온다. Cancel이 먼저 이기면(queued → cancelled)
@@ -880,6 +909,9 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	}
 	pin, err := checkoutSHA(d)
 	if err != nil {
+		return err
+	}
+	if pin, err = m.gatePin(ctx, d, pin); err != nil {
 		return err
 	}
 	if self {
@@ -1042,6 +1074,9 @@ func (m *Manager) run(ctx context.Context, t *Target, d *store.Deployment, b *lo
 	}
 	if len(res.Missing) > 0 {
 		b.Printf("WARN: 찾을 수 없는 변수 참조(빈 값으로 둡니다): %s", strings.Join(res.Missing, ", "))
+	}
+	if err := m.checkApprovedReferences(ctx, d); err != nil {
+		return err
 	}
 	m.logCrossNode(ctx, t, d, b)
 	d.Env = res.Vars
@@ -1321,6 +1356,9 @@ func (m *Manager) buildLocalImage(ctx context.Context, t *Target, d *store.Deplo
 	// 빌드에도 변수를 넘긴다(Dockerfile ARG / railpack secret).
 	res, err := m.Resolve(ctx, t.Instance, &Override{InstanceID: t.Instance.ID, Vars: d.VarsRaw, Spec: &d.Spec, Deployment: d})
 	if err != nil {
+		return "", err
+	}
+	if err := m.checkApprovedReferences(ctx, d); err != nil {
 		return "", err
 	}
 	buildVars, buildTarget := composeBuild(&d.Spec, res.Vars)

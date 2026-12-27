@@ -9,6 +9,7 @@ import { toast } from "@/lib/uiState";
 import { t } from "@/lib/i18n";
 import { Button, cx, useEscape } from "../../ui";
 import { highlightEnv, highlightJson, type Tok } from "./highlight";
+import { onTabKeyDown } from "@/lib/roving";
 
 /** Server/parser messages (English) → Korean UI copy. Unknown messages pass through. */
 export function koParseError(msg: string): string {
@@ -282,13 +283,14 @@ export function RawEditor({
             )}
           >
             {structured ? (
-              <div role="tablist" aria-label={t("RAW 형식")} className="grid grid-cols-2">
+              <div role="tablist" aria-label={t("RAW 형식")} onKeyDown={onTabKeyDown} className="grid grid-cols-2">
                 {(["env", "json"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
                     role="tab"
                     aria-selected={format === f}
+                    tabIndex={format === f ? 0 : -1}
                     onClick={() => switchFormat(f)}
                     className={cx(
                       "h-10 cursor-pointer px-3 py-2 text-center text-sm leading-5 hover:text-foreground focus:outline-none focus-visible:bg-gray-100",

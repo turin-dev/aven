@@ -69,6 +69,14 @@ var migrations = []func(ctx context.Context, tx *Store) error{
 	migrateNodeTraffic,
 	migrateAgentRuns,
 	migrateUserAppearance,
+	migrateNotificationAlerts,
+	migrateDeployGates,
+	migrateBackupConfidence,
+	migratePreviewComments,
+	migrateServerBackups,
+	migrateGitForges,
+	migrateAppLogin,
+	migrateVariableEncryption,
 }
 
 // migrateHyperVHostControl stores the scoped controller credential and power commands for a Hyper-V-backed region node.
@@ -724,13 +732,15 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`); err != nil {
 		return err
 	}
-	var version int
-	err := s.db.QueryRowContext(ctx, `SELECT version FROM schema_version`).Scan(&version)
+	version, raw := 0, ""
+	err := s.db.QueryRowContext(ctx, `SELECT version FROM schema_version`).Scan(&raw)
 	if err == sql.ErrNoRows {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_version (version) VALUES (0)`); err != nil {
 			return err
 		}
 	} else if err != nil {
+		return err
+	} else if version, _, err = parseSchemaVersion(raw); err != nil {
 		return err
 	}
 	for v := version; v < len(migrations); v++ {
@@ -779,7 +789,8 @@ func (s *Store) migrateWithoutForeignKeys(ctx context.Context, v int) error {
 // bumpSchemaVersion은 버전을 v에서 v+1로 올린다. 다른 프로세스가 같은 DB를 동시에 이전해 버전이 이미 바뀌었으면
 // 트랜잭션을 되돌리도록 에러를 낸다(같은 마이그레이션을 두 번 적용하지 않는다).
 func (tx *Store) bumpSchemaVersion(ctx context.Context, v int) error {
-	res, err := tx.q.ExecContext(ctx, `UPDATE schema_version SET version=? WHERE version=?`, v+1, v)
+	res, err := tx.q.ExecContext(ctx, `UPDATE schema_version SET version=CASE typeof(version) WHEN 'text' THEN ?||? ELSE ? END WHERE CAST(version AS INTEGER)=?`,
+		v+1, sealedVersionNote, v+1, v)
 	if err != nil {
 		return err
 	}
@@ -891,7 +902,7 @@ func migrateV1(ctx context.Context, tx *Store) error {
 			d.Branch = &in.Branch
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO deployments (`+depColsV1+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				d.ID, svc.ID, env.ID, in.ID, d.Status, d.Trigger, d.CommitSHA, nil, nil, d.Branch, d.Image, d.BuilderUsed, d.Error,
-				jsonStr(in.Spec), jsonStr(vars), jsonStr(vars), jsonStr(d.Containers), "", "null", ts(d.CreatedAt), nullTS(d.StartedAt), nullTS(d.FinishedAt)); err != nil {
+				jsonStr(in.Spec), tx.sealVars(jsonStr(vars)), tx.sealVars(jsonStr(vars)), jsonStr(d.Containers), "", "null", ts(d.CreatedAt), nullTS(d.StartedAt), nullTS(d.FinishedAt)); err != nil {
 				return err
 			}
 		}

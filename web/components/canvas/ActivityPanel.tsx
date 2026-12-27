@@ -39,6 +39,7 @@ export function eventIcon(kind: string): ReactNode {
   if (kind === "service.woke") return <Sunrise className={cx(c, "text-pink-600")} />;
   if (kind.startsWith("node.")) return <Server className={cx(c, "text-gray-600")} />;
   if (kind === "deploy.rollback") return <History className={cx(c, "text-pink-600")} />;
+  if (kind.startsWith("domain.cert_")) return <AlertTriangle className={cx(c, "text-danger")} />;
   if (kind === "domain.added") return <Globe className={cx(c, "text-gray-600")} />;
   if (kind === "tcp_proxy.enabled") return <Network className={cx(c, "text-gray-600")} />;
   if (kind === "cron.started") return <Clock className={cx(c, "text-pink-600")} />;
@@ -47,6 +48,8 @@ export function eventIcon(kind: string): ReactNode {
   if (kind === "deploy.failed" || kind.endsWith(".failed") || kind.endsWith("_failed")) return <XCircle className={cx(c, "text-danger")} />;
   if (kind === "deploy.crashed") return <AlertTriangle className={cx(c, "text-danger")} />;
   if (kind === "deploy.started") return <Rocket className={cx(c, "text-pink-600")} />;
+  if (kind === "deploy.approval_required" || kind === "deploy.frozen" || kind === "deploy.waiting") return <Clock className={cx(c, "text-yellow-600")} />;
+  if (kind === "deploy.rejected") return <XCircle className={cx(c, "text-gray-400")} />;
   if (kind === "deploy.skipped") return <SkipForward className={cx(c, "text-gray-400")} />;
   if (kind === "deploy.restarted") return <RotateCw className={cx(c, "text-pink-600")} />;
   if (kind === "variables.updated") return <Braces className={cx(c, "text-pink-600")} />;
@@ -99,7 +102,7 @@ export function ActivityPanel({
   return (
     <section aria-label={t("활동")} className="flex h-full min-h-0 flex-col px-2 pt-3">
       <header className="flex h-[34px] shrink-0 items-center gap-2.5 pl-2">
-        <Activity className="size-4 text-pink-500" />
+        <Activity className="size-4 text-pink-600" />
         <h2 className="flex-1 text-base font-medium">{t("활동")}</h2>
         {onClose && (
           <IconButton label={t("활동 닫기")} onClick={onClose}>

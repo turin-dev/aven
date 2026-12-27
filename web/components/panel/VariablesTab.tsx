@@ -213,7 +213,7 @@ export function VariablesTab({ svc, env }: { svc: CanvasService; env: Environmen
       .sort()
       .map((k) => ({ name: k, value: sharedRef(k), hint: t("공유 변수"), icon: <CornerDownRight />, exists: draft[k] === sharedRef(k) })),
   ];
-  const ghostCls = "[&_svg]:text-pink-500";
+  const ghostCls = "[&_svg]:text-pink-600";
 
   return (
     <div className="variables flex flex-col space-y-4 pb-12">
@@ -235,7 +235,7 @@ export function VariablesTab({ svc, env }: { svc: CanvasService; env: Environmen
             <Button variant="link" onClick={() => setRaw(true)} className={cx("hidden md:flex", ghostCls)} {...lock(canEdit)}>
               <Braces /> <span className="text-gray-600">{t("RAW 편집")}</span>
             </Button>
-            <Button ref={newBtn} variant="accent" onClick={() => setAdding(true)} className="new-variable [&_svg]:text-pink-500" aria-expanded={adding} {...lock(canEdit)}>
+            <Button ref={newBtn} variant="accent" onClick={() => setAdding(true)} className="new-variable [&_svg]:text-pink-600" aria-expanded={adding} {...lock(canEdit)}>
               <Plus /> {t("새 변수")}
             </Button>
           </div>

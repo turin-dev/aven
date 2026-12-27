@@ -21,6 +21,14 @@
 
 Linux 설치에는 systemd와 Docker를 사용할 수 있는 amd64 또는 arm64 서버가 필요합니다. 도메인 없이 설치하면 서버에서 `http://localhost:7070`으로 접속할 수 있습니다. 공개 HTTPS를 쓰려면 DNS가 서버를 가리키게 하고 80번과 443번 포트를 여세요.
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh -o install-server.sh
+less install-server.sh   # 먼저 내용을 확인하세요
+sh install-server.sh
+```
+
+일반 사용자로 실행하세요. 필요한 `sudo` 권한은 스크립트가 요청하고, 설치하기 전에 요약을 보여 주며 확인을 받습니다.
+
 메인 서버를 처음 설치할 때 [설치 스크립트](install-server.sh)가 프록시 포트, 메모리, 남은 디스크 공간과 Docker 버전을 점검합니다. 필요한 권한, 스크립트가 바꾸는 파일, `--uninstall`로 제거할 때 보존되는 메인 서버의 설정과 데이터는 [설치 가이드](docs/self-hosting.ko.md)에서 확인하세요.
 
 [Linux 설치 절차](docs/quick-start.ko.md) · [Windows 호스트](docs/windows-native.ko.md) · [CLI 사용법](docs/cli.md)

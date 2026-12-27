@@ -30,7 +30,7 @@ func migrateSealedVariables(ctx context.Context, tx *Store) error {
 // SharedSealOwner는 환경 공유 변수의 봉인 소유자 이름이다.
 func SharedSealOwner(envID string) string { return "shared:" + envID }
 
-// SealHash는 봉인 기록에 쓰는 (소유자, 키, 값)의 sha256(hex)이다.
+// SealHash는 봉인 기록에 쓰는 (소유자, 키, 값)의 sha256(hex)이다. DB에는 이것을 마스터 키로 HMAC한 값(secretDigest)을 저장한다.
 func SealHash(owner, key, value string) string {
 	h := sha256.New()
 	h.Write([]byte(owner))
@@ -52,7 +52,7 @@ func (s *Store) SealVariables(ctx context.Context, owner string, vars map[string
 				continue
 			}
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO sealed_variables (owner, key, value_hash, created_at) VALUES (?,?,?,?)
-				ON CONFLICT(owner, key, value_hash) DO NOTHING`, owner, k, SealHash(owner, k, v), now); err != nil {
+				ON CONFLICT(owner, key, value_hash) DO NOTHING`, owner, k, tx.secretDigest(digestSealedVariable, SealHash(owner, k, v)), now); err != nil {
 				return err
 			}
 		}
@@ -61,13 +61,23 @@ func (s *Store) SealVariables(ctx context.Context, owner string, vars map[string
 }
 
 // SealRecords는 소유자별 키 → 봉인된 값 해시 집합이다.
-type SealRecords map[string]map[string]map[string]bool
+type SealRecords struct {
+	byOwner map[string]map[string]map[string]bool
+	digest  func(hash string) string
+}
+
+// Empty는 봉인 기록이 하나도 없는지다.
+func (r SealRecords) Empty() bool { return len(r.byOwner) == 0 }
+
+// HasKey는 owner의 key에 봉인 기록이 있는지다(지금 값이 그 봉인된 값인지는 보지 않는다).
+func (r SealRecords) HasKey(owner, key string) bool { return len(r.byOwner[owner][key]) > 0 }
 
 // SealedRecords는 owners의 봉인 기록을 읽는다.
 func (s *Store) SealedRecords(ctx context.Context, owners ...string) (SealRecords, error) {
-	out := SealRecords{}
+	out := map[string]map[string]map[string]bool{}
+	recs := SealRecords{byOwner: out, digest: func(h string) string { return s.secretDigest(digestSealedVariable, h) }}
 	if len(owners) == 0 {
-		return out, nil
+		return recs, nil
 	}
 	args := make([]any, len(owners))
 	for i, o := range owners {
@@ -75,13 +85,13 @@ func (s *Store) SealedRecords(ctx context.Context, owners ...string) (SealRecord
 	}
 	rows, err := s.q.QueryContext(ctx, `SELECT owner, key, value_hash FROM sealed_variables WHERE owner IN (?`+strings.Repeat(",?", len(owners)-1)+`)`, args...)
 	if err != nil {
-		return nil, err
+		return recs, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var o, k, h string
 		if err := rows.Scan(&o, &k, &h); err != nil {
-			return nil, err
+			return recs, err
 		}
 		if out[o] == nil {
 			out[o] = map[string]map[string]bool{}
@@ -91,15 +101,20 @@ func (s *Store) SealedRecords(ctx context.Context, owners ...string) (SealRecord
 		}
 		out[o][k][h] = true
 	}
-	return out, rows.Err()
+	return recs, rows.Err()
 }
 
 // Sealed는 vars 중 지금 값이 봉인된 키 집합이다.
 func (r SealRecords) Sealed(owner string, vars map[string]string) map[string]bool {
 	out := map[string]bool{}
-	recs := r[owner]
+	recs := r.byOwner[owner]
 	for k, v := range vars {
-		if hs := recs[k]; hs != nil && hs[SealHash(owner, k, v)] {
+		hs := recs[k]
+		if hs == nil {
+			continue
+		}
+		// HMAC으로 바꾸기 전의 기록도 인정한다: 놓치면 봉인된 값이 응답에 나간다.
+		if h := SealHash(owner, k, v); hs[r.digest(h)] || hs[h] {
 			out[k] = true
 		}
 	}

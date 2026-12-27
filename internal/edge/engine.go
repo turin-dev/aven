@@ -32,6 +32,8 @@ const (
 type Policy struct {
 	InstanceID string
 	Settings   Settings
+	// NoCache면 CDN이 켜져 있어도 이 호스트의 응답을 저장하지도 캐시로 답하지도 않는다(aven 로그인이 필요한 호스트).
+	NoCache bool
 }
 
 type compiled struct {
@@ -39,6 +41,16 @@ type compiled struct {
 	rules       []compiledRule
 	allow, deny []netip.Prefix
 	secret      string
+}
+
+// forHost는 같은 인스턴스의 호스트마다 다른 값(NoCache)만 바꾼 정책이다.
+func (c *compiled) forHost(p Policy) *compiled {
+	if c.NoCache == p.NoCache {
+		return c
+	}
+	d := *c
+	d.NoCache = p.NoCache
+	return &d
 }
 
 // Engine은 엣지 요청을 처리하는 http.Handler다. 노드마다(aven-server, aven-agent) 하나씩 돈다.
@@ -114,7 +126,7 @@ func (e *Engine) Configure(hosts map[string]Policy) {
 	byInst := map[string]*compiled{}
 	for host, p := range hosts {
 		if c, ok := byInst[p.InstanceID]; ok && p.InstanceID != "" {
-			next[strings.ToLower(host)] = c
+			next[strings.ToLower(host)] = c.forHost(p)
 			continue
 		}
 		c := &compiled{Policy: p, allow: prefixes(p.Settings.WAF.AllowIPs), deny: prefixes(p.Settings.WAF.DenyIPs), secret: p.Settings.WAF.ClearanceSecret}
@@ -127,7 +139,7 @@ func (e *Engine) Configure(hosts map[string]Policy) {
 		}
 		c.rules = rules
 		byInst[p.InstanceID] = c
-		next[strings.ToLower(host)] = c
+		next[strings.ToLower(host)] = c.forHost(p)
 	}
 	e.mu.Lock()
 	e.hosts = next
@@ -308,7 +320,7 @@ rules:
 		}
 	}
 
-	st.caching = s.CDN.Enabled && !bypass && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+	st.caching = s.CDN.Enabled && !pol.NoCache && !bypass && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 		r.Header.Get("Authorization") == "" && r.Header.Get("Upgrade") == ""
 	if st.caching {
 		st.cookie = r.Header.Get("Cookie") != ""

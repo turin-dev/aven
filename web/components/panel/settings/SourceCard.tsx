@@ -267,7 +267,7 @@ export function ImageSourceCard({
       {actionable && (
         <div className="flex items-center justify-between rounded-b-md border border-t-0 border-pink-100 bg-pink-50 px-4 py-1.5">
           <div className="flex min-w-0 items-center space-x-3">
-            <span className="icon-container icon-md shrink-0 text-2xl text-pink-500" aria-hidden>
+            <span className="icon-container icon-md shrink-0 text-2xl text-pink-600" aria-hidden>
               <ArrowUpCircle />
             </span>
             <h3 className="truncate text-sm font-medium text-pink-800" title={actionable.error ? t("이전 시도 실패: {error}", { error: actionable.error }) : undefined}>
@@ -295,7 +295,7 @@ export function ImageSourceCard({
               label={t("이미지 업데이트")}
               trigger={(p) => (
                 <Button {...p} size="sm" variant="accent" aria-label={t("이미지 업데이트 메뉴")} className="w-[26px] min-w-0 rounded-l-none px-2 focus:ring-0 focus-visible:ring-0">
-                  <ChevronDown className="!size-[14px] text-pink-500" />
+                  <ChevronDown className="!size-[14px] text-pink-600" />
                 </Button>
               )}
             >
@@ -351,7 +351,7 @@ export function RepoSourceCard({ url, onUrl }: { url: string; onUrl: (v: string)
   const href = gh ? `https://github.com/${repoName(url)}` : /^https?:\/\//.test(url) ? url : null;
   return (
     <SourceRow
-      icon={<BrandIcon name="github" className="size-5" />}
+      icon={gh || !url ? <BrandIcon name="github" className="size-5" /> : <GitBranch />}
       title={url ? (gh ? repoName(url) : url) : t("저장소 없음")}
       href={href}
       actions={

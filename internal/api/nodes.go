@@ -445,7 +445,7 @@ func (s *Server) refreshNodeInfo(ctx context.Context, nodeID string) {
 	}
 	addr := store.NodeAddress{IPv4: nilIfEmpty(p.IPv4), IPv6: nilIfEmpty(p.IPv6), Private: nilIfEmpty(p.Private)}
 	info := store.NodeInfo{Version: p.AgentVersion, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
-		MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams}
+		MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams, AppLogin: p.AppLogin}
 	if err := s.Store.SetNodeInfo(ctx, nodeID, addr, info); err != nil {
 		s.Log.Warn("node info", "node", nodeID, "err", err)
 	}

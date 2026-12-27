@@ -93,6 +93,7 @@ var Databases = map[string]DatabaseDef{
 			}
 		},
 	},
+	"mariadb": mariaDB,
 	"redis": {
 		Kind: "redis", Image: "redis:7.4-alpine", Port: 6379, DataPath: "/data",
 		Start: `docker-entrypoint.sh redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes`,

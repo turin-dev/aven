@@ -1,5 +1,7 @@
 # Aven on Aven (self 서비스)
 
+[문서 목록](overview.ko.md) · [English](aven-on-aven.md)
+
 Aven은 `aven-server` 자신을 빌드하고 배포할 수 있습니다. Aven 저장소(또는 포크)를 평범한 repo 서비스로 배포하고 그 서비스를 **self 서비스**로 지정하면, 배포할 때마다 새 `aven-server` 이미지를 빌드해 돌고 있는 서버와 바꿉니다. 새 서버가 healthy가 되지 않으면 자동으로 되돌립니다.
 
 새로 설치하면 서버 owner의 캔버스에 이 서비스가 생기고(`aven` 프로젝트), 기존 설치는 *어드민 → Owner · 초기 설정*에서 추가합니다. 배포하기 전까지는 아무것도 바뀌지 않습니다. 기본 설치(`install-server.sh`, systemd 유닛 `aven-server`)는 그대로 쓸 수 있고 언제든 돌아갈 수 있습니다.
@@ -12,7 +14,7 @@ Aven은 `aven-server` 자신을 빌드하고 배포할 수 있습니다. Aven �
   1. 돌고 있는 `aven-server`의 이름을 `aven-server-prev`로 바꾸고 멈춥니다(두 서버가 DB를 동시에 열지 않습니다).
   2. 새 이미지로 `aven-server`를 띄우고 헬스체크(`aven-server selfhost health`, `/healthz` 호출)가 통과할 때까지 기다립니다.
   3. 성공하면 `aven-server-prev`를 지웁니다. 새 서버가 시작하면서 배포를 live로 끝냅니다.
-  4. 실패하면 새 컨테이너를 지우고 데이터 디렉터리에 `selfhost-result.json`을 남긴 뒤 이전 서버를 다시 띄웁니다. 이전 서버는 그 배포를 실패(`rolled back: …`)로 끝내고 이전 배포를 계속 현재 배포로 둡니다.
+  4. 실패하면 새 컨테이너를 지우고 데이터 디렉터리에 `selfhost-result.json`을 남긴 뒤 이전 서버를 다시 띄웁니다. 이전 서버는 그 배포를 실패(`rolled back: …`)로 끝내고 이전 배포를 계속 현재 배포로 둡니다. 새 서버가 [변수를 처음 암호화](self-hosting.ko.md#변수-암호화-버전으로-업그레이드)한 뒤였다면 DB도 암호화 전 사본으로 되돌립니다. 이전 버전은 새 형식을 읽지 못하기 때문입니다.
 - 교체하기 전에 진행 중인 다른 배포가 끝나기를 최대 15분 기다립니다. 그때까지 끝나지 않은 배포는 다른 재시작 때와 마찬가지로 실패 처리됩니다.
 - 교체하는 몇 초 동안 대시보드와 API가 끊깁니다. `aven-proxy`와 앱 컨테이너는 건드리지 않으므로 서비스는 계속 돕니다.
 - 대시보드는 특별 서비스로 다룹니다. 패널에는 배포와 설정(소스·빌드)만 있고, 배포 상세에는 상세와 빌드 로그만 있으며, 캔버스 메뉴에는 열기·설정·배포·롤백·복사만 있습니다. 카드에는 지금 도는 버전이 나옵니다.
@@ -83,6 +85,8 @@ docker rm -f aven-server
 # 출력된 docker run 명령을 붙여 넣습니다
 ```
 
+변수 암호화가 없던 버전의 배포는 암호화된 DB로 돌 수 없습니다. 대시보드에서 그런 배포를 다시 배포하면 healthy가 되지 못하고 지금 서버로 되돌아옵니다. 그래도 돌아가려면 서버를 멈추고 `backups/aven-pre-encryption-<시각>.db`를 먼저 복원하세요. [변수 암호화 버전으로 업그레이드](self-hosting.ko.md#변수-암호화-버전으로-업그레이드)를 참고하세요.
+
 **systemd로 돌아가기.**
 
 ```sh
@@ -100,4 +104,5 @@ sudo systemctl enable --now aven-server
 - **`… 스스로 교체할 수 없습니다`**: 서버가 컨테이너로도 systemd 유닛으로도 돌지 않습니다(예: 터미널에서 실행). systemd로 돌리거나 직접 bootstrap하세요.
 - **첫 배포가 `bootstrap이 … 옮기지 못하고 끝났습니다`로 실패함**: 배포 로그에 bootstrap 유닛의 journal이 있습니다. `journalctl -u 'aven-selfbootstrap-*'`로도 볼 수 있습니다.
 - **`… 로컬 노드에 replica 1개로만 배포할 수 있습니다`**: self 서비스의 placement와 추가 replica를 없애세요.
+- **systemd 유닛이 `variables are encrypted: this aven-server is too old for this database` 에러를 냄**: systemd에서 컨테이너로 처음 옮기는 작업은 이전 바이너리가 실행하며, 이 바이너리는 DB를 되돌리지 않습니다. 새 컨테이너가 변수를 암호화한 뒤 실패했다면 `backups/aven-pre-encryption-<시각>.db`를 직접 복원하거나 새 바이너리를 설치하세요. [변수 암호화 버전으로 업그레이드](self-hosting.ko.md#변수-암호화-버전으로-업그레이드)를 참고하세요. 예전 `/usr/local/bin/aven-server`로 systemd로 돌아갈 때도 마찬가지입니다.
 - **되돌리기에 실패해 서버가 하나도 돌지 않음**: `docker rename aven-server-prev aven-server && docker start aven-server`를 실행하거나, 위처럼 systemd로 돌아갑니다.

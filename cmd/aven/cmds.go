@@ -146,6 +146,7 @@ type deploymentView struct {
 	Error         *string       `json:"error"`
 	CreatedAt     time.Time     `json:"created_at"`
 	Replicas      []replicaView `json:"replicas,omitempty"`
+	Gate          *gateView     `json:"gate,omitempty"`
 }
 
 type replicaView struct {
@@ -238,6 +239,9 @@ func formatStatus(st statusReport, now time.Time) string {
 			}
 		}
 		row("Deployment", line)
+		if t := waitingText(d.Gate); d.Status == "waiting" && t != "" {
+			row("Waiting for", out(styleYellow, t))
+		}
 		if d.Error != nil {
 			row("Error", out(styleRed, firstLine(*d.Error)))
 		}
@@ -630,8 +634,8 @@ func cmdService(c *config, args []string) {
 func parseAddArgs(args []string) (map[string]any, error) {
 	fl := flag.NewFlagSet("add", flag.ContinueOnError)
 	fl.SetOutput(new(strings.Builder))
-	db := fl.String("database", "", "postgres | mysql | redis | mongo | bucket")
-	fl.StringVar(db, "d", "", "postgres | mysql | redis | mongo | bucket")
+	db := fl.String("database", "", "postgres | mysql | mariadb | redis | mongo | bucket")
+	fl.StringVar(db, "d", "", "postgres | mysql | mariadb | redis | mongo | bucket")
 	image := fl.String("image", "", "docker image")
 	fl.StringVar(image, "i", "", "docker image")
 	repo := fl.String("repo", "", "git repository URL")
@@ -660,13 +664,13 @@ func parseAddArgs(args []string) (map[string]any, error) {
 		switch *db {
 		case "postgres", "postgresql", "pg":
 			*db = "postgres"
-		case "mysql", "redis", "mongo", "bucket":
+		case "mysql", "mariadb", "redis", "mongo", "bucket":
 		case "mongodb":
 			*db = "mongo"
 		case "s3":
 			*db = "bucket"
 		default:
-			return nil, fmt.Errorf("unknown database %q (postgres, mysql, redis, mongo, bucket)", *db)
+			return nil, fmt.Errorf("unknown database %q (postgres, mysql, mariadb, redis, mongo, bucket)", *db)
 		}
 		body["source_type"], body["database_kind"] = "database", *db
 	case *image != "":
@@ -689,7 +693,7 @@ func parseAddArgs(args []string) (map[string]any, error) {
 func cmdAdd(c *config, args []string) {
 	body, err := parseAddArgs(args)
 	if err != nil {
-		die("%v\nusage: aven add --database postgres|mysql|redis|mongo | --image <img> | --repo <url> [--branch b] [--name n]", err)
+		die("%v\nusage: aven add --database postgres|mysql|mariadb|redis|mongo | --image <img> | --repo <url> [--branch b] [--name n]", err)
 	}
 	l := c.linked()
 	body["environment_id"] = l.EnvironmentID // 연결된 환경에서 바로 첫 배포를 시작한다
@@ -829,6 +833,7 @@ var dbDefaults = map[string]struct {
 }{
 	"postgres": {5432, "DATABASE_PUBLIC_URL", "psql"},
 	"mysql":    {3306, "MYSQL_PUBLIC_URL", "mysql"},
+	"mariadb":  {3306, "MYSQL_PUBLIC_URL", "mariadb"},
 	"redis":    {6379, "REDIS_PUBLIC_URL", "redis-cli"},
 	"mongo":    {27017, "MONGO_PUBLIC_URL", "mongosh"},
 }
@@ -849,7 +854,7 @@ func dbClient(kind, raw string) (bin string, args, env []string, err error) {
 	switch kind {
 	case "postgres":
 		env = []string{"PGHOST=" + u.Hostname(), "PGPORT=" + u.Port(), "PGUSER=" + user, "PGPASSWORD=" + pass, "PGDATABASE=" + db}
-	case "mysql":
+	case "mysql", "mariadb":
 		env = []string{"MYSQL_PWD=" + pass}
 		args = []string{"--protocol=TCP", "-h", u.Hostname(), "-P", u.Port(), "-u", user}
 		if db != "" {
@@ -866,6 +871,20 @@ func dbClient(kind, raw string) (bin string, args, env []string, err error) {
 		args = []string{"--nodb", "--shell", "--eval", "db = connect(process.env.AVEN_MONGO_URL)"}
 	}
 	return d.bin, args, env, nil
+}
+
+// findDBClient는 PATH에서 클라이언트를 찾는다. mariadb가 없으면 인자가 같은 mysql을 쓴다.
+func findDBClient(kind, bin string, look func(string) (string, error)) (string, error) {
+	if _, err := look(bin); err == nil {
+		return bin, nil
+	}
+	if kind == "mariadb" {
+		if _, err := look("mysql"); err == nil {
+			return "mysql", nil
+		}
+		return "", errors.New("neither mariadb nor mysql was found in PATH; install one of them first")
+	}
+	return "", fmt.Errorf("%s not found in PATH; install it first", bin)
 }
 
 func cmdConnect(c *config, args []string) {
@@ -909,8 +928,9 @@ func cmdConnect(c *config, args []string) {
 	if err != nil {
 		die("%v", err)
 	}
-	if _, err := exec.LookPath(bin); err != nil {
-		die("%s not found in PATH; install it first", bin)
+	bin, err = findDBClient(kind, bin, exec.LookPath)
+	if err != nil {
+		die("%v", err)
 	}
 	os.Exit(runLocal(append(os.Environ(), cenv...), bin, cargs...))
 }
@@ -933,6 +953,7 @@ func cmdRedeploy(c *config, args []string) {
 			die("%v", err)
 		}
 		fmt.Println("deployment", d.ID, d.Status)
+		noteWaiting(os.Stderr, d.ID, d.Status, d.Gate)
 		return
 	}
 	var deps []deploymentView
@@ -948,6 +969,7 @@ func cmdRedeploy(c *config, args []string) {
 		die("%v", err)
 	}
 	fmt.Println("deployment", d.ID, d.Status)
+	noteWaiting(os.Stderr, d.ID, d.Status, d.Gate)
 }
 
 func cmdDown(c *config, args []string) {

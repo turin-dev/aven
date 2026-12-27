@@ -1758,6 +1758,41 @@ for f in aven-server aven aven-server.service aven.env.example; do
 	[ -f "$PKG/$f" ] || die "$(m "package is missing $f" "패키지에 $f 파일이 없습니다")"
 done
 
+# ---- upgrade: variable encryption cannot be undone ----
+
+# aven-server writes this text into the database when it encrypts the variables (sealedVersionNote in
+# internal/store/varcrypt.go). A package that has it and a database that does not: this upgrade encrypts them.
+ENC_MARK="variables are encrypted: this aven-server is too old"
+ENCRYPTS=0
+if [ "$UPGRADE" -eq 1 ] && [ -f "$DATA/aven.db" ] && LC_ALL=C grep -aFq "$ENC_MARK" "$PKG/aven-server" &&
+	! LC_ALL=C grep -aFqs "$ENC_MARK" "$DATA/aven.db" "$DATA/aven.db-wal"; then
+	ENCRYPTS=1
+	if tty_ok; then
+		echo >/dev/tty
+		box >/dev/tty <<EOF
+*$(m "Back up master.key before you continue" "계속하기 전에 master.key를 백업하세요")
+
+$(m "This version encrypts all stored variables with this key:" "이 버전은 저장된 변수를 모두 이 키로 암호화합니다.")
+  $DATA/master.key
+
+$(m "If you lose the key, the variables cannot be recovered." "키를 잃으면 변수를 복구할 수 없습니다.")
+$(m "Database backups made here do not include the key." "여기서 만드는 DB 백업에는 키가 없습니다.")
+$(m "Older versions cannot open the encrypted database." "이전 버전은 암호화된 DB를 열 수 없습니다.")
+$(m "Going back loses every change made after the upgrade." "되돌리면 업그레이드 뒤에 바꾼 내용이 사라집니다.")
+EOF
+		echo >/dev/tty
+		ui_select "$(m "Is a copy of master.key stored outside this server?" "master.key 사본을 이 서버 밖에 보관했나요?")" "" 2 "$(m "Yes, continue the upgrade" "네, 업그레이드 계속")" "$(m "No, stop here" "아니요, 여기서 중단")"
+		if [ "$SEL" -ne 1 ]; then
+			STAGE=""
+			say "$(m "aven-server was not changed. Copy $DATA/master.key to another machine, then run this installer again." "aven-server는 바꾸지 않았습니다. $DATA/master.key를 다른 컴퓨터에 복사한 뒤 다시 실행하세요.")"
+			exit 0
+		fi
+	else
+		warn "$(m "this version encrypts all stored variables with $DATA/master.key. If you lose that key, they cannot be recovered. Keep a copy outside this server; database backups made here do not include it." "이 버전은 저장된 변수를 모두 $DATA/master.key로 암호화합니다. 키를 잃으면 복구할 수 없습니다. 이 서버 밖에 사본을 보관하세요. 여기서 만드는 DB 백업에는 키가 없습니다.")"
+		warn "$(m "older versions cannot open the encrypted database. Going back needs the copy from before the upgrade and loses every later change." "이전 버전은 암호화된 DB를 열 수 없습니다. 되돌리려면 업그레이드 전 사본이 필요하고, 그 뒤에 바꾼 내용은 사라집니다.")"
+	fi
+fi
+
 # ---- upgrade: stop and back up ----
 
 if [ "$UPGRADE" -eq 1 ]; then phase "$(m "Back up and install" "백업하고 설치")"; else phase "$(m Install 설치)"; fi
@@ -1988,4 +2023,8 @@ EOF
 	detail "$(m "Guide: https://github.com/$REPO/blob/main/docs/self-hosting.md" "가이드: https://github.com/$REPO/blob/main/docs/self-hosting.ko.md")"
 else
 	finished
+	if [ "$ENCRYPTS" -eq 1 ]; then
+		warn "$(m "stored variables are now encrypted. Keep a copy of $DATA/master.key outside this server." "저장된 변수를 암호화했습니다. $DATA/master.key 사본을 이 서버 밖에 보관하세요.")"
+		detail "$(m "Copies in $DATA/backups from before the upgrade hold variables in plain text. Delete them once this version works for you." "$DATA/backups의 업그레이드 전 사본에는 변수가 평문으로 있습니다. 새 버전이 잘 도는지 확인한 뒤 지우세요.")"
+	fi
 fi

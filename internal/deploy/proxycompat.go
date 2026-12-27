@@ -29,6 +29,11 @@ func isACMERelayFieldRefused(err error) bool {
 	return err != nil && strings.Contains(err.Error(), `unknown field "ACMERelay"`)
 }
 
+// isAppLoginFieldRefused는 옛 agent가 AppLogin 필드를 몰라 거부한 오류인지다. 필드를 빼고 보내면 앱이 공개되므로 잠가서 보낸다.
+func isAppLoginFieldRefused(err error) bool {
+	return err != nil && strings.Contains(err.Error(), `unknown field "AppLogin"`)
+}
+
 func withoutACMERelay(routes []proxy.Route) []proxy.Route {
 	out := make([]proxy.Route, len(routes))
 	for i, r := range routes {
@@ -71,6 +76,7 @@ func withoutDomainCheck(routes []proxy.Route) []proxy.Route {
 func (m *Manager) applyRemoteProxy(ctx context.Context, nodeID string, routes []proxy.Route) error {
 	pc := &m.proxyCompat
 	drv := &remoteDriver{hub: m.Agents, node: nodeID}
+	lock := false // 이 agent가 AppLogin 필드를 모른다: 보호된 호스트를 잠가서 보낸다. 기억하지 않고 매번 먼저 원래대로 보내 본다
 	for attempt := 0; ; attempt++ {
 		pc.mu.Lock()
 		skipCheck, skipRelay := recent(pc.noCheck, nodeID), recent(pc.noRelay, nodeID)
@@ -82,9 +88,17 @@ func (m *Manager) applyRemoteProxy(ctx context.Context, nodeID string, routes []
 		if skipRelay {
 			send = withoutACMERelay(send)
 		}
+		if lock {
+			send = proxy.LockAppLogin(send)
+		}
 		err := drv.applyProxy(ctx, send)
 		check, relay := isDomainCheckFieldRefused(err), isACMERelayFieldRefused(err)
-		if (!check || skipCheck) && (!relay || skipRelay) || attempt >= 2 {
+		if !lock && isAppLoginFieldRefused(err) && attempt < 3 {
+			lock = true
+			m.log().Warn("node agent does not support Aven login; the protected domains are locked on this node until the agent is upgraded", "node", nodeID)
+			continue
+		}
+		if (!check || skipCheck) && (!relay || skipRelay) || attempt >= 3 {
 			return err
 		}
 		pc.mu.Lock()

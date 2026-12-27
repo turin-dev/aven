@@ -3,7 +3,9 @@
 export type Preserved = { preserve: true };
 export type EnvValue = string | number | boolean | Preserved;
 export type Source = { readonly type: "repo" | "image"; readonly settings: Record<string, unknown> };
-export type DomainInput = string | { domain: string; port?: number } | { host: string; [key: string]: unknown };
+/** Aven sign-in in front of a domain. Omitting it keeps the current setting; { enabled: false } turns it off. */
+export type DomainLogin = { enabled: boolean; public_paths?: string[]; identity_headers?: boolean };
+export type DomainInput = string | { domain: string; port?: number; login?: DomainLogin } | { host: string; login?: DomainLogin; [key: string]: unknown };
 
 export interface ServiceConfig {
   source?: Source;
@@ -81,9 +83,10 @@ export declare function github(repo: string, opts?: { branch?: string; rootDirec
 export declare const git: typeof github;
 export declare function image(ref?: string): Source;
 export declare function service(name: string, cfg?: ServiceConfig): Service;
-export declare function database(kind: "postgres" | "mysql" | "redis" | "mongo" | "bucket", name?: string, cfg?: ServiceConfig): Service;
+export declare function database(kind: "postgres" | "mysql" | "mariadb" | "redis" | "mongo" | "bucket", name?: string, cfg?: ServiceConfig): Service;
 export declare function postgres(name?: string, cfg?: ServiceConfig): Service;
 export declare function mysql(name?: string, cfg?: ServiceConfig): Service;
+export declare function mariadb(name?: string, cfg?: ServiceConfig): Service;
 export declare function redis(name?: string, cfg?: ServiceConfig): Service;
 export declare function mongo(name?: string, cfg?: ServiceConfig): Service;
 export declare function bucket(name?: string, cfg?: ServiceConfig): Service;

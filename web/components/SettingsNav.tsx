@@ -282,7 +282,7 @@ export function SettingsNav<T extends string>({
                       item.danger && "text-danger",
                     )}
                   >
-                    <span aria-hidden className={cx("shrink-0 [&_svg]:size-4", value === item.id && !item.danger && "text-accent")}>{item.icon}</span>
+                    <span aria-hidden className={cx("shrink-0 [&_svg]:size-4", value === item.id && !item.danger && "text-pink-600")}>{item.icon}</span>
                     <span className="min-w-0 break-words">{item.label}</span>
                   </button>
                 ))}

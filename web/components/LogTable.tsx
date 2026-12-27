@@ -19,6 +19,7 @@ import {
 import { cx, useIsMobile } from "./ui";
 import { useKeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { t } from "@/lib/i18n";
+import { onRadioKeyDown } from "@/lib/roving";
 
 export { levelOf, makeFilter } from "@/lib/logs";
 
@@ -92,7 +93,7 @@ const FG: Record<string, string> = {
   "bright-green": "text-green-500",
   "bright-yellow": "text-yellow-500",
   "bright-blue": "text-blue-500",
-  "bright-magenta": "text-pink-500",
+  "bright-magenta": "text-pink-700",
   "bright-cyan": "text-cyan-500",
   "bright-white": "text-foreground",
 };
@@ -578,13 +579,14 @@ export function LogTable({
     <div className={cx("relative flex min-h-0 flex-col bg-background", className)}>
       {tools && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-b-neutral bg-secondaryBg px-6 py-1.5 font-sans">
-          <div role="radiogroup" aria-label={t("로그 레벨")} className="flex items-center gap-0.5">
+          <div role="radiogroup" aria-label={t("로그 레벨")} onKeyDown={onRadioKeyDown} className="flex items-center gap-0.5">
             {levelOpts.map(([v, label, n]) => (
               <button
                 key={v}
                 type="button"
                 role="radio"
                 aria-checked={level === v}
+                tabIndex={level === v ? 0 : -1}
                 onClick={() => setLevel(v)}
                 className={cx(TOOL_BTN, level === v && "bg-gray-100 text-foreground")}
               >

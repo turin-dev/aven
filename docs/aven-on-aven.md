@@ -1,5 +1,7 @@
 # Aven on Aven (self service)
 
+[Documentation index](overview.md) · [한국어](aven-on-aven.ko.md)
+
 Aven can build and deploy `aven-server` itself. You deploy the Aven repository (or your fork) as an ordinary repo service, mark that service as the **self service**, and every deployment of it builds a new `aven-server` image and swaps the running server for it, with an automatic rollback when the new server does not become healthy.
 
 A fresh install puts this service on the canvas for the server owner (project `aven`); existing installs add it from *Admin → Owner · 초기 설정*. Nothing changes until you deploy it: the default install (`install-server.sh`, systemd unit `aven-server`) keeps working, and you can go back to it at any time.
@@ -12,7 +14,7 @@ A fresh install puts this service on the canvas for the server owner (project `a
   1. renames the running `aven-server` to `aven-server-prev` and stops it (the database is never opened by two servers at once),
   2. starts a new `aven-server` from the new image and waits until its health check (`aven-server selfhost health`, which calls `/healthz`) passes,
   3. on success removes `aven-server-prev`; the new server finishes the deployment as live when it starts,
-  4. on failure removes the new container, writes `selfhost-result.json` to the data directory and starts the previous server again, which marks the deployment as failed (`rolled back: …`) and keeps the previous deployment current.
+  4. on failure removes the new container, writes `selfhost-result.json` to the data directory and starts the previous server again, which marks the deployment as failed (`rolled back: …`) and keeps the previous deployment current. If the new server had already [encrypted the variables](self-hosting.md#upgrading-to-encrypted-variables) for the first time, the upgrader also puts back the database copy from before that step, because the previous version cannot read the new format.
 - Before the swap Aven waits up to 15 minutes for other running deployments to finish. Deployments still running after that fail when the server restarts, as with any restart.
 - The dashboard and API are unavailable for the few seconds of the swap. Your services keep running: `aven-proxy` and the app containers are not touched.
 - The dashboard treats it as a special service: the panel shows only Deployments and Settings (source and build), deployments show only details and build logs, and the canvas menu offers open, settings, deploy, rollback and copy. The card shows the running version.
@@ -83,6 +85,8 @@ docker rm -f aven-server
 # paste the printed docker run command
 ```
 
+Deployments from before variable encryption cannot run with the encrypted database. If you deploy one from the dashboard, it does not become healthy and the current server comes back. To go back anyway, stop the server and restore `backups/aven-pre-encryption-<time>.db` first, see [Upgrading to encrypted variables](self-hosting.md#upgrading-to-encrypted-variables).
+
 **Back to systemd.**
 
 ```sh
@@ -100,4 +104,5 @@ Then stop managing Aven in the checklist (or remove `AVEN_SELF_SERVICE`); otherw
 - **`… 스스로 교체할 수 없습니다`**: the server runs neither as the container nor as a systemd unit (for example in a terminal). Run it under systemd or bootstrap manually.
 - **The first deployment failed with `bootstrap이 … 옮기지 못하고 끝났습니다`**: the deployment log contains the bootstrap unit's journal. `journalctl -u 'aven-selfbootstrap-*'` shows it too.
 - **`… 로컬 노드에 replica 1개로만 배포할 수 있습니다`**: remove placement and extra replicas from the self service.
+- **The systemd unit reports `variables are encrypted: this aven-server is too old for this database`**: the first move from systemd to the container is run by the old binary, which does not restore the database. If the new container encrypted the variables and then failed, restore `backups/aven-pre-encryption-<time>.db` by hand, or install the new binary. See [Upgrading to encrypted variables](self-hosting.md#upgrading-to-encrypted-variables). The same applies when you go back to systemd with an old `/usr/local/bin/aven-server`.
 - **No server is running after a failed rollback**: `docker rename aven-server-prev aven-server && docker start aven-server`, or go back to systemd as above.

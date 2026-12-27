@@ -31,6 +31,8 @@ func (m *Manager) cronTick(ctx context.Context, now time.Time) {
 	m.cronInstancesTick(ctx, now)
 	m.dbBackupTick(ctx, now)
 	m.pitrTick(ctx, now)
+	m.dbVerifyTick(ctx, now)
+	m.backupFreshnessTick(ctx, now)
 	m.volumeBackupTick(ctx, now)
 }
 
@@ -67,9 +69,8 @@ func (m *Manager) volumeBackupTick(ctx context.Context, now time.Time) {
 			continue
 		}
 		if s, err := cronx.Parse(*v.BackupCron); err == nil && s.Match(now) {
-			if _, err := m.CreateBackup(ctx, v); err != nil {
-				m.log().Warn("scheduled backup", "volume", v.ID, "err", err)
-			}
+			_, err := m.CreateBackup(ctx, v)
+			m.scheduledVolumeBackupResult(ctx, v, now, err)
 		}
 	}
 }

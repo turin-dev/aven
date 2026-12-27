@@ -288,3 +288,13 @@ export function parseResolved(output: string): string[] {
   }
   return out;
 }
+
+/** Why a path open without Aven login is rejected (internal/applogin NormalizePublicPaths). "all" would open the whole domain. */
+export function publicPathProblem(p: string): "all" | "path" | null {
+  const base = p.endsWith("/*") ? p.slice(0, -2) : p;
+  if (p.endsWith("/*") && base === "") return "all";
+  if (p.length > 256 || !/^\/[A-Za-z0-9/._~-]*$/.test(base) || base.includes("//") || (base !== p && base.endsWith("/"))) return "path";
+  if (base.split("/").some((s) => s === "." || s === "..")) return "path";
+  if (`${base}/`.startsWith("/.well-known/aven/app-login/")) return "path";
+  return null;
+}

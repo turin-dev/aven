@@ -101,6 +101,63 @@
       }
     ]
   },
+  "mariadb": {
+    "name": "MariaDB",
+    "description": "MariaDB 11.8 with a persistent volume",
+    "icon": "mariadb",
+    "primary": "mariadb",
+    "services": [
+      {
+        "name": "mariadb",
+        "icon": "mariadb",
+        "source_type": "database",
+        "database_kind": "mariadb",
+        "spec": {
+          "repo_url": null,
+          "branch": "main",
+          "root_dir": "/",
+          "image": "mariadb:11.8",
+          "builder": "auto",
+          "dockerfile_path": "Dockerfile",
+          "watch_paths": [],
+          "auto_deploy": false,
+          "start_command": null,
+          "pre_deploy_command": null,
+          "port": 3306,
+          "healthcheck_type": "tcp",
+          "healthcheck_path": "/",
+          "healthcheck_timeout_s": 120,
+          "restart_policy": "always",
+          "restart_max_retries": 10,
+          "replicas": 1,
+          "cron_schedule": null,
+          "sleep_when_idle": false,
+          "sleep_after_s": 600,
+          "domains": [],
+          "tcp_proxy": null,
+          "wait_for_ci": false,
+          "overlap_seconds": 0,
+          "draining_seconds": null
+        },
+        "variables": {
+          "MARIADB_AUTO_UPGRADE": "1",
+          "MARIADB_DATABASE": "aven",
+          "MARIADB_ROOT_PASSWORD": "<random:32>",
+          "MYSQLDATABASE": "${{MARIADB_DATABASE}}",
+          "MYSQLHOST": "${{AVEN_PRIVATE_DOMAIN}}",
+          "MYSQLPASSWORD": "${{MARIADB_ROOT_PASSWORD}}",
+          "MYSQLPORT": "3306",
+          "MYSQLUSER": "root",
+          "MYSQL_PUBLIC_URL": "mysql://${{MYSQLUSER}}:${{MYSQLPASSWORD}}@${{AVEN_TCP_PROXY_DOMAIN}}:${{AVEN_TCP_PROXY_PORT}}/${{MYSQLDATABASE}}",
+          "MYSQL_URL": "mysql://${{MYSQLUSER}}:${{MYSQLPASSWORD}}@${{MYSQLHOST}}:${{MYSQLPORT}}/${{MYSQLDATABASE}}"
+        },
+        "volumes": [
+          "/var/lib/mysql"
+        ],
+        "domains": 0
+      }
+    ]
+  },
   "minio": {
     "name": "MinIO",
     "description": "S3-compatible object storage (community build pgsty/minio)",

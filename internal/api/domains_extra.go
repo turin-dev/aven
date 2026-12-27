@@ -97,13 +97,15 @@ func (s *Server) validateDomainExtras(ctx context.Context, in *store.Instance, d
 	return nil
 }
 
-// applyDomainAuth는 요청의 basic auth 비밀번호를 bcrypt로 해시해 설정 테이블에 저장하고, 도메인에는 has_password만 남긴다.
-// 비밀번호 없이 같은 사용자 이름이 오면 기존 해시를 유지한다. 도메인에서 빠진 호스트의 해시는 지운다.
-func (s *Server) applyDomainAuth(ctx context.Context, in *store.Instance, doms []store.Domain) error {
+// planDomainAuth는 요청의 basic auth 비밀번호를 bcrypt로 해시하고 도메인에는 has_password만 남긴다. 아무것도 저장하지 않고
+// 바뀔 해시를 돌려준다: 호출자는 검증이 모두 끝난 뒤 Store.UpdateInstanceConfigAuth로 설정과 함께 저장한다.
+// 비밀번호 없이 같은 호스트가 오면 기존 해시를 유지한다. basic auth가 빠진 호스트의 해시는 지운다.
+func planDomainAuth(in *store.Instance, doms []store.Domain) (store.DomainAuthChanges, error) {
 	old := map[string]*store.BasicAuth{}
 	for _, d := range in.Domains {
 		old[d.Host] = d.BasicAuth
 	}
+	changes := store.DomainAuthChanges{}
 	keep := map[string]bool{}
 	for i := range doms {
 		d := &doms[i]
@@ -114,28 +116,38 @@ func (s *Server) applyDomainAuth(ctx context.Context, in *store.Instance, doms [
 		switch {
 		case ba.Password != "":
 			if len(ba.Password) > 72 {
-				return errors.New("basic_auth.password is too long (max 72 bytes)")
+				return nil, errors.New("basic_auth.password is too long (max 72 bytes)")
 			}
 			h, err := bcrypt.GenerateFromPassword([]byte(ba.Password), bcrypt.DefaultCost)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if err := s.Store.SetSetting(ctx, store.DomainAuthKey(in.ID, d.Host), string(h)); err != nil {
-				return err
-			}
+			changes[d.Host] = string(h)
 		case old[d.Host] != nil && old[d.Host].HasPassword:
 		default:
-			return fmt.Errorf("basic_auth.password is required for %s", d.Host)
+			return nil, fmt.Errorf("basic_auth.password is required for %s", d.Host)
 		}
 		ba.Password, ba.HasPassword = "", true
 		keep[d.Host] = true
 	}
 	for host, ba := range old {
 		if ba != nil && !keep[host] {
-			s.Store.SetSetting(ctx, store.DomainAuthKey(in.ID, host), "")
+			changes[host] = ""
 		}
 	}
-	return nil
+	return changes, nil
+}
+
+// domainAuthView는 응답에 넣을 basic auth다. has_password는 proxy가 실제로 쓸 수 있는 해시가 저장돼 있는지다:
+// false면 그 도메인은 비밀번호를 다시 저장할 때까지 막혀 있다(deploy.domainAuth).
+func (s *Server) domainAuthView(ctx context.Context, in *store.Instance, d store.Domain) *store.BasicAuth {
+	if d.BasicAuth == nil || in == nil {
+		return d.BasicAuth
+	}
+	hash, err := s.Store.GetSetting(ctx, store.DomainAuthKey(in.ID, d.Host))
+	ba := *d.BasicAuth // 인스턴스의 값은 바꾸지 않는다
+	ba.HasPassword = err == nil && !proxy.HostAuth(ba.Username, hash).Locked()
+	return &ba
 }
 
 // validateExternalUpstream은 aven 밖의 upstream 도메인을 검사한다. 대상은 그 인스턴스가 도는 노드의 허용 목록

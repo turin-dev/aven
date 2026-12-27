@@ -163,6 +163,8 @@ type Route struct {
 	TrustProto bool    // 앞단의 X-Forwarded-Proto를 upstream에 그대로 전달
 	Redirect   *Redirect
 	Auth       *BasicAuth
+	// AppLogin이 있으면 aven 로그인이 필요한 호스트다(applogin.go). 이 필드를 모르는 옛 agent에는 LockAppLogin으로 잠가서 보낸다.
+	AppLogin *AppLogin `json:",omitempty"`
 
 	// Trace면 이 라우트의 요청마다 edge span을 만들고 traceparent를 upstream에 넘긴다. TraceAttributes는 span 속성이다.
 	Trace           bool
@@ -213,6 +215,12 @@ type BasicAuth struct {
 
 // AccessLogger는 Caddy access log의 logger 이름이다. stdout으로 JSON을 내보내고 aven이 `docker logs`로 따라간다.
 const AccessLogger = "http.log.access.aven"
+
+// SecretPathPattern은 경로 자체가 자격인 aven API 주소(배포 웹훅)다. Caddy와 aven-server 로그에서 토큰을 SecretPathReplacement로 바꾼다.
+const (
+	SecretPathPattern     = `^(/+api/+webhooks/+deploy/+)[^/?#]+`
+	SecretPathReplacement = "${1}REDACTED"
+)
 
 type Caddy struct {
 	cfg  Config
@@ -542,6 +550,9 @@ type hostCfg struct {
 	checkToken string // Route.CheckToken
 	unverified bool   // Route.Unverified
 	acmeRelay  *ACMERelay
+	login      *AppLogin // Route.AppLogin
+	loginDial  string    // 로그인 확인(wake handler) 주소
+	httpsPort  int
 }
 
 // normPath는 경로 규칙을 정규화한다. "", "/", "/*"는 catch-all("")이다.
@@ -643,6 +654,12 @@ func (h *hostCfg) handlers() []map[string]any {
 				"password": base64.StdEncoding.EncodeToString([]byte(h.auth.Hash))}},
 		}}})
 	}
+	if h.login != nil {
+		if !ValidAppLogin(h.login) {
+			return append(out, authUnavailable())
+		}
+		out = append(out, h.loginHandlers()...)
+	}
 	if h.redirect != nil {
 		loc, ok := redirectLocation(h.redirect.To)
 		if !ok { // sanitizeRoutes가 이미 걸렀다. 혹시 남았으면 열린 리다이렉트 대신 404
@@ -666,6 +683,9 @@ func (h *hostCfg) handlers() []map[string]any {
 			handlers = append(handlers, traceHandlers(attrs)...)
 		}
 		rp := reverseProxy(ups)
+		if h.login != nil {
+			rp["stream_timeout"] = loginStreamTimeout
+		}
 		set := map[string][]string{}
 		var remove []string
 		if len(h.setHeaders) > 0 {
@@ -743,7 +763,7 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 		for _, host := range r.Hosts {
 			h := byHost[host]
 			if h == nil {
-				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret}
+				h = &hostCfg{host: host, wakeSecret: c.cfg.WakeSecret, loginDial: cmp.Or(c.cfg.WakeAddr, WakeDial), httpsPort: c.cfg.HTTPSPort}
 				byHost[host] = h
 			}
 			if h.edge == nil && r.Edge != nil && r.Edge.Enabled() {
@@ -769,6 +789,9 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 			}
 			if h.auth == nil {
 				h.auth = r.Auth
+			}
+			if h.login == nil {
+				h.login = r.AppLogin
 			}
 			if len(r.Upstreams) > 0 {
 				p := normPath(r.Path)
@@ -828,10 +851,11 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 						"headers": map[string][]string{"Location": {"https://{http.request.host}{http.request.uri}"}}}}})
 			}
 		}
-		if c.edge != nil && h.edge != nil && h.redirect == nil {
-			// 엣지 엔진을 거친 요청은 origin 서버에서 원래 경로 규칙대로 컨테이너로 간다.
+		if c.edge != nil && h.edge != nil && h.redirect == nil && (h.auth == nil || validAuth(h.auth)) {
+			// 엣지 엔진을 거친 요청은 origin 서버에서 원래 경로 규칙대로 컨테이너로 간다. origin 서버는 basic auth를 다시 하지
+			// 않으므로, 비밀번호가 없어 막힌 호스트는 넣지 않는다.
 			o := *h
-			o.viaEdge, o.auth = true, nil
+			o.viaEdge, o.auth, o.login = true, nil, nil
 			originRoutes = append(originRoutes, map[string]any{"match": []map[string]any{{"host": []string{n}}}, "handle": o.handlers(), "terminal": true})
 			h.useEdge = true
 		}
@@ -992,16 +1016,23 @@ func (c *Caddy) Build(routes []Route) ([]byte, error) {
 	cfg := map[string]any{
 		"admin": map[string]any{"listen": adminListen},
 		"logging": map[string]any{"logs": map[string]any{
-			"default": map[string]any{"exclude": []string{AccessLogger}},
+			"default": map[string]any{"exclude": []string{AccessLogger}, "encoder": redactingEncoder()},
 			"access": map[string]any{
 				"writer":  map[string]any{"output": "stdout"},
-				"encoder": map[string]any{"format": "json"},
+				"encoder": redactingEncoder(),
 				"include": []string{AccessLogger},
 			},
 		}},
 		"apps": apps,
 	}
 	return json.Marshal(cfg)
+}
+
+// redactingEncoder는 요청 URI의 비밀 토큰을 가리는 JSON 로그 encoder다. 오류 로그(upstream 연결 실패 등)에도 URI가 남으므로 기본 로그에도 쓴다.
+func redactingEncoder() map[string]any {
+	return map[string]any{"format": "filter", "wrap": map[string]any{"format": "json"}, "fields": map[string]any{
+		"request>uri": map[string]any{"filter": "regexp", "regexp": SecretPathPattern, "value": SecretPathReplacement},
+	}}
 }
 
 // ReapplyEvery는 같은 설정이라도 다시 보내는 간격이다. 그 사이 Caddy가 다른 이유로 설정을 잃었어도(컨테이너 재생성 등) 되살린다.

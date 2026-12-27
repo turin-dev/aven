@@ -346,7 +346,7 @@ func (sv *ServiceSpec) validate(inputs map[string]*Input) []string {
 	}
 	if src.Database != "" {
 		if _, ok := Databases[src.Database]; !ok {
-			bad("unknown database %q (postgres, mysql, redis, mongo, bucket)", src.Database)
+			bad("unknown database %q (postgres, mysql, mariadb, redis, mongo, bucket)", src.Database)
 		}
 	}
 	if len(sv.Variables) > maxVariables {

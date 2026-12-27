@@ -45,6 +45,7 @@ function templateRank(q: string, tp: Template) {
 const DBS: { kind: DatabaseKind; label: string; desc: string }[] = [
   { kind: "postgres", label: "PostgreSQL", desc: t("관계형 데이터베이스. 볼륨과 접속 변수가 함께 만들어집니다") },
   { kind: "mysql", label: "MySQL", desc: t("관계형 데이터베이스") },
+  { kind: "mariadb", label: "MariaDB", desc: t("MySQL과 호환되는 관계형 데이터베이스") },
   { kind: "redis", label: "Redis", desc: t("인메모리 키-값 저장소") },
   { kind: "mongo", label: "MongoDB", desc: t("문서 데이터베이스") },
 ];
@@ -247,7 +248,7 @@ export function CreatePalette({
     if (view === "1") {
       const root: Entry[] = [
         { id: "repo", label: t("GitHub 저장소"), desc: t("저장소를 빌드해서 배포합니다"), icon: <BrandIcon name="github" className="size-[18px]" />, view: "repo", keywords: "git github repo 저장소" },
-        { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, Redis, MongoDB", icon: <Database className="size-[18px] text-gray-600" />, view: "database", keywords: "db postgres mysql redis mongo" },
+        { id: "database", label: t("데이터베이스"), desc: "Postgres, MySQL, MariaDB, Redis, MongoDB", icon: <Database className="size-[18px] text-gray-600" />, view: "database", keywords: "db postgres mysql mariadb redis mongo" },
         {
           id: "bucket",
           label: "Bucket",
@@ -545,7 +546,7 @@ export function CreatePalette({
               }}
             />
             <div className="flex items-center gap-2 pt-1">
-              <Link href={href("/templates/", { template: tpl.key })} className="text-xs text-pink-500 hover:underline">
+              <Link href={href("/templates/", { template: tpl.key })} className="text-xs text-pink-600 hover:underline">
                 {t("자세히 보기")}
               </Link>
               <Button type="button" variant="ghost" className="ml-auto" onClick={back} disabled={!!busy}>
@@ -645,7 +646,7 @@ export function CreatePalette({
           )}
           {view === "template" && (
             <div className="px-3 pb-2 pt-1 text-xs">
-              <Link href={href("/templates/")} className="text-pink-500 hover:underline">
+              <Link href={href("/templates/")} className="text-pink-600 hover:underline">
                 {t("템플릿 갤러리 열기")}
               </Link>
             </div>

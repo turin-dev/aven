@@ -76,7 +76,7 @@ return [
         [
             'label' => ['Databases', '데이터베이스'],
             'cells' => [
-                ['yes', 'Postgres, MySQL, Redis, MongoDB, S3 bucket', 'Postgres, MySQL, Redis, MongoDB, S3 버킷', $repo.'/blob/main/docs/cli.md'],
+                ['yes', 'Postgres, MySQL, MariaDB, Redis, MongoDB, S3 bucket', 'Postgres, MySQL, MariaDB, Redis, MongoDB, S3 버킷', $repo.'/blob/main/docs/cli.md'],
                 ['yes', 'Postgres, MySQL, Redis, MongoDB', 'Postgres, MySQL, Redis, MongoDB', 'https://docs.railway.com/databases/postgresql'],
                 ['yes', 'Eight engines, incl. MariaDB and ClickHouse', 'MariaDB, ClickHouse 포함 8종', 'https://coolify.io/docs/databases'],
                 ['yes', 'MySQL, Postgres, MongoDB, Redis, MariaDB', 'MySQL, Postgres, MongoDB, Redis, MariaDB', 'https://docs.dokploy.com/docs/core/features'],

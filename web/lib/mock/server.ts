@@ -1,6 +1,17 @@
 /* In-memory fake aven v1 backend used only by `next dev` with NEXT_PUBLIC_AVEN_MOCK=1. */
 
 import type {
+  Approval,
+  DeployGate,
+  EnvironmentProtection,
+  WaitReason,
+  DbBackup,
+  DbBackupConfig,
+  DbBackupFreshness,
+  DbRestoreJob,
+  DbVerification,
+  DbVerifications,
+  DbVerifyConfig,
   AvenNode,
   DetectedPort,
   DnsRecord,
@@ -65,6 +76,7 @@ import type {
 import { SEALED_VALUE } from "../api";
 import { createMockAppearances, parseMockAppearance } from "./appearance";
 import { parseRaw, renderRaw } from "../dotenv";
+import { DEFAULT_CHANNEL_EVENTS, validBotToken, validChatId, validTopicId } from "../notifyChannels";
 import type { AdminCapID, AnnouncementLevel, CanvasGroup, CloudflareHost, CloudflareMode, CloudflareSettings as CloudflareSettingsT, CloudflareStatus, CloudflareTest, AvenBackup, UsageLimit, UsageSuspension } from "../api";
 import type { Dashboard, Widget } from "../layouts";
 import type { BackupDestination, BackupDestinationInput } from "../api";
@@ -242,6 +254,7 @@ const BASE = "example.com";
 const DB_IMAGES: Record<DatabaseKind, string> = {
   postgres: "postgres:17-alpine",
   mysql: "mysql:9",
+  mariadb: "mariadb:11.8",
   redis: "redis:8-alpine",
   mongo: "mongo:8",
   bucket: "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
@@ -249,11 +262,12 @@ const DB_IMAGES: Record<DatabaseKind, string> = {
 const DB_MOUNT: Record<DatabaseKind, string> = {
   postgres: "/var/lib/postgresql/data",
   mysql: "/var/lib/mysql",
+  mariadb: "/var/lib/mysql",
   redis: "/data",
   mongo: "/data/db",
   bucket: "/data",
 };
-const DB_PORT: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306, redis: 6379, mongo: 27017, bucket: 9000 };
+const DB_PORT: Record<DatabaseKind, number> = { postgres: 5432, mysql: 3306, mariadb: 3306, redis: 6379, mongo: 27017, bucket: 9000 };
 
 function secret(n = 24) {
   const a = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -286,6 +300,19 @@ function dbVars(kind: DatabaseKind, name: string): Record<string, string> {
         MYSQL_URL: "mysql://${{ MYSQLUSER }}:${{ MYSQLPASSWORD }}@${{ MYSQLHOST }}:${{ MYSQLPORT }}/${{ MYSQLDATABASE }}",
         MYSQL_PUBLIC_URL: `mysql://\${{ MYSQLUSER }}:\${{ MYSQLPASSWORD }}@${tcp}/\${{ MYSQLDATABASE }}`,
       };
+    case "mariadb":
+      return {
+        MYSQLHOST: "${{ AVEN_PRIVATE_DOMAIN }}",
+        MYSQLPORT: "3306",
+        MYSQLUSER: "root",
+        MYSQLPASSWORD: "${{ MARIADB_ROOT_PASSWORD }}",
+        MYSQLDATABASE: "${{ MARIADB_DATABASE }}",
+        MARIADB_ROOT_PASSWORD: pw,
+        MARIADB_DATABASE: "aven",
+        MARIADB_AUTO_UPGRADE: "1",
+        MYSQL_URL: "mysql://${{ MYSQLUSER }}:${{ MYSQLPASSWORD }}@${{ MYSQLHOST }}:${{ MYSQLPORT }}/${{ MYSQLDATABASE }}",
+        MYSQL_PUBLIC_URL: `mysql://\${{ MYSQLUSER }}:\${{ MYSQLPASSWORD }}@${tcp}/\${{ MYSQLDATABASE }}`,
+      };
     case "redis":
       return {
         REDISHOST: "${{ AVEN_PRIVATE_DOMAIN }}",
@@ -313,7 +340,7 @@ function dbVars(kind: DatabaseKind, name: string): Record<string, string> {
 }
 
 const STANDARD_ENV = { kind: "standard" as const, pr_number: null, pr_url: null, pr_branch: null };
-const PR_DEFAULTS: PREnvironmentSettings = { enabled: false, base_environment_id: null, auto_delete: true, domain: true, focused: false };
+const PR_DEFAULTS: PREnvironmentSettings = { enabled: false, base_environment_id: null, auto_delete: true, domain: true, focused: false, comment: false };
 
 /**
  * Fills `env` with one instance per project service. With `from`, settings/variables/shared vars are copied
@@ -584,7 +611,7 @@ function seed() {
     default_environment_id: "env_prod",
     notify_webhook_url: "https://discord.com/api/webhooks/1290000000000000000/xxxxxxxx",
     notify_events: ["deploy.failed", "deploy.crashed", "volume.backup.failed"],
-    pr_environments: { enabled: true, base_environment_id: "env_stg", auto_delete: true, domain: true, focused: false },
+    pr_environments: { enabled: true, base_environment_id: "env_stg", auto_delete: true, domain: true, focused: false, comment: true },
     pr_from_forks: false,
     pr_from_bots: false,
   };
@@ -1011,6 +1038,7 @@ const pg = (name: string): TemplateService => ({ name, source_type: "database", 
 export const TEMPLATES: MockTemplate[] = [
   builtinTemplate("postgres", "PostgreSQL", "가장 많이 쓰는 오픈소스 관계형 데이터베이스", "postgres", "databases", ["database", "sql"], [pg("postgres")], 41, "# PostgreSQL\n\nPostgreSQL 17과 영구 볼륨. 환경마다 비밀번호를 새로 만듭니다.\n\n다른 서비스에서 `${{postgres.DATABASE_URL}}`로 연결합니다."),
   builtinTemplate("mysql", "MySQL", "널리 쓰이는 관계형 데이터베이스", "mysql", "databases", ["database", "sql"], [{ name: "mysql", source_type: "database", database_kind: "mysql", icon: "mysql" }], 9, "# MySQL\n\nMySQL 8.4와 영구 볼륨."),
+  builtinTemplate("mariadb", "MariaDB", "MySQL과 호환되는 관계형 데이터베이스", "mariadb", "databases", ["database", "sql"], [{ name: "mariadb", source_type: "database", database_kind: "mariadb", icon: "mariadb" }], 4, "# MariaDB\n\nMariaDB 11.8 LTS와 영구 볼륨."),
   builtinTemplate("redis", "Redis", "인메모리 키-값 저장소, 캐시와 큐", "redis", "databases", ["database", "cache"], [{ name: "redis", source_type: "database", database_kind: "redis", icon: "redis" }], 27, "# Redis\n\nAOF 영속화와 비밀번호가 있는 Redis 7.4."),
   builtinTemplate("mongo", "MongoDB", "문서 지향 NoSQL 데이터베이스", "mongo", "databases", ["database", "nosql"], [{ name: "mongo", source_type: "database", database_kind: "mongo", icon: "mongo" }], 6, "# MongoDB\n\nMongoDB 8.0과 영구 볼륨."),
   builtinTemplate("minio", "MinIO", "S3 호환 오브젝트 스토리지", "minio", "storage", ["s3", "object-storage"], [{ name: "minio", source_type: "image", image: "pgsty/minio:RELEASE.2026-08-04T00-00-00Z", icon: "minio" }], 12, "# MinIO\n\nAPI는 9000번(공개 도메인), 콘솔은 9001번(사설 네트워크)입니다.\n\n- 루트 비밀번호는 배포할 때 생성합니다 (`MINIO_ROOT_PASSWORD`)"),
@@ -1214,6 +1242,11 @@ function startDeployment(inst: ServiceInstance, trigger: DeploymentTrigger, from
     started_at: null,
     finished_at: null,
   };
+  const waitingFor = gateReasons(inst.environment_id, trigger === "rollback");
+  if (waitingFor.length) {
+    d.status = "waiting";
+    d.gate = mockGate(waitingFor.includes("approval"));
+  }
   // An in-progress deployment for the same instance is cancelled.
   for (const o of S.deployments)
     if (o.service_instance_id === inst.id && !["live", "failed", "crashed", "cancelled", "removed", "skipped"].includes(o.status)) {
@@ -1222,6 +1255,54 @@ function startDeployment(inst: ServiceInstance, trigger: DeploymentTrigger, from
     }
   S.deployments.push(d);
   S.buildLogs[d.id] = [];
+  if (d.status === "waiting") {
+    emit({ project_id: svc.project_id, environment_id: inst.environment_id, service_id: svc.id, kind: waitingFor.includes("approval") ? "deploy.approval_required" : "deploy.frozen", message: "배포가 기다립니다" });
+    return d;
+  }
+  runDeployment(d, inst);
+  return d;
+}
+
+// 환경 배포 보호: 서버(internal/deploy/gate.go)를 단순하게 흉내 낸다. 정지 시간은 모두 UTC로 본다.
+const PROTECTION: Record<string, EnvironmentProtection> = {};
+const protectionOf = (eid: string): EnvironmentProtection =>
+  (PROTECTION[eid] ??= { environment_id: eid, require_approval: false, timezone: "UTC", freeze_windows: [], updated_at: null, updated_by: "", frozen: false, frozen_until: null });
+function frozenUntil(eid: string): string | null {
+  const n = new Date();
+  for (const w of protectionOf(eid).freeze_windows)
+    for (const off of [-1, 0]) {
+      const at = (clock: string, plus: number) => Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + off + plus, +clock.slice(0, 2), +clock.slice(3));
+      const [from, to] = [at(w.start, 0), at(w.end, w.end <= w.start ? 1 : 0)];
+      if (w.days.includes(new Date(from).getUTCDay()) && from <= n.getTime() && n.getTime() < to) return new Date(to).toISOString();
+    }
+  return null;
+}
+const gateReasons = (eid: string, rollback: boolean): WaitReason[] => [
+  ...(protectionOf(eid).require_approval ? (["approval"] as const) : []),
+  ...(!rollback && frozenUntil(eid) ? (["freeze"] as const) : []),
+];
+const mockGate = (approval: boolean): DeployGate => ({
+  requested_by: "admin", ci: "", ci_detail: "", approval: approval ? "pending" : "", decided_by: "", decided_at: null, comment: "", freeze_exempt: false,
+  freeze_override_until: null, freeze_override_by: "", freeze_override_reason: "", waiting_for: [], frozen_until: null, fingerprint: rid("fp"),
+});
+/** 읽을 때마다 지금 기준의 대기 이유를 채운다. */
+function describeGate(d: Deployment): Deployment {
+  if (d.gate) {
+    const until = d.gate.freeze_override_until ? null : frozenUntil(d.environment_id);
+    d.gate.frozen_until = until;
+    d.gate.waiting_for = d.status !== "waiting" ? [] : [...(d.gate.approval === "pending" ? (["approval"] as const) : []), ...(until ? (["freeze"] as const) : [])];
+  }
+  return d;
+}
+const approvalOf = (d: Deployment): Approval => ({
+  deployment: describeGate(d), service_name: getService(d.service_id).name, environment: S.envs.find((e) => e.id === d.environment_id)?.name ?? "",
+  first_deploy: !S.instances.find((i) => i.id === d.service_instance_id)?.current_deployment_id, changes: [],
+});
+
+function runDeployment(d: Deployment, inst: ServiceInstance) {
+  const svc = getService(inst.service_id);
+  const isRepo = svc.source_type === "repo";
+  const { trigger } = d;
   inst.status = "deploying";
   emit({ project_id: svc.project_id, environment_id: inst.environment_id, service_id: svc.id, kind: "deploy.started", message: "배포 시작" });
 
@@ -1737,9 +1818,9 @@ const OWNER = {
   disabled: [] as AdminCapID[],
   maintenance: { enabled: false, message: "", block_logins: false, pause_webhooks: false, started_at: null as string | null, started_by: "" },
   announcement: { enabled: false, message: "", level: "info" as AnnouncementLevel, updated_at: null as string | null },
-  backups: [{ name: "aven-pre-permissions-20261022-094224.db", bytes: 261222400, modified_at: "2026-10-22T09:42:24Z" }] as AvenBackup[],
+  backups: [{ name: "aven-pre-encryption-20261224-081500.000.db", bytes: 262144000, modified_at: "2026-12-24T08:15:00Z", plaintext_variables: true }, { name: "aven-pre-permissions-20261022-094224.db", bytes: 261222400, modified_at: "2026-10-22T09:42:24Z" }] as AvenBackup[],
 };
-function requireOwner() {
+export function requireOwner() {
   if (me().role !== "owner") throw new HttpError(403, "권한이 없습니다");
 }
 route("GET", "/instance/notice", () => ({
@@ -2303,7 +2384,7 @@ const SYNC_FIELDS = [
   "build_secrets", "overlap_seconds", "draining_seconds", "wait_for_ci",
 ] as const;
 const DB_CREDENTIALS = new Set([
-  "POSTGRES_PASSWORD", "PGPASSWORD", "MYSQL_ROOT_PASSWORD", "MYSQLPASSWORD", "REDIS_PASSWORD", "REDISPASSWORD",
+  "POSTGRES_PASSWORD", "PGPASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD", "MYSQLPASSWORD", "REDIS_PASSWORD", "REDISPASSWORD",
   "MONGO_INITDB_ROOT_PASSWORD", "MONGOPASSWORD",
 ]);
 const maskVar = (v: string) => (/\$\{\{/.test(v) ? v : "•••");
@@ -2567,7 +2648,7 @@ routes.push([
 function dbService(sid: string, eid: string) {
   const svc = getService(sid);
   const inst = getInstance(sid, eid);
-  if (!svc.database_kind) throw new HttpError(400, "데이터 브라우저는 데이터베이스 서비스(postgres, mysql, redis, mongo)에서만 쓸 수 있습니다");
+  if (!svc.database_kind) throw new HttpError(400, "데이터 브라우저는 데이터베이스 서비스(postgres, mysql, mariadb, redis, mongo)에서만 쓸 수 있습니다");
   if (inst.status !== "online") throw new HttpError(409, "데이터베이스가 실행 중이 아닙니다. 먼저 배포하세요");
   return svc.database_kind;
 }
@@ -2581,7 +2662,7 @@ function mockTable(kind: DatabaseKind, name: string): Record<string, unknown>[] 
 route("GET", "/services/{sid}/instances/{eid}/data/tables", ([sid, eid]) => {
   const kind = dbService(sid, eid);
   if (kind === "redis") return { kind, truncated: false, tables: [{ schema: "", name: "db0", kind: "keyspace", rows: Object.keys(MOCK_REDIS).length }] };
-  const schema = kind === "postgres" ? "public" : kind === "mysql" ? "aven" : "app";
+  const schema = kind === "postgres" ? "public" : kind === "mysql" || kind === "mariadb" ? "aven" : "app";
   const k = kind === "mongo" ? "collection" : "table";
   return {
     kind,
@@ -2618,7 +2699,7 @@ const MOCK_COLUMN_TYPES: Record<string, string> = {
 // v1.5: row editing (SQL tables with a primary key). Values are strings or null like browse cells.
 function mockEditTarget(sid: string, eid: string, name: string) {
   const kind = dbService(sid, eid);
-  if (kind !== "postgres" && kind !== "mysql") throw new HttpError(400, "행 편집은 postgres, mysql에서만 쓸 수 있습니다");
+  if (kind !== "postgres" && kind !== "mysql" && kind !== "mariadb") throw new HttpError(400, "행 편집은 postgres, mysql, mariadb에서만 쓸 수 있습니다");
   if (name === "active_users") throw new HttpError(400, "기본 키가 없는 표의 행은 바꾸거나 지울 수 없습니다. 쿼리 탭을 쓰세요");
   const rows = mockTable(kind, name) as Record<string, unknown>[];
   const svc = getService(sid);
@@ -2904,7 +2985,7 @@ route("PATCH", "/services/{sid}/instances/{eid}/domains/{host}", ([sid, eid, raw
   const d = inst.domains.find((x) => x.host === host);
   if (!d) throw new HttpError(404, `domain ${host} not found`);
   const b = (r.body ?? {}) as Record<string, unknown>;
-  const allowed = ["host", "target_port", "paths", "tls", "trust_forwarded_proto", "redirect", "basic_auth"];
+  const allowed = ["host", "target_port", "paths", "tls", "trust_forwarded_proto", "redirect", "basic_auth", "login"];
   for (const k of Object.keys(b)) if (!allowed.includes(k)) throw new HttpError(400, `unknown field ${k}`);
   if (b.target_port !== undefined && b.target_port !== null && !(Number.isInteger(b.target_port) && Number(b.target_port) >= 1 && Number(b.target_port) <= 65535))
     throw new HttpError(400, "target_port must be 1..65535");
@@ -2924,8 +3005,15 @@ route("PATCH", "/services/{sid}/instances/{eid}/domains/{host}", ([sid, eid, raw
   if (b.redirect !== undefined) d.redirect = (b.redirect as Domain["redirect"]) ?? null;
   if (b.basic_auth !== undefined) {
     const a = b.basic_auth as { username: string; password?: string } | null;
+    if (a && !a.password && !d.basic_auth) throw new HttpError(400, `basic_auth.password is required for ${d.host}`);
     d.basic_auth = a ? { username: a.username, has_password: !!a.password || !!d.basic_auth?.has_password } : null;
   }
+  const login = b.login === undefined ? d.login : (b.login as Domain["login"]);
+  if (login?.enabled) {
+    if (d.redirect) throw new HttpError(400, "a redirect domain cannot require Aven login (turn one of them off)");
+    if (d.tls === "off" && !d.trust_forwarded_proto) throw new HttpError(400, "Aven login needs HTTPS: use another TLS mode, or set trust_forwarded_proto when a proxy in front terminates TLS");
+    d.login = { enabled: true, public_paths: login.public_paths ?? [], identity_headers: !!login.identity_headers };
+  } else delete d.login;
   return domainView(inst, d);
 });
 
@@ -2995,6 +3083,48 @@ route("POST", "/deployments/{did}/rollback", ([did]) => {
   if (!d.image) throw new HttpError(409, "이 배포에는 이미지가 없어 롤백할 수 없습니다");
   return [202, startDeployment(S.instances.find((i) => i.id === d.service_instance_id)!, "rollback", d)];
 });
+const waitingDep = (did: string) => {
+  const d = getDeployment(did);
+  if (d.status !== "waiting" || !d.gate) throw new HttpError(409, "this deployment is not waiting");
+  return describeGate(d) as Deployment & { gate: DeployGate };
+};
+route("GET", "/environments/{eid}/protection", ([eid]) => ({ ...protectionOf(eid), frozen: !!frozenUntil(eid), frozen_until: frozenUntil(eid) }));
+route("PUT", "/environments/{eid}/protection", ([eid], r) => {
+  const b = r.body as Partial<EnvironmentProtection> | null;
+  if (typeof b?.require_approval !== "boolean" || !b.freeze_windows) throw new HttpError(400, "require_approval and freeze_windows are required");
+  if (b.freeze_windows.some((w) => !w.days.length)) throw new HttpError(400, "freeze window: choose at least one day");
+  PROTECTION[eid] = { ...protectionOf(eid), require_approval: b.require_approval, timezone: b.timezone || "UTC", freeze_windows: b.freeze_windows, updated_at: iso(now()), updated_by: "admin" };
+  return { ...PROTECTION[eid], frozen: !!frozenUntil(eid), frozen_until: frozenUntil(eid) };
+});
+route("GET", "/environments/{eid}/pending-deployments", ([eid]) => S.deployments.filter((d) => d.environment_id === eid && d.status === "waiting").map(approvalOf));
+route("GET", "/deployments/{did}/approval", ([did]) => approvalOf(getDeployment(did)));
+route("POST", "/deployments/{did}/approve", ([did], r) => {
+  const d = waitingDep(did);
+  const b = (r.body ?? {}) as { fingerprint?: string; comment?: string; override_freeze?: boolean };
+  if (!b.fingerprint) throw new HttpError(400, "fingerprint is required");
+  if (b.fingerprint !== d.gate.fingerprint) throw new HttpError(409, "the commit or settings of this deployment changed since you reviewed it. Review it again");
+  if (b.override_freeze && !b.comment?.trim()) throw new HttpError(400, "a reason (comment) is required to override a freeze window");
+  const approved = d.gate.approval === "pending";
+  const overridden = !!b.override_freeze && d.gate.waiting_for.includes("freeze");
+  if (!approved && !overridden) throw new HttpError(409, "this deployment does not need an approval or a freeze override");
+  if (approved) Object.assign(d.gate, { approval: "approved", decided_by: "admin", decided_at: iso(now()), comment: b.comment ?? "" });
+  if (overridden) Object.assign(d.gate, { freeze_override_until: d.gate.frozen_until, freeze_override_by: "admin", freeze_override_reason: b.comment });
+  const released = describeGate(d).gate!.waiting_for.length === 0;
+  if (released) {
+    setStatus(d, "queued");
+    runDeployment(d, S.instances.find((i) => i.id === d.service_instance_id)!);
+  }
+  return { approved, freeze_overridden: overridden, released, deployment: d };
+});
+route("POST", "/deployments/{did}/reject", ([did], r) => {
+  const d = waitingDep(did);
+  const comment = (r.body as { comment?: string } | null)?.comment ?? "";
+  Object.assign(d.gate, { approval: "rejected", decided_by: "admin", decided_at: iso(now()), comment });
+  d.error = "배포가 거절되었습니다" + (comment ? ": " + comment : "");
+  d.finished_at = iso(now());
+  setStatus(d, "cancelled");
+  return { rejected: true, deployment: describeGate(d) };
+});
 route("POST", "/deployments/{did}/cancel", ([did]) => {
   const d = getDeployment(did);
   if (["live", "failed", "crashed", "cancelled", "removed", "skipped"].includes(d.status)) throw new HttpError(409, "이미 끝난 배포입니다");
@@ -3063,12 +3193,13 @@ route("GET", "/services/{sid}/instances/{eid}/deployments", ([sid, eid], r) => {
   return S.deployments
     .filter((d) => d.service_instance_id === inst.id)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, Number(r.query.get("limit") ?? 50));
+    .slice(0, Number(r.query.get("limit") ?? 50))
+    .map(describeGate);
 });
 // v1.6 image auto updates: the mock registry never has newer versions.
 route("GET", "/services/{sid}/instances/{eid}/image-updates", ([sid, eid]) => (getInstance(sid, eid), []));
 route("POST", "/services/{sid}/instances/{eid}/image-updates/check", ([sid, eid]) => (getInstance(sid, eid), []));
-route("GET", "/deployments/{did}", ([did]) => getDeployment(did));
+route("GET", "/deployments/{did}", ([did]) => describeGate(getDeployment(did)));
 route("GET", "/deployments/{did}/cron-runs", ([did]) => {
   const d = getDeployment(did);
   const ids = new Set(S.deployments.filter((x) => x.service_instance_id === d.service_instance_id).map((x) => x.id));
@@ -3576,11 +3707,11 @@ route("POST", "/github/webhooks", (_, r) => {
 const CHANNELS: (NotificationChannel & { secret?: string })[] = [];
 const DELIVERIES: NotificationDelivery[] = [];
 const NOTIFS: UserNotification[] = [];
-let notifPrefs = ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"];
+let notifPrefs = ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*", "deploy.approval_required"];
 const KNOWN_KINDS = [
-  "deploy.requested", "deploy.started", "deploy.live", "deploy.failed", "deploy.crashed", "deploy.rollback", "service.restarted", "service.scaled",
-  "service.sleeping", "volume.near_limit", "volume.limit_exceeded", "backup.failed", "dbbackup.failed", "cron.failed",
-  "alert.firing", "alert.resolved", "usage.threshold_reached", "member.added", "variables.updated",
+  "deploy.requested", "deploy.approval_required", "deploy.approved", "deploy.rejected", "deploy.frozen", "deploy.freeze_overridden", "deploy.started", "deploy.live", "deploy.failed", "deploy.crashed", "deploy.rollback", "service.restarted", "service.scaled",
+  "service.sleeping", "volume.near_limit", "volume.limit_exceeded", "volume.backup.failed", "dbbackup.failed", "dbbackup.verified", "dbbackup.verify_failed", "dbbackup.verify_skipped", "cron.failed",
+  "domain.cert_expiring", "domain.cert_invalid", "alert.firing", "alert.resolved", "alert.backup_stale", "alert.backup_recovered", "usage.threshold_reached", "usage.limit_reached", "member.added", "variables.updated",
 ];
 const globMatch = (pats: string[], kind: string) =>
   pats.some((p) => new RegExp("^" + p.replace(/[.]/g, "\\.").replace(/\*/g, ".*") + "$").test(kind));
@@ -3602,7 +3733,15 @@ function channelInput(c: NotificationChannel & { secret?: string }, b: Notificat
   if (b.recipients !== undefined) c.recipients = b.recipients.map((x) => x.trim()).filter(Boolean);
   if (b.events !== undefined) c.events = b.events;
   if (b.enabled !== undefined) c.enabled = b.enabled;
-  if (c.kind === "email") {
+  if (c.kind === "telegram") {
+    c.url = null;
+    if (b.bot_token !== undefined) c.bot_token_set = validBotToken(b.bot_token.trim());
+    if (b.chat_id !== undefined) c.chat_id = b.chat_id.trim();
+    if (b.topic_id !== undefined) c.topic_id = b.topic_id || null;
+    if (!c.bot_token_set) throw new HttpError(400, "bot_token must be a Telegram bot token (<number>:<key>, from @BotFather)");
+    if (!validChatId(c.chat_id ?? "")) throw new HttpError(400, "chat_id must be a numeric chat ID or @channelname");
+    if (c.topic_id !== null && !validTopicId(String(c.topic_id))) throw new HttpError(400, "topic_id must be a positive number (0 removes it)");
+  } else if (c.kind === "email") {
     c.url = null;
     if (!c.recipients.length) throw new HttpError(400, "email channels need 1-20 recipients");
   } else if (!c.url || !/^https?:\/\/[^/@]+/.test(c.url)) throw new HttpError(400, "url must be an http(s) URL without credentials");
@@ -3624,9 +3763,9 @@ function channelRoutes(prefix: string, pidOf: (m: string[]) => string | null) {
   route("GET", prefix, (m) => CHANNELS.filter((c) => c.project_id === pidOf(m)).map(viewCh));
   route("POST", prefix, (m, r) => {
     const b = (r.body ?? {}) as NotificationChannelInput;
-    if (!b.kind || !["webhook", "slack", "discord", "email"].includes(b.kind)) throw new HttpError(400, "kind must be webhook, slack, discord or email");
+    if (!b.kind || !["webhook", "slack", "discord", "telegram", "email"].includes(b.kind)) throw new HttpError(400, "kind must be webhook, slack, discord, telegram or email");
     const c: NotificationChannel & { secret?: string } = { id: rid("nch"), project_id: pidOf(m), kind: b.kind, name: "", url: null, secret_set: false,
-      recipients: [], events: ["deploy.failed", "deploy.crashed", "alert.*", "volume.limit_exceeded", "usage.threshold_reached"], enabled: true, created_at: iso(now()) };
+      recipients: [], bot_token_set: false, chat_id: null, topic_id: null, events: [...DEFAULT_CHANNEL_EVENTS], enabled: true, created_at: iso(now()) };
     channelInput(c, b);
     CHANNELS.push(c);
     return [201, viewCh(c)];
@@ -3678,13 +3817,13 @@ route("POST", "/notifications/read", (_, r) => {
   }
   return { updated };
 });
-route("GET", "/auth/notification-preferences", () => ({ events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS }));
+route("GET", "/auth/notification-preferences", () => ({ events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*", "deploy.approval_required"], available: KNOWN_KINDS }));
 route("PUT", "/auth/notification-preferences", (_, r) => {
   const b = (r.body ?? {}) as { events?: string[] };
   if (!b.events) throw new HttpError(400, "events is required");
   if (b.events.some((e) => !/^[a-z0-9_.*]{1,100}$/.test(e))) throw new HttpError(400, "invalid event pattern");
   notifPrefs = b.events;
-  return { events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*"], available: KNOWN_KINDS };
+  return { events: notifPrefs, defaults: ["deploy.failed", "deploy.crashed", "volume.limit_exceeded", "alert.*", "deploy.approval_required"], available: KNOWN_KINDS };
 });
 
 const ALERTS: AlertRule[] = [];
@@ -4877,4 +5016,106 @@ route("POST", "/owner/cloudflare/cleanup", () => {
   requireOwner();
   if (CF.enabled) throw new HttpError(409, "turn the integration off first; the next sync would create everything again");
   return { removed: 7 };
+});
+
+/* ── database dumps, restore verification, restore history, missing backup alert — mock of internal/api/dbbackups.go, dbconfidence.go ── */
+
+type MockDumps = { config: DbBackupConfig; backups: DbBackup[]; verify: DbVerifyConfig; runs: DbVerification[]; restores: DbRestoreJob[] };
+const DUMPS: Record<string, MockDumps> = {};
+const DUMP_KINDS = new Set(["postgres", "mysql", "mariadb", "redis", "mongo"]);
+
+function dumpTarget(sid: string, eid: string) {
+  const svc = getService(sid);
+  const inst = getInstance(sid, eid);
+  if (svc.source_type !== "database" || !DUMP_KINDS.has(svc.database_kind ?? "")) throw new HttpError(400, "not a database service");
+  const kind = svc.database_kind ?? "postgres";
+  const on = svc.id === "svc_postgres" && eid === "env_prod";
+  const base = { service_id: sid, environment_id: eid, instance_id: inst.id, kind };
+  const st = (DUMPS[inst.id] ??= {
+    config: { enabled: on, cron: "0 3 * * *", retention: 7, destination_id: "", alert_after_hours: null },
+    backups: on
+      ? [5, 29, 53].map((h) => ({ ...base, id: rid("dbb"), status: "done" as const, trigger: "schedule", destination_id: "", file_name: "postgres.dump", size_bytes: 4.1e7, error: null, created_at: ago(h * 60), finished_at: ago(h * 60 - 1) }))
+      : [],
+    verify: { enabled: on, cron: "0 5 * * 0" },
+    runs: on
+      ? [
+          { ...base, id: rid("dbv"), backup_id: "dbb_seed", trigger: "schedule", status: "passed", step: "done", error: null, counts: { tables: 24, rows: 183204 }, created_at: ago(3000), started_at: ago(3000), finished_at: ago(2998.8), duration_ms: 72000 },
+          { ...base, id: rid("dbv"), backup_id: "dbb_seed", trigger: "schedule", status: "skipped", step: "", error: "not enough free memory: 524288 KiB available, 1048576 KiB needed", counts: {}, created_at: ago(13080), started_at: ago(13080), finished_at: ago(13079.9), duration_ms: 6000 },
+        ]
+      : [],
+    restores: [],
+  });
+  return { svc, inst, st, base };
+}
+const dumpById = (id: string) => {
+  for (const st of Object.values(DUMPS)) {
+    const b = st.backups.find((x) => x.id === id);
+    if (b) return { st, b };
+  }
+  throw new HttpError(404, "not found");
+};
+route("GET", "/services/{sid}/instances/{eid}/db-backups", ([sid, eid]) => clone(dumpTarget(sid, eid).st.backups));
+route("POST", "/services/{sid}/instances/{eid}/db-backups", ([sid, eid], r) => {
+  const { svc, st, base } = dumpTarget(sid, eid);
+  const b: DbBackup = { ...base, id: rid("dbb"), status: "running", trigger: "manual", destination_id: ((r.body ?? {}) as { destination_id?: string }).destination_id ?? "", file_name: base.kind + ".dump", size_bytes: 0, error: null, created_at: iso(now()), finished_at: null };
+  st.backups.unshift(b);
+  setTimeout(() => {
+    Object.assign(b, { status: "done", size_bytes: 4.2e7, finished_at: iso(now()) });
+    emit({ project_id: svc.project_id, environment_id: eid, service_id: sid, kind: "dbbackup.done", message: svc.name + ": DB 백업 완료" });
+  }, 3000);
+  return [202, clone(b)];
+});
+route("GET", "/services/{sid}/instances/{eid}/db-backups/config", ([sid, eid]) => clone(dumpTarget(sid, eid).st.config));
+route("PUT", "/services/{sid}/instances/{eid}/db-backups/config", ([sid, eid], r) => {
+  const { st } = dumpTarget(sid, eid);
+  const b = (r.body ?? {}) as Partial<DbBackupConfig>;
+  const n = b.alert_after_hours;
+  if (n !== undefined && n !== null && !(Number.isInteger(n) && n >= 0 && n <= 8760)) throw new HttpError(400, "alert_after_hours must be null (automatic), 0 (off) or 1..8760");
+  Object.assign(st.config, b);
+  return clone(st.config);
+});
+route("GET", "/services/{sid}/instances/{eid}/db-backups/freshness", ([sid, eid]): DbBackupFreshness => {
+  const { st } = dumpTarget(sid, eid);
+  const hours = st.config.enabled ? (st.config.alert_after_hours ?? 26) : 0;
+  const last = st.backups.find((b) => b.status === "done")?.finished_at ?? null;
+  const stale = hours > 0 && !!last && now() - Date.parse(last) > hours * 3600_000;
+  return { enabled: hours > 0, alert_after_hours: hours, automatic: st.config.alert_after_hours === null, last_success_at: last, stale, stale_since: stale ? iso(now()) : null };
+});
+route("GET", "/services/{sid}/instances/{eid}/db-verifications", ([sid, eid]): DbVerifications => {
+  const { st } = dumpTarget(sid, eid);
+  return { supported: true, config: clone(st.verify), runs: clone(st.runs) };
+});
+route("POST", "/services/{sid}/instances/{eid}/db-verifications", ([sid, eid]) => {
+  const { svc, st, base } = dumpTarget(sid, eid);
+  const b = st.backups.find((x) => x.status === "done");
+  if (!b) throw new HttpError(409, "there is no successful backup to verify yet");
+  if (st.runs.some((x) => x.status === "queued" || x.status === "running")) throw new HttpError(409, "a restore verification of this database is already queued or running");
+  const v: DbVerification = { ...base, id: rid("dbv"), backup_id: b.id, trigger: "manual", status: "running", step: "start", error: null, counts: {}, created_at: iso(now()), started_at: iso(now()), finished_at: null, duration_ms: null };
+  st.runs.unshift(v);
+  setTimeout(() => {
+    Object.assign(v, { status: "passed", step: "done", counts: { tables: 24, rows: 183950 }, finished_at: iso(now()), duration_ms: 5000 });
+    emit({ project_id: svc.project_id, environment_id: eid, service_id: sid, kind: "dbbackup.verified", message: svc.name + ": 복원 검증에 성공했습니다" });
+  }, 5000);
+  return [202, clone(v)];
+});
+route("PUT", "/services/{sid}/instances/{eid}/db-verifications/config", ([sid, eid], r) => clone(Object.assign(dumpTarget(sid, eid).st.verify, r.body ?? {})));
+route("GET", "/services/{sid}/instances/{eid}/db-restores", ([sid, eid]) => clone(dumpTarget(sid, eid).st.restores));
+route("DELETE", "/db-backups/{id}", ([id]) => {
+  const { st, b } = dumpById(id);
+  st.backups = st.backups.filter((x) => x !== b);
+  return undefined;
+});
+route("POST", "/db-backups/{id}/restore", ([id], r) => {
+  const { st, b } = dumpById(id);
+  const target = ((r.body ?? {}) as { service_id?: string }).service_id ?? b.service_id;
+  const iid = getInstance(target, b.environment_id).id;
+  const j: DbRestoreJob = { id: rid("dbr"), type: "backup", backup_id: b.id, source_instance_id: b.instance_id, target_instance_id: iid, target_service_id: target, target_time: null, in_place: target === b.service_id, status: "running", error: null, interrupted: false, started_at: iso(now()), finished_at: null };
+  st.restores.unshift(j);
+  setTimeout(() => Object.assign(j, { status: "done", finished_at: iso(now()) }), 4000);
+  return [202, { id: j.id, status: "running", target_instance_id: iid }];
+});
+route("GET", "/db-backups/{id}/restore", ([id]) => {
+  const j = dumpById(id).st.restores.find((x) => x.backup_id === id);
+  if (!j) throw new HttpError(404, "no restore has run for this backup");
+  return { id: j.id, status: j.status, target_instance_id: j.target_instance_id };
 });

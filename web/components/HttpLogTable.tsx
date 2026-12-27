@@ -11,6 +11,7 @@ import { useCtxHref } from "@/lib/nav";
 import { cx } from "./ui";
 import { useTailWindow } from "./useTailWindow";
 import { t } from "@/lib/i18n";
+import { onRadioKeyDown } from "@/lib/roving";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 function fmt(time: string) {
@@ -56,7 +57,7 @@ const Row = memo(function Row({ l }: { l: HttpLogLine }) {
       <span className="hidden w-[150px] shrink-0 truncate text-gray-400 xl:block">{l.client_ip}</span>
       <span className="flex w-[20px] shrink-0 justify-end">
         {l.trace_id && (
-          <Link href={href("/traces/", { trace: l.trace_id })} aria-label={t("trace 보기")} title={t("trace 보기")} className="text-gray-400 hover:text-pink-500">
+          <Link href={href("/traces/", { trace: l.trace_id })} aria-label={t("trace 보기")} title={t("trace 보기")} className="text-gray-400 hover:text-pink-600">
             <Waypoints className="size-3.5" />
           </Link>
         )}
@@ -74,20 +75,21 @@ export function NetworkLogKinds({ value, onChange }: { value: NetworkLogKind; on
     ["network", "Network Flow"],
   ];
   return (
-    <div role="radiogroup" aria-label={t("네트워크 로그 종류")} dir="ltr" className="flex max-w-max rounded-md text-gray-600">
+    <div role="radiogroup" aria-label={t("네트워크 로그 종류")} dir="ltr" onKeyDown={onRadioKeyDown} className="flex max-w-max rounded-md text-gray-600">
       {kinds.map(([id, label], i) => (
         <button
           key={id}
           type="button"
           role="radio"
           aria-checked={value === id}
+          tabIndex={value === id ? 0 : -1}
           data-state={value === id ? "on" : "off"}
           onClick={() => onChange(id)}
           className={cx(
             "relative flex h-[34px] shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border border-gray-300 bg-secondaryBg px-3 py-2 text-sm focus:outline-none focus-visible:z-[100] focus-visible:ring-2 focus-visible:ring-pink-500",
             i === 0 ? "rounded-l-md" : "-ml-px",
             i === kinds.length - 1 && "rounded-r-md",
-            value === id ? "z-50 text-pink-500" : "text-gray-500 hover:text-foreground",
+            value === id ? "z-50 text-pink-600" : "text-gray-500 hover:text-foreground",
           )}
         >
           {label}

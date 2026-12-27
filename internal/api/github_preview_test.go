@@ -52,8 +52,19 @@ type ghFixture struct {
 	other      *store.Service
 	mu         sync.Mutex
 	dispatched []string
-	ghAPI      *httptest.Server
 	changed    []string
+	// 커밋의 CI(GitHub API 응답). ciStatus가 0이 아니면 두 API가 그 상태 코드로 실패한다.
+	runs, suites []map[string]any
+	ciStatus     int
+}
+
+// handlerTransport answers GitHub API requests in process, so the fixture needs no listening socket.
+type handlerTransport struct{ h http.Handler }
+
+func (t handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	t.h.ServeHTTP(w, r)
+	return w.Result(), nil
 }
 
 func (f *ghFixture) queued() []string {
@@ -78,7 +89,19 @@ func newGHFixture(t *testing.T) *ghFixture {
 	f.ops = &fakeEnvOps{st: st}
 	f.srv = &Server{Store: st, Deploy: f.mgr, Events: &events.Bus{Store: st}, GitHubSecret: ghSecret,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), envOps: f.ops}
-	f.ghAPI = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.mgr.GitHubHTTP = &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if runs := strings.HasSuffix(r.URL.Path, "/actions/runs"); runs || strings.HasSuffix(r.URL.Path, "/check-suites") {
+			if f.ciStatus != 0 {
+				w.WriteHeader(f.ciStatus)
+				return
+			}
+			key, list := "check_suites", f.suites
+			if runs {
+				key, list = "workflow_runs", f.runs
+			}
+			json.NewEncoder(w).Encode(map[string]any{key: list})
+			return
+		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		start := (page - 1) * 100
 		if start < 0 || start >= len(f.changed) {
@@ -94,9 +117,9 @@ func newGHFixture(t *testing.T) *ghFixture {
 			files = append(files, map[string]string{"filename": name})
 		}
 		json.NewEncoder(w).Encode(files)
-	}))
-	t.Cleanup(f.ghAPI.Close)
-	f.srv.GitHubAPIBase = f.ghAPI.URL
+	})}}
+	f.srv.GitHubAPIBase = "https://github.test"
+	f.mgr.Cfg.GitHubAPIBase = f.srv.GitHubAPIBase
 
 	f.p = &store.Project{Name: "acme"}
 	if f.prod, err = st.CreateProject(ctx, f.p); err != nil {

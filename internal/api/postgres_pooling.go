@@ -259,7 +259,7 @@ func (s *Server) mustInstancesByService(ctx context.Context, svcID string) []*st
 // putPostgresPooling은 PgBouncer를 켜거나 설정을 바꾼다({"enabled": false}면 제거한다). 배포는 비동기다(202).
 func (s *Server) putPostgresPooling(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.loadPostgres(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, c.env.ID) {
 		return
 	}
 	var body struct {
@@ -341,7 +341,7 @@ func (s *Server) putPostgresPooling(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	first := state.PoolingStatus != "enabled" && state.PoolingStatus != "updating"
-	dep, err := s.pg().Enqueue(ctx, poolIn, deploy.EnqueueOpts{Trigger: "postgres-pooling"})
+	dep, err := s.pg().Enqueue(ctx, poolIn, deploy.EnqueueOpts{Trigger: "postgres-pooling", Operation: true})
 	if err != nil {
 		writeErr(w, 409, "PgBouncer를 배포하지 못했습니다: "+err.Error())
 		return
@@ -461,7 +461,7 @@ func (s *Server) redeployPostgresConsumers(ctx context.Context, c *instCtx, skip
 		if err != nil || cur.Status != store.DepLive || cur.Image == nil {
 			continue
 		}
-		if _, err := s.pg().Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "postgres-pooling", Image: cur.Image, Spec: &cur.Spec, ReqSpec: &cur.ReqSpec,
+		if _, err := s.pg().Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "postgres-pooling", Operation: true, Image: cur.Image, Spec: &cur.Spec, ReqSpec: &cur.ReqSpec,
 			Commit: deploy.CommitOf(cur), Branch: cur.Branch, BuilderUsed: cur.BuilderUsed}); err != nil {
 			s.Log.Warn("redeploy postgres consumer", "instance", in.ID, "err", err)
 			continue
@@ -477,7 +477,7 @@ func (s *Server) redeployPostgresConsumers(ctx context.Context, c *instCtx, skip
 // 다른 환경에서 같은 PgBouncer 서비스를 쓰고 있으면 이 환경의 인스턴스만 멈춘다.
 func (s *Server) deletePostgresPooling(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.loadPostgres(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, c.env.ID) {
 		return
 	}
 	release, cur, ok := s.tryPostgresOp(c.in.ID, "pooling")

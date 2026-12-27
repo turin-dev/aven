@@ -30,6 +30,7 @@ import { OutboundIPv6, StaticOutboundIPs } from "./networking/OutboundIPv6";
 import { useNetworkingView } from "./networking/useNetworkingView";
 import { EdgeSettings } from "./EdgeSettings";
 import { BuildSecretsEditor, DeployKeyPanel } from "./MigrationSettings";
+import { DeployHookPanel, GitServerHint } from "./DeployHookPanel";
 import { ImageUpdateSettings } from "./ImageUpdateSettings";
 import { AddButton, CARD, Changed, FIELD, Hint, PrimaryNotice, SettingItem as Item } from "./settings/primitives";
 import { ServerConfigSettings } from "./settings/ServerConfig";
@@ -870,15 +871,16 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
                     <>
                       <Item label={t("{env}에 연결된 브랜치", { env: env.name })} keywords="branch git auto deploy push webhook 자동 배포 웹훅" badge={<Changed on={stage.changed("branch") || stage.changed("auto_deploy")} />}>
                         <BranchCard branch={draft.branch} autoDeploy={draft.auto_deploy} onBranch={(v) => stage.set("branch", v)} onAutoDeploy={(v) => stage.set("auto_deploy", v)} />
+                        <GitServerHint repo={draft.repo_url ?? ""} pid={svc.project_id} />
                       </Item>
                       <Item
                         label={t("CI 대기")}
                         keywords="wait for ci checks github actions"
                         badge={<Changed on={stage.changed("wait_for_ci")} />}
-                        description={t("GitHub CI를 통과한 커밋만 배포합니다.")}
+                        description={t("CI를 통과한 커밋만 배포합니다.")}
                         toggle={{ checked: draft.wait_for_ci ?? false, onChange: (v) => stage.set("wait_for_ci", v) }}
                       >
-                        {draft.wait_for_ci && <Hint className="!mt-0">{t("웹훅에 Check suites 또는 Workflow runs 이벤트가 필요합니다.")}</Hint>}
+                        {draft.wait_for_ci && <Hint className="!mt-0">{t("웹훅에 CI 이벤트가 필요합니다. GitHub는 Check suites 또는 Workflow runs, GitLab은 Pipeline events, Gitea는 Workflow Run입니다. Forgejo는 지원하지 않습니다.")}</Hint>}
                       </Item>
                     </>
                   )}
@@ -1013,6 +1015,13 @@ export function SettingsTab({ svc, env, actions }: { svc: CanvasService; env: En
             {!self && (
               <>
                 <Section id="deploy">
+                  <Item
+                    label={t("배포 웹훅")}
+                    keywords="deploy webhook hook url ci curl trigger 웹훅"
+                    description={t("이 URL에 POST 요청을 보내면 이 환경의 현재 설정을 배포합니다. CI나 외부 도구에서 쓰세요.")}
+                  >
+                    <DeployHookPanel key={svc.id + env.id} svc={svc} env={env} />
+                  </Item>
                   <div className="flex flex-col">
                     <Item label={t("사용자 지정 시작 명령")} keywords="custom start command cmd entrypoint" badge={<Changed on={stage.changed("start_command")} />} description={t("이미지의 기본 CMD 대신 실행할 명령입니다.")}>
                       <Reveal has={!!draft.start_command} label={t("시작 명령")}>

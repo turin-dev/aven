@@ -64,12 +64,13 @@ const PAGE_SIZES = [50, 100, 200, 500];
 const QUERY_HINT: Record<DatabaseKind, string> = {
   postgres: t("SQL을 실행합니다. 여러 문장은 ;로 나누고, 마지막 SELECT 결과만 표로 보입니다."),
   mysql: t("SQL을 실행합니다. 결과가 하나면 표로, 여러 개면 글자로 보입니다."),
+  mariadb: t("SQL을 실행합니다. 결과가 하나면 표로, 여러 개면 글자로 보입니다."),
   mongo: t("mongosh 식을 실행합니다. 커서는 .toArray()로 끝내면 표로 보입니다."),
   redis: t("redis 명령을 한 줄에 하나씩 실행합니다(redis-cli 문법)."),
   bucket: "",
 };
 
-const sqlKind = (k: DatabaseKind): SqlKind | null => (k === "postgres" ? "postgres" : k === "mysql" ? "mysql" : null);
+const sqlKind = (k: DatabaseKind): SqlKind | null => (k === "postgres" ? "postgres" : k === "mysql" || k === "mariadb" ? "mysql" : null);
 
 /** One-line example for the query bar above the table tiles. */
 function barPlaceholder(kind: DatabaseKind, table: DataTable | null): string {
@@ -497,7 +498,7 @@ function RowsView({
                       onClick={() => onDelete(i)}
                       aria-label={t("행 {n} 삭제", { n: offset + i + 1 })}
                       title={t("행 삭제")}
-                      className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-gray-400 opacity-0 hover:bg-danger-surface hover:text-danger focus:opacity-100 group-hover/row:opacity-100"
+                      className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-gray-400 hover:bg-danger-surface [@media(hover:hover)]:opacity-0 hover:text-danger focus:opacity-100 group-hover/row:opacity-100"
                     >
                       <Trash2 className="size-3" />
                     </button>

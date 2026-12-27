@@ -7,6 +7,8 @@ import { AlertTriangle, Eye, Info, Megaphone, Wrench } from "lucide-react";
 import { api } from "@/lib/api";
 import { qk, useMe } from "@/lib/queries";
 import { dateLocale, t, tr } from "@/lib/i18n";
+import { ServerBackupBanner } from "./ServerBackupBanner";
+import { VariableEncryptionBanner } from "./VariableEncryptionBanner";
 import { cx } from "./ui";
 
 /** 서버 owner가 "사용자로 보기" 중일 때의 배너(읽기 전용, 기한, 끝내기). */
@@ -49,6 +51,8 @@ export function InstanceNotice() {
   return (
     <div className="sticky top-0 z-20">
       <ViewAsBanner />
+      <ServerBackupBanner />
+      <VariableEncryptionBanner />
       {n?.maintenance.enabled && (
         <div role="status" className="flex items-center gap-2 border-b border-gray-200 bg-warn-surface px-4 py-2 text-sm text-warn">
           <Wrench className="size-4 shrink-0" />

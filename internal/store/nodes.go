@@ -39,6 +39,7 @@ type Node struct {
 	// ExternalUpstreams는 그 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다. 노드 설정(AVEN_EXTERNAL_UPSTREAMS)이 정하고
 	// 서버는 넓힐 수 없다. 로컬 노드는 aven-server 설정에서 채운다.
 	ExternalUpstreams []string `json:"external_upstreams"`
+	AppLogin          bool     `json:"-"` // agent가 도메인의 aven 로그인을 지원하는지
 	// Ingress는 이 노드로 공개 트래픽이 들어오는 방식이다(도메인 DNS 안내, 터널 노드의 TLS 기본값, TCP 프록시 호스트).
 	// 로컬 노드는 AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN이 있으면 그 값이 우선한다.
 	NodeIngress
@@ -121,6 +122,7 @@ func scanNode(r scanner) (*Node, error) {
 		n.Version, n.DockerVersion, n.CPUCores, n.MemoryBytes, n.DiskFreeBytes = ni.Version, ni.DockerVersion, ni.CPUCores, ni.MemoryBytes, ni.DiskFreeBytes
 		n.MeshPort = ni.MeshPort
 		n.ExternalUpstreams = ni.ExternalUpstreams
+		n.AppLogin = ni.AppLogin
 	}
 	n.IsLocal = n.ID == LocalNodeID
 	n.Traits = parseTraits(traits)
@@ -186,6 +188,8 @@ type NodeInfo struct {
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 agent가 허용하는 aven 밖의 upstream(host:port)이다.
 	ExternalUpstreams []string `json:"external_upstreams,omitempty"`
+	// AppLogin은 agent가 도메인의 aven 로그인을 강제할 수 있는지다.
+	AppLogin bool `json:"app_login,omitempty"`
 }
 
 // SetNodeInfo는 agent가 보고한 주소와 정보를 저장한다.

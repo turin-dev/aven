@@ -151,7 +151,7 @@ function UserMenu({ user }: { user: string }) {
       label={t("계정")}
       side="right"
       trigger={(trig) => (
-        <button type="button" {...trig} aria-label={t("계정 메뉴")} className="group flex h-[42px] w-full cursor-pointer items-center border-none bg-transparent p-0 focus:outline-none">
+        <button type="button" {...trig} aria-label={t("계정 메뉴")} className="group flex h-[42px] w-full cursor-pointer items-center rounded-lg border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500">
           <div className="flex w-full cursor-pointer items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-2 py-2 transition-colors hover:bg-black/[0.02] group-data-[state=open]:bg-black/[0.03] dark:hover:bg-white/[0.03] dark:group-data-[state=open]:bg-white/[0.06]">
             <span className="flex shrink-0 overflow-hidden rounded-full" title={user}>
               <Avatar name={user || "?"} size={24} />

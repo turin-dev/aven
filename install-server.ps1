@@ -39,7 +39,7 @@ function Assert-Checksum([string]$Path, [string]$Name, [string]$Checksums) {
     if ($actual -ne $expected) { throw "SHA-256 check failed for $Name." }
 }
 
-function Assert-DatabaseIsMigrated([string]$EnvFile, [string]$DefaultDataDir) {
+function Get-DataDir([string]$EnvFile, [string]$DefaultDataDir) {
     # The Windows service inherits machine settings, then loads unset keys from aven.env.
     $dir = [Environment]::GetEnvironmentVariable('AVEN_DATA', 'Machine')
     if (-not $dir -and [IO.File]::Exists($EnvFile)) {
@@ -48,10 +48,27 @@ function Assert-DatabaseIsMigrated([string]$EnvFile, [string]$DefaultDataDir) {
         }
     }
     if (-not $dir) { $dir = $DefaultDataDir }
+    return $dir
+}
+
+function Assert-DatabaseIsMigrated([string]$EnvFile, [string]$DefaultDataDir) {
+    $dir = Get-DataDir $EnvFile $DefaultDataDir
     $oldDb = [IO.Path]::Combine($dir, 'keel.db')
     if ([IO.File]::Exists($oldDb) -and -not [IO.File]::Exists([IO.Path]::Combine($dir, 'aven.db'))) {
         throw "Found $oldDb. Stop AvenServer, back up the database, its sidecar files and master.key, and migrate to aven.db before installing."
     }
+}
+
+function Test-EncryptsVariables([string]$ServerExe, [string]$Dir) {
+    # aven-server writes this text into the database when it encrypts the variables (internal/store/varcrypt.go).
+    $mark = 'variables are encrypted: this aven-server is too old'
+    $db = [IO.Path]::Combine($Dir, 'aven.db')
+    if (-not [IO.File]::Exists($db)) { return $false }
+    if (-not (Select-String -LiteralPath $ServerExe -SimpleMatch -Pattern $mark -Quiet)) { return $false }
+    foreach ($file in @($db, "$db-wal")) {
+        if ([IO.File]::Exists($file) -and (Select-String -LiteralPath $file -SimpleMatch -Pattern $mark -Quiet)) { return $false }
+    }
+    return $true
 }
 
 function Ensure-DockerDesktop {
@@ -203,6 +220,16 @@ try {
     Expand-Archive -Force -LiteralPath $railpackZip -DestinationPath $railpackDir
     $railpackExe = Get-ChildItem -LiteralPath $railpackDir -Filter railpack.exe -Recurse | Select-Object -First 1
     if (-not $railpackExe) { throw 'The Railpack archive did not contain railpack.exe.' }
+
+    $currentDataDir = Get-DataDir $envFile $dataDir
+    if (Test-EncryptsVariables (Join-Path $downloadRoot 'aven-server-windows-amd64.exe') $currentDataDir) {
+        $keyFile = [IO.Path]::Combine($currentDataDir, 'master.key')
+        Write-Warning "This version encrypts all stored variables with $keyFile. If you lose that key, they cannot be recovered."
+        Write-Warning 'Keep a copy of the key outside this computer. Database backups do not include it.'
+        Write-Warning 'Older versions cannot open the encrypted database. Going back needs the copy from before the upgrade and loses every later change.'
+        Write-Host 'The upgrade continues in 30 seconds. Press Ctrl+C to stop and copy the key first.'
+        Start-Sleep -Seconds 30
+    }
 
     $service = Get-Service -Name AvenServer -ErrorAction SilentlyContinue
     if ($service) {

@@ -20,11 +20,8 @@ func (m *Manager) hostRoute(ctx context.Context, in *store.Instance, dm store.Do
 	if dm.Redirect != nil && dm.Redirect.To != "" {
 		rt.Redirect = &proxy.Redirect{To: dm.Redirect.To, Permanent: dm.Redirect.Permanent}
 	}
-	if dm.BasicAuth != nil && dm.BasicAuth.Username != "" {
-		if hash, err := m.Store.GetSetting(ctx, store.DomainAuthKey(in.ID, dm.Host)); err == nil && hash != "" {
-			rt.Auth = &proxy.BasicAuth{User: dm.BasicAuth.Username, Hash: hash}
-		}
-	}
+	rt.Auth = m.domainAuth(ctx, in, dm)
+	rt.AppLogin = appLoginRoute(dm)
 	m.attachEdge(ctx, in, &rt)
 	return rt
 }

@@ -137,7 +137,7 @@ func (s *Server) dataRowEdit(w http.ResponseWriter, r *http.Request, op string) 
 		return
 	}
 	if !dbquery.IsSQL(dc.kind) {
-		writeErr(w, 400, "행 편집은 postgres, mysql에서만 쓸 수 있습니다")
+		writeErr(w, 400, "행 편집은 postgres, mysql, mariadb에서만 쓸 수 있습니다")
 		return
 	}
 	name, schema := r.PathValue("name"), r.URL.Query().Get("schema")

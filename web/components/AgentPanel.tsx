@@ -167,7 +167,7 @@ function HistoryMenu({ projectId, workspace, onSelect }: { projectId: string | n
                     <span className="min-w-0 flex-1 truncate">{thread.title || t("제목 없음")}</span>
                     <time dateTime={thread.updated_at} className="shrink-0 text-xs text-gray-500">{new Date(thread.updated_at).toLocaleDateString(dateLocale())}</time>
                   </MenuItem>
-                  <IconButton size="sm" label={t("대화 삭제")} className="mr-1 sm:opacity-0 sm:group-hover/thread:opacity-100 sm:focus-visible:opacity-100" onClick={() => { close(); void workspace.removeThread(thread.id); }}><Trash2 /></IconButton>
+                  <IconButton size="sm" label={t("대화 삭제")} className="mr-1 sm:[@media(hover:hover)]:opacity-0 sm:group-hover/thread:opacity-100 sm:focus-visible:opacity-100" onClick={() => { close(); void workspace.removeThread(thread.id); }}><Trash2 /></IconButton>
                 </div>
               ))}
             </div>
@@ -242,7 +242,7 @@ function AgentPanel({ ws, workspace, context, clearContext, onClose }: {
         {settings.isError && <div className="space-y-2"><ErrorBox error={settings.error} /><Button size="sm" onClick={() => void settings.refetch()}>{t("다시 시도")}</Button></div>}
         {settings.data && !configured && (
           <EmptyState icon={<Sparkles />} title={t("Aven Agent가 아직 연결되지 않았습니다")} action={caps.instanceAdmin && (
-            <Link href="/admin/?section=agent" onClick={onClose} className="text-sm font-medium text-pink-500 hover:underline">{t("설정 > Aven Agent로 이동")}</Link>
+            <Link href="/admin/?section=agent" onClick={onClose} className="text-sm font-medium text-pink-600 hover:underline">{t("설정 > Aven Agent로 이동")}</Link>
           )}>{t("작업 공간 admin이 OpenAI 호환 모델(OpenAI, OpenRouter, Ollama 등)의 endpoint와 API key를 설정하면 쓸 수 있습니다.")}</EmptyState>
         )}
         {loading ? <div className="flex justify-center py-8"><Spinner /></div> : !items.length && !run && configured && phase === "ready" ? (
@@ -273,7 +273,7 @@ function AgentPanel({ ws, workspace, context, clearContext, onClose }: {
               placeholder={pending ? t("먼저 위 작업을 승인하거나 거절하세요") : t("실행할 작업을 입력하세요")}
               className="max-h-36 min-h-7 flex-1 resize-none bg-transparent py-1 text-sm outline-none placeholder:text-gray-500" style={{ fieldSizing: "content" } as React.CSSProperties}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); start(prompt); } }} />
-            <IconButton type="submit" label={t("작업 실행")} size="sm" disabled={!prompt.trim() || !canStart(view)} className="!text-pink-500 disabled:!text-gray-400"><ArrowUp /></IconButton>
+            <IconButton type="submit" label={t("작업 실행")} size="sm" disabled={!prompt.trim() || !canStart(view)} className="!text-pink-600 disabled:!text-gray-400"><ArrowUp /></IconButton>
           </div>
         </form>
       )}

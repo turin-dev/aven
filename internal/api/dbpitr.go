@@ -149,7 +149,7 @@ func restoredName(src string, at time.Time) string {
 func (s *Server) restorePITR(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	c, kind, ok := s.loadPITR(w, r)
-	if !ok {
+	if !ok || s.blockProtectedOperation(w, r, c.env.ID) { // 새 서비스로 복원하면 그 서비스가 바로 떠야 이어서 복원한다
 		return
 	}
 	var body struct {
@@ -254,7 +254,7 @@ func (s *Server) createPITRFork(ctx context.Context, c *instCtx, kind, name stri
 	if err := s.Store.UpdateInstanceConfig(ctx, in); err != nil {
 		return nil, err
 	}
-	if _, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "manual"}); err != nil {
+	if _, err := s.Deploy.Enqueue(ctx, in, deploy.EnqueueOpts{Trigger: "manual", Operation: true}); err != nil {
 		return nil, err
 	}
 	s.Events.Emit(ctx, c.p.ID, &c.env.ID, &svc.ID, "pitr.fork", fmt.Sprintf("%s: %s의 시점 복원 대상으로 만들었습니다", svc.Name, c.svc.Name))
@@ -266,9 +266,13 @@ func (s *Server) getPITRRestore(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rs := deploy.LastPITRRestore(c.in.ID)
+	rs, err := s.Deploy.LastPITRRestoreOf(r.Context(), c.in.ID)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
 	if rs == nil {
-		writeErr(w, 404, "no point-in-time restore has run for this database since the server started")
+		writeErr(w, 404, "no point-in-time restore has run for this database")
 		return
 	}
 	writeJSON(w, 200, rs)

@@ -209,7 +209,7 @@ export function SetupChecklist() {
   return (
     <div className="space-y-8">
       <Card
-        title={<span className="flex items-center gap-2"><Rocket className="size-4 text-pink-500" />{t("초기 설정")}</span>}
+        title={<span className="flex items-center gap-2"><Rocket className="size-4 text-pink-600" />{t("초기 설정")}</span>}
         description={t("새로 설치한 Aven 서버를 운영할 준비가 됐는지 확인합니다.")}
         action={<Button size="sm" loading={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" />{t("새로고침")}</Button>}
         footerNote={s?.complete ? t("필수 항목을 모두 마쳤습니다.") : undefined}

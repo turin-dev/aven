@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 import { CARD_H, CARD_W, cardSpan } from "../ServiceCard";
 import { Button, Dialog, ErrorBox, Field, Input, cx, useConfirm } from "../ui";
 import { ContextMenu, useContextTrigger, type MenuEntry } from "../ContextMenu";
+import { onRadioKeyDown } from "@/lib/roving";
 
 /**
  * Group frame geometry, modeled on Railway's dashboard: `border rounded-xl pt-3` with 25px side padding (1px border + one 24px grid cell).
@@ -140,13 +141,14 @@ export function GroupDialog({
         </Field>
         <fieldset>
           <legend className="mb-2 text-sm font-medium text-foreground">{t("색")}</legend>
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("그룹 색")}>
-            {offeredColors(initial.color).map((c) => (
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("그룹 색")} onKeyDown={onRadioKeyDown}>
+            {offeredColors(initial.color).map((c, i, all) => (
               <button
                 key={c}
                 type="button"
                 role="radio"
                 aria-checked={color === c}
+                tabIndex={color === c || (i === 0 && !all.some((o) => o === color)) ? 0 : -1}
                 aria-label={colorLabel(c)}
                 title={colorLabel(c)}
                 onClick={() => setColor(c)}

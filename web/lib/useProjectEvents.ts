@@ -63,6 +63,8 @@ export function useProjectEvents(pid: string | null | undefined) {
         }
         if (/^(service|environment)\./.test(ev.kind)) invalidate(qk.project(pid));
         if (ev.kind.startsWith("backup.")) invalidate(["backups"]);
+        if (ev.kind.startsWith("dbbackup.verif")) invalidate(["db-verifications"]);
+        if (ev.kind.startsWith("alert.backup_")) invalidate(["db-backup-config"]);
       });
       es.onerror = () => {
         es?.close();

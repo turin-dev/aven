@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -112,6 +113,20 @@ func TestShutdownServersDrainsThenEndsStreams(t *testing.T) {
 	}
 	if _, err := http.Get(base + "/slow"); err == nil {
 		t.Error("server still accepts connections after shutdown")
+	}
+}
+
+// The wake handler already serves login checks when srv is built, so srv must be complete before the checks can reach it:
+// filling SuperAdmins afterwards is a concurrent map read and write, which kills the process.
+func TestAppLoginAttachedAfterServerFields(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := strings.Index(string(src), "mgr.SetAppLogin(srv.AppLogin)")
+	last := strings.LastIndex(string(src), "srv.SuperAdmins[e] = true")
+	if attach < 0 || last < 0 || attach < last {
+		t.Fatalf("SetAppLogin at %d, last srv.SuperAdmins write at %d", attach, last)
 	}
 }
 

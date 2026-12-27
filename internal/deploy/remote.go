@@ -183,7 +183,7 @@ func (m *Manager) applyConfig(ctx context.Context, t *Target, d *store.Deploymen
 		}
 	}
 	m.Store.UpdateDeployment(context.WithoutCancel(ctx), d)
-	if d.Trigger == "github" && d.ChangedFiles != nil && cfg.Build.WatchPatterns != nil && !watch.Match(cfg.Build.WatchPatterns, d.ChangedFiles) {
+	if gitPushTrigger(d.Trigger) && d.ChangedFiles != nil && cfg.Build.WatchPatterns != nil && !watch.Match(cfg.Build.WatchPatterns, d.ChangedFiles) {
 		return errSkipped
 	}
 	return nil
@@ -250,6 +250,9 @@ func (m *Manager) applyRegion(ctx context.Context, t *Target, d *store.Deploymen
 	if d.Trigger == TriggerSelfUpdate {
 		return errSelfPlacement
 	}
+	if err := m.checkApprovedReferences(ctx, d); err != nil { // 새 배포가 승인을 물려받는다
+		return err
+	}
 	cur, err := m.Store.GetInstance(ctx, t.Instance.ID)
 	if err != nil {
 		return err
@@ -264,7 +267,7 @@ func (m *Manager) applyRegion(ctx context.Context, t *Target, d *store.Deploymen
 		commit = commitOf(d)
 	}
 	nd, err := m.Enqueue(context.WithoutCancel(ctx), cur, EnqueueOpts{Trigger: d.Trigger, Spec: &spec, ReqSpec: &req, VarsRaw: d.VarsRaw,
-		Commit: commit, Branch: d.Branch, ChangedFiles: d.ChangedFiles})
+		Commit: commit, Branch: d.Branch, ChangedFiles: d.ChangedFiles, continues: d.ID})
 	if err != nil {
 		return fmt.Errorf("deploy.region=%s: 노드 %s에 새 배포를 만들지 못했습니다: %w", region, target.Name, err)
 	}
@@ -369,6 +372,9 @@ func (m *Manager) remoteBuildWorkspace(ctx context.Context, t *Target, d *store.
 func (m *Manager) remoteBuildImage(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, rd *remoteDriver, workspace, builder, image string) (string, error) {
 	vars, err := m.Resolve(ctx, t.Instance, &Override{InstanceID: t.Instance.ID, Vars: d.VarsRaw, Spec: &d.Spec, Deployment: d})
 	if err != nil {
+		return "", err
+	}
+	if err := m.checkApprovedReferences(ctx, d); err != nil {
 		return "", err
 	}
 	// builder는 agent가 정하므로 build.buildCommand는 RAILPACK_BUILD_CMD로 항상 넘긴다(Dockerfile 빌드는 ARG로 선언된 변수만 쓰므로 영향이 없다).

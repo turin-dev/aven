@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
@@ -105,6 +106,9 @@ type Handler struct {
 	up           uploads
 	execs        execSessions
 	link         upState
+
+	// AppLoginReady는 wake socket이 열려 로그인 확인을 받을 수 있는지다(cmd/aven-agent가 정한다). 서버에 ping으로 알린다.
+	AppLoginReady atomic.Bool
 
 	wakeMu sync.Mutex
 	wakes  map[string]*wakeFlight // host → 진행 중인 wake 요청(같은 host의 동시 요청은 하나로 묶는다)
@@ -871,6 +875,9 @@ func ValidateRoutesWith(routes []proxy.Route, external []string) error {
 				return fmt.Errorf("route edge settings: %w", err)
 			}
 		}
+		if r.AppLogin != nil && !proxy.ValidAppLogin(r.AppLogin) {
+			return errors.New("route app login is not allowed")
+		}
 		if r.CheckToken != "" && !checkTokenRe.MatchString(r.CheckToken) {
 			return errors.New("route domain check token is not allowed")
 		}
@@ -884,6 +891,7 @@ func ValidateRoutesWith(routes []proxy.Route, external []string) error {
 func (h *Handler) ping(ctx context.Context) agentprotocol.PingResult {
 	r := agentprotocol.PingResult{AgentVersion: h.Version, DockerVersion: h.Docker.Version(ctx), CPUCores: runtime.NumCPU(),
 		IPv4: h.IPv4, IPv6: h.IPv6, Private: h.Private, Railpack: h.Railpack != "" && h.Railpack != "off", ExternalUpstreams: h.ExternalUpstreams}
+	r.AppLogin = h.AppLoginReady.Load()
 	if h.meshReady() {
 		r.MeshPort = h.MeshPort
 	}

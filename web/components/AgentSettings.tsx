@@ -167,6 +167,9 @@ export function AgentSettings() {
           <p className="text-xs leading-5 text-gray-500">
             {t("키는 Aven 마스터 키로 암호화해 저장합니다. 대화 내용과 Aven Agent가 읽은 로그·지표·서비스 정보는 이 endpoint로 전송되며, 요금은 모델 제공자가 청구합니다.")}
           </p>
+          <p className="text-xs leading-5 text-gray-500">
+            {t("보내기 전에 저장된 변수·토큰의 값과 흔한 비밀 형식(클라우드 키, 토큰, 개인 키, URL 비밀번호 등)을 [redacted]로 가립니다. 최선 노력이라 형식이 알려지지 않았거나 인코딩된 비밀은 그대로 전송될 수 있습니다. 이름만으로 비밀인지 알기 어려운 변수는 봉인하면 이름과 상관없이 가립니다.")}
+          </p>
           {error ? <ErrorBox error={error} /> : null}
           {notice && <Notice onDismiss={() => setNotice(null)}>{notice}</Notice>}
           {test &&
