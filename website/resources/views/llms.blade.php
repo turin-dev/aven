@@ -15,6 +15,10 @@ Install on a Linux server (amd64 or arm64) with Docker and ports 80/443 free:
 - [Website (English)]({!! route('home') !!}): overview, features, comparison, install
 - [Website (Korean)]({!! route('home.ko') !!}): 한국어 소개 페이지
 - [Full site as Markdown]({!! route('llms.full') !!}): everything on the website, including the comparison table with sources
+@foreach (App\Support\Docs::slugs() as $slug)
+@php($page = App\Support\Docs::page('en', $slug))
+- [{!! $page['title'] !!}]({!! route('docs.markdown', $slug) !!}): {!! $page['description'] !!}
+@endforeach
 - [Self-hosting guide]({!! $repo !!}/blob/main/docs/self-hosting.md): install, DNS, configuration, backups, upgrades, adding servers
 - [CLI reference]({!! $repo !!}/blob/main/docs/cli.md): the `aven` command
 - [HTTP API]({!! $repo !!}/blob/main/docs/api-v1.md) and [GraphQL API]({!! $repo !!}/blob/main/docs/graphql.md)

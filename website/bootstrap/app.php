@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AdminSessionConfiguration;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,6 +15,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // TLS ends at the Aven proxy; trust its X-Forwarded-* headers.
         $middleware->trustProxies(at: '*');
+        // Validate after the proxy headers are trusted, before the web group starts a session.
+        $middleware->append(AdminSessionConfiguration::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

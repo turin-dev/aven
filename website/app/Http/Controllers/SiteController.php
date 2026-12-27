@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\DiscordEmbed;
+use App\Support\Docs;
 use App\Support\StructuredData;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
@@ -49,12 +50,18 @@ class SiteController extends Controller
 
     public function sitemap(): Response
     {
-        $pages = [route('home'), route('home.ko')];
-        // Content changes with each deploy, so the page template's mtime is a fair lastmod.
-        $lastmod = date('Y-m-d', filemtime(resource_path('views/home.blade.php')));
+        // Every page with its translations. Content changes with each deploy, so a file's mtime is a fair lastmod.
+        $home = filemtime(resource_path('views/home.blade.php'));
+        $pages = [
+            ['en' => route('home'), 'ko' => route('home.ko'), 'lastmod' => $home],
+            ['en' => Docs::url('en'), 'ko' => Docs::url('ko'), 'lastmod' => filemtime(config_path('docs.php'))],
+        ];
+        foreach (Docs::slugs() as $slug) {
+            $pages[] = ['en' => Docs::url('en', $slug), 'ko' => Docs::url('ko', $slug), 'lastmod' => max(filemtime(Docs::path('en', $slug)), filemtime(Docs::path('ko', $slug)))];
+        }
 
         return response()
-            ->view('sitemap', compact('pages', 'lastmod'))
+            ->view('sitemap', compact('pages'))
             ->header('Content-Type', 'application/xml; charset=utf-8');
     }
 

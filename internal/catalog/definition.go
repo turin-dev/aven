@@ -19,6 +19,7 @@ import (
 	"github.com/turin-dev/aven/internal/cronx"
 	"github.com/turin-dev/aven/internal/store"
 	"github.com/turin-dev/aven/internal/vars"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // ---- 템플릿 정의 형식(JSON, version 1) ----
@@ -75,8 +76,19 @@ type RepoSource struct {
 }
 
 type VolumeSpec struct {
-	MountPath   string `json:"mount_path"`
-	SizeLimitMB *int   `json:"size_limit_mb,omitempty"`
+	MountPath    string `json:"mount_path"`
+	SizeLimitMB  *int   `json:"size_limit_mb,omitempty"`
+	StorageClass string `json:"storage_class,omitempty"`
+	AccessMode   string `json:"access_mode,omitempty"`
+}
+
+func validVolumeAccessMode(mode string) bool {
+	switch mode {
+	case "ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod":
+		return true
+	default:
+		return false
+	}
 }
 
 // DomainSpec은 generated domain이다(custom domain은 템플릿에 넣지 않는다).
@@ -373,6 +385,15 @@ func (sv *ServiceSpec) validate(inputs map[string]*Input) []string {
 		seen[mp] = true
 		if vol.SizeLimitMB != nil && (*vol.SizeLimitMB < 1 || *vol.SizeLimitMB > 16777216) {
 			bad("volume %s: size_limit_mb must be 1..16777216", mp)
+		}
+		if vol.StorageClass != "" && len(validation.IsDNS1123Subdomain(vol.StorageClass)) > 0 {
+			bad("volume %s: storage_class must be a DNS subdomain name", mp)
+		}
+		if vol.AccessMode != "" && !validVolumeAccessMode(vol.AccessMode) {
+			bad("volume %s: access_mode must be ReadWriteOnce, ReadOnlyMany, ReadWriteMany, or ReadWriteOncePod", mp)
+		}
+		if vol.AccessMode == "ReadOnlyMany" && sv.Source.Database != "" {
+			bad("database data volume %s cannot use ReadOnlyMany", mp)
 		}
 	}
 	if len(sv.Domains) > 5 {
@@ -920,6 +941,10 @@ func (d *Definition) Instantiate(given map[string]string) ([]ServiceDef, int, er
 			if !containsStr(def.Volumes, vol.MountPath) {
 				def.Volumes = append(def.Volumes, vol.MountPath)
 			}
+			if def.VolumeOptions == nil {
+				def.VolumeOptions = map[string]VolumeSpec{}
+			}
+			def.VolumeOptions[vol.MountPath] = vol
 			if vol.SizeLimitMB != nil {
 				if def.VolumeLimits == nil {
 					def.VolumeLimits = map[string]int{}

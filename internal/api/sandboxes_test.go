@@ -58,7 +58,7 @@ func (f *fakeSandboxes) RemoveSandbox(_ context.Context, b *store.Sandbox) error
 	return nil
 }
 
-func (f *fakeSandboxes) CommitSandbox(_ context.Context, _, container, image string) error {
+func (f *fakeSandboxes) CommitSandbox(_ context.Context, _, _, container, image string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commits = append(f.commits, container+"="+image)

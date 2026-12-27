@@ -22,6 +22,10 @@ func (h *Handler) handleIPv6(ctx context.Context, op string, payload []byte) (an
 		if err := decodeStrict(payload, &struct{}{}); err != nil {
 			return nil, err
 		}
+		if h.Runtime == node.RuntimeKubernetes {
+			// A cluster's addresses live on LoadBalancer Services, not on a host interface.
+			return agentprotocol.IPv6AddrsResult{Addrs: []node.HostIPv6Addr{}}, nil
+		}
 		r := ipRunner()
 		if r == nil {
 			return nil, fmt.Errorf("%w: ip 명령을 쓸 수 없습니다", node.ErrIPv6Unsupported)
@@ -42,6 +46,14 @@ func (h *Handler) handleIPv6(ctx context.Context, op string, payload []byte) (an
 		pool, addrs, err := node.ParseIPv6PoolAddresses(req.Pool, req.Addresses)
 		if err != nil {
 			return nil, err
+		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if !h.KubernetesDomainIPv6 || h.Kubernetes == nil || h.KubernetesIngressService == "" {
+				return &node.IPv6EnsureResult{Supported: false, Reason: "per-domain IPv6 needs the agent chart's ingress.domainIPv6.enabled=true", Desired: len(addrs)}, nil
+			}
+			result, err := h.Kubernetes.ReconcileDomainIPv6(ctx, h.KubernetesNamespace, h.KubernetesIngressService, h.KubernetesIPv6LoadBalancerClass, addrs)
+			result.Pool = pool.String()
+			return &result, err
 		}
 		if req.Iface != "" && !node.ValidIPv6Iface(req.Iface) {
 			return nil, fmt.Errorf("interface %q is not allowed", req.Iface)

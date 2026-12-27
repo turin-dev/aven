@@ -1,0 +1,225 @@
+{{- $podLabels := deepCopy .Values.podLabels -}}
+{{- if .Values.ingress.enabled -}}
+{{- $_ := set $podLabels "aven.role" "proxy" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  # One replica leads through a Lease and talks to the Aven server; the others wait to take over.
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+  template:
+    metadata:
+      labels:
+        {{- with $podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "aven-kubernetes-agent.labels" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "aven-kubernetes-agent.serviceAccountName" . }}
+      automountServiceAccountToken: true
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: controller
+          image: {{ include "aven-kubernetes-agent.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--runtime", "kubernetes"]
+          {{- if .Values.ingress.enabled }}
+          ports:
+            - name: wake
+              containerPort: 5381
+              protocol: TCP
+          {{- end }}
+          env:
+            - name: AVEN_SERVER_URL
+              value: {{ required "serverURL is required" .Values.serverURL | quote }}
+            - name: AVEN_AGENT_RUNTIME
+              value: kubernetes
+            - name: AVEN_K8S_RELEASE
+              value: {{ .Release.Name | quote }}
+            - name: AVEN_K8S_FLOW_LOGS
+              value: {{ ternary "true" "false" .Values.flowLogs.enabled | quote }}
+            - name: AVEN_K8S_GPU_RESOURCE
+              value: {{ .Values.workloads.gpuResource | quote }}
+            - name: AVEN_K8S_LEASE_NAME
+              value: {{ include "aven-kubernetes-agent.fullname" . | quote }}
+            - name: AVEN_AGENT_CREDENTIALS_SECRET
+              value: {{ include "aven-kubernetes-agent.credentialsName" . | quote }}
+            - name: AVEN_AGENT_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- include "aven-kubernetes-agent.projectNamespaceEnv" . | nindent 12 }}
+            {{- if .Values.workloads.projectNamespaces.enabled }}
+            - name: AVEN_K8S_WORKLOAD_ROLE
+              value: {{ include "aven-kubernetes-agent.workloadRoleName" . | quote }}
+            - name: AVEN_K8S_SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.serviceAccountName
+            - name: AVEN_K8S_POD_SECURITY
+              value: {{ .Values.workloads.projectNamespaces.podSecurity | quote }}
+            - name: AVEN_K8S_PROJECT_QUOTA
+              value: {{ .Values.workloads.projectNamespaces.resourceQuota | toJson | quote }}
+            - name: AVEN_K8S_PROJECT_DEFAULT_REQUESTS
+              value: {{ .Values.workloads.projectNamespaces.defaultRequests | toJson | quote }}
+            - name: AVEN_K8S_PROJECT_DEFAULT_LIMITS
+              value: {{ .Values.workloads.projectNamespaces.defaultLimits | toJson | quote }}
+            {{- end }}
+            - name: AVEN_AGENT_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: AVEN_AGENT_CREDENTIALS
+              value: /var/lib/aven-agent/credentials.json
+            - name: AVEN_AGENT_DATA
+              value: /var/lib/aven-agent
+            - name: AVEN_K8S_VOLUME_HELPER_IMAGE
+              value: {{ .Values.volumeHelperImage | quote }}
+            - name: AVEN_K8S_DNS_SERVICE_NAME
+              value: {{ include "aven-kubernetes-agent.privateDNSName" . | quote }}
+            {{- if .Values.tcp.enabled }}
+            - name: AVEN_K8S_TCP_PROXY_SERVICE_NAME
+              value: {{ include "aven-kubernetes-agent.tcpServiceName" . | quote }}
+            {{- end }}
+            - name: AVEN_K8S_WORKLOADS_ENABLED
+              value: {{ ternary "true" "false" .Values.workloads.enabled | quote }}
+            - name: AVEN_K8S_EGRESS_POLICY_ENFORCED
+              value: {{ ternary "true" "false" .Values.networkPolicy.confirmEgressEnforcement | quote }}
+            {{- if .Values.ingress.enabled }}
+            - name: AVEN_K8S_INGRESS_ENABLED
+              value: "true"
+            - name: AVEN_K8S_INGRESS_SERVICE_NAME
+              value: {{ include "aven-kubernetes-agent.fullname" . | quote }}
+            - name: AVEN_K8S_INGRESS_ROUTES_SECRET
+              value: {{ include "aven-kubernetes-agent.routesSecretName" . | quote }}
+            - name: AVEN_K8S_WAKE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "aven-kubernetes-agent.wakeName" . }}
+                  key: secret
+            {{- if .Values.ingress.domainIPv6.enabled }}
+            - name: AVEN_K8S_DOMAIN_IPV6
+              value: "true"
+            - name: AVEN_K8S_DOMAIN_IPV6_LB_CLASS
+              value: {{ .Values.ingress.domainIPv6.loadBalancerClass | quote }}
+            {{- end }}
+            {{- end }}
+            - name: AVEN_JOIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "joinTokenSecretName is required" .Values.joinTokenSecretName | quote }}
+                  key: {{ .Values.joinTokenSecretKey | quote }}
+            {{- if .Values.serverCASecretName }}
+            - name: AVEN_CA_FILE
+              value: /var/run/aven-server-ca/ca.crt
+            {{- end }}
+            {{- if .Values.mesh.enabled }}
+            - name: AVEN_K8S_MESH_ADDRESS
+              value: {{ required "mesh.address is required with mesh.enabled: the private IP and port other nodes reach the mesh Service at" .Values.mesh.address | quote }}
+            - name: AVEN_K8S_MESH_SECRET
+              value: {{ include "aven-kubernetes-agent.meshSettingsName" . | quote }}
+            - name: AVEN_K8S_MESH_IDENTITY_SECRET
+              value: {{ include "aven-kubernetes-agent.meshIdentityName" . | quote }}
+            {{- end }}
+            {{- if .Values.builds.enabled }}
+            - name: AVEN_K8S_BUILDKIT_ADDR
+              value: {{ printf "tcp://%s:1234" (include "aven-kubernetes-agent.buildkitName" .) | quote }}
+            - name: AVEN_K8S_BUILDKIT_TLS_DIR
+              value: /var/run/aven-buildkit
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/aven-agent
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.serverCASecretName }}
+            - name: server-ca
+              mountPath: /var/run/aven-server-ca
+              readOnly: true
+            {{- end }}
+            {{- if .Values.builds.enabled }}
+            - name: buildkit-client
+              mountPath: /var/run/aven-buildkit
+              readOnly: true
+            {{- end }}
+      volumes:
+        # Build sources and upload staging. The node credentials are in a Secret.
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.controller.workDirSizeLimit | quote }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.serverCASecretName }}
+        - name: server-ca
+          secret:
+            secretName: {{ .Values.serverCASecretName | quote }}
+            items:
+              - key: {{ .Values.serverCASecretKey | quote }}
+                path: ca.crt
+        {{- end }}
+        {{- if .Values.builds.enabled }}
+        - name: buildkit-client
+          secret:
+            secretName: {{ include "aven-kubernetes-agent.buildkitName" . }}-tls
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: client.crt
+                path: tls.crt
+              - key: client.key
+                path: tls.key
+        {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "aven-kubernetes-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "aven-kubernetes-agent.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: {{ include "aven-kubernetes-agent.name" . }}

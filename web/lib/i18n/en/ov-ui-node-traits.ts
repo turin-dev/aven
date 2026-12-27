@@ -1,5 +1,11 @@
 // 노드 특성(기계 정보): components/nodes/NodeTraits.tsx, 노드 추가 온보딩.
 const en: Record<string, string> = {
+  "CPU 나누기": "Divide CPUs",
+  "{name} CPU 나누기": "Divide the CPUs of {name}",
+  "빌드용 CPU": "Build CPUs",
+  "서비스용 CPU": "Service CPUs",
+  "{count}스레드": "{count} {count|thread|threads}",
+  "빌드가 서비스를 느리게 하지 않도록 쓸 CPU를 나눕니다. 비우면 모든 CPU를 씁니다. 빌드는 다음 빌드부터, 서비스는 다음 배포부터 적용됩니다.": "Keeps builds from slowing services down by giving each its own CPUs. Leave a field empty to use all CPUs. Applies to builds from the next build and to services on their next deploy.",
   "데이터센터·클라우드": "Data center / cloud",
   "Hetzner, AWS 같은 호스팅": "Hosting such as Hetzner or AWS",
   "집": "Home",

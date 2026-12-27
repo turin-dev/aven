@@ -265,6 +265,10 @@ export function templateBlueprint(definition: TemplateDefinition | undefined): B
     for (const v of volumes) {
       const mb = typeof v.size_limit_mb === "number" ? v.size_limit_mb : 0;
       chips.push(mb ? t("볼륨 {path} ({size})", { path: str(v.mount_path), size: mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB` }) : t("볼륨 {path}", { path: str(v.mount_path) }));
+      const storageClass = str(v.storage_class);
+      const accessMode = str(v.access_mode);
+      if (storageClass || (accessMode && accessMode !== "ReadWriteOnce"))
+        chips.push(t("PVC {className} {mode}", { className: storageClass || t("기본 클래스"), mode: accessMode || "ReadWriteOnce" }));
     }
     if (db && !volumes.length) chips.push(t("데이터 볼륨"));
     for (const d of arr(s.domains)) if (d.generate) chips.push(typeof d.target_port === "number" ? t("공개 도메인 :{port}", { port: d.target_port }) : t("공개 도메인"));

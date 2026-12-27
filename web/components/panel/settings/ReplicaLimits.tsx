@@ -1,6 +1,7 @@
 "use client";
 
-import type { ServiceInstance } from "@/lib/api";
+import type { AvenNode, ServiceInstance } from "@/lib/api";
+import { countCpus } from "@/lib/cpuList";
 import { t } from "@/lib/i18n";
 import { useNodes } from "@/lib/queries";
 import { Hint } from "./primitives";
@@ -70,7 +71,9 @@ export function ReplicaLimits({
   const nodes = useNodes();
   const ids = draft.placement?.length ? draft.placement.map((p) => p.node_id) : [draft.node_id];
   const used = (nodes.data ?? []).filter((n) => ids.includes(n.id));
-  const cores = used.length ? Math.min(...used.map((n) => n.cpu_cores)) : 8;
+  // Pinned to a CPU socket, or to the node's service CPUs, a replica can use at most those.
+  const nodeCores = (n: AvenNode) => n.cpu_sockets?.find((s) => s.id === draft.cpu_socket)?.threads ?? (n.cpu_plan?.services ? countCpus(n.cpu_plan.services) : null) ?? n.cpu_cores;
+  const cores = used.length ? Math.min(...used.map(nodeCores)) : 8;
   const memMb = used.length ? Math.floor(Math.min(...used.map((n) => n.memory_bytes)) / 1024 / 1024) : 8192;
   const cpuMax = Math.max(1, cores);
   const memMax = Math.max(256, Math.floor(memMb / 128) * 128);

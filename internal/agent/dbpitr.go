@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
+	"github.com/turin-dev/aven/internal/kubernetes"
 	"github.com/turin-dev/aven/internal/node"
 )
 
@@ -104,7 +105,12 @@ func (h *Handler) pitrToolSpec(ctx context.Context, r agentprotocol.DBToolReques
 		if !st.Running {
 			return node.RunSpec{}, fmt.Errorf("database container %s is not running", r.Container)
 		}
-		if host = dbHost(st.IP(r.Network)); host == "" {
+		if h.Runtime == node.RuntimeKubernetes {
+			host = kubernetes.WorkloadServiceName(r.Container)
+		} else {
+			host = dbHost(st.IP(r.Network))
+		}
+		if host == "" {
 			return node.RunSpec{}, fmt.Errorf("database container %s has no address in %s", r.Container, r.Network)
 		}
 	}
@@ -115,6 +121,11 @@ func (h *Handler) pitrToolSpec(ctx context.Context, r agentprotocol.DBToolReques
 		}
 		if !mounted {
 			return node.RunSpec{}, fmt.Errorf("volume %s is not mounted by %s", r.Volume, r.Container)
+		}
+		if h.Runtime == node.RuntimeKubernetes {
+			if err := h.Kubernetes.CheckOwnedVolume(ctx, h.KubernetesNamespace, r.Volume); err != nil {
+				return node.RunSpec{}, err
+			}
 		}
 	}
 	tool, err := pitrTool(r, host)
@@ -132,6 +143,12 @@ func (h *Handler) pitrToolSpec(ctx context.Context, r agentprotocol.DBToolReques
 		Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleHelper, node.LabelProject: l[node.LabelProject],
 			node.LabelEnv: l[node.LabelEnv], node.LabelService: l[node.LabelService]},
 		Entrypoint: &sh, Cmd: []string{"-c", tool.Script},
+	}
+	if h.Runtime == node.RuntimeKubernetes {
+		spec.ActiveDeadlineSeconds = 6 * 60 * 60
+		if r.Action == agentprotocol.PITRRestore && r.Kind == "postgres" {
+			spec.User = "0"
+		}
 	}
 	if r.Volume != "" {
 		spec.Env["DATADIR"] = r.MountPath

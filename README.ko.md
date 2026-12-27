@@ -37,7 +37,7 @@ sh install-server.sh
 
 - [비교](#비교) · [기능 안정성](#기능-안정성) · [자주 묻는 질문](docs/faq.ko.md)
 - [HTTP API](docs/api-v1.md) · [GraphQL](docs/graphql.md) · [avenQL](docs/avenql.ko.md) · [권한](docs/permissions.md)
-- [Aven on Aven](docs/aven-on-aven.ko.md) · [변경 기록과 업그레이드 안내](CHANGELOG.md)
+- [Aven on Aven](docs/aven-on-aven.ko.md) · [Kubernetes 지원 안내](docs/kubernetes-support.md) · [변경 기록과 업그레이드 안내](CHANGELOG.md)
 
 ### 비교
 

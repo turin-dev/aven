@@ -11,7 +11,6 @@ import (
 
 	"github.com/klauspost/compress/gzip"
 
-	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/logbook"
 	"github.com/turin-dev/aven/internal/store"
 )
@@ -33,6 +32,15 @@ type imageSaver interface {
 	SaveImage(ctx context.Context, image string, w io.Writer) error
 }
 
+// imageImporter accepts the archive emitted by imageSaver on a remote runtime.
+// Kubernetes can implement this by importing the archive into a registry visible to Pods.
+type imageImporter interface {
+	ImageExists(ctx context.Context, image string) bool
+	importImage(ctx context.Context, image string, archive io.Reader) error
+}
+
+var _ imageImporter = (*remoteDriver)(nil)
+
 type countingReader struct {
 	r io.Reader
 	n atomic.Int64
@@ -44,14 +52,14 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// shipImage는 로컬 노드에서 만든 image를 docker save | gzip으로 원격 노드 nodeID에 보내고 그 노드에서 docker load한다.
+// shipImage는 로컬에서 만든 이미지를 원격 런타임이 받는 이미지 저장소로 보낸다.
 // 이미 있으면 아무것도 하지 않는다.
 func (m *Manager) shipImage(ctx context.Context, b *logbook.Book, image, nodeID string) error {
-	rd, ok := m.driverForNode(nodeID).(*remoteDriver)
+	receiver, ok := m.driverForNode(nodeID).(imageImporter)
 	if !ok {
-		return nil
+		return fmt.Errorf("node %s runtime cannot import images built on the Aven server", nodeID)
 	}
-	if rd.ImageExists(ctx, image) {
+	if receiver.ImageExists(ctx, image) {
 		b.Printf("노드 %s: 이미지 %s가 이미 있습니다", nodeID, image)
 		return nil
 	}
@@ -72,7 +80,7 @@ func (m *Manager) shipImage(ctx context.Context, b *logbook.Book, image, nodeID 
 	}()
 	src := &countingReader{r: pr}
 	err := stage(ctx, m.Timeouts.Build, "ship", func(ctx context.Context) error {
-		return rd.upload(ctx, agentprotocol.UploadBeginRequest{Kind: agentprotocol.UploadImage, Image: image}, src, "", nil)
+		return receiver.importImage(ctx, image, src)
 	})
 	pr.CloseWithError(err)
 	if err != nil {

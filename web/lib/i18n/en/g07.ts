@@ -220,6 +220,7 @@ const en: Record<string, string> = {
   "프록시": "Proxy",
   "{list} 응답 없음. 서버에서 해당 서비스 상태를 확인하세요.": "{list} not responding. Check this service's status on the server.",
   "Docker와 프록시가 정상입니다": "Docker and the proxy are healthy",
+  "이 서버는 로컬 Docker 없이 동작하며 워크로드는 연결된 노드에서 실행됩니다": "This server runs without a local Docker engine; workloads run on connected nodes",
   "프로젝트 이름을 입력하세요.": "Enter a project name.",
   "새 프로젝트": "New project",
   "취소": "Cancel",

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/turin-dev/aven/internal/sysstat"
 )
 
 const (
@@ -327,6 +329,35 @@ func cloneEnv(ctx context.Context, env []string, repo, branch, sha, dir string, 
 
 // ---------------- images / build ----------------
 
+type buildCPUsKey struct{}
+
+// WithBuildCPUs는 ctx로 실행하는 이미지 빌드를 CPU 목록(예: "0-5")에 묶는다. 비면 묶지 않는다.
+func WithBuildCPUs(ctx context.Context, cpus string) context.Context {
+	if cpus == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, buildCPUsKey{}, cpus)
+}
+
+// buildCPUArgs는 빌드 단계(RUN)를 WithBuildCPUs의 CPU에 묶는 인자다. BuildKit은 --cpuset-cpus를 무시하므로 --resource를 쓴다.
+// 이를 모르는 옛 buildx에서는 빌드를 실패시키지 않고 경고만 남긴다.
+func (d *Docker) buildCPUArgs(ctx context.Context, out func(string)) []string {
+	cpus, _ := ctx.Value(buildCPUsKey{}).(string)
+	if cpus == "" {
+		return nil
+	}
+	if out == nil {
+		out = func(string) {}
+	}
+	help, err := run(ctx, nil, nil, d.bin(), "buildx", "build", "--help")
+	if err != nil || !strings.Contains(help, "--resource") {
+		out("WARN: this docker buildx has no --resource option; building without the node's build CPUs (" + cpus + ")")
+		return nil
+	}
+	out("build CPUs: " + cpus)
+	return []string{"--resource", "cpuset-cpus=" + cpus}
+}
+
 // Build는 Dockerfile로 이미지를 만든다. buildArgs 값은 argv가 아니라 env로 넘긴다(`--build-arg KEY`).
 func (d *Docker) Build(ctx context.Context, contextDir, dockerfile, tag string, labels, buildArgs map[string]string, out func(string)) error {
 	return d.BuildTarget(ctx, contextDir, dockerfile, tag, "", labels, buildArgs, out)
@@ -359,6 +390,7 @@ func (d *Docker) BuildSecrets(ctx context.Context, contextDir, dockerfile, tag, 
 		args = append(args, "--secret", "id="+k+",env=AVEN_SECRET_"+k)
 		env = append(env, "AVEN_SECRET_"+k+"="+secrets[k])
 	}
+	args = append(args, d.buildCPUArgs(ctx, out)...)
 	args = append(args, contextDir)
 	_, err := run(ctx, env, out, d.bin(), args...)
 	return err
@@ -368,23 +400,61 @@ func (d *Docker) BuildSecrets(ctx context.Context, contextDir, dockerfile, tag, 
 // railpack BuildKit frontend를 지정해 이미지를 만든다. 별도 BuildKit 컨테이너가 필요 없다.
 // 변수는 BuildKit secret으로 넘긴다(값이 argv나 이미지 레이어에 남지 않는다).
 func (d *Docker) RailpackBuild(ctx context.Context, railpack, frontend, srcDir, workDir, tag string, vars map[string]string, out func(string)) (*RailpackInfo, error) {
+	plan, ri, err := railpackPrepare(ctx, railpack, srcDir, workDir, vars, out)
+	if err != nil {
+		return nil, err
+	}
+	bargs := []string{"--load", "--progress=plain",
+		"--build-arg", "BUILDKIT_SYNTAX=" + frontend, "-f", plan, "-t", tag}
+	env := os.Environ()
+	h := fnv(vars)
+	bargs = append(bargs, "--build-arg", "secrets-hash="+h)
+	for _, k := range sortedKeys(vars) {
+		bargs = append(bargs, "--secret", "id="+k+",env=AVEN_SECRET_"+k)
+		env = append(env, "AVEN_SECRET_"+k+"="+vars[k])
+	}
+	bargs = append(bargs, d.buildCPUArgs(ctx, out)...)
+	bargs = append(bargs, srcDir)
+	build := func(builder string) error {
+		_, err := run(ctx, env, out, d.bin(), append([]string{"buildx", "build", "--builder", builder}, bargs...)...)
+		return err
+	}
+	err = build("default")
+	if err != nil && ctx.Err() == nil && needsContainerBuilder(err) {
+		if out != nil {
+			out("기본 builder가 merge op를 지원하지 않습니다(containerd image store가 아님). docker-container builder " + RailpackBuilder + "로 다시 빌드합니다")
+		}
+		builder, berr := d.railpackBuilder(ctx)
+		if berr != nil {
+			return nil, berr
+		}
+		err = build(builder)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ri, nil
+}
+
+// railpackPrepare runs `railpack prepare` and writes railpack-plan.json into workDir. Only
+// RAILPACK_* and NIXPACKS_* variables configure the plan; every variable is added to the plan's
+// secret names so the frontend mounts them in build steps without putting them in argv or layers.
+func railpackPrepare(ctx context.Context, railpack, srcDir, workDir string, vars map[string]string, out func(string)) (string, *RailpackInfo, error) {
 	plan := workDir + "/railpack-plan.json"
 	info := workDir + "/railpack-info.json"
 	args := []string{"prepare", srcDir, "--plan-out", plan, "--info-out", info}
-	// railpack 설정용 변수(RAILPACK_*)만 prepare에 넘긴다. 나머지는 secret으로만 전달한다.
 	for _, k := range sortedKeys(vars) {
 		if strings.HasPrefix(k, "RAILPACK_") || strings.HasPrefix(k, "NIXPACKS_") {
 			args = append(args, "--env", k+"="+vars[k])
 		}
 	}
 	if _, err := run(ctx, nil, out, railpack, args...); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	ri := &RailpackInfo{}
 	if b, err := os.ReadFile(info); err == nil {
 		json.Unmarshal(b, ri)
 	}
-	// plan에 secret 이름을 넣어 frontend가 빌드 단계에 변수를 마운트하게 한다.
 	if b, err := os.ReadFile(plan); err == nil && len(vars) > 0 {
 		var p map[string]any
 		if json.Unmarshal(b, &p) == nil {
@@ -402,35 +472,7 @@ func (d *Docker) RailpackBuild(ctx context.Context, railpack, frontend, srcDir, 
 			os.WriteFile(plan, nb, 0o640)
 		}
 	}
-	bargs := []string{"--load", "--progress=plain",
-		"--build-arg", "BUILDKIT_SYNTAX=" + frontend, "-f", plan, "-t", tag}
-	env := os.Environ()
-	h := fnv(vars)
-	bargs = append(bargs, "--build-arg", "secrets-hash="+h)
-	for _, k := range sortedKeys(vars) {
-		bargs = append(bargs, "--secret", "id="+k+",env=AVEN_SECRET_"+k)
-		env = append(env, "AVEN_SECRET_"+k+"="+vars[k])
-	}
-	bargs = append(bargs, srcDir)
-	build := func(builder string) error {
-		_, err := run(ctx, env, out, d.bin(), append([]string{"buildx", "build", "--builder", builder}, bargs...)...)
-		return err
-	}
-	err := build("default")
-	if err != nil && ctx.Err() == nil && needsContainerBuilder(err) {
-		if out != nil {
-			out("기본 builder가 merge op를 지원하지 않습니다(containerd image store가 아님). docker-container builder " + RailpackBuilder + "로 다시 빌드합니다")
-		}
-		builder, berr := d.railpackBuilder(ctx)
-		if berr != nil {
-			return nil, berr
-		}
-		err = build(builder)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return ri, nil
+	return plan, ri, nil
 }
 
 // RailpackBuilder는 기본 builder로 railpack 빌드를 못 할 때 쓰는 docker-container driver buildx builder 이름이다.
@@ -513,7 +555,7 @@ func ImageHost(image string) string {
 func MatchAuth(image string, auths []RegistryAuth) *RegistryAuth {
 	host := ImageHost(image)
 	for i := range auths {
-		h := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(auths[i].Host, "https://"), "http://"), "/")
+		h := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(auths[i].Host, "https://"), "http://"), "/"))
 		if h == host || (host == "docker.io" && (h == "index.docker.io" || h == "registry-1.docker.io")) {
 			return &auths[i]
 		}
@@ -543,6 +585,46 @@ func (d *Docker) Pull(ctx context.Context, image string, auth *RegistryAuth, out
 	}
 	_, err := run(ctx, env, out, d.bin(), "pull", image)
 	return err
+}
+
+// Push publishes an already built image using a short-lived Docker config file.
+// The registry secret is never placed in argv or emitted to logs.
+func (d *Docker) Push(ctx context.Context, image string, auth *RegistryAuth, out func(string)) error {
+	if auth == nil || MatchAuth(image, []RegistryAuth{*auth}) == nil {
+		return errors.New("matching registry credentials are required to push an image")
+	}
+	dir, err := registryConfigDir(image, auth)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	env := append(os.Environ(), "DOCKER_CONFIG="+dir)
+	_, err = run(ctx, env, out, d.bin(), "push", image)
+	return err
+}
+
+// registryConfigDir writes a short-lived Docker config directory holding only the credentials for
+// image's registry. The caller removes it.
+func registryConfigDir(image string, auth *RegistryAuth) (string, error) {
+	dir, err := os.MkdirTemp("", "aven-docker-config-")
+	if err != nil {
+		return "", err
+	}
+	key := ImageHost(image)
+	if key == "docker.io" {
+		key = "https://index.docker.io/v1/"
+	}
+	cfg, err := json.Marshal(map[string]any{"auths": map[string]any{key: map[string]string{
+		"auth": base64.StdEncoding.EncodeToString([]byte(auth.Username + ":" + auth.Password)),
+	}}})
+	if err == nil {
+		err = os.WriteFile(dir+"/config.json", cfg, 0o600)
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
 }
 
 func (d *Docker) ImageExists(ctx context.Context, image string) bool {
@@ -620,23 +702,37 @@ type Mount struct {
 }
 
 type RunSpec struct {
-	Name       string
-	Image      string
-	Env        map[string]string
-	Labels     map[string]string
-	Network    string
-	Aliases    []string
-	ExtraHosts []string
-	Mounts     []Mount
-	Restart    string   // docker --restart 값. 비우면 no
-	Entrypoint *string  // nil이면 이미지 기본값
-	Cmd        []string // 이미지 CMD를 대신한다
-	Publish    []string // -p 인자
-	Hostname   string
-	User       string // docker --user
-	WorkDir    string // docker --workdir
-	MemoryMB   int    // docker --memory (MiB). 0이면 제한 없음
-	CPUs       string // docker --cpus (예: "0.5"). 비면 제한 없음
+	Name                  string
+	Image                 string
+	Env                   map[string]string
+	Labels                map[string]string
+	Network               string
+	Aliases               []string
+	ExtraHosts            []string
+	Mounts                []Mount
+	Ports                 []int    // container ports used by Kubernetes Services; Docker does not publish them automatically
+	Restart               string   // docker --restart 값. 비우면 no
+	Entrypoint            *string  // nil이면 이미지 기본값
+	Cmd                   []string // 이미지 CMD를 대신한다
+	Publish               []string // -p 인자
+	Hostname              string
+	User                  string // docker --user
+	WorkDir               string // docker --workdir
+	MemoryMB              int    // docker --memory (MiB). 0이면 제한 없음
+	CPUs                  string // docker --cpus (예: "0.5"). 비면 제한 없음
+	NodeName              string // Kubernetes helper placement for shared RWO PVCs; ignored by Docker
+	ActiveDeadlineSeconds int64  // Kubernetes Job deadline; ignored by Docker
+	// GPUs is the number of GPUs for the container: docker --gpus, or a GPU resource limit on Kubernetes.
+	GPUs int `json:",omitempty"`
+	// Scheduling places the Pod on Kubernetes nodes; Docker does not use it.
+	Scheduling *Scheduling `json:",omitempty"`
+	// CPUSocket은 컨테이너를 묶을 물리 CPU(소켓) 번호다. 실행하는 호스트가 docker --cpuset-cpus로 바꾼다. nil이면 모든 CPU를 쓴다.
+	CPUSocket *int `json:",omitempty"`
+
+	// CPUSet은 CPUSocket이 없을 때 쓸 CPU 목록이다(노드의 서비스용 CPU). 비면 모든 CPU를 쓴다.
+	CPUSet string `json:",omitempty"`
+
+	cpuset string // CPUSocket을 이 호스트의 CPU 목록으로 푼 값(resolveCPUSocket)
 }
 
 func (s RunSpec) args(detach bool) ([]string, []string) {
@@ -680,6 +776,12 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	if s.CPUs != "" {
 		args = append(args, "--cpus", s.CPUs)
 	}
+	if s.GPUs > 0 {
+		args = append(args, "--gpus", fmt.Sprint(s.GPUs))
+	}
+	if s.cpuset != "" {
+		args = append(args, "--cpuset-cpus", s.cpuset)
+	}
 	if s.User != "" {
 		args = append(args, "--user", s.User)
 	}
@@ -703,8 +805,23 @@ func (s RunSpec) args(detach bool) ([]string, []string) {
 	return args, env
 }
 
+// resolveCPUSocket은 CPUSocket을 이 호스트의 CPU 목록으로 푼다. 메모리는 묶지 않는다: 커널이 실행 중인 소켓의 메모리를
+// 먼저 쓰고, 모자라면 다른 소켓 메모리로 넘어간다(--cpuset-mems로 묶으면 그때 OOM이 난다).
+func (s *RunSpec) resolveCPUSocket() error {
+	if s.CPUSocket == nil {
+		s.cpuset = s.CPUSet
+		return nil
+	}
+	set, err := sysstat.CPUSetForSocket(*s.CPUSocket)
+	s.cpuset = set
+	return err
+}
+
 // Run은 컨테이너를 백그라운드로 띄운다.
 func (d *Docker) Run(ctx context.Context, s RunSpec) error {
+	if err := s.resolveCPUSocket(); err != nil {
+		return err
+	}
 	args, env := s.args(true)
 	_, err := run(ctx, env, nil, d.bin(), args...)
 	return err
@@ -712,6 +829,9 @@ func (d *Docker) Run(ctx context.Context, s RunSpec) error {
 
 // Create는 컨테이너를 만들기만 한다(시작하지 않음).
 func (d *Docker) Create(ctx context.Context, s RunSpec) error {
+	if err := s.resolveCPUSocket(); err != nil {
+		return err
+	}
 	args, env := s.args(false)
 	args[0] = "create"
 	_, err := run(ctx, env, nil, d.bin(), args...)
@@ -753,15 +873,24 @@ func (d *Docker) Wait(ctx context.Context, name string) (int, error) {
 }
 
 type ContainerState struct {
-	Name         string
-	Running      bool
-	Status       string // created | running | restarting | exited | paused | dead
+	Name    string
+	Running bool
+	Status  string // created | starting | running | restarting | exited | paused | dead
+	// Reason explains a container that is not running when the runtime reports one
+	// (Kubernetes waiting reasons such as ImagePullBackOff). Docker leaves it empty.
+	Reason       string
 	ExitCode     int
 	RestartCount int
 	StartedAt    time.Time
 	IPs          map[string][]string // network → IPs (IPv6 먼저)
 	Labels       map[string]string
 	Volumes      []string // 마운트된 named volume 이름
+}
+
+// Pending reports a container that is restarting or still being created by its runtime
+// (Kubernetes Pods pulling images or attaching volumes). Callers wait instead of treating it as stopped.
+func (c *ContainerState) Pending() bool {
+	return c != nil && (c.Status == "restarting" || c.Status == "starting")
 }
 
 // IP는 network에서 컨테이너 주소를 돌려준다(IPv6 우선).
@@ -1111,7 +1240,7 @@ func (d *Docker) LoadImage(ctx context.Context, r io.Reader) error {
 func (d *Docker) ImportVolume(ctx context.Context, volume, name string, r io.Reader) error {
 	cmd := exec.CommandContext(ctx, d.bin(), "run", "--rm", "-i", "--name", name, "--label", LabelManaged+"=true", "--label", LabelRole+"="+RoleHelper,
 		"--network", "none", "--mount", "type=volume,source="+volume+",target=/data", HelperImage,
-		"sh", "-c", "find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -C /data -xpf -")
+		"sh", "-c", RestoreVolumeScript)
 	cmd.WaitDelay = 5 * time.Second
 	var out bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = r, &out, &out

@@ -56,11 +56,11 @@ function useHealth() {
   if (isPending) return { ok: true, pending: true, label: t("시스템 상태 확인 중") };
   if (error) return { ok: false, pending: false, label: t("시스템 상태를 불러오지 못했습니다: {error}", { error: errorMessage(error) }) };
   const bad: string[] = [];
-  if (data?.docker !== "ok") bad.push("Docker");
-  if (data?.proxy !== "ok") bad.push(t("프록시"));
+  if (data?.docker !== "ok" && data?.docker !== "off") bad.push("Docker");
+  if (data?.proxy !== "ok" && data?.proxy !== "off") bad.push(t("프록시"));
   return bad.length
     ? { ok: false, pending: false, label: t("{list} 응답 없음. 서버에서 해당 서비스 상태를 확인하세요.", { list: bad.join(", ") }) }
-    : { ok: true, pending: false, label: t("Docker와 프록시가 정상입니다") };
+    : { ok: true, pending: false, label: data?.docker === "off" ? t("이 서버는 로컬 Docker 없이 동작하며 워크로드는 연결된 노드에서 실행됩니다") : t("Docker와 프록시가 정상입니다") };
 }
 
 const crumbBtn =

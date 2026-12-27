@@ -9,13 +9,13 @@ import (
 
 // DB 논리 백업/복원(원격 노드).
 //
-//   - db.backup(stream): agent가 이 노드의 aven DB 컨테이너(role=app)를 확인하고, 그 이미지로 일회성 helper 컨테이너를 만들어
+//   - db.backup(stream): agent가 이 노드의 aven DB workload(role=app)를 확인하고, Docker helper container 또는 Kubernetes Job에서
 //     덤프 도구(pg_dump, mysqldump, redis-cli --rdb, mongodump)를 실행한다. stdout을 DataChunk로 보내고 DBBackupResult로 끝난다.
 //   - upload.begin{kind:"db.restore", db}: 받은 데이터를 upload.finish 때 복원 도구(pg_restore, mysql, mongorestore,
 //     redis RDB 배치)의 stdin으로 넣는다.
 //
 // 서버는 스크립트·호스트·컨테이너 설정을 보내지 못한다. 스크립트는 아래 표(agent 바이너리에 고정)에서 고르고, 접속 주소는
-// agent가 DB 컨테이너를 조회해 정한다. 서버가 보내는 것은 종류·대상 컨테이너·포트·이미지·자격 증명(환경변수로만 넘긴다)뿐이다.
+// agent가 소유권 검증한 DB workload의 Service에서 정한다. 서버가 보내는 것은 종류·대상 컨테이너·포트·이미지·자격 증명뿐이다.
 const UploadDBTool = "db.restore"
 
 // DBToolRequest는 db.backup과 upload.begin{kind:"db.restore"}의 대상이다(agent가 엄격하게 검사한다).

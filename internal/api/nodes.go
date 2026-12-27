@@ -40,8 +40,16 @@ func (s *Server) localNode(w http.ResponseWriter, r *http.Request) (*store.Node,
 		return nil, false
 	}
 	n.Version = s.Version
-	n.DockerVersion = s.Deploy.Docker.Version(r.Context())
+	if s.Deploy.Cfg.NoLocalRuntime {
+		n.Runtime = node.RuntimeNone
+	} else {
+		n.DockerVersion = s.Deploy.Docker.Version(r.Context())
+		n.Runtime = node.RuntimeDocker
+		n.RuntimeVersion = n.DockerVersion
+		n.RuntimeCapabilities = []string{node.RuntimeCapabilityAvenWorkloads}
+	}
 	n.CPUCores = runtime.NumCPU()
+	n.CPUSockets = sysstat.CPUSockets()
 	applyLocalIngressEnv(&n.NodeIngress, s.localTCPProxyDomain()) // AVEN_INGRESS_MODE / AVEN_INGRESS_HOSTNAME / AVEN_TCP_PROXY_DOMAIN
 	if s.Deploy.LocalIPv6PoolFromEnv() {
 		n.IPv6Pool = strings.TrimSpace(s.Deploy.Cfg.IPv6Pool) // AVEN_IPV6_POOL
@@ -79,6 +87,12 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 			nodes[i] = local
 		} else {
 			n.Status = s.nodeStatus(n)
+			if n.Runtime == node.RuntimeKubernetes && n.Status == "online" {
+				s.refreshNodeInfoAsync(r.Context(), n.ID)
+			}
+		}
+		if n.NodeIngress.IngressHostname == "" {
+			n.NodeIngress.IngressHostname = n.RuntimeIngressHostname
 		}
 		if !admin {
 			nodes[i].Traits.Note = "" // 자유 메모는 집 위치 같은 사적인 내용일 수 있어 관리자에게만 보인다
@@ -175,9 +189,21 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 		IPv6Pool *string `json:"ipv6_pool"`
 		// Traits는 기계의 사정을 통째로 바꾼다(빠진 필드는 지워진다). null이면 그대로 둔다.
 		Traits *store.NodeTraits `json:"traits"`
+		// CPUPlan은 빌드용·서비스용 CPU를 통째로 바꾼다. null이면 그대로 둔다.
+		CPUPlan *store.NodeCPUPlan `json:"cpu_plan"`
 	}
 	if !decode(w, r, &patch) {
 		return
+	}
+	if p := patch.CPUPlan; p != nil && *p != (store.NodeCPUPlan{}) {
+		if len(n.CPUSockets) == 0 {
+			writeErr(w, 400, "this node does not report its CPUs; cpu_plan needs a Docker node with an up-to-date agent")
+			return
+		}
+		if err := p.Normalize(n.CPUSockets); err != nil {
+			writeErr(w, 400, "cpu_plan: "+err.Error())
+			return
+		}
 	}
 	if patch.Traits != nil {
 		if err := patch.Traits.Normalize(); err != nil {
@@ -259,6 +285,10 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 			oldPool = p
 		}
 		raw := strings.TrimSpace(*patch.IPv6Pool)
+		if raw != "" && cur.Runtime == node.RuntimeKubernetes && !node.HasRuntimeCapability(cur.RuntimeCapabilities, node.RuntimeCapabilityKubernetesDomainIPv6) {
+			writeErr(w, 400, errKubernetesIPv6Pool)
+			return
+		}
 		if raw != "" {
 			p, err := node.ParseIPv6Pool(raw)
 			if err != nil {
@@ -323,6 +353,13 @@ func (s *Server) patchNode(w http.ResponseWriter, r *http.Request) {
 		}
 		n.Traits = *patch.Traits
 	}
+	if patch.CPUPlan != nil {
+		if err := s.Store.SetNodeCPUPlan(r.Context(), n.ID, *patch.CPUPlan); err != nil {
+			s.storeErr(w, err)
+			return
+		}
+		n.CPUPlan = *patch.CPUPlan
+	}
 	if patch.Schedulable != nil && *patch.Schedulable && n.Draining {
 		if err := s.Store.SetNodeDraining(r.Context(), n.ID, false); err != nil {
 			s.storeErr(w, err)
@@ -371,12 +408,20 @@ func (s *Server) applyIPv6PoolChange(nodeID string, old netip.Prefix) {
 
 func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name string `json:"name"`
-		TTLS int    `json:"ttl_s"`
+		Name    string `json:"name"`
+		TTLS    int    `json:"ttl_s"`
+		Runtime string `json:"runtime"`
 		// Traits는 온보딩에서 적은 기계의 사정(집 PC, 전기요금, 회선)이다. 가입하는 노드에 옮겨진다.
 		Traits store.NodeTraits `json:"traits"`
 	}
 	if !decode(w, r, &body) {
+		return
+	}
+	if body.Runtime == "" {
+		body.Runtime = string(node.RuntimeDocker)
+	}
+	if body.Runtime != string(node.RuntimeDocker) && body.Runtime != string(node.RuntimeKubernetes) {
+		writeErr(w, http.StatusBadRequest, "runtime must be docker or kubernetes")
 		return
 	}
 	if err := body.Traits.Normalize(); err != nil {
@@ -412,8 +457,20 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 토큰은 이 응답에서만 1회 돌려준다(저장은 해시만, 서버 로그에도 남기지 않음).
-	// command는 설치 스크립트 한 줄이다. 스크립트는 토큰을 root 전용 env 파일(0600)로만 agent에 넘기고, 가입 후 지운다.
-	writeJSON(w, 201, map[string]any{"token": token, "expires_at": expires, "command": joinCommand(s.PublicURL, token)})
+	// Docker command는 설치 스크립트 한 줄이다. Kubernetes는 토큰을 별도 Secret으로 만들도록 대시보드가 안내한다.
+	chartVersion := strings.TrimPrefix(s.Version, "v")
+	chartURL := ""
+	if s.Version != "" && s.Version != "dev" {
+		chartURL = fmt.Sprintf("https://github.com/turin-dev/aven/releases/download/%s/aven-kubernetes-agent-%s.tgz", s.Version, chartVersion)
+	}
+	command := ""
+	if body.Runtime == string(node.RuntimeDocker) {
+		command = joinCommand(s.PublicURL, token)
+	}
+	writeJSON(w, 201, map[string]any{
+		"token": token, "expires_at": expires, "command": command,
+		"runtime": body.Runtime, "server_url": strings.TrimRight(s.PublicURL, "/"), "chart_url": chartURL,
+	})
 }
 
 // agentHeartbeat는 연결이 살아 있는지 주기적으로 확인한다(반쯤 끊긴 TCP를 빨리 offline으로 만든다).
@@ -444,11 +501,33 @@ func (s *Server) refreshNodeInfo(ctx context.Context, nodeID string) {
 		return
 	}
 	addr := store.NodeAddress{IPv4: nilIfEmpty(p.IPv4), IPv6: nilIfEmpty(p.IPv6), Private: nilIfEmpty(p.Private)}
-	info := store.NodeInfo{Version: p.AgentVersion, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
+	if p.Runtime == "" { // Older agents only report DockerVersion.
+		p.Runtime = node.RuntimeDocker
+	}
+	if p.RuntimeVersion == "" && p.Runtime == node.RuntimeDocker {
+		p.RuntimeVersion = p.DockerVersion
+	}
+	info := store.NodeInfo{Version: p.AgentVersion, Runtime: p.Runtime, RuntimeVersion: p.RuntimeVersion, RuntimeNamespace: p.RuntimeNamespace, RuntimeCapabilities: p.Capabilities, StorageClasses: p.StorageClasses, IngressHostname: p.IngressHostname, DockerVersion: p.DockerVersion, CPUCores: p.CPUCores, CPUSockets: p.CPUSockets, MemoryBytes: p.MemoryBytes, DiskFreeBytes: p.DiskFreeBytes,
 		MeshPort: p.MeshPort, ExternalUpstreams: p.ExternalUpstreams, AppLogin: p.AppLogin}
 	if err := s.Store.SetNodeInfo(ctx, nodeID, addr, info); err != nil {
 		s.Log.Warn("node info", "node", nodeID, "err", err)
 	}
+}
+
+// refreshNodeInfoAsync refreshes Kubernetes load-balancer status on demand without delaying node or DNS responses.
+func (s *Server) refreshNodeInfoAsync(ctx context.Context, nodeID string) {
+	now := time.Now()
+	s.nodeInfoRefreshMu.Lock()
+	if s.nodeInfoRefreshAt == nil {
+		s.nodeInfoRefreshAt = map[string]time.Time{}
+	}
+	if last := s.nodeInfoRefreshAt[nodeID]; now.Sub(last) < time.Minute {
+		s.nodeInfoRefreshMu.Unlock()
+		return
+	}
+	s.nodeInfoRefreshAt[nodeID] = now
+	s.nodeInfoRefreshMu.Unlock()
+	go s.refreshNodeInfo(context.WithoutCancel(ctx), nodeID)
 }
 
 // deleteNode: DELETE /api/nodes/{nid}[?force=1]
@@ -463,6 +542,15 @@ func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if _, err := s.Store.GetNode(ctx, id); err != nil {
 		s.storeErr(w, err)
+		return
+	}
+	kubernetesStacks, err := s.Store.CountKubernetesStacks(ctx, id)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	if kubernetesStacks > 0 {
+		writeErr(w, 409, "node still has Kubernetes stacks; delete them and wait for cleanup before removing the node")
 		return
 	}
 	insts, err := s.Deploy.NodeInstances(ctx, id)
@@ -495,3 +583,7 @@ func (s *Server) deleteNode(w http.ResponseWriter, r *http.Request) {
 	s.syncMesh()
 	w.WriteHeader(204)
 }
+
+// errKubernetesIPv6Pool explains what a cluster needs for per-domain IPv6 addresses: they are served
+// by one LoadBalancer Service per address, not by an Aven-managed host interface.
+const errKubernetesIPv6Pool = "per-domain IPv6 pools on a Kubernetes cluster need the agent chart's ingress.domainIPv6.enabled=true and a load balancer that assigns requested IPv6 addresses"

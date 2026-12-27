@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"fmt"
 	"net/netip"
 	"regexp"
 )
@@ -65,18 +66,7 @@ func acmeRelayRoutes(host string, r *ACMERelay) []map[string]any {
 		}
 		return []map[string]any{m}
 	}
-	relay := func(via string) []map[string]any {
-		return []map[string]any{{
-			"handler":   "reverse_proxy",
-			"upstreams": upstreamList(r.NextAddrs),
-			"headers":   map[string]any{"request": map[string]any{"set": map[string][]string{ACMERelayHeader: {via}}}},
-			"transport": map[string]any{"protocol": "http", "dial_timeout": "3s", "response_header_timeout": "20s"},
-			"load_balancing": map[string]any{
-				"selection_policy": map[string]any{"policy": "first"},
-				"try_duration":     "4s",
-			},
-		}}
-	}
+	relay := func(via string) []map[string]any { return relayHandler(r.NextAddrs, via, "4s") }
 	notFound := []map[string]any{{"handler": "static_response", "status_code": 404, "body": "not found"}}
 	return []map[string]any{
 		// 처음 받은 노드: 지나간 노드 목록을 시작한다.
@@ -89,4 +79,91 @@ func acmeRelayRoutes(host string, r *ACMERelay) []map[string]any {
 		// 한 바퀴 돌았다: 아무 노드도 이 토큰을 모른다.
 		{"match": base(nil), "handle": notFound, "terminal": true},
 	}
+}
+
+// ACMEPeer is another replica of the same proxy, such as another ingress Pod of a cluster. Replicas
+// keep separate certificate storage, so an HTTP-01 request that reaches a replica which did not
+// start the order has to be passed on to the replica that did.
+type ACMEPeer struct {
+	ID   string // replica name, unique among the replicas
+	Addr string // ip:port of the replica's Caddy HTTP listener
+}
+
+type acmePeers struct {
+	self  string
+	peers []ACMEPeer
+}
+
+// SetACMEPeers makes Build relay the ACME HTTP-01 requests this replica does not know, for every
+// automatic-TLS host, to the replicas in peers in the given order, and turns off TLS-ALPN-01 for
+// those hosts. self is this replica's ID. A host that other nodes also serve (Route.ACMERelay) goes
+// on to the next node after the replicas. Without peers Build relays only between nodes.
+func (c *Caddy) SetACMEPeers(self string, peers []ACMEPeer) {
+	c.peersMu.Lock()
+	c.peers = acmePeers{self: self, peers: append([]ACMEPeer(nil), peers...)}
+	c.peersMu.Unlock()
+}
+
+func (c *Caddy) acmePeers() acmePeers {
+	c.peersMu.Lock()
+	defer c.peersMu.Unlock()
+	return c.peers
+}
+
+// acmePeerRoutes are the :80 routes that relay this host's unknown ACME requests through the other
+// replicas. Each replica adds its ID to ACMERelayHeader and passes the request to the first replica
+// not in it yet, then to the next node, so every replica sees the request at most once.
+func acmePeerRoutes(host string, p acmePeers, next *ACMERelay) []map[string]any {
+	match := func(extra map[string]any) []map[string]any {
+		m := map[string]any{"host": []string{host}, "path": []string{ACMEChallengePath}, "method": []string{"GET"}}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return []map[string]any{m}
+	}
+	visited := func(id string) map[string]any {
+		return map[string]any{"header": map[string]any{ACMERelayHeader: []string{"*," + id + ",*"}}}
+	}
+	via := "{http.request.header." + ACMERelayHeader + "}," + p.self + ","
+	notFound := []map[string]any{{"handler": "static_response", "status_code": 404, "body": "not found"}}
+	routes := []map[string]any{
+		// The request came back to this replica: none of the replicas after it knew the token.
+		{"match": match(visited(p.self)), "handle": notFound, "terminal": true},
+	}
+	for i, peer := range p.peers {
+		// A peer that is starting or gone falls through to the peers after it. Peers already visited
+		// come last in the ring order and answer 404 if the request reaches them again.
+		var addrs []string
+		for _, later := range p.peers[i:] {
+			addrs = append(addrs, later.Addr)
+		}
+		routes = append(routes, map[string]any{
+			"match":    match(map[string]any{"not": []map[string]any{visited(peer.ID)}}),
+			"handle":   relayHandler(addrs, via, fmt.Sprintf("%ds", 4*len(addrs))),
+			"terminal": true,
+		})
+	}
+	if next != nil {
+		routes = append(routes, map[string]any{
+			"match":    match(map[string]any{"not": []map[string]any{visited(next.Next), visited(next.Self)}}),
+			"handle":   relayHandler(next.NextAddrs, via+next.Self+",", "4s"),
+			"terminal": true,
+		})
+	}
+	return append(routes, map[string]any{"match": match(nil), "handle": notFound, "terminal": true})
+}
+
+// relayHandler passes an ACME request to the first reachable address with the visited list via,
+// trying the addresses in order for at most tryDuration.
+func relayHandler(addrs []string, via, tryDuration string) []map[string]any {
+	return []map[string]any{{
+		"handler":   "reverse_proxy",
+		"upstreams": upstreamList(addrs),
+		"headers":   map[string]any{"request": map[string]any{"set": map[string][]string{ACMERelayHeader: {via}}}},
+		"transport": map[string]any{"protocol": "http", "dial_timeout": "3s", "response_header_timeout": "20s"},
+		"load_balancing": map[string]any{
+			"selection_policy": map[string]any{"policy": "first"},
+			"try_duration":     tryDuration,
+		},
+	}}
 }

@@ -85,9 +85,11 @@ type Server struct {
 	// PreviewComments는 PR 미리보기 댓글을 올린다(previewcomment.go). nil이면 댓글을 쓰지 않는다.
 	PreviewComments previewCommenter
 
-	dns     dnsCache
-	limOnce sync.Once
-	limits  *limits
+	dns               dnsCache
+	limOnce           sync.Once
+	limits            *limits
+	nodeInfoRefreshMu sync.Mutex
+	nodeInfoRefreshAt map[string]time.Time
 	// envOps가 있으면 환경 docker 리소스 작업(네트워크, 삭제)을 Deploy 대신 이것으로 한다(테스트용).
 	envOps envOps
 	// execImpl이 있으면 셸 세션을 Deploy 대신 이것으로 연다(테스트용). execIdle은 유휴 제한(0이면 30분).
@@ -272,6 +274,19 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/github/webhooks", selfOnly(), s.githubEnsureWebhook)
 	h("GET /api/nodes", anyUser(), s.listNodes)
 	h("POST /api/nodes/join-tokens", instanceAdmin, s.createJoinToken)
+	h("POST /api/nodes/{nid}/kubernetes/apply", instanceAdmin, s.kubernetesApply)
+	h("POST /api/nodes/{nid}/kubernetes/preview", instanceAdmin, s.kubernetesPreview)
+	h("DELETE /api/nodes/{nid}/kubernetes/resources", instanceAdmin, s.kubernetesDelete)
+	h("GET /api/nodes/{nid}/kubernetes/stacks", instanceAdmin, s.listKubernetesStacks)
+	h("POST /api/nodes/{nid}/kubernetes/stacks", instanceAdmin, s.createKubernetesStack)
+	h("GET /api/nodes/{nid}/kubernetes/stacks/{sid}", instanceAdmin, s.getKubernetesStack)
+	h("PUT /api/nodes/{nid}/kubernetes/stacks/{sid}", instanceAdmin, s.updateKubernetesStack)
+	h("DELETE /api/nodes/{nid}/kubernetes/stacks/{sid}", instanceAdmin, s.deleteKubernetesStack)
+	h("PUT /api/nodes/{nid}/kubernetes/helm/releases/{release}", instanceAdmin, s.kubernetesHelmUpgrade)
+	h("DELETE /api/nodes/{nid}/kubernetes/helm/releases/{release}", instanceAdmin, s.kubernetesHelmUninstall)
+	h("GET /api/nodes/{nid}/kubernetes/helm/releases", instanceAdmin, s.kubernetesHelmList)
+	h("GET /api/nodes/{nid}/kubernetes/helm/releases/{release}/history", instanceAdmin, s.kubernetesHelmHistory)
+	h("POST /api/nodes/{nid}/kubernetes/helm/releases/{release}/rollback", instanceAdmin, s.kubernetesHelmRollback)
 	h("POST /api/nodes/{nid}/hyperv/pair-token", instanceAdmin, s.createHyperVPairToken)
 	h("POST /api/nodes/{nid}/hyperv/power", instanceAdmin, s.requestHyperVPower)
 	h("DELETE /api/nodes/{nid}/hyperv", instanceAdmin, s.deleteHyperVHost)
@@ -723,9 +738,14 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		return "ok"
 	}
 	free := int64(sysstat.DiskFreeBytes(s.Deploy.Cfg.DataDir))
+	// "off": the server runs without a local Docker engine and aven-proxy (AVEN_LOCAL_RUNTIME=none).
+	dockerStatus, proxyStatus := "off", "off"
+	if !s.Deploy.Cfg.NoLocalRuntime {
+		dockerStatus, proxyStatus = st(s.Deploy.Docker.Ping(ctx)), st(s.Deploy.Proxy.Ping(ctx))
+	}
 	writeJSON(w, 200, map[string]any{
 		"version": s.Version, "node": s.NodeName,
-		"docker": st(s.Deploy.Docker.Ping(ctx)), "proxy": st(s.Deploy.Proxy.Ping(ctx)),
+		"docker": dockerStatus, "proxy": proxyStatus,
 		"base_domain": nilIfEmpty(s.Deploy.Cfg.BaseDomain), "public_ipv4": nilIfEmpty(s.Deploy.Cfg.PublicIPv4),
 		"public_ipv6": nilIfEmpty(s.Deploy.Cfg.PublicIPv6), "disk_free_bytes": free,
 		"cpu_cores": runtime.NumCPU(), "tcp_proxy_domain": nilIfEmpty(s.Deploy.TCPProxyHost()),

@@ -28,14 +28,15 @@ type ServiceDef struct {
 	Variables        map[string]string
 	Domain           bool // generated domain을 만든다(AVEN_BASE_DOMAIN이 있을 때)
 	// 아래는 템플릿 정의(JSON)에서 오는 추가 설정이다.
-	Domains      []DomainDef    // generated domain(대상 포트 지정 가능)
-	VolumeLimits map[string]int // mount path → size_limit_mb
-	TCPProxyPort int            // >0이면 TCP proxy를 켠다(컨테이너 포트)
-	Canvas       *store.Canvas
-	RepoURL      string // source.repo
-	Branch       string
-	RootDir      string
-	Settings     Settings // 인스턴스 PATCH API와 같은 이름의 설정(위 필드 뒤에 덮어쓴다)
+	Domains       []DomainDef           // generated domain(대상 포트 지정 가능)
+	VolumeLimits  map[string]int        // mount path → size_limit_mb
+	VolumeOptions map[string]VolumeSpec // mount path → PVC provisioning options
+	TCPProxyPort  int                   // >0이면 TCP proxy를 켠다(컨테이너 포트)
+	Canvas        *store.Canvas
+	RepoURL       string // source.repo
+	Branch        string
+	RootDir       string
+	Settings      Settings // 인스턴스 PATCH API와 같은 이름의 설정(위 필드 뒤에 덮어쓴다)
 	// GeneratedPassword는 DB 서비스에서 만든 비밀번호다(다른 환경에서는 새로 만든다).
 	GeneratedPassword string
 }

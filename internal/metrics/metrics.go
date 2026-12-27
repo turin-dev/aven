@@ -230,7 +230,12 @@ func (c *Collector) VolumeSize(dockerName string) *int64 {
 
 func (c *Collector) collect(ctx context.Context) error {
 	c.collectNodes(ctx)
-	sources := []Source{c.Docker}
+	// A server without a local runtime (AVEN_LOCAL_RUNTIME=none) only collects from remote nodes.
+	var sources []Source
+	hasLocal := c.Docker != nil
+	if hasLocal {
+		sources = append(sources, c.Docker)
+	}
 	if c.Remote != nil {
 		sources = append(sources, c.Remote(ctx)...)
 	}
@@ -240,7 +245,7 @@ func (c *Collector) collect(ctx context.Context) error {
 	for i, src := range sources {
 		st, err := c.collectSource(ctx, src, byName)
 		if err != nil {
-			if i == 0 {
+			if i == 0 && hasLocal {
 				firstErr = err
 			} else if c.Log != nil {
 				c.Log.Warn("metrics collect: remote node", "err", err)

@@ -301,13 +301,22 @@ func (m *Manager) prepareExtraImages(ctx context.Context, t *Target, d *store.De
 func (m *Manager) prepareImageOn(ctx context.Context, t *Target, d *store.Deployment, b *logbook.Book, nodeID, upload string) error {
 	drv := m.driverForNode(nodeID)
 	img := *d.Image
+	if m.isKubernetesNode(ctx, nodeID) {
+		return m.prepareKubernetesImage(ctx, b, t, nodeID, img)
+	}
 	if drv.ImageExists(ctx, img) {
 		b.Printf("노드 %s: 이미지 %s가 이미 있습니다", nodeID, img)
 		return nil
 	}
 	// build_node=local: 로컬에 빌드 이미지가 있으면 그 노드에서 다시 빌드하지 않고 보낸다.
-	if d.Spec.BuildNode == store.BuildNodeLocal && !isLocal(nodeID) && m.driverForNode(store.LocalNodeID).ImageExists(ctx, img) {
+	if (d.Spec.BuildNode == store.BuildNodeLocal || m.hasKubernetesPlacement(ctx, d)) && !isLocal(nodeID) && m.driverForNode(store.LocalNodeID).ImageExists(ctx, img) {
 		return m.shipImage(ctx, b, img, nodeID)
+	}
+	// A deployment with a Kubernetes placement publishes its build image to the build registry,
+	// for example when the cluster built it, so other nodes pull it from there.
+	if m.hasKubernetesPlacement(ctx, d) && m.isPublishedBuildImage(ctx, t, d, img) {
+		b.Printf("노드 %s: 레지스트리에서 이미지 %s를 받습니다", nodeID, img)
+		return drv.Pull(ctx, img, m.registryAuth(ctx, t.Project.ID, img, b), nodeLine(b, nodeID))
 	}
 	used := ""
 	if d.BuilderUsed != nil {
@@ -390,7 +399,7 @@ func (m *Manager) buildRepoOn(ctx context.Context, t *Target, d *store.Deploymen
 	if res.Commit.SHA != "" && res.Commit.SHA != sha {
 		return fmt.Errorf("노드 %s가 받은 커밋 %s가 주 노드의 커밋 %s와 다릅니다", nodeID, short(res.Commit.SHA), short(sha))
 	}
-	_, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img)
+	_, err := m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img, nil)
 	return err
 }
 
@@ -429,7 +438,7 @@ func (m *Manager) buildUploadOn(ctx context.Context, t *Target, d *store.Deploym
 		rd.cleanupSource(cctx, res.Workspace)
 		cancel()
 	}()
-	_, err = m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img)
+	_, err = m.remoteBuildImage(ctx, t, d, b, rd, res.Workspace, builder, img, nil)
 	return err
 }
 

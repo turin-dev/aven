@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/turin-dev/aven/internal/node"
+	"github.com/turin-dev/aven/internal/sysstat"
 )
 
 const LocalNodeID = "node_local"
@@ -22,20 +25,28 @@ func NormNode(id string) string {
 }
 
 type Node struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	IsLocal       bool              `json:"is_local"`
-	Status        string            `json:"status"`
-	Schedulable   bool              `json:"schedulable"`
-	Address       NodeAddress       `json:"address"`
-	Version       string            `json:"version"`
-	DockerVersion string            `json:"docker_version"`
-	CPUCores      int               `json:"cpu_cores"`
-	MemoryBytes   uint64            `json:"memory_bytes"`
-	DiskFreeBytes uint64            `json:"disk_free_bytes"`
-	Labels        map[string]string `json:"labels"`
-	Draining      bool              `json:"-"` // drain이 시작된 노드(status는 연결된 동안 "draining")
-	MeshPort      int               `json:"-"` // agent가 보고한 mesh gateway 포트(API는 mesh 상태로 보여준다)
+	ID                      string              `json:"id"`
+	Name                    string              `json:"name"`
+	IsLocal                 bool                `json:"is_local"`
+	Status                  string              `json:"status"`
+	Schedulable             bool                `json:"schedulable"`
+	Address                 NodeAddress         `json:"address"`
+	Version                 string              `json:"version"`
+	Runtime                 node.RuntimeKind    `json:"runtime"`
+	RuntimeVersion          string              `json:"runtime_version"`
+	RuntimeNamespace        string              `json:"runtime_namespace,omitempty"`
+	RuntimeIngressHostname  string              `json:"-"`
+	RuntimeTCPProxyHostname string              `json:"-"`
+	RuntimeCapabilities     []string            `json:"runtime_capabilities,omitempty"`
+	StorageClasses          []node.StorageClass `json:"storage_classes,omitempty"`
+	DockerVersion           string              `json:"docker_version"`
+	CPUCores                int                 `json:"cpu_cores"`
+	CPUSockets              []sysstat.CPUSocket `json:"cpu_sockets,omitempty"`
+	MemoryBytes             uint64              `json:"memory_bytes"`
+	DiskFreeBytes           uint64              `json:"disk_free_bytes"`
+	Labels                  map[string]string   `json:"labels"`
+	Draining                bool                `json:"-"` // drain이 시작된 노드(status는 연결된 동안 "draining")
+	MeshPort                int                 `json:"-"` // agent가 보고한 mesh gateway 포트(API는 mesh 상태로 보여준다)
 	// ExternalUpstreams는 그 노드의 aven-proxy가 보낼 수 있는 aven 밖의 upstream(host:port)이다. 노드 설정(AVEN_EXTERNAL_UPSTREAMS)이 정하고
 	// 서버는 넓힐 수 없다. 로컬 노드는 aven-server 설정에서 채운다.
 	ExternalUpstreams []string `json:"external_upstreams"`
@@ -47,9 +58,30 @@ type Node struct {
 	// 로컬 노드는 AVEN_IPV6_POOL이 있으면 그 값이 우선한다.
 	IPv6Pool string `json:"ipv6_pool"`
 	// Traits는 운영자가 적은 그 기계의 사정(집 PC, 전기요금, 회선)이다. nodetraits.go 참고.
-	Traits     NodeTraits `json:"traits"`
-	LastSeenAt time.Time  `json:"last_seen_at"`
-	CreatedAt  time.Time  `json:"created_at"`
+	Traits NodeTraits `json:"traits"`
+	// CPUPlan은 빌드와 서비스가 쓸 CPU를 나눈 것이다. nodecpu.go 참고.
+	CPUPlan    NodeCPUPlan `json:"cpu_plan"`
+	LastSeenAt time.Time   `json:"last_seen_at"`
+	CreatedAt  time.Time   `json:"created_at"`
+}
+
+// SupportsAvenWorkloads reports whether the advertised runtime can run Aven service deployments.
+func (n *Node) SupportsAvenWorkloads() bool {
+	if n == nil {
+		return false
+	}
+	switch n.Runtime {
+	case "", node.RuntimeDocker:
+		return true
+	case node.RuntimeKubernetes:
+		return node.HasRuntimeCapability(n.RuntimeCapabilities, node.RuntimeCapabilityAvenWorkloads)
+	default:
+		return false
+	}
+}
+
+func (n *Node) Deployable() bool {
+	return n != nil && n.Schedulable && n.SupportsAvenWorkloads()
 }
 
 type NodeAddress struct {
@@ -60,14 +92,16 @@ type NodeAddress struct {
 
 func (s *Store) LocalNode(ctx context.Context) (*Node, error) {
 	var n Node
-	var labels, created, traits string
-	err := s.q.QueryRowContext(ctx, `SELECT id, name, schedulable, labels, created_at, traits, `+ingressCols+` FROM nodes WHERE id=?`, LocalNodeID).
-		Scan(&n.ID, &n.Name, &n.Schedulable, &labels, &created, &traits, &n.IngressMode, &n.IngressHostname, &n.TCPHostname, &n.IPv6Pool)
+	var labels, created, traits, cpuPlan string
+	err := s.q.QueryRowContext(ctx, `SELECT id, name, schedulable, labels, created_at, traits, cpu_plan, `+ingressCols+` FROM nodes WHERE id=?`, LocalNodeID).
+		Scan(&n.ID, &n.Name, &n.Schedulable, &labels, &created, &traits, &cpuPlan, &n.IngressMode, &n.IngressHostname, &n.TCPHostname, &n.IPv6Pool)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	n.Traits = parseTraits(traits)
+	n.CPUPlan = parseCPUPlan(cpuPlan)
 	n.IsLocal, n.Status = true, "online"
+	n.Runtime = node.RuntimeDocker
 	n.CreatedAt, n.LastSeenAt = parseTS(created), time.Now().UTC()
 	json.Unmarshal([]byte(labels), &n.Labels)
 	if n.Labels == nil {
@@ -107,25 +141,37 @@ func (s *Store) ConsumeJoinToken(ctx context.Context, hash, credentialHash strin
 	return result, err
 }
 
-const nodeCols = `id, name, schedulable, labels, created_at, status, address, last_seen_at, info, draining, traits, ` + ingressCols
+const nodeCols = `id, name, schedulable, labels, created_at, status, address, last_seen_at, info, draining, traits, cpu_plan, ` + ingressCols
 
 func scanNode(r scanner) (*Node, error) {
 	var n Node
-	var address, labels, created, info, traits string
+	var address, labels, created, info, traits, cpuPlan string
 	var seen *string
-	err := r.Scan(&n.ID, &n.Name, &n.Schedulable, &labels, &created, &n.Status, &address, &seen, &info, &n.Draining, &traits, &n.IngressMode, &n.IngressHostname, &n.TCPHostname, &n.IPv6Pool)
+	err := r.Scan(&n.ID, &n.Name, &n.Schedulable, &labels, &created, &n.Status, &address, &seen, &info, &n.Draining, &traits, &cpuPlan, &n.IngressMode, &n.IngressHostname, &n.TCPHostname, &n.IPv6Pool)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	var ni NodeInfo
 	if json.Unmarshal([]byte(info), &ni) == nil {
-		n.Version, n.DockerVersion, n.CPUCores, n.MemoryBytes, n.DiskFreeBytes = ni.Version, ni.DockerVersion, ni.CPUCores, ni.MemoryBytes, ni.DiskFreeBytes
+		n.Version, n.Runtime, n.RuntimeVersion, n.RuntimeNamespace, n.RuntimeCapabilities, n.DockerVersion = ni.Version, ni.Runtime, ni.RuntimeVersion, ni.RuntimeNamespace, ni.RuntimeCapabilities, ni.DockerVersion
+		n.RuntimeIngressHostname = ni.IngressHostname
+		n.StorageClasses = ni.StorageClasses
+		n.RuntimeTCPProxyHostname = ni.TCPProxyHostname
+		if n.Runtime == "" { // Older agents only report DockerVersion.
+			n.Runtime = node.RuntimeDocker
+		}
+		if n.RuntimeVersion == "" && n.Runtime == node.RuntimeDocker {
+			n.RuntimeVersion = ni.DockerVersion
+		}
+		n.CPUCores, n.MemoryBytes, n.DiskFreeBytes = ni.CPUCores, ni.MemoryBytes, ni.DiskFreeBytes
+		n.CPUSockets = ni.CPUSockets
 		n.MeshPort = ni.MeshPort
 		n.ExternalUpstreams = ni.ExternalUpstreams
 		n.AppLogin = ni.AppLogin
 	}
 	n.IsLocal = n.ID == LocalNodeID
 	n.Traits = parseTraits(traits)
+	n.CPUPlan = parseCPUPlan(cpuPlan)
 	n.CreatedAt = parseTS(created)
 	if seen != nil {
 		n.LastSeenAt = parseTS(*seen)
@@ -179,11 +225,19 @@ func (s *Store) SetNodeStatus(ctx context.Context, id, status string) error {
 
 // NodeInfo는 agent가 연결 때 보고하는 노드 정보다.
 type NodeInfo struct {
-	Version       string `json:"version"`
-	DockerVersion string `json:"docker_version"`
-	CPUCores      int    `json:"cpu_cores"`
-	MemoryBytes   uint64 `json:"memory_bytes"`
-	DiskFreeBytes uint64 `json:"disk_free_bytes"`
+	Version             string              `json:"version"`
+	Runtime             node.RuntimeKind    `json:"runtime,omitempty"`
+	RuntimeVersion      string              `json:"runtime_version,omitempty"`
+	RuntimeNamespace    string              `json:"runtime_namespace,omitempty"`
+	IngressHostname     string              `json:"ingress_hostname,omitempty"`
+	TCPProxyHostname    string              `json:"tcp_proxy_hostname,omitempty"`
+	RuntimeCapabilities []string            `json:"runtime_capabilities,omitempty"`
+	StorageClasses      []node.StorageClass `json:"storage_classes,omitempty"`
+	DockerVersion       string              `json:"docker_version"`
+	CPUCores            int                 `json:"cpu_cores"`
+	CPUSockets          []sysstat.CPUSocket `json:"cpu_sockets,omitempty"`
+	MemoryBytes         uint64              `json:"memory_bytes"`
+	DiskFreeBytes       uint64              `json:"disk_free_bytes"`
 	// MeshPort는 agent의 mesh gateway 포트다(0이면 mesh를 쓸 수 없는 노드).
 	MeshPort int `json:"mesh_port,omitempty"`
 	// ExternalUpstreams는 agent가 허용하는 aven 밖의 upstream(host:port)이다.

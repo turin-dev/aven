@@ -19,8 +19,20 @@ import (
 // meshCert는 mesh gateway가 쓰는 현재 노드 인증서다(인증서가 갱신되면 바뀐다).
 var meshCert atomic.Pointer[tls.Certificate]
 
+// meshCredentials holds the credentials of the current mesh certificate, and meshIdentityChanged
+// signals each change, for the cluster controller to pass them on to its mesh Pods.
+var (
+	meshCredentials     atomic.Pointer[credentials]
+	meshIdentityChanged = make(chan struct{}, 1)
+)
+
 // setMeshIdentity는 credentials의 키와 인증서로 mesh용 TLS 인증서를 만든다(옛 Bearer 비밀키만 있으면 비운다).
 func setMeshIdentity(c credentials) {
+	meshCredentials.Store(&c)
+	select {
+	case meshIdentityChanged <- struct{}{}:
+	default:
+	}
 	if c.Key == "" || c.Certificate == "" {
 		meshCert.Store(nil)
 		return
@@ -123,4 +135,24 @@ func checkMeshProxy(proxy string) error {
 		return nil
 	}
 	return errors.New("--mesh-proxy must be a loopback or private IP:port")
+}
+
+// kubernetesMeshListen is where the cluster controller's mesh gateway listens in its Pod. The chart's
+// mesh Service forwards the advertised address to it.
+const kubernetesMeshListen = ":7443"
+
+// kubernetesMeshAddress checks the private IP and port of the chart's mesh Service, which other
+// nodes dial to reach the cluster's mesh Pods.
+func kubernetesMeshAddress(advertised string, cred credentials) (netip.AddrPort, error) {
+	address, err := netip.ParseAddrPort(advertised)
+	if err != nil {
+		return netip.AddrPort{}, fmt.Errorf("AVEN_K8S_MESH_ADDRESS must be a private IP and port: %w", err)
+	}
+	if _, ok := mesh.ParsePrivateIP(address.Addr().String()); !ok {
+		return netip.AddrPort{}, errors.New("AVEN_K8S_MESH_ADDRESS must be a private IP (RFC1918, ULA or 100.64.0.0/10), for example an internal LoadBalancer address")
+	}
+	if cred.CA == "" || cred.Key == "" {
+		return netip.AddrPort{}, errors.New("mesh needs a certificate-based node identity (re-enroll or restart after the credential upgrade)")
+	}
+	return address, nil
 }

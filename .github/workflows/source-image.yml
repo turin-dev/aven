@@ -1,0 +1,48 @@
+name: Source image builds
+
+# Keep end-to-end Docker source compilation covered when the build recipes or
+# dependency manifests change. Fast CI separately builds every binary and tests
+# the actual runtime image on every PR. Release still builds images from source.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - deploy/kubernetes/Dockerfile.agent
+      - Makefile
+      - go.mod
+      - go.sum
+      - web/package.json
+      - web/package-lock.json
+  push:
+    branches: [main, preview]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - deploy/kubernetes/Dockerfile.agent
+      - Makefile
+      - go.mod
+      - go.sum
+      - web/package.json
+      - web/package-lock.json
+
+permissions:
+  contents: read
+
+jobs:
+  source-image:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - file: Dockerfile
+            tag: aven-server:source-ci
+          - file: deploy/kubernetes/Dockerfile.agent
+            tag: aven-kubernetes-agent:source-ci
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --build-arg VERSION=ci -f "${{ matrix.file }}" -t "${{ matrix.tag }}" .
