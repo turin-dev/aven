@@ -8,6 +8,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 
 ### Added
 
+- Workspace admins can review every API token bound to their workspace, with its creator and last use, and revoke it, under Settings → Workspace members → API tokens. Until now only the creator and server admins could.
 - Alerts for low disk space on nodes: `node.disk_low` below 10 GB free and `node.disk_critical` below 2 GB, sent to the projects with services on the node. New notification channels include `node.disk_critical`; add `node.disk_*` to existing ones.
 - Documentation on the website at [aven.turin.my/docs](https://aven.turin.my/docs), in English and Korean. Its 26 pages cover installing, deploying and operating Aven, and each has an exercise in the example dashboard or a recorded video.
 - avenQL, a query language for an environment's metrics, runtime and build logs, HTTP requests, DNS lookups, network flows, spans and traces, modeled on Railway's RailQL: filters with `@` fields of structured logs and span attributes, rollups into time series with windows, stages such as `rate`, percentiles and `to <unit>`, and arithmetic between queries. Run it on the dashboard's new **쿼리 (Query)** page, with `aven observability` (`aven o11y`), or through `POST /api/environments/{eid}/avenql/query`. See [docs/avenql.md](docs/avenql.md).
