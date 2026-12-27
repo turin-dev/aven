@@ -623,10 +623,10 @@ var specKeys = map[string]bool{
 	"watch_paths": true, "auto_deploy": true, "start_command": true, "pre_deploy_command": true, "port": true,
 	"healthcheck_type": true, "healthcheck_path": true, "healthcheck_timeout_s": true, "restart_policy": true,
 	"restart_max_retries": true, "replicas": true, "cron_schedule": true, "sleep_when_idle": true, "sleep_after_s": true, "domains": true,
-	"memory_limit_mb": true, "cpu_limit": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
+	"memory_limit_mb": true, "cpu_limit": true, "gpu_count": true, "gpu_memory_mb": true, "gpu_percent": true, "build_secrets": true, "wait_for_ci": true, "skip_builds": true, "build_node": true,
 	"overlap_seconds": true, "draining_seconds": true, "private_ports": true, "autoscale": true, "placement": true,
 	"private_dns_name": true, // 다음 배포 때 반영된다(pending_changes에 보인다)
-	"gpus":             true, "scheduling": true, "cpu_socket": true,
+	"scheduling":       true, "cpu_socket": true,
 }
 
 func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
@@ -747,6 +747,10 @@ func (s *Server) patchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.checkScheduling(ctx, in); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.checkKubernetesGPU(ctx, in); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -919,8 +923,10 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("cpu_limit must be 0.01..256 or null")
 	case sp.CPUSocket != nil && *sp.CPUSocket < 0:
 		return errors.New("cpu_socket must be a socket ID (0 or greater) or null")
-	case sp.GPUs < 0 || sp.GPUs > node.MaxGPUs:
-		return fmt.Errorf("gpus must be 0..%d", node.MaxGPUs)
+	case !store.ValidGPUCount(sp.GPUCount):
+		return fmt.Errorf("gpu_count must be 1..%d, -1 (all GPUs of the node) or null", store.MaxGPUs)
+	case sp.GPUCount == nil && (sp.GPUMemoryMB != nil || sp.GPUPercent != nil):
+		return errors.New("gpu_memory_mb and gpu_percent need gpu_count")
 	case sp.BuildNode != "" && sp.BuildNode != store.BuildNodeLocal:
 		return errors.New(`build_node must be "local" (build on the aven-server node) or empty (build on the deployment node)`)
 	case !validSecretNames(sp.BuildSecrets):
@@ -935,6 +941,9 @@ func (s *Server) validateSpec(svc *store.Service, sp *store.Spec) error {
 		return errors.New("private_ports must be a list of up to 16 distinct ports (1..65535)")
 	}
 	if err := validHealthcheckPath(sp.HealthcheckPath); err != nil {
+		return err
+	}
+	if err := store.CheckGPULimits(sp.GPUCount, sp.GPUMemoryMB, sp.GPUPercent); err != nil {
 		return err
 	}
 	if err := validateAutoscale(sp.Autoscale); err != nil {
@@ -1226,6 +1235,31 @@ func (s *Server) checkCPUSocket(ctx context.Context, in *store.Instance) error {
 		}
 		if !slices.ContainsFunc(n.CPUSockets, func(c sysstat.CPUSocket) bool { return c.ID == *in.Spec.CPUSocket }) {
 			return fmt.Errorf("node %s has no CPU socket %d", n.Name, *in.Spec.CPUSocket)
+		}
+	}
+	return nil
+}
+
+// checkKubernetesGPU refuses GPU settings that Kubernetes nodes cannot apply: a Pod requests a fixed
+// number of GPUs, and the VRAM and usage limits need the NVIDIA MPS daemon of a Docker node.
+func (s *Server) checkKubernetesGPU(ctx context.Context, in *store.Instance) error {
+	if in.GPUCount == nil || (*in.GPUCount != store.GPUAll && in.GPUMemoryMB == nil && in.GPUPercent == nil) {
+		return nil
+	}
+	nodes := []string{in.NodeID}
+	for _, p := range in.Placement {
+		nodes = append(nodes, p.NodeID)
+	}
+	for _, id := range nodes {
+		if store.NormNode(id) == store.LocalNodeID {
+			continue
+		}
+		n, err := s.Store.GetNode(ctx, id)
+		if err != nil {
+			return err
+		}
+		if n.Runtime == node.RuntimeKubernetes {
+			return fmt.Errorf("node %s runs Kubernetes, which needs a gpu_count of 1 or more and does not support gpu_memory_mb or gpu_percent", n.Name)
 		}
 	}
 	return nil

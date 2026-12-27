@@ -44,6 +44,9 @@ export function stagedCount(s: Staged | undefined): number {
   return Object.keys(s.vars).length + Object.keys(s.settings).length;
 }
 
+/** The server omits optional settings that are not set, so a missing value equals null. */
+const sameSetting = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 /** Drops staged entries that already equal the server value. */
 export function prune(s: Staged, inst: ServiceInstance): Staged {
   const vars: Staged["vars"] = {};
@@ -52,7 +55,7 @@ export function prune(s: Staged, inst: ServiceInstance): Staged {
   }
   const settings: SettingsPatch = {};
   for (const [k, v] of Object.entries(s.settings) as [keyof SettingsPatch, unknown][]) {
-    if (JSON.stringify(inst[k as keyof ServiceInstance]) !== JSON.stringify(v)) (settings as Record<string, unknown>)[k] = v;
+    if (!sameSetting(inst[k as keyof ServiceInstance], v)) (settings as Record<string, unknown>)[k] = v;
   }
   return { vars, settings };
 }
@@ -101,7 +104,7 @@ export function useStaged(sid: string, eid: string) {
     <K extends keyof SettingsPatch>(name: K, value: SettingsPatch[K], inst: ServiceInstance) =>
       set((s) => {
         const settings = { ...s.settings };
-        if (JSON.stringify(inst[name as keyof ServiceInstance]) === JSON.stringify(value)) delete settings[name];
+        if (sameSetting(inst[name as keyof ServiceInstance], value)) delete settings[name];
         else settings[name] = value;
         return { ...s, settings };
       }),

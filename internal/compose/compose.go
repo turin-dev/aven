@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -497,6 +498,54 @@ func exposePorts(e string) (ports []int, udp bool) {
 	return ports, false
 }
 
+// convertGPUs는 compose의 GPU 요청(gpus:, deploy.resources.reservations.devices, runtime: nvidia)을 gpu_count로 옮긴다.
+// reservations에 옮긴 GPU 요청만 있었으면 true다(ignored_deploy 경고가 필요 없다).
+func convertGPUs(spec *store.Spec, svc types.ServiceConfig, errf, warnf func(code, f string, a ...any)) bool {
+	reqs := append([]types.DeviceRequest(nil), svc.Gpus...)
+	gpuOnly := false
+	if svc.Deploy != nil && svc.Deploy.Resources.Reservations != nil {
+		r := svc.Deploy.Resources.Reservations
+		gpuOnly = len(r.Devices) > 0 && r.NanoCPUs == 0 && r.MemoryBytes == 0 && r.Pids == 0 && len(r.GenericResources) == 0
+		for _, d := range r.Devices {
+			if slices.Contains(d.Capabilities, "gpu") || slices.Contains(d.Capabilities, "nvidia") || d.Driver == "nvidia" {
+				reqs = append(reqs, d)
+			} else {
+				gpuOnly = false
+			}
+		}
+	}
+	if len(reqs) == 0 {
+		if svc.Runtime == "nvidia" { // 개수를 정하지 않는 옛 방식: 모든 GPU
+			all := store.GPUAll
+			spec.GPUCount = &all
+		}
+		return false
+	}
+	if len(reqs) > 1 {
+		errf("gpus", "more than one GPU request is not supported; use a single gpus or deploy.resources.reservations.devices entry")
+		return gpuOnly
+	}
+	d := reqs[0]
+	if d.Driver != "" && d.Driver != "nvidia" {
+		errf("gpus", "GPU driver %q is not supported (only nvidia)", d.Driver)
+		return gpuOnly
+	}
+	n := int(d.Count)
+	switch {
+	case len(d.IDs) > 0:
+		n = len(d.IDs)
+		warnf("gpu_device_ids", "GPU device_ids are not supported; the service gets %d GPU(s) chosen by Docker instead", n)
+	case n == 0:
+		n = store.GPUAll // compose 규격: count와 device_ids가 없으면 모든 GPU
+	}
+	if !store.ValidGPUCount(&n) {
+		errf("gpus", "GPU count %d is not supported (1..%d or all)", n, store.MaxGPUs)
+		return gpuOnly
+	}
+	spec.GPUCount = &n
+	return gpuOnly
+}
+
 func convertService(plan *Plan, proj *types.Project, in Input, name string, svc types.ServiceConfig, customNets map[string]bool) *ServicePlan {
 	sp := &ServicePlan{ComposeName: name, SourceType: "image", Icon: "docker", EnvKeys: []string{}, Volumes: []VolumePlan{}, Aliases: []string{},
 		DependsOn: []store.Dependency{}, DomainCandidates: []DomainCandidate{}, TCPCandidates: []int{}, Issues: []Issue{}, Variables: map[string]string{}}
@@ -615,9 +664,10 @@ func convertService(plan *Plan, proj *types.Project, in Input, name string, svc 
 	if len(svc.VolumesFrom) > 0 {
 		errf("volumes_from", "volumes_from is not supported; mount named volumes instead")
 	}
-	if svc.UserNSMode != "" || svc.Cgroup != "" || svc.CgroupParent != "" || svc.Runtime != "" || len(svc.Gpus) > 0 {
-		errf("host_features", "userns_mode / cgroup / runtime / gpus are not supported")
+	if svc.UserNSMode != "" || svc.Cgroup != "" || svc.CgroupParent != "" || (svc.Runtime != "" && svc.Runtime != "nvidia") {
+		errf("host_features", "userns_mode / cgroup / runtime are not supported")
 	}
+	gpuOnlyReservation := convertGPUs(spec, svc, errf, warnf)
 	if len(svc.Secrets) > 0 {
 		errf("secrets", "secrets are not supported: aven cannot mount files into containers. Pass the value through an environment variable (and the *_FILE-less variant of the image) instead")
 	}
@@ -643,7 +693,7 @@ func convertService(plan *Plan, proj *types.Project, in Input, name string, svc 
 		{"ignored_dns", len(svc.DNS) > 0 || len(svc.DNSOpts) > 0 || len(svc.DNSSearch) > 0 || len(svc.ExtraHosts) > 0 || svc.Hostname != "" || svc.DomainName != "" || svc.MacAddress != "", "dns / extra_hosts / hostname / mac_address"},
 		{"ignored_container_name", svc.ContainerName != "", "container_name"},
 		{"ignored_platform", svc.Platform != "", "platform"},
-		{"ignored_deploy", svc.Deploy != nil && (svc.Deploy.Resources.Limits != nil || svc.Deploy.Resources.Reservations != nil || len(svc.Deploy.Placement.Constraints) > 0), "deploy.resources / deploy.placement"},
+		{"ignored_deploy", svc.Deploy != nil && (svc.Deploy.Resources.Limits != nil || (svc.Deploy.Resources.Reservations != nil && !gpuOnlyReservation) || len(svc.Deploy.Placement.Constraints) > 0), "deploy.resources / deploy.placement"},
 		{"ignored_external_links", len(svc.ExternalLinks) > 0, "external_links"},
 	} {
 		if w.set {
@@ -1199,6 +1249,9 @@ func (sp *ServicePlan) ApplyTo(in *store.Instance) {
 	s.Port = sp.Spec.Port
 	s.HealthcheckType, s.HealthcheckPath, s.HealthcheckTimeoutS = sp.Spec.HealthcheckType, sp.Spec.HealthcheckPath, sp.Spec.HealthcheckTimeoutS
 	s.RestartPolicy, s.RestartMaxRetries, s.Replicas = sp.Spec.RestartPolicy, sp.Spec.RestartMaxRetries, sp.Spec.Replicas
+	if sp.Spec.GPUCount != nil { // compose에 GPU가 없으면 대시보드에서 정한 값을 둔다
+		s.GPUCount = sp.Spec.GPUCount
+	}
 	cp := *sp.Spec.Compose
 	s.Compose = &cp
 	// 변수: 이전에 compose가 넣은 키는 새 값으로 바꾸거나 지우고, 사용자가 만든 키는 둔다.

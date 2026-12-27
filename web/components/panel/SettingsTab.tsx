@@ -684,11 +684,11 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
 
       <Item
         label={t("레플리카 제한")}
-        keywords="replica limits resource limits memory cpu vcpu 자원 제한 메모리 코어"
-        badge={<Changed on={stage.changed("memory_limit_mb") || stage.changed("cpu_limit")} />}
-        description={t("레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리입니다.")}
+        keywords="replica limits resource limits memory cpu vcpu gpu vram nvidia cuda mps 자원 제한 메모리 코어"
+        badge={<Changed on={stage.changed("memory_limit_mb") || stage.changed("cpu_limit") || stage.changed("gpu_count") || stage.changed("gpu_memory_mb") || stage.changed("gpu_percent")} />}
+        description={t("레플리카 하나가 쓸 수 있는 최대 vCPU와 메모리, 그리고 사용할 GPU입니다.")}
       >
-        <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} />
+        <ReplicaLimits draft={draft} setMemory={(v) => stage.set("memory_limit_mb", v)} setCpu={(v) => stage.set("cpu_limit", v)} setGpu={stage.set} />
       </Item>
 
       {showCpuSocket(draft, nodes.data ?? []) && (
@@ -701,23 +701,6 @@ function Scaling({ svc, env, inst, draft, stage }: { svc: CanvasService; env: En
           <CpuSocketField draft={draft} nodes={nodes.data ?? []} onChange={(v) => stage.set("cpu_socket", v)} />
         </Item>
       )}
-
-      <Item
-        label={t("GPU")}
-        keywords="gpu nvidia cuda accelerator 그래픽"
-        badge={<Changed on={stage.changed("gpus")} />}
-        description={t("레플리카마다 쓸 GPU 수입니다. 노드에 GPU 드라이버가 있어야 하고, 클러스터에는 GPU device plugin이 있어야 합니다.")}
-      >
-        <Input
-          size="sm"
-          mono
-          inputMode="numeric"
-          value={String(draft.gpus ?? 0)}
-          onChange={(e) => stage.set("gpus", Math.min(16, Number(e.target.value.replace(/[^0-9]/g, "").slice(0, 2)) || 0))}
-          aria-label={t("GPU 수")}
-          className={cx(FIELD, "w-[72px] tabular-nums")}
-        />
-      </Item>
 
       {nodes.data?.some((n) => n.runtime === "kubernetes" && (n.id === draft.node_id || draft.placement?.some((p) => p.node_id === n.id))) && (
         <Item

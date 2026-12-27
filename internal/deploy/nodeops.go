@@ -148,9 +148,25 @@ func (m *Manager) DrainNode(ctx context.Context, nodeID, target string) ([]Drain
 	sort.Slice(insts, func(i, j int) bool { return insts[i].ID < insts[j].ID })
 	var moves []DrainMove
 	var skips []DrainSkip
-	pick := func(public bool) string {
-		best := PickDrainTarget(load, rank, public)
-		load[best]++
+	gpus := map[string]int{}
+	for id := range load {
+		gpus[id] = m.nodeGPUs(ctx, id)
+	}
+	// 노드를 자동으로 고를 때 GPU를 쓰는 인스턴스는 GPU가 충분한 노드로만 옮긴다(없으면 ""). target을 정했으면 그대로 따른다.
+	pick := func(in *store.Instance) string {
+		fit := load
+		if need := gpusNeeded(&in.Spec); need > 0 && target == "" {
+			fit = map[string]int{}
+			for id, c := range load {
+				if gpus[id] >= need {
+					fit[id] = c
+				}
+			}
+		}
+		best := PickDrainTarget(fit, rank, isPublic(in))
+		if best != "" {
+			load[best]++
+		}
 		return best
 	}
 	for _, in := range insts {
@@ -165,7 +181,11 @@ func (m *Manager) DrainNode(ctx context.Context, nodeID, target string) ([]Drain
 			skip("deployed from a CLI upload; the source is not kept, so redeploy it with the CLI after setting its node_id")
 			continue
 		}
-		to := pick(isPublic(in))
+		to := pick(in)
+		if to == "" {
+			skip("no other available node has enough GPUs for this service")
+			continue
+		}
 		if err := m.Store.SetInstanceNode(ctx, in.ID, to); err != nil {
 			skip(err.Error())
 			continue
