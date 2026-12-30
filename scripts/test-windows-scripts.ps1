@@ -342,6 +342,64 @@ public static class TestServer {
         Assert-Throws { & $testInstaller -Uninstall -Yes 6>$null } 'not installed'
     }
 
+    # The region VM script, with fake Hyper-V commands. $vm records what it does.
+    $regionSource = [IO.File]::ReadAllText((Join-Path $repo 'install-region-vm.ps1')) -replace "`r`n", "`n"
+    $vm = @{}
+    $hyperV = {
+        function Assert-Administrator { }
+        function Get-CimInstance([string]$ClassName) {
+            switch ($ClassName) {
+                'Win32_OperatingSystem' { return [pscustomobject]@{ ProductType = $vm.ProductType; OperatingSystemSKU = $vm.Sku } }
+                'Win32_Processor' { return [pscustomobject]@{ Architecture = 9; NumberOfLogicalProcessors = 8 } }
+                default { return [pscustomobject]@{ TotalPhysicalMemory = 16GB } }
+            }
+        }
+        function Read-Host([string]$Prompt) { if ($Prompt -like 'Type yes*') { return $vm.Answer }; return '' }
+        function Get-VMSwitch { return $vm.Switches }
+        function Get-NetAdapter([switch]$Physical) { return [pscustomobject]@{ Name = 'Ethernet'; Status = 'Up'; InterfaceDescription = 'NIC' } }
+        function New-VMSwitch([string]$Name, [string]$NetAdapterName, [bool]$AllowManagementOS) { $vm.Log += "switch $Name on $NetAdapterName, shared $AllowManagementOS" }
+        function New-VM([string]$Name, $Generation, $MemoryStartupBytes, $NewVHDPath, $NewVHDSizeBytes, [string]$SwitchName, $Path) { $vm.Log += "vm $Name on $SwitchName" }
+        function Get-VMDvdDrive { return [pscustomobject]@{ ControllerNumber = 0; ControllerLocation = 1 } }
+        function Set-VMProcessor { }
+        function Set-VMMemory { }
+        function Set-VMFirmware { }
+        function Set-VMDvdDrive { }
+        function Set-VM { }
+        function Start-VM { $vm.Log += 'start' }
+        if ($vm.HyperV) { function Get-VM { return $null } }
+    }
+    $region = [scriptblock]::Create($regionSource.Replace($marker, "`n. `$hyperV$marker"))
+    function Reset-VM([int]$ProductType, [int]$Sku, [bool]$HyperV) {
+        $vm.Clear()
+        $vm.ProductType = $ProductType; $vm.Sku = $Sku; $vm.HyperV = $HyperV; $vm.Log = @(); $vm.Answer = 'yes'
+        $vm.Switches = [pscustomobject]@{ Name = 'LAN'; SwitchType = 'External'; NetAdapterInterfaceDescription = 'NIC' }
+    }
+    $vmArguments = @{ VmPath = (Join-Path $temp 'vms'); UbuntuIso = $installer }
+    Test 'region VM on Windows Server and Windows 11 Pro' {
+        foreach ($productType in 3, 1) {
+            Reset-VM $productType 48 $true
+            & $region @vmArguments 6>$null
+            Assert-Equal ($vm.Log -join '; ') 'vm AvenRegion on LAN; start' "actions for product type $productType"
+        }
+    }
+    Test 'region VM creates a missing external switch only after confirmation' {
+        Reset-VM 1 48 $true
+        $vm.Switches = [pscustomobject]@{ Name = 'Default Switch'; SwitchType = 'Internal' }
+        & $region @vmArguments 6>$null
+        Assert-Equal ($vm.Log -join '; ') 'switch AvenExternal on Ethernet, shared True; vm AvenRegion on AvenExternal; start' 'actions'
+        $vm.Log = @(); $vm.Answer = 'no'
+        Assert-Throws { & $region @vmArguments 6>$null } 'No virtual switch was created'
+        Assert-Equal $vm.Log.Count 0 'number of actions'
+    }
+    if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
+        Test 'region VM explains how to get Hyper-V' {
+            foreach ($case in @(@(3, 7, 'Install-WindowsFeature'), @(1, 48, 'Enable-WindowsOptionalFeature'), @(1, 101, 'Windows Home does not include'))) {
+                Reset-VM $case[0] $case[1] $false
+                Assert-Throws { & $region @vmArguments 6>$null } $case[2]
+            }
+        }
+    }
+
     $cli = [scriptblock]::Create([IO.File]::ReadAllText($cliInstaller))
     $web = @{ Files = @(); Body = 'cli'; Sum = '' }
     function Invoke-RestMethod([string]$Uri, $MaximumRedirection) {

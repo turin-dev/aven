@@ -63,6 +63,14 @@ const en: Record<string, string> = {
   "유휴 제한은 0에서 10080 사이의 정수(분)입니다": "The idle limit is a whole number of minutes from 0 to 10080",
   "메모리는 128에서 16384 MiB 사이입니다": "Memory must be between 128 and 16384 MiB",
   "CPU는 0.1에서 16코어 사이입니다": "CPU must be between 0.1 and 16 cores",
+  "Windows (Hyper-V VM)": "Windows (Hyper-V VM)",
+  "Windows PC나 Windows Server를 노드로 연결합니다. Aven은 Linux 컨테이너를 실행하므로 Hyper-V로 Ubuntu VM을 만들고 그 안에서 앱을 돌립니다. x64 Windows 10·11 Pro·Enterprise·Education 또는 Windows Server와 관리자 권한이 필요하고, VM에서 이 Aven 서버로 HTTPS 연결이 되어야 합니다.": "Connect a Windows PC or Windows Server as a node. Aven runs Linux containers, so this creates an Ubuntu VM with Hyper-V and runs your apps in it. You need x64 Windows 10 or 11 Pro, Enterprise or Education, or Windows Server, with administrator rights, and the VM must reach this Aven server over HTTPS.",
+  "관리자 권한 PowerShell에서 이 명령을 실행해 Ubuntu VM을 만드세요": "Run this command in an elevated PowerShell to create the Ubuntu VM",
+  "Hyper-V가 꺼져 있으면 켜는 명령을 알려 줍니다. 켜고 Windows를 재시작한 뒤 다시 실행하세요. VM 창에서 Ubuntu 설치를 마치세요. 설치 중 OpenSSH 서버를 선택하면 다음 명령을 SSH로 붙여 넣을 수 있습니다.": "If Hyper-V is off, the script tells you the command to turn it on. Turn it on, restart Windows and run this again. Then finish the Ubuntu installation in the VM window. If you select the OpenSSH server there, you can paste the next command over SSH.",
+  "VM 생성 명령 복사": "Copy the VM command",
+  "Ubuntu VM 안에서 이 명령을 실행하세요 (sudo 권한 필요)": "Run this command inside the Ubuntu VM (needs sudo)",
+  "외부에서 앱에 접속하려면 공유기나 방화벽에서 TCP 80·443을 VM으로 전달하세요. PC가 절전 모드로 들어가면 노드도 오프라인이 됩니다.": "To reach apps from outside, forward TCP 80 and 443 to the VM in your router or firewall. The node goes offline when the PC sleeps.",
+  "대시보드에서 VM을 켜고 끄려면 노드 메뉴에서 Hyper-V 호스트를 연결하세요.": "To start and stop the VM from the dashboard, choose Connect Hyper-V host in the node menu.",
 };
 
 export default en;

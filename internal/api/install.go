@@ -173,6 +173,18 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, checksum := strings.CutSuffix(name, ".sha256")
+	if base == regionVMScriptName {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if checksum {
+			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(regionVMScript), base)
+			return
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="`+base+`"`)
+		http.ServeContent(w, r, base, time.Time{}, strings.NewReader(string(regionVMScript)))
+		return
+	}
 	// Pre-0.5 agents probe /downloads/aven-agent-linux-<arch>.sha256 even under
 	// keel-agent.service. Only the migrated installer and updater use the v2 URL.
 	arch, isAgent := strings.CutPrefix(base, "aven-agent-v2-linux-")

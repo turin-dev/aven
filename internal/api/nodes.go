@@ -412,6 +412,8 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 		Name    string `json:"name"`
 		TTLS    int    `json:"ttl_s"`
 		Runtime string `json:"runtime"`
+		// HostOS가 windows면 Hyper-V Ubuntu VM 안에서 도는 Docker 노드다. 응답에 VM을 만드는 PowerShell 명령을 더한다.
+		HostOS string `json:"host_os"`
 		// Traits는 온보딩에서 적은 기계의 사정(집 PC, 전기요금, 회선)이다. 가입하는 노드에 옮겨진다.
 		Traits store.NodeTraits `json:"traits"`
 	}
@@ -423,6 +425,15 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Runtime != string(node.RuntimeDocker) && body.Runtime != string(node.RuntimeKubernetes) {
 		writeErr(w, http.StatusBadRequest, "runtime must be docker or kubernetes")
+		return
+	}
+	if body.HostOS != "" && body.HostOS != "linux" && body.HostOS != "windows" {
+		writeErr(w, http.StatusBadRequest, "host_os must be linux or windows")
+		return
+	}
+	windows := body.HostOS == "windows"
+	if windows && body.Runtime != string(node.RuntimeDocker) {
+		writeErr(w, http.StatusBadRequest, "host_os windows needs the docker runtime")
 		return
 	}
 	if err := body.Traits.Normalize(); err != nil {
@@ -438,6 +449,9 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.TTLS == 0 {
 		body.TTLS = 3600
+		if windows { // Ubuntu를 내려받아 설치하는 시간이 든다
+			body.TTLS = 6 * 3600
+		}
 	}
 	if body.TTLS < 60 || body.TTLS > 86400 {
 		writeErr(w, 400, "ttl_s must be 60..86400")
@@ -464,12 +478,15 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 	if s.Version != "" && s.Version != "dev" {
 		chartURL = fmt.Sprintf("https://github.com/turin-dev/aven/releases/download/%s/aven-kubernetes-agent-%s.tgz", s.Version, chartVersion)
 	}
-	command := ""
+	command, windowsCommand := "", ""
 	if body.Runtime == string(node.RuntimeDocker) {
 		command = joinCommand(s.PublicURL, token)
 	}
+	if windows {
+		command, windowsCommand = regionVMJoinCommand(s.PublicURL, token), regionVMCommand(s.PublicURL)
+	}
 	writeJSON(w, 201, map[string]any{
-		"token": token, "expires_at": expires, "command": command,
+		"token": token, "expires_at": expires, "command": command, "windows_command": windowsCommand,
 		"runtime": body.Runtime, "server_url": strings.TrimRight(s.PublicURL, "/"), "chart_url": chartURL,
 	})
 }

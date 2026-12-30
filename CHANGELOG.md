@@ -51,6 +51,7 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Services can use NVIDIA GPUs. Click **Add GPU** under **Settings → Replica limits** and choose the number per replica, with `gpu_count` in the API or `gpuCount` in `aven.ts`. The node page lists each node's GPUs, and Compose GPU requests are imported. VRAM and GPU usage (%) can be limited per service on nodes that run NVIDIA MPS (`gpu_memory_mb`, `gpu_percent`). On Kubernetes, `gpu_count` becomes a GPU resource limit, and the VRAM and usage limits and "all GPUs" are not available. GPU servers need the NVIDIA Container Toolkit; see [GPU nodes](docs/self-hosting.md#gpu-nodes).
 - Windows: `install-server.ps1 -Uninstall` removes the Aven server and keeps its settings and data. See [docs/windows-native.md](docs/windows-native.md#uninstall).
 - Windows: a PowerShell command on the dashboard's CLI page installs the `aven` CLI and adds it to your PATH (`GET /install.ps1`).
+- Windows computers as nodes: *Add node* has a **Windows (Hyper-V VM)** option with the commands that create an Ubuntu VM and connect it. `install-region-vm.ps1` now also runs on Windows 10 and 11 Pro, Enterprise and Education, and offers to create the virtual switch. See [docs/windows-hyperv-region.md](docs/windows-hyperv-region.md).
 - Native Windows servers detect the ports apps listen on and report the host's network traffic.
 
 ### Changed

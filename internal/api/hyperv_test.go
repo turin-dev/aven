@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/turin-dev/aven/internal/agentprotocol"
 	"github.com/turin-dev/aven/internal/deploy"
@@ -96,6 +98,31 @@ func TestHyperVHostPairingAndPowerCommands(t *testing.T) {
 	}
 	_ = json.Unmarshal(out, &agent)
 	nid := agent.NodeID
+
+	// A node on a Windows computer also gets the command that creates its VM, and more time for the Ubuntu installation.
+	code, out = admin("POST", "/api/nodes/join-tokens", map[string]any{"name": "win-vm", "host_os": "windows"})
+	var windowsJoin struct {
+		Token          string
+		Command        string
+		WindowsCommand string    `json:"windows_command"`
+		ExpiresAt      time.Time `json:"expires_at"`
+	}
+	if err := json.Unmarshal(out, &windowsJoin); code != 201 || err != nil {
+		t.Fatalf("windows join token: %d %v %s", code, err, out)
+	}
+	if !strings.Contains(windowsJoin.Command, "get.docker.com") || !strings.Contains(windowsJoin.Command, "--token '"+windowsJoin.Token+"'") ||
+		strings.Contains(windowsJoin.WindowsCommand, windowsJoin.Token) || time.Until(windowsJoin.ExpiresAt) < 5*time.Hour {
+		t.Fatalf("windows join token: %+v", windowsJoin)
+	}
+	if code, body := call("GET", "/downloads/install-region-vm.ps1", "", nil); code != 200 || !bytes.Equal(body, regionVMScript) ||
+		!strings.Contains(windowsJoin.WindowsCommand, fmt.Sprintf("%X", sha256.Sum256(body))) {
+		t.Fatalf("region VM script: %d, command %s", code, windowsJoin.WindowsCommand)
+	}
+	for _, bad := range []map[string]any{{"host_os": "plan9"}, {"host_os": "windows", "runtime": "kubernetes"}} {
+		if code, out := admin("POST", "/api/nodes/join-tokens", bad); code != 400 {
+			t.Fatalf("%v: %d %s", bad, code, out)
+		}
+	}
 
 	// Pairing token validation.
 	if code, _ := admin("POST", "/api/nodes/"+store.LocalNodeID+"/hyperv/pair-token", map[string]string{"vm_name": "AvenRegion"}); code != 400 {
@@ -417,5 +444,8 @@ func TestHyperVScriptFilesAreHardened(t *testing.T) {
 	}
 	if !bytes.Equal(host, hyperVHostScript) {
 		t.Fatal("embedded host script does not match aven-hyperv-host.ps1")
+	}
+	if !bytes.Equal(region, regionVMScript) {
+		t.Fatal("internal/api/install-region-vm.ps1 does not match install-region-vm.ps1")
 	}
 }

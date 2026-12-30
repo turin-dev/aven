@@ -1,18 +1,26 @@
-# Hyper-V region node on Windows Server
+# Hyper-V node on Windows
 
 [Documentation index](overview.md) · [한국어](windows-hyperv-region.ko.md)
 
-Use Windows Server as the Hyper-V host. Run the Aven region agent and app containers inside an Ubuntu VM. Keep the main Aven server on its existing host.
+Use x64 Windows Server, or Windows 10 or 11 Pro, Enterprise or Education, as the Hyper-V host. Windows Home does not include Hyper-V. Run the Aven region agent and app containers inside an Ubuntu VM. Keep the main Aven server on its existing host.
+
+The quickest way is *Admin → Server nodes → Add node* with the runtime **Windows (Hyper-V VM)**. It shows the PowerShell command that creates the VM, then the command to run inside it, which installs Docker and joins the node. The join token is valid for 6 hours. The steps below explain the details and the manual way.
 
 ## 1. Prepare Hyper-V
 
-In an elevated PowerShell session, install the Hyper-V role. Windows Server restarts when installation completes.
+In an elevated PowerShell session on Windows Server, install the Hyper-V role. The server restarts when installation completes.
 
 ```powershell
 Install-WindowsFeature -Name Hyper-V -IncludeManagementTools -Restart
 ```
 
-In Hyper-V Manager, create an **External** virtual switch connected to the physical network adapter. The VM needs to reach the main Aven server and receive region app traffic. If Windows Server itself is a cloud VM, the provider must allow nested virtualization and the required external networking.
+On Windows 10 or 11, turn the feature on and restart:
+
+```powershell
+Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
+```
+
+The VM needs an **External** virtual switch connected to the physical network adapter. If there is none, the installer offers to create one, which interrupts the network for a few seconds. On a PC, also turn off automatic sleep, because the node is offline while the PC sleeps. The VM needs to reach the main Aven server and receive region app traffic. If Windows Server itself is a cloud VM, the provider must allow nested virtualization and the required external networking.
 
 ## 2. Create the Ubuntu VM
 
