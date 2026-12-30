@@ -49,6 +49,10 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Helm releases on Kubernetes nodes can install `oci://` charts from registries that need a username and password.
 - Services on Kubernetes clusters can set node labels and tolerations (`scheduling`), in the service's Settings under Scale. Replicas on a cluster spread over nodes.
 - Services can use NVIDIA GPUs. Click **Add GPU** under **Settings → Replica limits** and choose the number per replica, with `gpu_count` in the API or `gpuCount` in `aven.ts`. The node page lists each node's GPUs, and Compose GPU requests are imported. VRAM and GPU usage (%) can be limited per service on nodes that run NVIDIA MPS (`gpu_memory_mb`, `gpu_percent`). On Kubernetes, `gpu_count` becomes a GPU resource limit, and the VRAM and usage limits and "all GPUs" are not available. GPU servers need the NVIDIA Container Toolkit; see [GPU nodes](docs/self-hosting.md#gpu-nodes).
+- Windows: `install-server.ps1 -Uninstall` removes the Aven server and keeps its settings and data. See [docs/windows-native.md](docs/windows-native.md#uninstall).
+- Windows: a PowerShell command on the dashboard's CLI page installs the `aven` CLI and adds it to your PATH (`GET /install.ps1`).
+- Windows computers as nodes: *Add node* has **Windows (Docker Desktop)** for Windows 10 and 11, where one PowerShell command runs the agent as a container, and **Windows Server (Hyper-V VM)**, which creates an Ubuntu VM. See [docs/windows-node.md](docs/windows-node.md) and [docs/windows-hyperv-region.md](docs/windows-hyperv-region.md).
+- Native Windows servers detect the ports apps listen on and report the host's network traffic.
 
 ### Changed
 
@@ -70,6 +74,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Restore status and history survive a restart, and interrupted restores are marked. A backup that is being restored or verified, and a destination used by server backups, cannot be deleted.
 - The installers warn before an upgrade that encrypts stored variables. On a terminal, `install-server.sh` asks whether `master.key` is stored outside the server. The dashboard reminds server owners after the upgrade.
 - Aven Agent refuses to save variable values that contain `[redacted]`. Set secrets on the variables page.
+- `install-server.ps1` backs up the database before an upgrade, restores the previous version when a step fails before the new one starts, waits until Aven answers, and verifies the Railpack download.
+- The log of the native Windows server is rotated at 20 MB, with five older files kept.
 
 ### Fixed
 
@@ -106,6 +112,9 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - Short-lived Docker Engine API requests now close their connections after the request, rather than leaving idle connections behind during terminal and one-off container exec operations.
 - The install command works again for a regular user on Ubuntu 24.04. The installer stopped before its first question with "the installer runs in the background of this terminal", also when it was piped into `sudo sh`. (#107)
 - Setting a CPU or memory limit and then taking it back no longer leaves an empty unsaved change on the service.
+- `install-server.ps1` keeps waiting while Docker Desktop starts. In Windows PowerShell 5.1, an error message from `docker` could stop the installation. It also warns when Git, which repository deployments need, is missing.
+- Native Windows servers can clone private repositories over SSH with a deploy key.
+- On Windows, `aven` commands that save their settings at the same time no longer fail with "Access is denied".
 
 ### Security
 

@@ -129,7 +129,9 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
   const qc = useQueryClient();
   const nodes = useNodes(open);
   const [name, setName] = useState("");
-  const [runtime, setRuntime] = useState<"docker" | "kubernetes">("docker");
+  const [platform, setPlatform] = useState<"docker" | "windows" | "windows-server" | "kubernetes">("docker");
+  // Windows computers are Docker nodes too: in Docker Desktop, or in a Hyper-V VM on Windows Server.
+  const runtime = platform === "kubernetes" ? "kubernetes" : "docker";
   const [traits, setTraits] = useState(() => traitsToDraft());
   const [tok, setTok] = useState<JoinToken | null>(null);
   const [busy, setBusy] = useState(false);
@@ -145,7 +147,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
   const close = () => {
     setTok(null);
     setName("");
-    setRuntime("docker");
+    setPlatform("docker");
     setTraits(traitsToDraft());
     setError(null);
     known.current = null;
@@ -167,7 +169,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
       const snapshot = await api.nodes();
       known.current = new Set(snapshot.map((n) => n.id));
       qc.setQueryData(qk.nodes, snapshot);
-      setTok(await api.createJoinToken({ ...(name.trim() && { name: name.trim() }), runtime, ...(parsed && { traits: parsed }) }));
+      setTok(await api.createJoinToken({ ...(name.trim() && { name: name.trim() }), runtime, ...((platform === "windows" || platform === "windows-server") && { host_os: platform }), ...(parsed && { traits: parsed }) }));
     } catch (e) {
       setError(e);
     } finally {
@@ -210,13 +212,19 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
       <div className="space-y-5">
         {!tok ? (
           <>
-            <p>{runtime === "docker"
+            <p>{platform === "windows"
+              ? t("Windows 10·11 PC를 노드로 연결합니다. Docker Desktop이 Linux 컨테이너 모드로 실행 중이어야 하고, 에이전트와 앱은 그 안의 컨테이너로 돕니다. 관리자 권한은 필요 없습니다. 이 PC에서 Aven 서버로 HTTPS 연결이 되어야 하고, 노드의 aven-proxy가 80/443 포트를 씁니다.")
+              : platform === "windows-server"
+              ? t("Windows Server를 노드로 연결합니다. Docker Desktop은 Windows Server를 지원하지 않으므로 Hyper-V로 Ubuntu VM을 만들고 그 안에서 앱을 돌립니다. x64 Windows Server와 관리자 권한이 필요하고, VM에서 이 Aven 서버로 HTTPS 연결이 되어야 합니다.")
+              : platform === "docker"
               ? t("다른 서버를 노드로 연결하면 서비스를 그 서버에 배포할 수 있습니다. 새 서버에서 실행할 설치 명령을 만들어 드립니다. Docker와 systemd가 있는 Linux(amd64, arm64)가 필요하고, 그 서버에서 이 Aven 서버로 HTTPS 연결이 되어야 합니다. 노드의 aven-proxy가 그 서버의 80/443 포트를 씁니다.")
               : t("Kubernetes 클러스터를 Aven에 추가합니다. 클러스터 안에 Aven controller를 Helm chart로 설치하며, Docker 노드와 함께 사용할 수 있습니다. kubectl과 Helm이 설정된 터미널이 필요하고 controller에서 Aven 서버로 HTTPS 연결이 되어야 합니다.")}</p>
             {runtime === "docker" ? <RemoteLimits /> : null}
             <Field label={t("런타임")}>
-              <Select value={runtime} onChange={(e) => setRuntime(e.target.value as "docker" | "kubernetes")}>
+              <Select value={platform} onChange={(e) => setPlatform(e.target.value as typeof platform)}>
                 <option value="docker">{t("Docker 노드")}</option>
+                <option value="windows">{t("Windows (Docker Desktop)")}</option>
+                <option value="windows-server">{t("Windows Server (Hyper-V VM)")}</option>
                 <option value="kubernetes">{t("Kubernetes 클러스터")}</option>
               </Select>
             </Field>
@@ -237,10 +245,20 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
         ) : (
           <>
             <ol className="space-y-5">
+              {tok.windows_command ? (
+                <li>
+                  <StepTitle n={1}>{t("관리자 권한 PowerShell에서 이 명령을 실행해 Ubuntu VM을 만드세요")}</StepTitle>
+                  <div className="relative rounded-md border border-gray-200 bg-background">
+                    <pre className="max-h-[120px] overflow-auto whitespace-pre-wrap break-all px-3.5 py-3 pr-12 font-mono text-xs leading-relaxed text-foreground">{tok.windows_command}</pre>
+                    <CopyButton value={tok.windows_command} label={t("VM 생성 명령 복사")} className="absolute right-1.5 top-1.5" />
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">{t("Hyper-V 역할이 없으면 설치하는 명령을 알려 줍니다. 설치하고 서버를 재시작한 뒤 다시 실행하세요. VM 창에서 Ubuntu 설치를 마치세요. 설치 중 OpenSSH 서버를 선택하면 다음 명령을 SSH로 붙여 넣을 수 있습니다.")}</p>
+                </li>
+              ) : null}
               <li>
                 {runtime === "docker" ? (
                   <>
-                    <StepTitle n={1}>{t("새 서버에서 이 명령을 실행하세요 (sudo 권한 필요)")}</StepTitle>
+                    <StepTitle n={tok.windows_command ? 2 : 1}>{tok.windows_command ? t("Ubuntu VM 안에서 이 명령을 실행하세요 (sudo 권한 필요)") : platform === "windows" ? t("Docker Desktop을 켠 Windows PC의 PowerShell에서 이 명령을 실행하세요") : t("새 서버에서 이 명령을 실행하세요 (sudo 권한 필요)")}</StepTitle>
                     <div className="relative rounded-md border border-gray-200 bg-background">
                       <pre className="max-h-[120px] overflow-auto whitespace-pre-wrap break-all px-3.5 py-3 pr-12 font-mono text-xs leading-relaxed text-foreground">{tok.command}</pre>
                       <CopyButton value={tok.command} label={t("설치 명령 복사")} className="absolute right-1.5 top-1.5" />
@@ -288,7 +306,7 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
                 </div>
               </li>
               <li>
-                <StepTitle n={2}>{t("노드가 연결되기를 기다리는 중")}</StepTitle>
+                <StepTitle n={tok.windows_command ? 3 : 2}>{t("노드가 연결되기를 기다리는 중")}</StepTitle>
                 {joined ? (
                   <div className="flex items-center gap-3 rounded-md bg-success-surface px-3.5 py-3 text-sm">
                     <CheckCircle2 className="size-5 shrink-0 text-success" />
@@ -311,14 +329,19 @@ export function AddNodeDialog({ open, onClose }: { open: boolean; onClose: () =>
                   <div className="flex items-center gap-3 rounded-md bg-gray-50 px-3.5 py-3 text-sm text-gray-600">
                     <Loader2 className="size-4 shrink-0 animate-spin text-pink-600" />
                     <span>
-                      {tr("에이전트가 서버에 접속하면 자동으로 표시됩니다. 문제가 있으면 새 서버에서 {cmd}를 확인하세요.", {
-                        cmd: <code className="font-mono text-xs">journalctl -u aven-agent</code>,
-                      })}
+                      {platform === "windows"
+                        ? tr("에이전트가 서버에 접속하면 자동으로 표시됩니다. 문제가 있으면 이 PC에서 {cmd}를 확인하세요.", {
+                            cmd: <code className="font-mono text-xs">docker logs aven-agent</code>,
+                          })
+                        : tr("에이전트가 서버에 접속하면 자동으로 표시됩니다. 문제가 있으면 새 서버에서 {cmd}를 확인하세요.", {
+                            cmd: <code className="font-mono text-xs">journalctl -u aven-agent</code>,
+                          })}
                     </span>
                   </div>
                 )}
               </li>
             </ol>
+            {tok.windows_command ? <p className="text-xs text-gray-500">{joined ? t("대시보드에서 VM을 켜고 끄려면 노드 메뉴에서 Hyper-V 호스트를 연결하세요.") : t("외부에서 앱에 접속하려면 방화벽이나 공유기에서 TCP 80·443을 VM으로 전달하세요.")}</p> : platform === "windows" ? <p className="text-xs text-gray-500">{t("Docker Desktop 설정에서 로그인할 때 시작하도록 켜고, Windows의 자동 절전을 끄세요. PC가 꺼지거나 절전 모드로 들어가면 노드도 오프라인이 됩니다. 외부에서 앱에 접속하려면 공유기에서 TCP 80·443을 이 PC로 전달하세요.")}</p> : null}
             {error || nodes.error ? <ErrorBox error={error ?? nodes.error} /> : null}
           </>
         )}

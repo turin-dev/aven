@@ -19,6 +19,24 @@ import (
 //go:embed install-agent.sh
 var installAgentScript []byte
 
+// installAgentPowerShell connects a Windows computer with Docker Desktop: it runs agentContainerScript in a container.
+//
+//go:embed install-agent.ps1
+var installAgentPowerShell []byte
+
+//go:embed agent-container.sh
+var agentContainerScript []byte
+
+// publicScript serves a script that is embedded in the server and holds no secrets.
+func publicScript(name string, body []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeContent(w, r, name, time.Time{}, strings.NewReader(string(body)))
+	}
+}
+
 var agentArches = map[string]bool{"amd64": true, "arm64": true}
 
 func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +156,7 @@ func (s *Server) cliDownloads(w http.ResponseWriter, r *http.Request) {
 		files = append(files, entry{f, "/downloads/" + f.Name, st.Size(), sum, st.ModTime().UTC()})
 	}
 	w.Header().Set("Cache-Control", "no-cache")
-	writeJSON(w, 200, map[string]any{"version": s.Version, "files": files, "install_script": "/install.sh"})
+	writeJSON(w, 200, map[string]any{"version": s.Version, "files": files, "install_script": "/install.sh", "install_script_windows": "/install.ps1"})
 }
 
 // installCLIScript: GET /install.sh (인증 없음) → aven CLI 설치 스크립트(Linux/macOS).
@@ -154,6 +172,11 @@ func (s *Server) installCLIScript(w http.ResponseWriter, r *http.Request) {
 //go:embed install-cli.sh
 var installCLIScriptBody []byte
 
+// installCLIPowerShellBody is served at GET /install.ps1 and installs the CLI on Windows.
+//
+//go:embed install-cli.ps1
+var installCLIPowerShellBody []byte
+
 // downloadAgent: GET /downloads/{aven-agent-v2-linux-{amd64,arm64}, aven-<os>-<arch>[.exe]}[.sha256] (인증 없음).
 func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
@@ -162,6 +185,18 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, checksum := strings.CutSuffix(name, ".sha256")
+	if base == regionVMScriptName {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if checksum {
+			fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(regionVMScript), base)
+			return
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="`+base+`"`)
+		http.ServeContent(w, r, base, time.Time{}, strings.NewReader(string(regionVMScript)))
+		return
+	}
 	// Pre-0.5 agents probe /downloads/aven-agent-linux-<arch>.sha256 even under
 	// keel-agent.service. Only the migrated installer and updater use the v2 URL.
 	arch, isAgent := strings.CutPrefix(base, "aven-agent-v2-linux-")
@@ -213,6 +248,12 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 func joinCommand(publicURL, token string) string {
 	u := strings.TrimRight(publicURL, "/")
 	return fmt.Sprintf("curl -fsSL %s/install-agent.sh | sudo sh -s -- --server %s --token '%s'", u, u, token)
+}
+
+// windowsJoinCommand is the PowerShell equivalent of joinCommand for computers with Docker Desktop.
+func windowsJoinCommand(publicURL, token string) string {
+	u := strings.TrimRight(publicURL, "/")
+	return fmt.Sprintf("& ([scriptblock]::Create((irm %s/install-agent.ps1))) -Server %s -Token '%s'", u, u, token)
 }
 
 // validPublicURL: join 명령(셸 한 줄)에 들어가므로 https://host[:port][/path] 형태의 안전한 문자만 허용한다.

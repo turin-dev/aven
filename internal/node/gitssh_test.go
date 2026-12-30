@@ -2,6 +2,10 @@ package node
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,6 +41,13 @@ func TestGenerateDeployKey(t *testing.T) {
 }
 
 func TestSSHEnvKeyFileAndPinning(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "it's a temp dir")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, tmp)
+	}
 	k, _ := GenerateDeployKey("x")
 	env, kh, cleanup, err := SSHEnv(k.PrivatePEM, "git.example.com ssh-ed25519 AAAAexample")
 	if err != nil {
@@ -54,7 +65,16 @@ func TestSSHEnvKeyFileAndPinning(t *testing.T) {
 	if strings.Contains(cmd, "BEGIN") {
 		t.Error("key in command line")
 	}
-	for _, want := range []string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + kh, "GlobalKnownHostsFile=/dev/null"} {
+	keyPath := filepath.Join(filepath.Dir(kh), "id")
+	// git runs the command in a shell, so check the arguments that ssh receives.
+	if sh, err := exec.LookPath("sh"); err == nil {
+		out, err := exec.Command(sh, "-c", strings.Replace(cmd, "ssh ", `printf '%s\n' `, 1)).Output()
+		args := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if err != nil || len(args) < 2 || args[1] != filepath.ToSlash(keyPath) || !slices.Contains(args, `UserKnownHostsFile="`+filepath.ToSlash(kh)+`"`) {
+			t.Errorf("ssh arguments: %q %v", args, err)
+		}
+	}
+	for _, want := range []string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "GlobalKnownHostsFile=/dev/null"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("GIT_SSH_COMMAND lacks %s: %s", want, cmd)
 		}
@@ -67,9 +87,8 @@ func TestSSHEnvKeyFileAndPinning(t *testing.T) {
 		t.Errorf("known_hosts: %s", b)
 	}
 	// 키 파일은 0600
-	keyPath := strings.Fields(strings.SplitN(cmd, "-i ", 2)[1])[0]
 	st, err := os.Stat(keyPath)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Errorf("key file perm: %v %v", st, err)
 	}
 	cleanup()

@@ -19,7 +19,8 @@
 | [Self-hosting guide](self-hosting.md) | DNS, installer options, backups and restore, upgrades, extra servers, uninstall and troubleshooting |
 | [Git push deploys and deploy webhooks](git-webhooks.md) | Connecting GitLab, Gitea and Forgejo, and secret URLs that deploy a service |
 | [Native Windows host](windows-native.md) | Running the server as a service on Windows 10 or 11 |
-| [Hyper-V region node](windows-hyperv-region.md) | Adding a Windows Server machine as a region through an Ubuntu VM |
+| [Windows PC as a node](windows-node.md) | Adding a Windows 10 or 11 PC as a node with Docker Desktop |
+| [Hyper-V region node](windows-hyperv-region.md) | Adding a Windows Server as a node through an Ubuntu VM |
 | [Aven on Aven](aven-on-aven.md) | Managing and upgrading the server from its own canvas |
 | [Changelog and upgrade notes](../CHANGELOG.md) | What changed in each release and what to do before upgrading |
 

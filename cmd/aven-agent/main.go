@@ -155,6 +155,7 @@ func main() {
 			log.Error("docker", "err", err)
 			os.Exit(1)
 		}
+		docker.DisableIPv6 = docker.IsDesktop(ctx)
 		if err := docker.EnsureNetwork(ctx); err != nil {
 			log.Error("docker network", "err", err)
 			os.Exit(1)

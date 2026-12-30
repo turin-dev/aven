@@ -84,5 +84,28 @@ func DiskFree(path string) (uint64, bool) {
 	return available, true
 }
 
-// hostNet은 Windows에서 아직 읽지 않는다(데이터 상한 집계는 Linux 노드만).
-func hostNet() (rx, tx uint64, ok bool) { return 0, 0, false }
+// Bits of MIB_IF_ROW2.InterfaceAndOperStatusFlags. Loopback, VPN tunnels and Hyper-V switches are not hardware
+// interfaces, and the filter drivers listed on top of a NIC are marked as filters, so no byte is counted twice.
+const (
+	ifHardware = 1 << 0
+	ifFilter   = 1 << 1
+)
+
+func hostNet() (rx, tx uint64, ok bool) {
+	var table *windows.MibIfTable2
+	if windows.GetIfTable2Ex(windows.MibIfEntryNormal, &table) != nil || table == nil {
+		return 0, 0, false
+	}
+	defer windows.FreeMibTable(unsafe.Pointer(table))
+	rows := unsafe.Slice(&table.Table[0], table.NumEntries)
+	for i := range rows {
+		row := &rows[i]
+		if row.InterfaceAndOperStatusFlags&(ifHardware|ifFilter) != ifHardware {
+			continue
+		}
+		rx += row.InOctets
+		tx += row.OutOctets
+		ok = true
+	}
+	return rx, tx, ok
+}

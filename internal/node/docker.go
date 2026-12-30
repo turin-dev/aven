@@ -52,6 +52,10 @@ const (
 type Docker struct {
 	Bin         string // 기본 "docker"
 	DisableIPv6 bool   // Docker Desktop 등에서 IPv6 미지원 네트워크를 만들 때
+	// PortProbeImage는 호스트에서 컨테이너의 /proc를 읽을 수 없을 때(Windows) 포트 감지에 쓰는, 이미 받아 둔 이미지다(sh와 cat 필요).
+	PortProbeImage string
+
+	portProbes portProbeCache
 }
 
 func (d *Docker) bin() string {
@@ -145,6 +149,12 @@ func lastLine(s string) string {
 func (d *Docker) Ping(ctx context.Context) error {
 	_, err := run(ctx, nil, nil, d.bin(), "version", "--format", "{{.Server.Version}}")
 	return err
+}
+
+// IsDesktop reports whether the engine is Docker Desktop, where networks are created without IPv6 as on a native Windows server.
+func (d *Docker) IsDesktop(ctx context.Context) bool {
+	s, err := run(ctx, nil, nil, d.bin(), "info", "--format", "{{.OperatingSystem}}")
+	return err == nil && strings.Contains(s, "Docker Desktop")
 }
 
 func (d *Docker) Version(ctx context.Context) string {

@@ -43,10 +43,27 @@ function Read-Setting([string]$Prompt, [int]$Current, [int]$Minimum, [int]$Maxim
     }
 }
 
+function New-ExternalSwitch {
+    $manual = 'Create an external switch in Hyper-V Manager > Virtual Switch Manager, then run this script again.'
+    $adapters = @(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | Sort-Object Name)
+    if ($adapters.Count -eq 0) { throw "No external Hyper-V virtual switch and no connected network adapter was found. $manual" }
+    Write-Host "`nThe VM needs an external virtual switch, and this computer has none. Choose the network adapter for a new one."
+    for ($i = 0; $i -lt $adapters.Count; $i++) {
+        Write-Host ("  {0}) {1} ({2})" -f ($i + 1), $adapters[$i].Name, $adapters[$i].InterfaceDescription)
+    }
+    $number = Read-Setting 'Number' 1 1 $adapters.Count
+    $adapter = $adapters[$number - 1]
+    Write-Host "Creating the switch interrupts the network on '$($adapter.Name)' for a few seconds. A remote desktop session may disconnect." -ForegroundColor Yellow
+    if ((Read-Host "Type yes to create the switch 'AvenExternal'") -ne 'yes') { throw "No virtual switch was created. $manual" }
+    New-VMSwitch -Name 'AvenExternal' -NetAdapterName $adapter.Name -AllowManagementOS $true | Out-Null
+    return 'AvenExternal'
+}
+
 function Select-ExternalSwitch([string]$RequestedName) {
     $switches = @(Get-VMSwitch | Where-Object { $_.SwitchType -eq 'External' } | Sort-Object Name)
     if ($switches.Count -eq 0) {
-        throw 'No external Hyper-V virtual switch was found. Create one in Hyper-V Manager > Virtual Switch Manager, then run this script again.'
+        if ($RequestedName) { throw "External virtual switch not found: $RequestedName" }
+        return New-ExternalSwitch
     }
     if ($RequestedName) {
         $selected = $switches | Where-Object Name -eq $RequestedName | Select-Object -First 1
@@ -105,7 +122,7 @@ function Get-UbuntuIso([string]$RequestedPath) {
 
 Assert-Administrator
 $os = Get-CimInstance Win32_OperatingSystem
-if ($os.ProductType -eq 1) { throw 'This installer creates a Hyper-V region VM on Windows Server. On Windows 10/11, use install-server.ps1.' }
+if ($os.ProductType -eq 1) { throw 'This installer creates a Hyper-V VM on Windows Server. On Windows 10/11, choose Windows (Docker Desktop) in Add node.' }
 if (-not [Environment]::Is64BitOperatingSystem -or (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -ne 9) {
     throw 'The Aven region VM installer needs x64 Windows Server.'
 }
@@ -184,7 +201,9 @@ Write-Host "`nVM '$VmName' is running." -ForegroundColor Green
 Write-Host "  vmconnect.exe localhost `"$VmName`""
 if ($createdVM) {
     Write-Host "`nThe VM starts automatically when Windows Server restarts."
-    Write-Host 'Finish the Ubuntu Server installation in the VM console, then run this in a terminal inside the VM:'
+    Write-Host 'Finish the Ubuntu Server installation in the VM console and select "Install OpenSSH server" to paste commands over SSH.'
+    Write-Host 'If you started from Add node in the Aven dashboard, run the second command shown there inside the VM.'
+    Write-Host 'Otherwise run this in a terminal inside the VM:'
     Write-Host '  curl -fsSL https://raw.githubusercontent.com/turin-dev/aven/main/install-server.sh | sh'
     Write-Host 'Choose Region server, then enter the main server URL, a join token, and whether to install Docker.'
     Write-Host 'After the region node connects, pair this Windows host from Admin > Server nodes > (node actions) > Connect Hyper-V host.'

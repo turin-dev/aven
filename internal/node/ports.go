@@ -186,6 +186,11 @@ func (d *Docker) ContainerPIDs(ctx context.Context, names []string) (map[string]
 // InstanceListeningPorts는 이 노드에서 도는 인스턴스의 app 컨테이너(replica 전체, 최대 MaxPortScanContainers개)가
 // listen 중인 포트의 합집합이다. aven.managed 라벨이 있는 컨테이너만 본다.
 func (d *Docker) InstanceListeningPorts(ctx context.Context, instanceID string) (*ListeningPorts, error) {
+	if d.PortProbeImage != "" {
+		return d.portProbes.get(ctx, instanceID, func(ctx context.Context) (*ListeningPorts, error) {
+			return probeInstancePorts(ctx, d, instanceID, d.probeListeners)
+		})
+	}
 	if runtime.GOOS == "windows" {
 		return nil, ErrPortDetectionHostUnsupported
 	}
@@ -200,6 +205,13 @@ type containerLister interface {
 
 // InstanceListeningPorts는 d로 인스턴스의 app 컨테이너를 찾아 procRoot에서 포트를 읽는다.
 func InstanceListeningPorts(ctx context.Context, d containerLister, procRoot, instanceID string) (*ListeningPorts, error) {
+	return instancePorts(ctx, d, instanceID, MaxPortScanContainers, func(_ context.Context, _ string, pid int) ([]Listener, error) {
+		return ReadListeners(procRoot, pid)
+	})
+}
+
+// instancePorts는 인스턴스의 실행 중인 app 컨테이너를 최대 limit개 골라 read로 읽고 합친다.
+func instancePorts(ctx context.Context, d containerLister, instanceID string, limit int, read func(ctx context.Context, name string, pid int) ([]Listener, error)) (*ListeningPorts, error) {
 	managed, err := d.ListManaged(ctx)
 	if err != nil {
 		return nil, err
@@ -220,13 +232,15 @@ func InstanceListeningPorts(ctx context.Context, d containerLister, procRoot, in
 	}
 	var all []Listener
 	n := 0
+	tried := 0
 	var lastErr error
 	for _, name := range names {
 		pid := pids[name]
-		if pid <= 0 {
+		if pid <= 0 || tried == limit {
 			continue
 		}
-		ls, err := ReadListeners(procRoot, pid)
+		tried++
+		ls, err := read(ctx, name, pid)
 		if err != nil { // 그 사이에 컨테이너가 재시작했을 수 있다
 			lastErr = err
 			continue

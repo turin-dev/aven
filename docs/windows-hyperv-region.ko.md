@@ -2,7 +2,11 @@
 
 [문서 목록](overview.ko.md) · [English](windows-hyperv-region.md)
 
+Windows 10·11에서는 이 방법 대신 [Docker Desktop](windows-node.ko.md)을 쓰세요. Docker Desktop은 Windows Server를 지원하지 않아 Windows Server에서는 VM 안에서 노드를 실행합니다.
+
 Windows Server는 Hyper-V 호스트로 사용하고, Aven 리전 에이전트와 앱 컨테이너는 Ubuntu VM 안에서 실행합니다. 메인 Aven 서버는 기존 서버에 둡니다.
+
+가장 빠른 방법은 **어드민 → 서버 노드 → 노드 추가**에서 런타임을 **Windows Server (Hyper-V VM)**로 고르는 것입니다. VM을 만드는 PowerShell 명령과, VM 안에서 Docker를 설치하고 노드를 연결하는 명령이 차례로 나옵니다. 가입 토큰은 6시간 동안 쓸 수 있습니다. 아래는 자세한 설명과 직접 설치하는 방법입니다.
 
 ## 1. Hyper-V 준비
 
@@ -12,7 +16,7 @@ Windows Server는 Hyper-V 호스트로 사용하고, Aven 리전 에이전트와
 Install-WindowsFeature -Name Hyper-V -IncludeManagementTools -Restart
 ```
 
-Hyper-V 관리자에서 **외부 가상 스위치**를 하나 만드세요. VM이 메인 Aven 서버에 연결되고 리전의 앱 트래픽을 받을 수 있도록 실제 네트워크 어댑터에 연결해야 합니다. 클라우드 VPS 안의 Windows Server라면 중첩 가상화와 외부 네트워크 연결을 제공업체가 지원해야 합니다.
+VM에는 **외부 가상 스위치**가 필요합니다. 없으면 설치기가 확인을 받고 만들며, 이때 네트워크가 몇 초 끊깁니다. VM이 메인 Aven 서버에 연결되고 리전의 앱 트래픽을 받을 수 있도록 실제 네트워크 어댑터에 연결해야 합니다. 클라우드 VPS 안의 Windows Server라면 중첩 가상화와 외부 네트워크 연결을 제공업체가 지원해야 합니다.
 
 ## 2. Ubuntu VM 만들기
 

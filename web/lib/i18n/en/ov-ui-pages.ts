@@ -12,6 +12,8 @@ const en: Record<string, string> = {
   "True가 나오면 aven.exe를 PATH에 있는 폴더로 옮기세요.": "If it prints True, move aven.exe to a folder on your PATH.",
   "3. 로그인": "3. Sign in",
   "설치 스크립트": "Install script",
+  "설치 스크립트 (PowerShell)": "Install script (PowerShell)",
+  "{path}에 설치하고 사용자 PATH에 추가합니다({flag}로 폴더 변경). SHA-256 체크섬을 확인한 뒤 설치하며 관리자 권한은 필요 없습니다.": "Installs to {path} and adds it to your user PATH ({flag} changes the folder). Verifies the SHA-256 checksum before installing. Administrator rights are not needed.",
   "설치 스크립트는 HTTPS로 접속한 서버에서만 동작합니다. 아래 명령으로 바이너리를 직접 설치하세요.": "The install script only works on a server reached over HTTPS. Install the binary directly with the command below.",
   "직접 설치": "Manual install",
   "1. 내려받기": "1. Download",
@@ -61,6 +63,19 @@ const en: Record<string, string> = {
   "유휴 제한은 0에서 10080 사이의 정수(분)입니다": "The idle limit is a whole number of minutes from 0 to 10080",
   "메모리는 128에서 16384 MiB 사이입니다": "Memory must be between 128 and 16384 MiB",
   "CPU는 0.1에서 16코어 사이입니다": "CPU must be between 0.1 and 16 cores",
+  "관리자 권한 PowerShell에서 이 명령을 실행해 Ubuntu VM을 만드세요": "Run this command in an elevated PowerShell to create the Ubuntu VM",
+  "Hyper-V 역할이 없으면 설치하는 명령을 알려 줍니다. 설치하고 서버를 재시작한 뒤 다시 실행하세요. VM 창에서 Ubuntu 설치를 마치세요. 설치 중 OpenSSH 서버를 선택하면 다음 명령을 SSH로 붙여 넣을 수 있습니다.": "If the Hyper-V role is missing, the script tells you the command to install it. Install it, restart the server and run this again. Then finish the Ubuntu installation in the VM window. If you select the OpenSSH server there, you can paste the next command over SSH.",
+  "VM 생성 명령 복사": "Copy the VM command",
+  "Ubuntu VM 안에서 이 명령을 실행하세요 (sudo 권한 필요)": "Run this command inside the Ubuntu VM (needs sudo)",
+  "대시보드에서 VM을 켜고 끄려면 노드 메뉴에서 Hyper-V 호스트를 연결하세요.": "To start and stop the VM from the dashboard, choose Connect Hyper-V host in the node menu.",
+  "Windows (Docker Desktop)": "Windows (Docker Desktop)",
+  "Windows Server (Hyper-V VM)": "Windows Server (Hyper-V VM)",
+  "Windows 10·11 PC를 노드로 연결합니다. Docker Desktop이 Linux 컨테이너 모드로 실행 중이어야 하고, 에이전트와 앱은 그 안의 컨테이너로 돕니다. 관리자 권한은 필요 없습니다. 이 PC에서 Aven 서버로 HTTPS 연결이 되어야 하고, 노드의 aven-proxy가 80/443 포트를 씁니다.": "Connect a Windows 10 or 11 PC as a node. Docker Desktop must be running with Linux containers, and the agent and your apps run as containers in it. Administrator rights are not needed. This PC must reach the Aven server over HTTPS, and the node's aven-proxy uses ports 80/443.",
+  "Windows Server를 노드로 연결합니다. Docker Desktop은 Windows Server를 지원하지 않으므로 Hyper-V로 Ubuntu VM을 만들고 그 안에서 앱을 돌립니다. x64 Windows Server와 관리자 권한이 필요하고, VM에서 이 Aven 서버로 HTTPS 연결이 되어야 합니다.": "Connect a Windows Server as a node. Docker Desktop does not support Windows Server, so this creates an Ubuntu VM with Hyper-V and runs your apps in it. You need x64 Windows Server with administrator rights, and the VM must reach this Aven server over HTTPS.",
+  "Docker Desktop을 켠 Windows PC의 PowerShell에서 이 명령을 실행하세요": "Run this command in PowerShell on the Windows PC, with Docker Desktop running",
+  "Docker Desktop 설정에서 로그인할 때 시작하도록 켜고, Windows의 자동 절전을 끄세요. PC가 꺼지거나 절전 모드로 들어가면 노드도 오프라인이 됩니다. 외부에서 앱에 접속하려면 공유기에서 TCP 80·443을 이 PC로 전달하세요.": "Turn on starting Docker Desktop at sign-in in its settings, and turn off automatic sleep in Windows. The node is offline while the PC is off or asleep. To reach apps from outside, forward TCP 80 and 443 to this PC in your router.",
+  "외부에서 앱에 접속하려면 방화벽이나 공유기에서 TCP 80·443을 VM으로 전달하세요.": "To reach apps from outside, forward TCP 80 and 443 to the VM in your firewall or router.",
+  "에이전트가 서버에 접속하면 자동으로 표시됩니다. 문제가 있으면 이 PC에서 {cmd}를 확인하세요.": "The agent shows up here as soon as it connects to the server. If something goes wrong, check {cmd} on this PC.",
 };
 
 export default en;

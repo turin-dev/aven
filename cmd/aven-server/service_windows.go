@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/turin-dev/aven/internal/logfile"
 	"github.com/turin-dev/aven/internal/platform"
 	"github.com/turin-dev/aven/internal/selfhost"
 	"golang.org/x/sys/windows/svc"
@@ -35,6 +36,12 @@ func loadServerEnv() error {
 	return nil
 }
 
+// The service log takes at most (serverLogKeep+1) * serverLogMaxBytes on disk.
+const (
+	serverLogMaxBytes = 20 << 20
+	serverLogKeep     = 5
+)
+
 func serverLogOutput() (io.Writer, func(), error) {
 	isService, err := svc.IsWindowsService()
 	if err != nil || !isService {
@@ -44,11 +51,7 @@ func serverLogOutput() (io.Writer, func(), error) {
 	if root == "" {
 		root = `C:\ProgramData`
 	}
-	dir := filepath.Join(root, "Aven", "logs")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, func() {}, err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "aven-server.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := logfile.Open(filepath.Join(root, "Aven", "logs", "aven-server.log"), serverLogMaxBytes, serverLogKeep)
 	if err != nil {
 		return nil, func() {}, err
 	}

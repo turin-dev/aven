@@ -1571,7 +1571,7 @@ export type NodeIPv6Status = {
 export type NodeMetricPoint = { t: string; cpu_percent: number; memory_bytes: number; disk_free_bytes: number };
 export type Toleration = { key?: string; operator?: "Equal" | "Exists"; value?: string; effect?: string };
 export type Scheduling = { node_selector?: Record<string, string>; tolerations?: Toleration[] };
-export type JoinToken = { token: string; expires_at: string; command: string; runtime?: "docker" | "kubernetes"; server_url?: string; chart_url?: string };
+export type JoinToken = { token: string; expires_at: string; command: string; windows_command?: string; runtime?: "docker" | "kubernetes"; server_url?: string; chart_url?: string };
 export type KubernetesObjectRef = { api_version: string; kind: string; namespace?: string; name: string };
 export type KubernetesStackPreview = {
   objects: { ref: KubernetesObjectRef; uid?: string; generation?: number; created: boolean; dry_run?: boolean }[];
@@ -2064,7 +2064,7 @@ export type RedisKeyDetail = {
 
 /** aven CLI binary served by this aven-server (GET /api/cli/downloads, no auth). */
 export type CliDownload = { name: string; os: "linux" | "darwin" | "windows"; arch: "amd64" | "arm64"; url: string; size: number; sha256: string; updated_at: string };
-export type CliDownloads = { version: string; files: CliDownload[]; install_script: string };
+export type CliDownloads = { version: string; files: CliDownload[]; install_script: string; install_script_windows?: string };
 
 export const api = {
   // auth. Without email the password is checked against AVEN_ADMIN_PASSWORD (built-in owner).
@@ -2511,7 +2511,7 @@ export const api = {
     request<KubernetesHelmRelease>("POST", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}/rollback`, input),
   uninstallKubernetesHelmRelease: (nid: ID, release: string, input: { namespace: string; timeout_s?: number }) =>
     request<KubernetesHelmRelease>("DELETE", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}`, input),
-  createJoinToken: (input: { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes"; traits?: NodeTraits }) => request<JoinToken>("POST", "/nodes/join-tokens", input),
+  createJoinToken: (input: { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes"; host_os?: "linux" | "windows" | "windows-server"; traits?: NodeTraits }) => request<JoinToken>("POST", "/nodes/join-tokens", input),
   createHyperVNodePairToken: (nid: ID, vm_name: string) => request<JoinToken>("POST", `/nodes/${enc(nid)}/hyperv/pair-token`, { vm_name }),
   requestHyperVNodePower: (nid: ID, action: "start" | "stop") => request<{ id: ID; node_id: ID; action: "start" | "stop"; status: string }>("POST", `/nodes/${enc(nid)}/hyperv/power`, { action }),
   disconnectHyperVHost: (nid: ID) => request<void>("DELETE", `/nodes/${enc(nid)}/hyperv`),

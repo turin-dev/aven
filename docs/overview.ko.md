@@ -21,7 +21,8 @@
 | [셀프 호스팅 가이드](self-hosting.ko.md) | DNS, 설치 옵션, 백업과 복원, 업그레이드, 서버 추가, 제거, 문제 해결 |
 | [Git push 배포와 배포 웹훅](git-webhooks.ko.md) | GitLab, Gitea, Forgejo 연결과 서비스를 배포하는 비밀 URL |
 | [Windows 네이티브 서버](windows-native.ko.md) | Windows 10·11에서 서비스로 실행 |
-| [Hyper-V 리전 노드](windows-hyperv-region.ko.md) | Ubuntu VM으로 Windows Server 머신을 리전에 추가 |
+| [Windows PC를 노드로 연결](windows-node.ko.md) | Docker Desktop으로 Windows 10·11 PC를 노드로 추가 |
+| [Hyper-V 리전 노드](windows-hyperv-region.ko.md) | Ubuntu VM으로 Windows Server를 노드로 추가 |
 | [Aven on Aven](aven-on-aven.ko.md) | 캔버스에서 서버 자체를 관리하고 업그레이드 |
 | [변경 기록과 업그레이드 안내](../CHANGELOG.md) (영어) | 릴리스별 변경 사항과 업그레이드 전에 할 일 |
 

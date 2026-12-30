@@ -3641,7 +3641,8 @@ route("GET", "/nodes", () => {
 });
 let pendingJoin: { name: string; at: number; runtime: "docker" | "kubernetes" } | null = null;
 route("POST", "/nodes/join-tokens", (_, r) => {
-  const b = (r.body ?? {}) as { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes" };
+  const b = (r.body ?? {}) as { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes"; host_os?: "linux" | "windows" | "windows-server" };
+  const windows = b.host_os === "windows-server";
   const token = `kjt_${secret(32)}`;
   pendingJoin = { name: b.name || `node-${NODES.length + 1}`, at: now(), runtime: b.runtime ?? "docker" };
   // The fake agent "runs" the command a few seconds later.
@@ -3675,7 +3676,7 @@ route("POST", "/nodes/join-tokens", (_, r) => {
     emit({ project_id: "prj_sample", environment_id: null, service_id: null, kind: "node.joined", message: `노드 ${pendingJoin.name} 연결됨` });
     pendingJoin = null;
   }, 9000);
-  return [201, { token, expires_at: iso(now() + (b.ttl_s ?? 3600) * 1000), command: b.runtime === "kubernetes" ? "" : `curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token ${token}`, runtime: b.runtime ?? "docker", server_url: "https://aven.example.com", chart_url: "" }];
+  return [201, { token, expires_at: iso(now() + (b.ttl_s ?? (windows ? 6 * 3600 : 3600)) * 1000), windows_command: windows ? "$p=Join-Path $env:TEMP 'install-region-vm.ps1'; Invoke-WebRequest 'https://aven.example.com/downloads/install-region-vm.ps1' -OutFile $p -UseBasicParsing; powershell -ExecutionPolicy Bypass -File $p" : "", command: b.runtime === "kubernetes" ? "" : b.host_os === "windows" ? `& ([scriptblock]::Create((irm https://aven.example.com/install-agent.ps1))) -Server https://aven.example.com -Token '${token}'` : `${windows ? "{ command -v docker >/dev/null || curl -fsSL https://get.docker.com | sudo sh; } && " : ""}curl -fsSL https://aven.example.com/install-agent.sh | sudo sh -s -- --server https://aven.example.com --token ${token}`, runtime: b.runtime ?? "docker", server_url: "https://aven.example.com", chart_url: "" }];
 });
 function mockKubernetesNode(nid: string) {
   const node = NODES.find((n) => n.id === nid);
@@ -5170,6 +5171,7 @@ route("DELETE", "/services/{sid}/instances/{eid}/edge/waf/under-attack", ([sid, 
 route("GET", "/cli/downloads", () => ({
   version: "v0.0.0-mock",
   install_script: "/install.sh",
+  install_script_windows: "/install.ps1",
   files: (["linux", "darwin", "windows"] as const).flatMap((os) =>
     (["amd64", "arm64"] as const).map((arch, i) => {
       const name = `aven-${os}-${arch}${os === "windows" ? ".exe" : ""}`;

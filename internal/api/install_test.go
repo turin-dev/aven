@@ -123,6 +123,10 @@ func TestCLIDownloadsArePublic(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(body, "#!/bin/sh") || !strings.Contains(body, "/downloads/$NAME.sha256") {
 		t.Fatalf("install.sh: %d %.80q", code, body)
 	}
+	code, body = get("/install.ps1")
+	if code != 200 || body != string(installCLIPowerShellBody) || !strings.Contains(body, "/downloads/$name.sha256") {
+		t.Fatalf("install.ps1: %d %.80q", code, body)
+	}
 }
 
 func TestInstallScriptIsValidPOSIXShell(t *testing.T) {
@@ -131,7 +135,7 @@ func TestInstallScriptIsValidPOSIXShell(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		for name, script := range map[string][]byte{"install-agent.sh": installAgentScript, "install-cli.sh": installCLIScriptBody} {
+		for name, script := range map[string][]byte{"install-agent.sh": installAgentScript, "install-cli.sh": installCLIScriptBody, "agent-container.sh": agentContainerScript} {
 			cmd := exec.Command(p, "-n")
 			cmd.Stdin = bytes.NewReader(script)
 			if out, err := cmd.CombinedOutput(); err != nil {

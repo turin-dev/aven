@@ -39,7 +39,7 @@ case "$SERVER" in *[!]A-Za-z0-9.:/_[-]*) die "--server contains unexpected chara
 case "$(uname -s)" in
 	Linux) OS=linux ;;
 	Darwin) OS=darwin ;;
-	*) die "unsupported OS: $(uname -s) (on Windows download aven-windows-amd64.exe from $SERVER/downloads/)" ;;
+	*) die "unsupported OS: $(uname -s) (on Windows use the PowerShell command on $SERVER/cli/)" ;;
 esac
 case "$(uname -m)" in
 	x86_64|amd64) ARCH=amd64 ;;

@@ -23,6 +23,26 @@ var hyperVHostScript []byte
 
 const hyperVHostScriptName = "aven-hyperv-host.ps1"
 
+// regionVMScript creates the Ubuntu VM that runs a node on a Windows computer. It is a copy of
+// install-region-vm.ps1 in the repository root, which releases publish.
+//
+//go:embed install-region-vm.ps1
+var regionVMScript []byte
+
+const regionVMScriptName = "install-region-vm.ps1"
+
+// regionVMCommand downloads the script from this server and runs it only if it is the one bundled with this build.
+func regionVMCommand(publicURL string) string {
+	sum := sha256.Sum256(regionVMScript)
+	return fmt.Sprintf("$p=Join-Path $env:TEMP 'install-region-vm.ps1'; Invoke-WebRequest '%s/downloads/install-region-vm.ps1' -OutFile $p -UseBasicParsing -ErrorAction Stop; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne '%X') { Remove-Item -Force -LiteralPath $p; throw 'install-region-vm.ps1 failed its SHA-256 check' }; powershell -ExecutionPolicy Bypass -File $p",
+		strings.ReplaceAll(strings.TrimRight(publicURL, "/"), "'", "''"), sum)
+}
+
+// regionVMJoinCommand runs inside the new Ubuntu VM, which has no Docker yet.
+func regionVMJoinCommand(publicURL, token string) string {
+	return "{ command -v docker >/dev/null || curl -fsSL https://get.docker.com | sudo sh; } && " + joinCommand(publicURL, token)
+}
+
 func hyperVHostScriptSHA256() string {
 	sum := sha256.Sum256(hyperVHostScript)
 	return hex.EncodeToString(sum[:])
