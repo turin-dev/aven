@@ -349,7 +349,15 @@ jobs:
           build-args: VERSION=ci
           cache-from: type=gha,scope=aven-server-runtime-ci
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=min,scope=aven-server-runtime-ci,ignore-error=true' || '' }}
-      - run: scripts/test-install-server.sh aven-server:ci
+      # Runs while the next steps go on. The last step waits for it and reports its result.
+      - name: Start the installer test
+        run: |
+          (
+            status=0
+            timeout 600 scripts/test-install-server.sh aven-server:ci || status=$?
+            echo "$status" > "$RUNNER_TEMP/installer-test.tmp"
+            mv "$RUNNER_TEMP/installer-test.tmp" "$RUNNER_TEMP/installer-test.status"
+          ) > "$RUNNER_TEMP/installer-test.log" 2>&1 < /dev/null &
       - name: Check server image contents
         run: |
           docker run --rm aven-server:ci sh -ec '
@@ -373,6 +381,12 @@ jobs:
           build-args: VERSION=ci
           cache-from: type=gha,scope=aven-kubernetes-agent-runtime-ci
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=min,scope=aven-kubernetes-agent-runtime-ci,ignore-error=true' || '' }}
+      - name: Installer test result
+        timeout-minutes: 11
+        run: |
+          until [ -f "$RUNNER_TEMP/installer-test.status" ]; do sleep 1; done
+          cat "$RUNNER_TEMP/installer-test.log"
+          exit "$(cat "$RUNNER_TEMP/installer-test.status")"
 
   chart:
     runs-on: ubuntu-latest
