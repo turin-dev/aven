@@ -212,9 +212,31 @@ jobs:
       - run: scripts/test-install-sudo.py
 
   # The PowerShell scripts run in Windows PowerShell 5.1, which every supported Windows version includes.
-  # The Go tests are compiled in image-binaries (windows): compiling them here takes over a minute.
+  # The Go tests are compiled on Linux: compiling them on the Windows runner takes much longer.
+  windows-tests-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci-go
+        with:
+          scope: windows-tests
+      - env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir windows-tests
+          sed 's#^#./#' scripts/ci-windows-packages.txt | xargs go test -c -trimpath -ldflags='-s -w' -o windows-tests/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-tests
+          path: windows-tests/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
   windows:
-    needs: image-binaries
+    needs: windows-tests-build
     runs-on: windows-latest
     steps:
       - name: Keep LF line endings, as in the release files
@@ -283,10 +305,7 @@ jobs:
               ;;
             windows)
               make clis VERSION=ci CLI_TARGETS='windows/amd64 windows/arm64'
-              export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
-              go build -o /dev/null ./cmd/aven-server
-              mkdir windows-tests
-              sed 's#^#./#' scripts/ci-windows-packages.txt | xargs go test -c -ldflags='-s -w' -o windows-tests/
+              GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven-server
               ;;
             *) exit 1 ;;
           esac
@@ -296,14 +315,6 @@ jobs:
           path: bin/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        if: matrix.target == 'windows'
-        with:
-          name: windows-tests
-          path: windows-tests/
-          if-no-files-found: error
-          compression-level: 1
           retention-days: 1
 
   # A required check: it always runs and fails when a binary is missing, because a skipped job counts as passed.
