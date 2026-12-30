@@ -151,6 +151,12 @@ func (d *Docker) Ping(ctx context.Context) error {
 	return err
 }
 
+// IsDesktop reports whether the engine is Docker Desktop, where networks are created without IPv6 as on a native Windows server.
+func (d *Docker) IsDesktop(ctx context.Context) bool {
+	s, err := run(ctx, nil, nil, d.bin(), "info", "--format", "{{.OperatingSystem}}")
+	return err == nil && strings.Contains(s, "Docker Desktop")
+}
+
 func (d *Docker) Version(ctx context.Context) string {
 	s, _ := run(ctx, nil, nil, d.bin(), "version", "--format", "{{.Server.Version}}")
 	return s

@@ -178,9 +178,11 @@ func (s *Server) Handler() http.Handler {
 	pubF("POST /api/hyperv/status", s.hyperVHostStatus)
 	pubF("POST /api/hyperv/commands/{id}/result", s.completeHyperVCommand)
 	pubF("GET /install-agent.sh", s.installScript)
+	pubF("GET /install-agent.ps1", publicScript("install-agent.ps1", installAgentPowerShell))
+	pubF("GET /agent-container.sh", publicScript("agent-container.sh", agentContainerScript))
 	pubF("GET /downloads/{file}", s.downloadAgent)
 	pubF("GET /install.sh", s.installCLIScript)
-	pubF("GET /install.ps1", s.installCLIPowerShell)
+	pubF("GET /install.ps1", publicScript("install.ps1", installCLIPowerShellBody))
 	pubF("GET /api/cli/downloads", s.cliDownloads)
 
 	pubF("POST /api/auth/accept-invite", s.acceptInvite)

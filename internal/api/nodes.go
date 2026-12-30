@@ -412,7 +412,8 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 		Name    string `json:"name"`
 		TTLS    int    `json:"ttl_s"`
 		Runtime string `json:"runtime"`
-		// HostOS가 windows면 Hyper-V Ubuntu VM 안에서 도는 Docker 노드다. 응답에 VM을 만드는 PowerShell 명령을 더한다.
+		// HostOS는 명령을 실행할 컴퓨터다. windows는 Docker Desktop의 컨테이너로, windows-server(Docker Desktop 미지원)는
+		// Hyper-V Ubuntu VM 안에서 agent를 돌린다. 어느 쪽이든 노드는 보통의 Docker 노드다.
 		HostOS string `json:"host_os"`
 		// Traits는 온보딩에서 적은 기계의 사정(집 PC, 전기요금, 회선)이다. 가입하는 노드에 옮겨진다.
 		Traits store.NodeTraits `json:"traits"`
@@ -427,13 +428,12 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "runtime must be docker or kubernetes")
 		return
 	}
-	if body.HostOS != "" && body.HostOS != "linux" && body.HostOS != "windows" {
-		writeErr(w, http.StatusBadRequest, "host_os must be linux or windows")
+	if body.HostOS != "" && body.HostOS != "linux" && body.HostOS != "windows" && body.HostOS != "windows-server" {
+		writeErr(w, http.StatusBadRequest, "host_os must be linux, windows or windows-server")
 		return
 	}
-	windows := body.HostOS == "windows"
-	if windows && body.Runtime != string(node.RuntimeDocker) {
-		writeErr(w, http.StatusBadRequest, "host_os windows needs the docker runtime")
+	if strings.HasPrefix(body.HostOS, "windows") && body.Runtime != string(node.RuntimeDocker) {
+		writeErr(w, http.StatusBadRequest, "Windows hosts need the docker runtime")
 		return
 	}
 	if err := body.Traits.Normalize(); err != nil {
@@ -449,7 +449,7 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.TTLS == 0 {
 		body.TTLS = 3600
-		if windows { // Ubuntu를 내려받아 설치하는 시간이 든다
+		if body.HostOS == "windows-server" { // Ubuntu를 내려받아 설치하는 시간이 든다
 			body.TTLS = 6 * 3600
 		}
 	}
@@ -482,7 +482,10 @@ func (s *Server) createJoinToken(w http.ResponseWriter, r *http.Request) {
 	if body.Runtime == string(node.RuntimeDocker) {
 		command = joinCommand(s.PublicURL, token)
 	}
-	if windows {
+	switch body.HostOS {
+	case "windows":
+		command = windowsJoinCommand(s.PublicURL, token)
+	case "windows-server":
 		command, windowsCommand = regionVMJoinCommand(s.PublicURL, token), regionVMCommand(s.PublicURL)
 	}
 	writeJSON(w, 201, map[string]any{

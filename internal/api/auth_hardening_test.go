@@ -448,6 +448,8 @@ var reviewedPublicRoutes = map[string]string{
 	"POST /api/hyperv/status":                                       "node-scoped Hyper-V host credential over TLS",
 	"POST /api/hyperv/commands/{id}/result":                         "node-scoped Hyper-V host credential over TLS",
 	"GET /install-agent.sh":                                         "public install script",
+	"GET /install-agent.ps1":                                        "public install script",
+	"GET /agent-container.sh":                                       "public script of the agent container",
 	"GET /downloads/{file}":                                         "public agent/CLI binaries",
 	"GET /install.sh":                                               "public install script",
 	"GET /install.ps1":                                              "public install script",

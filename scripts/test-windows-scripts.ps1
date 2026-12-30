@@ -37,7 +37,9 @@ function Get-Sha256([string]$Path) { return (Get-FileHash -Algorithm SHA256 -Lit
 $installer = Join-Path $repo 'install-server.ps1'
 $cliInstaller = Join-Path $repo 'internal/api/install-cli.ps1'
 
-foreach ($path in @($installer, $cliInstaller, (Join-Path $repo 'install-region-vm.ps1'), (Join-Path $repo 'aven-hyperv-host.ps1'))) {
+$agentInstaller = Join-Path $repo 'internal/api/install-agent.ps1'
+
+foreach ($path in @($installer, $cliInstaller, $agentInstaller, (Join-Path $repo 'install-region-vm.ps1'), (Join-Path $repo 'aven-hyperv-host.ps1'))) {
     Test "syntax and ASCII: $(Split-Path -Leaf $path)" {
         $tokens = $null; $errors = $null
         [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
@@ -375,15 +377,16 @@ public static class TestServer {
         $vm.Switches = [pscustomobject]@{ Name = 'LAN'; SwitchType = 'External'; NetAdapterInterfaceDescription = 'NIC' }
     }
     $vmArguments = @{ VmPath = (Join-Path $temp 'vms'); UbuntuIso = $installer }
-    Test 'region VM on Windows Server and Windows 11 Pro' {
-        foreach ($productType in 3, 1) {
-            Reset-VM $productType 48 $true
-            & $region @vmArguments 6>$null
-            Assert-Equal ($vm.Log -join '; ') 'vm AvenRegion on LAN; start' "actions for product type $productType"
-        }
+    Test 'region VM on Windows Server only' {
+        Reset-VM 3 7 $true
+        & $region @vmArguments 6>$null
+        Assert-Equal ($vm.Log -join '; ') 'vm AvenRegion on LAN; start' 'actions'
+        Reset-VM 1 48 $true
+        Assert-Throws { & $region @vmArguments 6>$null } 'Docker Desktop'
+        Assert-Equal $vm.Log.Count 0 'number of actions'
     }
     Test 'region VM creates a missing external switch only after confirmation' {
-        Reset-VM 1 48 $true
+        Reset-VM 3 7 $true
         $vm.Switches = [pscustomobject]@{ Name = 'Default Switch'; SwitchType = 'Internal' }
         & $region @vmArguments 6>$null
         Assert-Equal ($vm.Log -join '; ') 'switch AvenExternal on Ethernet, shared True; vm AvenRegion on AvenExternal; start' 'actions'
@@ -393,11 +396,68 @@ public static class TestServer {
     }
     if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
         Test 'region VM explains how to get Hyper-V' {
-            foreach ($case in @(@(3, 7, 'Install-WindowsFeature'), @(1, 48, 'Enable-WindowsOptionalFeature'), @(1, 101, 'Windows Home does not include'))) {
-                Reset-VM $case[0] $case[1] $false
-                Assert-Throws { & $region @vmArguments 6>$null } $case[2]
+            Reset-VM 3 7 $false
+            Assert-Throws { & $region @vmArguments 6>$null } 'Install-WindowsFeature'
+        }
+    }
+
+    # The node installer, with a fake docker command. $dk records its arguments.
+    $dk = @{}
+    $fakeDocker = {
+        function Get-CimInstance { return [pscustomobject]@{ ProductType = $dk.ProductType } }
+        function Get-Service { if ($dk.Server) { return 'AvenServer' } }
+        function Get-Command { return [pscustomobject]@{ Source = 'docker' } }
+        function Start-Sleep { }
+        function Invoke-RestMethod([string]$Uri, $MaximumRedirection) { $dk.Uri = $Uri; return "#!/bin/sh`necho hi`n" }
+        function Get-Date { $dk.Now = $dk.Now.AddSeconds(30); return $dk.Now }
+        function Invoke-Docker([string[]]$Arguments) {
+            $dk.Log += $Arguments -join ' '
+            $global:LASTEXITCODE = 0
+            switch ($Arguments[0]) {
+                'info' { if (-not $dk.Engine) { $global:LASTEXITCODE = 1; return 'cannot connect' }; return $dk.Engine }
+                'volume' { return '/var/lib/docker/volumes/aven-proxy-wake/_data' }
+                'run' { $dk.Boot = $env:AVEN_AGENT_BOOT; $dk.Token = $env:AVEN_JOIN_TOKEN }
+                'exec' { if (-not $dk.Joins) { $global:LASTEXITCODE = 1 } }
+                'inspect' { return $dk.Restarts }
             }
         }
+    }
+    $agentText = [IO.File]::ReadAllText($agentInstaller) -replace "`r`n", "`n"
+    $agentMarker = "`nif (`$Server -notmatch"
+    if (([regex]::Matches($agentText, [regex]::Escape($agentMarker))).Count -ne 1) { throw 'install-agent.ps1 changed: no place for the fake commands' }
+    $agent = [scriptblock]::Create($agentText.Replace($agentMarker, "`n. `$fakeDocker$agentMarker"))
+    function Reset-Docker {
+        $dk.Clear()
+        $dk.ProductType = 1; $dk.Engine = 'linux'; $dk.Joins = $true; $dk.Restarts = '0'; $dk.Log = @(); $dk.Now = [DateTime]::new(2026, 1, 1)
+    }
+    $join = @{ Server = 'https://aven.example.com/'; Token = 'abc_-1' }
+    Test 'node in Docker Desktop' {
+        Reset-Docker
+        & $agent @join 6>$null
+        $start = @($dk.Log | Where-Object { $_ -like 'run *' })
+        Assert-Equal $start.Count 1 'number of containers'
+        if ($start[0] -match 'abc_-1' -or $start[0].Contains('"')) { throw "the docker arguments hold the token or a double quote: $start" }
+        if (-not $start[0].Contains('-v aven-proxy-wake:/var/lib/docker/volumes/aven-proxy-wake/_data ')) { throw "the socket volume is not mounted: $start" }
+        Assert-Equal $dk.Token 'abc_-1' 'token'
+        Assert-Equal ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($dk.Boot))) "#!/bin/sh`necho hi`n" 'agent script'
+        Assert-Equal $env:AVEN_JOIN_TOKEN '' 'token left in the environment'
+        Assert-Equal $dk.Uri 'https://aven.example.com/agent-container.sh' 'script address'
+    }
+    Test 'node installer explains what is missing' {
+        foreach ($case in @(@('ProductType', 3, 'Windows Server'), @('Server', $true, 'already runs the Aven server'), @('Engine', '', 'not running'), @('Engine', 'windows', 'Switch to Linux containers'))) {
+            Reset-Docker
+            $dk[$case[0]] = $case[1]
+            Assert-Throws { & $agent @join 6>$null } $case[2]
+            if ($dk.Log -like 'run *') { throw "a container was started: $($case[2])" }
+        }
+        Assert-Throws { & $agent -Server 'http://aven.example.com' -Token 'x' 6>$null } 'https:// URL'
+    }
+    Test 'node installer reports a failed join and restarts' {
+        Reset-Docker; $dk.Joins = $false
+        Assert-Throws { & $agent @join 6>$null } 'did not join'
+        Assert-Equal $dk.Log[-1] 'rm -f aven-agent' 'last action'
+        Reset-Docker; $dk.Restarts = '3'
+        Assert-Throws { & $agent @join 6>$null } 'does not run steadily'
     }
 
     $cli = [scriptblock]::Create([IO.File]::ReadAllText($cliInstaller))

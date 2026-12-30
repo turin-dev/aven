@@ -19,6 +19,24 @@ import (
 //go:embed install-agent.sh
 var installAgentScript []byte
 
+// installAgentPowerShell connects a Windows computer with Docker Desktop: it runs agentContainerScript in a container.
+//
+//go:embed install-agent.ps1
+var installAgentPowerShell []byte
+
+//go:embed agent-container.sh
+var agentContainerScript []byte
+
+// publicScript serves a script that is embedded in the server and holds no secrets.
+func publicScript(name string, body []byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeContent(w, r, name, time.Time{}, strings.NewReader(string(body)))
+	}
+}
+
 var agentArches = map[string]bool{"amd64": true, "arm64": true}
 
 func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
@@ -154,14 +172,8 @@ func (s *Server) installCLIScript(w http.ResponseWriter, r *http.Request) {
 //go:embed install-cli.sh
 var installCLIScriptBody []byte
 
-// installCLIPowerShell: GET /install.ps1 (인증 없음) → aven CLI 설치 스크립트(Windows).
-func (s *Server) installCLIPowerShell(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, "install.ps1", time.Time{}, strings.NewReader(string(installCLIPowerShellBody)))
-}
-
+// installCLIPowerShellBody is served at GET /install.ps1 and installs the CLI on Windows.
+//
 //go:embed install-cli.ps1
 var installCLIPowerShellBody []byte
 
@@ -236,6 +248,12 @@ func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {
 func joinCommand(publicURL, token string) string {
 	u := strings.TrimRight(publicURL, "/")
 	return fmt.Sprintf("curl -fsSL %s/install-agent.sh | sudo sh -s -- --server %s --token '%s'", u, u, token)
+}
+
+// windowsJoinCommand is the PowerShell equivalent of joinCommand for computers with Docker Desktop.
+func windowsJoinCommand(publicURL, token string) string {
+	u := strings.TrimRight(publicURL, "/")
+	return fmt.Sprintf("& ([scriptblock]::Create((irm %s/install-agent.ps1))) -Server %s -Token '%s'", u, u, token)
 }
 
 // validPublicURL: join 명령(셸 한 줄)에 들어가므로 https://host[:port][/path] 형태의 안전한 문자만 허용한다.

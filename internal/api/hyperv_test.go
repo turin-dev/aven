@@ -99,8 +99,8 @@ func TestHyperVHostPairingAndPowerCommands(t *testing.T) {
 	_ = json.Unmarshal(out, &agent)
 	nid := agent.NodeID
 
-	// A node on a Windows computer also gets the command that creates its VM, and more time for the Ubuntu installation.
-	code, out = admin("POST", "/api/nodes/join-tokens", map[string]any{"name": "win-vm", "host_os": "windows"})
+	// A node on Windows Server also gets the command that creates its VM, and more time for the Ubuntu installation.
+	code, out = admin("POST", "/api/nodes/join-tokens", map[string]any{"name": "win-vm", "host_os": "windows-server"})
 	var windowsJoin struct {
 		Token          string
 		Command        string
@@ -117,6 +117,18 @@ func TestHyperVHostPairingAndPowerCommands(t *testing.T) {
 	if code, body := call("GET", "/downloads/install-region-vm.ps1", "", nil); code != 200 || !bytes.Equal(body, regionVMScript) ||
 		!strings.Contains(windowsJoin.WindowsCommand, fmt.Sprintf("%X", sha256.Sum256(body))) {
 		t.Fatalf("region VM script: %d, command %s", code, windowsJoin.WindowsCommand)
+	}
+	// Docker Desktop needs one PowerShell command and no VM.
+	code, out = admin("POST", "/api/nodes/join-tokens", map[string]any{"name": "win-pc", "host_os": "windows"})
+	windowsJoin.WindowsCommand = ""
+	if err := json.Unmarshal(out, &windowsJoin); code != 201 || err != nil || windowsJoin.WindowsCommand != "" ||
+		!strings.Contains(windowsJoin.Command, "/install-agent.ps1))) -Server ") || !strings.Contains(windowsJoin.Command, "-Token '"+windowsJoin.Token+"'") {
+		t.Fatalf("windows join token: %d %v %s", code, err, out)
+	}
+	for path, want := range map[string][]byte{"/install-agent.ps1": installAgentPowerShell, "/agent-container.sh": agentContainerScript} {
+		if code, body := call("GET", path, "", nil); code != 200 || !bytes.Equal(body, want) {
+			t.Fatalf("GET %s: %d", path, code)
+		}
 	}
 	for _, bad := range []map[string]any{{"host_os": "plan9"}, {"host_os": "windows", "runtime": "kubernetes"}} {
 		if code, out := admin("POST", "/api/nodes/join-tokens", bad); code != 400 {

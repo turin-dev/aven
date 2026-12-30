@@ -135,7 +135,7 @@ func TestInstallScriptIsValidPOSIXShell(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		for name, script := range map[string][]byte{"install-agent.sh": installAgentScript, "install-cli.sh": installCLIScriptBody} {
+		for name, script := range map[string][]byte{"install-agent.sh": installAgentScript, "install-cli.sh": installCLIScriptBody, "agent-container.sh": agentContainerScript} {
 			cmd := exec.Command(p, "-n")
 			cmd.Stdin = bytes.NewReader(script)
 			if out, err := cmd.CombinedOutput(); err != nil {

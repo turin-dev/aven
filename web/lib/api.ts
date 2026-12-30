@@ -2511,7 +2511,7 @@ export const api = {
     request<KubernetesHelmRelease>("POST", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}/rollback`, input),
   uninstallKubernetesHelmRelease: (nid: ID, release: string, input: { namespace: string; timeout_s?: number }) =>
     request<KubernetesHelmRelease>("DELETE", `/nodes/${enc(nid)}/kubernetes/helm/releases/${enc(release)}`, input),
-  createJoinToken: (input: { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes"; host_os?: "linux" | "windows"; traits?: NodeTraits }) => request<JoinToken>("POST", "/nodes/join-tokens", input),
+  createJoinToken: (input: { name?: string; ttl_s?: number; runtime?: "docker" | "kubernetes"; host_os?: "linux" | "windows" | "windows-server"; traits?: NodeTraits }) => request<JoinToken>("POST", "/nodes/join-tokens", input),
   createHyperVNodePairToken: (nid: ID, vm_name: string) => request<JoinToken>("POST", `/nodes/${enc(nid)}/hyperv/pair-token`, { vm_name }),
   requestHyperVNodePower: (nid: ID, action: "start" | "stop") => request<{ id: ID; node_id: ID; action: "start" | "stop"; status: string }>("POST", `/nodes/${enc(nid)}/hyperv/power`, { action }),
   disconnectHyperVHost: (nid: ID) => request<void>("DELETE", `/nodes/${enc(nid)}/hyperv`),

@@ -59,18 +59,6 @@ function New-ExternalSwitch {
     return 'AvenExternal'
 }
 
-function Assert-HyperV($Os) {
-    if (Get-Command Get-VM -ErrorAction SilentlyContinue) { return }
-    if ($Os.ProductType -ne 1) {
-        throw "The Hyper-V role is not installed. In an elevated PowerShell, run 'Install-WindowsFeature -Name Hyper-V -IncludeManagementTools -Restart', then run this script again after the restart."
-    }
-    # 98 to 101 are the Home editions.
-    if ([int]$Os.OperatingSystemSKU -in 98..101) {
-        throw 'Windows Home does not include Hyper-V. Use Windows Pro, Enterprise or Education, or a Linux computer.'
-    }
-    throw "Hyper-V is not turned on. In an elevated PowerShell, run 'Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All', restart Windows, then run this script again."
-}
-
 function Select-ExternalSwitch([string]$RequestedName) {
     $switches = @(Get-VMSwitch | Where-Object { $_.SwitchType -eq 'External' } | Sort-Object Name)
     if ($switches.Count -eq 0) {
@@ -134,10 +122,13 @@ function Get-UbuntuIso([string]$RequestedPath) {
 
 Assert-Administrator
 $os = Get-CimInstance Win32_OperatingSystem
+if ($os.ProductType -eq 1) { throw 'This installer creates a Hyper-V VM on Windows Server. On Windows 10/11, choose Windows (Docker Desktop) in Add node.' }
 if (-not [Environment]::Is64BitOperatingSystem -or (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -ne 9) {
-    throw 'The Aven region VM installer needs x64 Windows.'
+    throw 'The Aven region VM installer needs x64 Windows Server.'
 }
-Assert-HyperV $os
+if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
+    throw "The Hyper-V role is not installed. In an elevated PowerShell, run 'Install-WindowsFeature -Name Hyper-V -IncludeManagementTools -Restart', then run this script again after the restart."
+}
 
 $VmName = Read-RequiredValue 'Ubuntu region VM name' $VmName
 if ($VmName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { throw 'VmName may only contain letters, digits, dots, hyphens and underscores.' }
@@ -209,8 +200,7 @@ if ($existing) {
 Write-Host "`nVM '$VmName' is running." -ForegroundColor Green
 Write-Host "  vmconnect.exe localhost `"$VmName`""
 if ($createdVM) {
-    Write-Host "`nThe VM starts automatically when Windows restarts."
-    if ($os.ProductType -eq 1) { Write-Host 'The node goes offline while this computer sleeps. Turn off automatic sleep in the Windows power settings.' -ForegroundColor Yellow }
+    Write-Host "`nThe VM starts automatically when Windows Server restarts."
     Write-Host 'Finish the Ubuntu Server installation in the VM console and select "Install OpenSSH server" to paste commands over SSH.'
     Write-Host 'If you started from Add node in the Aven dashboard, run the second command shown there inside the VM.'
     Write-Host 'Otherwise run this in a terminal inside the VM:'
