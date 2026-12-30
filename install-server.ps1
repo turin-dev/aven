@@ -75,12 +75,27 @@ function Get-FirewallRules {
     )
 }
 
-function Remove-FirewallRules {
+function Get-InstalledFirewallRules {
     # Older installers opened the plain-HTTP dashboard port (7070) to the local subnet. The dashboard now
-    # listens on loopback only, so that rule is dropped too.
+    # listens on loopback only, so that rule is included to be dropped.
     foreach ($name in (@('Aven API from local containers') + @(Get-FirewallRules | ForEach-Object { $_.Name }))) {
-        Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
     }
+}
+
+function Set-FirewallRules {
+    # The old rules go only after every new one exists, so a failure leaves the previous version reachable.
+    $previous = @(Get-InstalledFirewallRules)
+    $added = @()
+    try {
+        foreach ($rule in (Get-FirewallRules)) {
+            $added += New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Action Allow -Protocol $rule.Protocol -LocalPort $rule.Port -RemoteAddress $rule.Remote -Profile Any
+        }
+    } catch {
+        $added | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+        throw
+    }
+    $previous | Remove-NetFirewallRule
 }
 
 function Test-GitOnPath([string]$SearchPath) {
@@ -99,9 +114,13 @@ function Stop-AvenService {
 }
 
 function Backup-Database([string]$Dir) {
-    # Call this only while the service is stopped, so the database and its sidecar files belong together.
     $db = [IO.Path]::Combine($Dir, 'aven.db')
     if (-not [IO.File]::Exists($db)) { return }
+    # The database and its sidecar files belong together only while no server uses them. Without the service,
+    # aven-server may still run in a console window.
+    try { [IO.File]::Open($db, 'Open', 'ReadWrite', 'None').Dispose() } catch {
+        throw "$db is in use or cannot be opened. Stop every aven-server process, then rerun this installer. ($($_.Exception.Message))"
+    }
     $backupDir = [IO.Path]::Combine($Dir, 'backups')
     New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
     $backup = [IO.Path]::Combine($backupDir, "aven-pre-upgrade-$(Get-Date -Format 'yyyyMMdd-HHmmss').db")
@@ -132,15 +151,56 @@ function Get-LocalEndpoint([string]$Listen) {
     return @{ Address = $address; Port = $port }
 }
 
-function Test-AvenResponds($Endpoint, [bool]$Tls) {
-    if ($Tls) {
-        # The certificate names the public host, so only check that the port accepts connections.
-        $client = $null
+function Get-PemCertificate([string]$Path) {
+    # Returns the first certificate of a PEM file, which is the one the server presents.
+    if ([IO.File]::ReadAllText($Path) -notmatch '(?s)-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----') { throw "$Path has no certificate." }
+    return , [Convert]::FromBase64String(($Matches[1] -replace '\s', ''))
+}
+
+function Get-TlsStatus([string]$Address, [int]$Port, [string]$HostName, [byte[]]$Certificate) {
+    # Sends one HTTPS request to the local server and returns the HTTP status. The certificate must be exactly the
+    # configured one. Whether this computer trusts its issuer does not matter. This is C# because .NET may call
+    # the certificate callback on a thread that cannot run PowerShell.
+    if (-not ('AvenInstaller.TlsProbe' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Text;
+namespace AvenInstaller {
+    public static class TlsProbe {
+        public static int Status(string address, int port, string host, byte[] certificate) {
+            string want = Convert.ToBase64String(certificate);
+            using (var client = new TcpClient(address, port)) {
+                client.ReceiveTimeout = client.SendTimeout = 5000;
+                using (var tls = new SslStream(client.GetStream(), false, (s, c, chain, e) => c != null && Convert.ToBase64String(c.GetRawCertData()) == want)) {
+                    tls.AuthenticateAsClient(host, null, SslProtocols.Tls12, false);
+                    byte[] request = Encoding.ASCII.GetBytes("GET /api/cli/downloads HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n");
+                    tls.Write(request, 0, request.Length);
+                    string line = new StreamReader(tls, Encoding.ASCII).ReadLine() ?? "";
+                    string[] parts = line.Split(' ');
+                    int status;
+                    return parts.Length > 1 && int.TryParse(parts[1], out status) ? status : 0;
+                }
+            }
+        }
+    }
+}
+'@
+    }
+    return [AvenInstaller.TlsProbe]::Status($Address, $Port, $HostName, $Certificate)
+}
+
+function Test-AvenResponds($Endpoint, [string]$CertificateFile, [string]$PublicUrl) {
+    if ($CertificateFile) {
         try {
-            $ip = [Net.IPAddress]::Parse($Endpoint.Address)
-            $client = [Net.Sockets.TcpClient]::new($ip.AddressFamily)
-            return $client.ConnectAsync($ip, $Endpoint.Port).Wait(3000)
-        } catch { return $false } finally { if ($client) { $client.Dispose() } }
+            $hostName = 'localhost'
+            $uri = $null
+            if ($PublicUrl -and [Uri]::TryCreate($PublicUrl, [UriKind]::Absolute, [ref]$uri)) { $hostName = $uri.DnsSafeHost }
+            return (Get-TlsStatus $Endpoint.Address $Endpoint.Port $hostName (Get-PemCertificate $CertificateFile)) -eq 200
+        } catch { return $false }
     }
     $target = $Endpoint.Address
     if ($target.Contains(':')) { $target = "[$target]" }
@@ -153,11 +213,12 @@ function Test-AvenResponds($Endpoint, [bool]$Tls) {
 function Wait-AvenReady([string]$EnvFile, [int]$TimeoutSeconds) {
     $endpoint = Get-LocalEndpoint (Get-AvenSetting $EnvFile 'AVEN_LISTEN' '127.0.0.1:7070')
     if (-not $endpoint) { return (Get-Service -Name AvenServer).Status -eq 'Running' }
-    $tls = [bool](Get-AvenSetting $EnvFile 'AVEN_TLS_CERT' '')
+    $certificate = Get-AvenSetting $EnvFile 'AVEN_TLS_CERT' ''
+    $publicAddress = Get-AvenSetting $EnvFile 'AVEN_PUBLIC_URL' ''
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     do {
         # The recovery actions restart a failed service, so a stopped service is not final yet.
-        if ((Get-Service -Name AvenServer).Status -eq 'Running' -and (Test-AvenResponds $endpoint $tls)) { return $true }
+        if ((Get-Service -Name AvenServer).Status -eq 'Running' -and (Test-AvenResponds $endpoint $certificate $publicAddress)) { return $true }
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $deadline)
     return $false
@@ -189,7 +250,7 @@ function Uninstall-Aven([string]$ProgramRoot, [string]$DataRoot, [string]$EnvFil
     if (-not $proxyRemoved) {
         Write-Warning 'The aven-proxy container was not removed. Start Docker Desktop and run: docker rm -f aven-proxy'
     }
-    Remove-FirewallRules
+    @(Get-InstalledFirewallRules) | Remove-NetFirewallRule
     foreach ($name in $Files) {
         $path = Join-Path $ProgramRoot $name
         if (Test-Path -LiteralPath $path) { Remove-Item -Force -LiteralPath $path }
@@ -408,9 +469,10 @@ try {
     if ($service) {
         $wasRunning = $service.Status -ne 'Stopped'
         Stop-AvenService
-        $backup = Backup-Database $currentDataDir
-        if ($backup) { Write-Host "Database backup: $backup" }
     }
+    # -Uninstall keeps the database, so there can be one without a service.
+    $backup = Backup-Database $currentDataDir
+    if ($backup) { Write-Host "Database backup: $backup" }
 
     Copy-ExistingFiles $programFiles $programRoot $previousFiles
     $filesReplaced = $true
@@ -471,10 +533,7 @@ try {
     sc.exe failureflag AvenServer 1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not enable Aven service recovery actions.' }
 
-    Remove-FirewallRules
-    foreach ($rule in (Get-FirewallRules)) {
-        New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Action Allow -Protocol $rule.Protocol -LocalPort $rule.Port -RemoteAddress $rule.Remote -Profile Any | Out-Null
-    }
+    Set-FirewallRules
 
     if ($generatedAdminPassword) { Write-Host "Initial admin password (save it now): $AdminPassword" }
     Write-Host "Settings: $envFile"

@@ -55,7 +55,8 @@ function Reset-Fake([string]$Name) {
     $env:ProgramData = Join-Path $root 'ProgramData'
     $env:ProgramFiles = Join-Path $root 'ProgramFiles'
     $fake.Clear()
-    $fake.Status = ''; $fake.Log = @(); $fake.Ready = $true; $fake.FailAt = ''; $fake.Docker = $true; $fake.BadChecksum = $false
+    $fake.Status = ''; $fake.Log = @(); $fake.Ready = $true; $fake.FailAt = ''; $fake.BadChecksum = $false
+    $fake.Rules = @(); $fake.NextRule = 1
     $fake.Program = Join-Path $env:ProgramFiles 'Aven'
     $fake.Data = Join-Path (Join-Path $env:ProgramData 'Aven') 'data'
     $fake.Env = Join-Path (Join-Path $env:ProgramData 'Aven') 'aven.env'
@@ -72,7 +73,15 @@ function Set-Installed([string]$Status) {
     [IO.File]::WriteAllText((Join-Path $fake.Data 'aven.db-wal'), 'wal')
     [IO.File]::WriteAllLines($fake.Env, [string[]]@("AVEN_DATA=$($fake.Data)", 'AVEN_LISTEN=127.0.0.1:7070'))
     $fake.Status = $Status
+    foreach ($name in @('Aven API from local containers', 'Aven HTTP', 'Aven HTTPS', 'Aven wake from local proxy')) { Add-Rule $name | Out-Null }
 }
+function Add-Rule([string]$DisplayName) {
+    $rule = [pscustomobject]@{ Id = $fake.NextRule; DisplayName = $DisplayName }
+    $fake.NextRule++
+    $fake.Rules += $rule
+    return $rule
+}
+function Get-RuleIds { return ($fake.Rules | ForEach-Object { $_.Id }) -join ' ' }
 $overrides = {
     function Assert-Administrator { }
     function Ensure-DockerDesktop { return 'docker.exe' }
@@ -90,9 +99,22 @@ $overrides = {
     function New-Service([string]$Name, [string]$BinaryPathName, [string]$DisplayName, [string]$StartupType) { Add-Log 'create'; $fake.Status = 'Stopped' }
     function sc.exe { $global:LASTEXITCODE = 0; Add-Log "sc $args"; if ($args[0] -eq 'delete') { $fake.Status = '' } }
     function icacls.exe { $global:LASTEXITCODE = 0; Add-Log "icacls $($args[0])" }
-    function Get-NetFirewallRule([string]$DisplayName) { return $DisplayName }
-    function Remove-NetFirewallRule { process { Add-Log "firewall-remove $_" } }
-    function New-NetFirewallRule([string]$DisplayName, $Direction, $Action, $Protocol, $LocalPort, $RemoteAddress, $Profile) { Add-Log "firewall-add $DisplayName" }
+    function Get-NetFirewallRule {
+        [CmdletBinding()]param([string]$DisplayName)
+        $fake.Rules | Where-Object { $_.DisplayName -eq $DisplayName }
+    }
+    function Remove-NetFirewallRule {
+        [CmdletBinding()]param([Parameter(ValueFromPipeline = $true)]$InputObject)
+        process {
+            if (-not $InputObject) { return }
+            Add-Log "firewall-remove $($InputObject.DisplayName)"
+            $fake.Rules = @($fake.Rules | Where-Object { $_.Id -ne $InputObject.Id })
+        }
+    }
+    function New-NetFirewallRule([string]$DisplayName, $Direction, $Action, $Protocol, $LocalPort, $RemoteAddress, $Profile) {
+        Add-Log "firewall-add $DisplayName"
+        return Add-Rule $DisplayName
+    }
     function Get-CimInstance([string]$ClassName, [string]$Filter) {
         switch ($ClassName) {
             'Win32_OperatingSystem' { return [pscustomobject]@{ ProductType = 1; BuildNumber = '26100' } }
@@ -160,6 +182,80 @@ try {
         }
         Assert-Equal (Get-LocalEndpoint 'nonsense') '' 'endpoint without a port'
     }
+    Test 'readiness needs an HTTP answer, also over TLS' {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
+public static class TestServer {
+    public static X509Certificate2 NewCertificate() {
+        using (var key = RSA.Create()) {
+            key.KeySize = 2048;
+            var request = new CertificateRequest("CN=aven.example.com", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using (var made = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1)))
+                return new X509Certificate2(made.Export(X509ContentType.Pfx, "x"), "x");
+        }
+    }
+    // Without an answer the server accepts connections and closes them, like a port bound before the server is up.
+    public static TcpListener Start(X509Certificate2 certificate, bool answer) {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var thread = new Thread(() => {
+            while (true) {
+                try {
+                    using (var client = listener.AcceptTcpClient()) {
+                        if (!answer) continue;
+                        Stream stream = client.GetStream();
+                        if (certificate != null) {
+                            var tls = new SslStream(stream);
+                            tls.AuthenticateAsServer(certificate, false, SslProtocols.Tls12, false);
+                            stream = tls;
+                        }
+                        var reader = new StreamReader(stream);
+                        while (!string.IsNullOrEmpty(reader.ReadLine())) { }
+                        var body = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                        stream.Write(body, 0, body.Length);
+                        stream.Flush();
+                    }
+                } catch (SocketException) { return; } catch (ObjectDisposedException) { return; } catch (Exception) { }
+            }
+        });
+        thread.IsBackground = true;
+        thread.Start();
+        return listener;
+    }
+}
+'@
+        $certificate = [TestServer]::NewCertificate()
+        $files = @{}
+        foreach ($item in @(@('own', $certificate), @('other', [TestServer]::NewCertificate()))) {
+            $files[$item[0]] = Join-Path $temp "$($item[0]).pem"
+            [IO.File]::WriteAllText($files[$item[0]], "-----BEGIN CERTIFICATE-----`n$([Convert]::ToBase64String($item[1].RawData, 'InsertLineBreaks'))`n-----END CERTIFICATE-----`n")
+        }
+        $plain = [TestServer]::Start($null, $true)
+        $tls = [TestServer]::Start($certificate, $true)
+        $silent = [TestServer]::Start($null, $false)
+        try {
+            foreach ($address in '127.0.0.1', 'localhost') {
+                $endpoint = Get-LocalEndpoint "$($address):$($plain.LocalEndpoint.Port)"
+                Assert-Equal (Test-AvenResponds $endpoint '' '') 'True' "HTTP on $address"
+                $endpoint = Get-LocalEndpoint "$($address):$($tls.LocalEndpoint.Port)"
+                Assert-Equal (Get-TlsStatus $endpoint.Address $endpoint.Port 'aven.example.com' (Get-PemCertificate $files.own)) 200 "HTTPS status on $address"
+                Assert-Equal (Test-AvenResponds $endpoint $files.own 'https://aven.example.com') 'True' "HTTPS on $address"
+            }
+            Assert-Equal (Test-AvenResponds $endpoint $files.other '') 'False' 'HTTPS with another certificate'
+            $endpoint = Get-LocalEndpoint "127.0.0.1:$($silent.LocalEndpoint.Port)"
+            Assert-Equal (Test-AvenResponds $endpoint $files.own '') 'False' 'an open port without TLS'
+            Assert-Equal (Test-AvenResponds $endpoint '' '') 'False' 'an open port without HTTP'
+        } finally { foreach ($server in $plain, $tls, $silent) { $server.Stop() } }
+    }
     Test 'first install' {
         Assert-Equal (Test-GitOnPath $temp) 'False' 'git before it is installed'
         [IO.File]::WriteAllText((Join-Path $temp 'git.exe'), '')
@@ -173,6 +269,7 @@ try {
         if ($settings -notmatch 'AVEN_ADMIN_PASSWORD=[0-9a-f]{64}') { throw 'no generated password' }
         $path = '"' + (Join-Path $fake.Program 'aven-server-windows-amd64.exe') + '"'
         if ($fake.Log -notcontains "path $path") { throw 'the service path is not quoted' }
+        Assert-Equal $fake.Rules.Count 6 'number of firewall rules'
     }
     Test 'upgrade keeps settings and backs up the database' {
         Reset-Fake 'upgrade'; Set-Installed 'Running'
@@ -183,13 +280,31 @@ try {
         Assert-Equal $backups.Count 2 'number of backup files'
         Assert-Equal ([IO.File]::ReadAllText($backups[0].FullName)) 'database' 'database backup'
         if ([IO.File]::ReadAllText($fake.Env) -match 'AVEN_ADMIN_PASSWORD') { throw 'the settings file was rewritten' }
+        Assert-Equal (Get-RuleIds) '5 6 7 8 9 10' 'firewall rules'
+    }
+    Test 'installing after an uninstall backs up the kept database' {
+        Reset-Fake 'reinstall'; Set-Installed 'Running'
+        & $testInstaller -Uninstall -Yes 3>$null 6>$null
+        Assert-Equal $fake.Rules.Count 0 'number of firewall rules after the uninstall'
+        & $testInstaller 3>$null 6>$null
+        $backups = @(Get-ChildItem -LiteralPath (Join-Path $fake.Data 'backups') | Sort-Object Name)
+        Assert-Equal $backups.Count 2 'number of backup files'
+        Assert-Equal ([IO.File]::ReadAllText($backups[0].FullName)) 'database' 'database backup'
+    }
+    Test 'a database in use stops the installation' {
+        Reset-Fake 'locked'; Set-Installed 'Running'
+        $lock = [IO.File]::Open((Join-Path $fake.Data 'aven.db'), 'Open', 'ReadWrite', 'None')
+        try { Assert-Throws { & $testInstaller 3>$null 6>$null } 'is in use' } finally { $lock.Dispose() }
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'old server' 'server'
+        Assert-Equal $fake.Log[-1] 'start old server' 'last action'
     }
     Test 'a failed upgrade restores and starts the previous version' {
-        Reset-Fake 'rollback'; Set-Installed 'Running'; $fake.FailAt = 'firewall-add*'
+        Reset-Fake 'rollback'; Set-Installed 'Running'; $fake.FailAt = 'firewall-add Aven wake*'
         Assert-Throws { & $testInstaller 3>$null 6>$null } 'fake failure at firewall-add'
         Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'old server' 'server'
         Assert-Equal (Read-Program 'railpack.exe') 'old railpack' 'railpack'
         Assert-Equal $fake.Log[-1] 'start old server' 'last action'
+        Assert-Equal (Get-RuleIds) '1 2 3 4' 'firewall rules'
     }
     Test 'a failed upgrade does not start a service that was stopped' {
         Reset-Fake 'stopped'; Set-Installed 'Stopped'; $fake.FailAt = 'firewall-add*'
