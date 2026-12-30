@@ -37,7 +37,7 @@ runs:
         # Cache entries are immutable. Refresh each scope at most once per UTC
         # day per trusted branch, instead of saving ~3 GB for every source tree.
         echo "build_key=${build_prefix}${target}-day-$(date -u +%F)" >> "$GITHUB_OUTPUT"
-        if [[ "$SCOPE" =~ ^(binary-|windows-tests|check-staticcheck) || "$SAVE" == true && "$GITHUB_EVENT_NAME" == push && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/preview ) ]]; then
+        if [[ "$SAVE" == true && "$GITHUB_EVENT_NAME" == push && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/preview ) ]]; then
           echo "write=true" >> "$GITHUB_OUTPUT"
         else
           echo "write=false" >> "$GITHUB_OUTPUT"
