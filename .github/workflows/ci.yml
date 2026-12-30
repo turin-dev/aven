@@ -33,30 +33,40 @@ jobs:
           go vet ./...
       - name: staticcheck
         if: matrix.check == 'staticcheck'
-        run: go run honnef.co/go/tools/cmd/staticcheck@2026.1 ./...
+        run: |
+          # Keep the analysis results in the Go build cache directory, which setup-ci-go restores and saves.
+          export STATICCHECK_CACHE="$(go env GOCACHE)/staticcheck"
+          go run honnef.co/go/tools/cmd/staticcheck@2026.1 ./...
       - name: Test all other packages
         if: matrix.check == 'test-other'
         run: |
           go list ./... > "$RUNNER_TEMP/go-packages"
-          mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/api$' "$RUNNER_TEMP/go-packages")
+          mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/(api|deploy)$' "$RUNNER_TEMP/go-packages")
           test "${#packages[@]}" -gt 0
           go test -count=1 "${packages[@]}"
 
-  # Run the regular API suite as four independent shards; race detection
+  # Run the regular API and deploy suites as independent shards; race detection
   # below still runs every test with -race as a separate required check.
   go-api-tests:
-    name: go-api-tests (${{ matrix.shard }})
+    name: go-tests (${{ matrix.package }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        include:
+          - { package: api, shard: 0, total: 4 }
+          - { package: api, shard: 1, total: 4 }
+          - { package: api, shard: 2, total: 4 }
+          - { package: api, shard: 3, total: 4 }
+          - { package: deploy, shard: 0, total: 2 }
+          - { package: deploy, shard: 1, total: 2 }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-ci-go
         with:
-          scope: check-test-api
-      - run: python3 scripts/ci-go-race-shard.py ./internal/api ${{ matrix.shard }} 4 --no-race
+          scope: ${{ matrix.package == 'api' && 'check-test-api' || 'check-test-other' }}
+          save: ${{ matrix.package == 'api' }}
+      - run: python3 scripts/ci-go-race-shard.py ./internal/${{ matrix.package }} ${{ matrix.shard }} ${{ matrix.total }} --no-race
 
   # Keep the required check names stable and fail closed if a dependency fails or is skipped.
   go:
@@ -78,69 +88,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - package: api
-            shard: 0
-            total: 14
-          - package: api
-            shard: 1
-            total: 14
-          - package: api
-            shard: 2
-            total: 14
-          - package: api
-            shard: 3
-            total: 14
-          - package: api
-            shard: 4
-            total: 14
-          - package: api
-            shard: 5
-            total: 14
-          - package: api
-            shard: 6
-            total: 14
-          - package: api
-            shard: 7
-            total: 14
-          - package: api
-            shard: 8
-            total: 14
-          - package: api
-            shard: 9
-            total: 14
-          - package: api
-            shard: 10
-            total: 14
-          - package: api
-            shard: 11
-            total: 14
-          - package: api
-            shard: 12
-            total: 14
-          - package: api
-            shard: 13
-            total: 14
-          - package: deploy
-            shard: 0
-            total: 4
-          - package: deploy
-            shard: 1
-            total: 4
-          - package: deploy
-            shard: 2
-            total: 4
-          - package: deploy
-            shard: 3
-            total: 4
-          - package: store
-            shard: 0
-            total: 3
-          - package: store
-            shard: 1
-            total: 3
-          - package: store
-            shard: 2
-            total: 3
+          - { package: api, shard: 0, total: 11 }
+          - { package: api, shard: 1, total: 11 }
+          - { package: api, shard: 2, total: 11 }
+          - { package: api, shard: 3, total: 11 }
+          - { package: api, shard: 4, total: 11 }
+          - { package: api, shard: 5, total: 11 }
+          - { package: api, shard: 6, total: 11 }
+          - { package: api, shard: 7, total: 11 }
+          - { package: api, shard: 8, total: 11 }
+          - { package: api, shard: 9, total: 11 }
+          - { package: api, shard: 10, total: 11 }
+          - { package: deploy, shard: 0, total: 8 }
+          - { package: deploy, shard: 1, total: 8 }
+          - { package: deploy, shard: 2, total: 8 }
+          - { package: deploy, shard: 3, total: 8 }
+          - { package: deploy, shard: 4, total: 8 }
+          - { package: deploy, shard: 5, total: 8 }
+          - { package: deploy, shard: 6, total: 8 }
+          - { package: deploy, shard: 7, total: 8 }
+          - { package: store, shard: 0, total: 3 }
+          - { package: store, shard: 1, total: 3 }
+          - { package: store, shard: 2, total: 3 }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-ci-go
@@ -148,17 +117,30 @@ jobs:
           scope: race-${{ matrix.package }}
       - run: python3 scripts/ci-go-race-shard.py ./internal/${{ matrix.package }} ${{ matrix.shard }} ${{ matrix.total }}
 
+  # The slow group runs on its own; "rest" is everything outside that group and the shards above,
+  # so a new package is always covered.
   race-other:
+    name: race (${{ matrix.group }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [slow, rest]
+    env:
+      SLOW: internal/(serverbackup|redact|selfhost)|cmd/aven-server
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-ci-go
         with:
           scope: race-other
-      - name: Race test all other packages
+          save: ${{ matrix.group == 'rest' }}
+      - name: Race test the packages
         run: |
           go list ./... > "$RUNNER_TEMP/go-packages"
-          mapfile -t packages < <(grep -vE '^github\.com/turin-dev/aven/internal/(api|deploy|store)$' "$RUNNER_TEMP/go-packages")
+          case "${{ matrix.group }}" in
+            slow) mapfile -t packages < <(grep -E "^github\.com/turin-dev/aven/($SLOW)$" "$RUNNER_TEMP/go-packages") ;;
+            rest) mapfile -t packages < <(grep -vE "^github\.com/turin-dev/aven/(internal/(api|deploy|store)|$SLOW)$" "$RUNNER_TEMP/go-packages") ;;
+          esac
           test "${#packages[@]}" -gt 0
           go test -race -count=1 -timeout 30m "${packages[@]}"
 
@@ -230,22 +212,31 @@ jobs:
       - run: scripts/test-install-sudo.py
 
   # The PowerShell scripts run in Windows PowerShell 5.1, which every supported Windows version includes.
+  # The Go tests are compiled in image-binaries (windows): compiling them here takes over a minute.
   windows:
+    needs: image-binaries
     runs-on: windows-latest
     steps:
       - name: Keep LF line endings, as in the release files
         shell: bash
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-ci-go
+      - uses: actions/download-artifact@v4
         with:
-          scope: windows
+          name: windows-tests
+          path: ${{ runner.temp }}/windows-tests
       - name: Test the PowerShell scripts
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-windows-scripts.ps1
       - name: Test the code with Windows-specific parts
         shell: bash
-        run: go test -count=1 ./cmd/aven ./cmd/aven-server ./internal/logfile ./internal/node ./internal/platform ./internal/proxy ./internal/sysstat
+        run: |
+          failed=0
+          while read -r package; do
+            echo "== $package"
+            (cd "$package" && "$(cygpath -u "$RUNNER_TEMP")/windows-tests/$(basename "$package").test.exe" -test.timeout 5m </dev/null) || failed=1
+          done < scripts/ci-windows-packages.txt
+          exit $failed
 
   # Build each platform on an independent runner using the normal Makefile.
   # Only the runtime assembly is performed in Docker on the PR critical path.
@@ -270,11 +261,16 @@ jobs:
       - name: Build binaries
         env:
           TARGET: ${{ matrix.target }}
+          # One set of flags for every binary, so shared packages are compiled and cached once.
+          GOFLAGS: -trimpath
         run: |
           case "$TARGET" in
             native)
+              # Only aven-server embeds the web UI, so the rest compiles while the UI builds.
+              make agents cli clis VERSION=ci CLI_TARGETS=linux/amd64 &
               make web
-              make server agents cli clis VERSION=ci CLI_TARGETS=linux/amd64
+              wait $!
+              make server VERSION=ci
               ;;
             linux-arm64)
               make clis VERSION=ci CLI_TARGETS=linux/arm64
@@ -287,9 +283,10 @@ jobs:
               ;;
             windows)
               make clis VERSION=ci CLI_TARGETS='windows/amd64 windows/arm64'
-              GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven
-              GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven
-              GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/aven-server
+              export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
+              go build -o /dev/null ./cmd/aven-server
+              mkdir windows-tests
+              sed 's#^#./#' scripts/ci-windows-packages.txt | xargs go test -c -ldflags='-s -w' -o windows-tests/
               ;;
             *) exit 1 ;;
           esac
@@ -300,11 +297,22 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'windows'
+        with:
+          name: windows-tests
+          path: windows-tests/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
 
-  image-server:
+  # A required check: it always runs and fails when a binary is missing, because a skipped job counts as passed.
+  image:
+    if: always()
     needs: image-binaries
     runs-on: ubuntu-latest
     steps:
+      - run: test "${{ needs.image-binaries.result }}" = success
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
@@ -322,7 +330,8 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          load: true
+          # Uncompressed layers: the image is only loaded into this runner's Docker.
+          outputs: type=docker,compression=uncompressed
           tags: aven-server:ci
           # Named context replaces only the compiler stage of the real Dockerfile.
           build-contexts: go=${{ runner.temp }}/server-context
@@ -339,40 +348,20 @@ jobs:
             aven --version
             test -z "$(find /usr/local/bin -maxdepth 1 -name "keel*")"
           '
-
-  image-kubernetes-agent:
-    needs: image-binaries
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
-        with:
-          name: ci-binaries-native
-          path: ${{ runner.temp }}/native-binaries
-      - name: Prepare agent context
+      - name: Prepare the Kubernetes agent context
         run: |
           mkdir -p "$RUNNER_TEMP/agent-context/out"
-          install -m 755 "$RUNNER_TEMP/native-binaries/aven-agent-linux-amd64" "$RUNNER_TEMP/agent-context/out/aven-agent"
-      - uses: docker/setup-buildx-action@v3
+          install -m 755 "$RUNNER_TEMP/server-context/src/bin/aven-agent-linux-amd64" "$RUNNER_TEMP/agent-context/out/aven-agent"
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: deploy/kubernetes/Dockerfile.agent
-          load: true
+          outputs: type=docker,compression=uncompressed
           tags: aven-kubernetes-agent:ci
           build-contexts: build=${{ runner.temp }}/agent-context
           build-args: VERSION=ci
           cache-from: type=gha,scope=aven-kubernetes-agent-runtime-ci
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=min,scope=aven-kubernetes-agent-runtime-ci,ignore-error=true' || '' }}
-
-  image:
-    if: always()
-    needs: [image-server, image-kubernetes-agent]
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          test "${{ needs.image-server.result }}" = success
-          test "${{ needs.image-kubernetes-agent.result }}" = success
 
   chart:
     runs-on: ubuntu-latest

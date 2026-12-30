@@ -4,6 +4,9 @@ inputs:
   scope:
     description: Logical workload that populates the build cache
     required: true
+  save:
+    description: Set to false in a job that only reads a cache another job saves
+    default: "true"
 runs:
   using: composite
   steps:
@@ -14,6 +17,7 @@ runs:
     - id: paths
       shell: bash
       env:
+        SAVE: ${{ inputs.save }}
         SCOPE: ${{ inputs.scope }}
         MANIFEST_HASH: ${{ hashFiles('go.mod', 'go.sum') }}
       run: |
@@ -33,7 +37,7 @@ runs:
         # Cache entries are immutable. Refresh each scope at most once per UTC
         # day per trusted branch, instead of saving ~3 GB for every source tree.
         echo "build_key=${build_prefix}${target}-day-$(date -u +%F)" >> "$GITHUB_OUTPUT"
-        if [[ "$GITHUB_EVENT_NAME" == push && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/preview ) ]]; then
+        if [[ "$SAVE" == true && "$GITHUB_EVENT_NAME" == push && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/preview ) ]]; then
           echo "write=true" >> "$GITHUB_OUTPUT"
         else
           echo "write=false" >> "$GITHUB_OUTPUT"
