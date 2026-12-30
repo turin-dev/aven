@@ -50,6 +50,24 @@ function InstallSteps({ os, arch, files, origin }: { os: OS; arch: Arch; files: 
   const url = `${origin}${file.url}`;
 
   if (os === "windows") {
+    // The installer accepts plain HTTP only from the same computer, such as a local Windows server.
+    const scripted = https || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+    if (scripted) {
+      return (
+        <div className="space-y-5">
+          <div>
+            <Snippet label={t("설치 스크립트 (PowerShell)")} value={`& ([scriptblock]::Create((irm ${origin}/install.ps1))) -Server ${origin}`} copyLabel={t("설치 명령")} />
+            <p className="mt-2 text-xs text-gray-500">
+              {tr("{path}에 설치하고 사용자 PATH에 추가합니다({flag}로 폴더 변경). SHA-256 체크섬을 확인한 뒤 설치하며 관리자 권한은 필요 없습니다.", {
+                path: <code className="font-mono">%LOCALAPPDATA%\Programs\Aven</code>,
+                flag: <code className="font-mono">-Dir</code>,
+              })}
+            </p>
+          </div>
+          <Snippet label={t("설치 후 로그인")} value={`aven login ${origin}`} copyLabel={t("로그인 명령")} />
+        </div>
+      );
+    }
     return (
       <div className="space-y-5">
         <Snippet label={t("1. 내려받기 (PowerShell)")} value={`Invoke-WebRequest ${url} -OutFile aven.exe`} copyLabel={t("다운로드 명령")} />

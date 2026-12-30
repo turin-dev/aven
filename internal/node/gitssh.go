@@ -67,7 +67,7 @@ func SSHEnv(keyPEM, knownHosts string) (env []string, knownHostsPath string, cle
 		return nil, "", nil, err
 	}
 	cmd := fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=%s -o HashKnownHosts=no -o GlobalKnownHostsFile=/dev/null -o IdentityAgent=none",
-		keyPath, knownHostsPath)
+		filepath.ToSlash(keyPath), filepath.ToSlash(knownHostsPath)) // git은 이 값을 셸로 실행하므로 Windows 경로의 \는 사라진다
 	env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/true", "GIT_SSH_COMMAND="+cmd)
 	return env, knownHostsPath, cleanup, nil
 }

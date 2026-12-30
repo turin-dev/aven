@@ -12,6 +12,8 @@ const en: Record<string, string> = {
   "True가 나오면 aven.exe를 PATH에 있는 폴더로 옮기세요.": "If it prints True, move aven.exe to a folder on your PATH.",
   "3. 로그인": "3. Sign in",
   "설치 스크립트": "Install script",
+  "설치 스크립트 (PowerShell)": "Install script (PowerShell)",
+  "{path}에 설치하고 사용자 PATH에 추가합니다({flag}로 폴더 변경). SHA-256 체크섬을 확인한 뒤 설치하며 관리자 권한은 필요 없습니다.": "Installs to {path} and adds it to your user PATH ({flag} changes the folder). Verifies the SHA-256 checksum before installing. Administrator rights are not needed.",
   "설치 스크립트는 HTTPS로 접속한 서버에서만 동작합니다. 아래 명령으로 바이너리를 직접 설치하세요.": "The install script only works on a server reached over HTTPS. Install the binary directly with the command below.",
   "직접 설치": "Manual install",
   "1. 내려받기": "1. Download",

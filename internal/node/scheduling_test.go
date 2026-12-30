@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,9 @@ func TestRunSpecServiceCPUs(t *testing.T) {
 }
 
 func TestBuildCPUArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake docker is a shell script")
+	}
 	fake := func(help string) *Docker {
 		p := filepath.Join(t.TempDir(), "docker")
 		if err := os.WriteFile(p, []byte("#!/bin/sh\necho '"+help+"'\n"), 0o755); err != nil {

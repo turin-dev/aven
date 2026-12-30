@@ -138,7 +138,7 @@ func (s *Server) cliDownloads(w http.ResponseWriter, r *http.Request) {
 		files = append(files, entry{f, "/downloads/" + f.Name, st.Size(), sum, st.ModTime().UTC()})
 	}
 	w.Header().Set("Cache-Control", "no-cache")
-	writeJSON(w, 200, map[string]any{"version": s.Version, "files": files, "install_script": "/install.sh"})
+	writeJSON(w, 200, map[string]any{"version": s.Version, "files": files, "install_script": "/install.sh", "install_script_windows": "/install.ps1"})
 }
 
 // installCLIScript: GET /install.sh (인증 없음) → aven CLI 설치 스크립트(Linux/macOS).
@@ -153,6 +153,17 @@ func (s *Server) installCLIScript(w http.ResponseWriter, r *http.Request) {
 //
 //go:embed install-cli.sh
 var installCLIScriptBody []byte
+
+// installCLIPowerShell: GET /install.ps1 (인증 없음) → aven CLI 설치 스크립트(Windows).
+func (s *Server) installCLIPowerShell(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "install.ps1", time.Time{}, strings.NewReader(string(installCLIPowerShellBody)))
+}
+
+//go:embed install-cli.ps1
+var installCLIPowerShellBody []byte
 
 // downloadAgent: GET /downloads/{aven-agent-v2-linux-{amd64,arm64}, aven-<os>-<arch>[.exe]}[.sha256] (인증 없음).
 func (s *Server) downloadAgent(w http.ResponseWriter, r *http.Request) {

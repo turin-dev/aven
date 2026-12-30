@@ -24,6 +24,13 @@ curl -fsSL https://aven.example.com/install.sh | sh -s -- --server https://aven.
 aven login --email you@example.com https://aven.example.com
 ```
 
+On Windows, run this in PowerShell.
+
+```powershell
+& ([scriptblock]::Create((irm https://aven.example.com/install.ps1))) -Server https://aven.example.com
+aven login --email you@example.com https://aven.example.com
+```
+
 Leave out `--email` to sign in as `admin@local`.
 
 ## 2. Create a service and link it

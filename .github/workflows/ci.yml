@@ -229,6 +229,24 @@ jobs:
           sudo chmod 440 /etc/sudoers.d/use-pty
       - run: scripts/test-install-sudo.py
 
+  # The PowerShell scripts run in Windows PowerShell 5.1, which every supported Windows version includes.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Keep LF line endings, as in the release files
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ci-go
+        with:
+          scope: windows
+      - name: Test the PowerShell scripts
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-windows-scripts.ps1
+      - name: Test the code with Windows-specific parts
+        shell: bash
+        run: go test -count=1 ./cmd/aven ./cmd/aven-server ./internal/logfile ./internal/node ./internal/platform ./internal/proxy ./internal/sysstat
+
   # Build each platform on an independent runner using the normal Makefile.
   # Only the runtime assembly is performed in Docker on the PR critical path.
   image-binaries:

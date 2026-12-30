@@ -30,6 +30,9 @@ import (
 
 const ContainerName = "aven-proxy"
 
+// DefaultImage is the proxy image when Config.Image is empty.
+const DefaultImage = "caddy:2-alpine"
+
 // wake handler용 unix socket. aven-server와 aven-proxy가 같은 docker volume을 나눠 쓴다
 // (컨테이너 → 호스트 TCP는 호스트 방화벽에 막힐 수 있어서 쓰지 않는다).
 const (
@@ -246,7 +249,7 @@ type Caddy struct {
 
 func New(cfg Config) *Caddy {
 	if cfg.Image == "" {
-		cfg.Image = "caddy:2-alpine"
+		cfg.Image = DefaultImage
 	}
 	if cfg.DockerBin == "" {
 		cfg.DockerBin = "docker"

@@ -280,6 +280,9 @@ func runWithContext(sigCtx context.Context, stopSignals context.CancelFunc, log 
 		log.Info("no local runtime: Docker, aven-proxy, the edge engine, the wake handler and network logs are off")
 	} else {
 		docker = &node.Docker{Bin: platform.Env("DOCKER_BIN"), DisableIPv6: runtime.GOOS == "windows"}
+		if runtime.GOOS == "windows" {
+			docker.PortProbeImage = proxy.DefaultImage // the proxy below runs from this image, so it is always present
+		}
 		if err := docker.Ping(ctx); err != nil {
 			return fmt.Errorf("docker is not reachable: %w (is the Docker daemon running, and may this user use its socket?)", err)
 		}

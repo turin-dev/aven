@@ -450,6 +450,7 @@ var reviewedPublicRoutes = map[string]string{
 	"GET /install-agent.sh":                                         "public install script",
 	"GET /downloads/{file}":                                         "public agent/CLI binaries",
 	"GET /install.sh":                                               "public install script",
+	"GET /install.ps1":                                              "public install script",
 	"GET /api/cli/downloads":                                        "public download list",
 	"POST /api/auth/accept-invite":                                  "invite token, rate limited, same-origin",
 	"POST /v1/traces":                                               "OTLP receiver (only when tracing is enabled)",

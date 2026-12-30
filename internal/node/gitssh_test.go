@@ -2,6 +2,8 @@ package node
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -54,7 +56,10 @@ func TestSSHEnvKeyFileAndPinning(t *testing.T) {
 	if strings.Contains(cmd, "BEGIN") {
 		t.Error("key in command line")
 	}
-	for _, want := range []string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + kh, "GlobalKnownHostsFile=/dev/null"} {
+	if strings.Contains(cmd, "\\") {
+		t.Errorf("git runs GIT_SSH_COMMAND in a shell, which drops backslashes: %s", cmd)
+	}
+	for _, want := range []string{"IdentitiesOnly=yes", "BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + filepath.ToSlash(kh), "GlobalKnownHostsFile=/dev/null"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("GIT_SSH_COMMAND lacks %s: %s", want, cmd)
 		}
@@ -69,7 +74,7 @@ func TestSSHEnvKeyFileAndPinning(t *testing.T) {
 	// 키 파일은 0600
 	keyPath := strings.Fields(strings.SplitN(cmd, "-i ", 2)[1])[0]
 	st, err := os.Stat(keyPath)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Errorf("key file perm: %v %v", st, err)
 	}
 	cleanup()

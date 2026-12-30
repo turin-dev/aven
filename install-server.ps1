@@ -4,7 +4,9 @@ param(
     [string]$PublicUrl = '',
     [string]$BaseDomain = '',
     [string]$AdminPassword = '',
-    [switch]$NoStart
+    [switch]$NoStart,
+    [switch]$Uninstall,
+    [switch]$Yes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,16 +41,164 @@ function Assert-Checksum([string]$Path, [string]$Name, [string]$Checksums) {
     if ($actual -ne $expected) { throw "SHA-256 check failed for $Name." }
 }
 
-function Get-DataDir([string]$EnvFile, [string]$DefaultDataDir) {
+function Get-AvenSetting([string]$EnvFile, [string]$Name, [string]$Default) {
     # The Windows service inherits machine settings, then loads unset keys from aven.env.
-    $dir = [Environment]::GetEnvironmentVariable('AVEN_DATA', 'Machine')
-    if (-not $dir -and [IO.File]::Exists($EnvFile)) {
+    $value = [Environment]::GetEnvironmentVariable($Name, 'Machine')
+    if (-not $value -and [IO.File]::Exists($EnvFile)) {
         foreach ($line in [IO.File]::ReadLines($EnvFile)) {
-            if ($line -match '^\s*(?:export\s+)?AVEN_DATA\s*=(.*)$') { $dir = $Matches[1].Trim() }
+            if ($line -match ('^\s*(?:export\s+)?' + [regex]::Escape($Name) + '\s*=(.*)$')) { $value = $Matches[1].Trim() }
         }
     }
-    if (-not $dir) { $dir = $DefaultDataDir }
-    return $dir
+    if (-not $value) { $value = $Default }
+    return $value
+}
+
+function Get-DataDir([string]$EnvFile, [string]$DefaultDataDir) {
+    return Get-AvenSetting $EnvFile 'AVEN_DATA' $DefaultDataDir
+}
+
+function Invoke-Quiet([string]$Path, [string[]]$Arguments) {
+    # With 'Stop', Windows PowerShell 5.1 turns redirected stderr output of a program into a terminating error.
+    # Callers check $LASTEXITCODE.
+    $ErrorActionPreference = 'Continue'
+    & $Path @Arguments 2>$null
+}
+
+function Get-FirewallRules {
+    return @(
+        @{ Name = 'Aven HTTP'; Protocol = 'TCP'; Port = '80'; Remote = 'Any' },
+        @{ Name = 'Aven HTTPS'; Protocol = 'TCP'; Port = '443'; Remote = 'Any' },
+        @{ Name = 'Aven HTTPS QUIC'; Protocol = 'UDP'; Port = '443'; Remote = 'Any' },
+        @{ Name = 'Aven public route from local proxy'; Protocol = 'TCP'; Port = '7071'; Remote = 'LocalSubnet' },
+        @{ Name = 'Aven traces from local containers'; Protocol = 'TCP'; Port = '4318'; Remote = 'LocalSubnet' },
+        @{ Name = 'Aven wake from local proxy'; Protocol = 'TCP'; Port = '5381'; Remote = 'LocalSubnet' }
+    )
+}
+
+function Remove-FirewallRules {
+    # Older installers opened the plain-HTTP dashboard port (7070) to the local subnet. The dashboard now
+    # listens on loopback only, so that rule is dropped too.
+    foreach ($name in (@('Aven API from local containers') + @(Get-FirewallRules | ForEach-Object { $_.Name }))) {
+        Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    }
+}
+
+function Test-GitOnPath([string]$SearchPath) {
+    # The service runs as SYSTEM, so a Git installation on a user's PATH does not count.
+    foreach ($directory in ($SearchPath -split [IO.Path]::PathSeparator)) {
+        if ($directory -and [IO.File]::Exists([IO.Path]::Combine([Environment]::ExpandEnvironmentVariables($directory.Trim('"')), 'git.exe'))) { return $true }
+    }
+    return $false
+}
+
+function Stop-AvenService {
+    $service = Get-Service -Name AvenServer -ErrorAction SilentlyContinue
+    if (-not $service) { return }
+    if ($service.Status -ne 'Stopped') { Stop-Service -Name AvenServer -Force }
+    $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+}
+
+function Backup-Database([string]$Dir) {
+    # Call this only while the service is stopped, so the database and its sidecar files belong together.
+    $db = [IO.Path]::Combine($Dir, 'aven.db')
+    if (-not [IO.File]::Exists($db)) { return }
+    $backupDir = [IO.Path]::Combine($Dir, 'backups')
+    New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+    $backup = [IO.Path]::Combine($backupDir, "aven-pre-upgrade-$(Get-Date -Format 'yyyyMMdd-HHmmss').db")
+    Copy-Item -LiteralPath $db -Destination $backup
+    foreach ($suffix in @('-wal', '-shm')) {
+        if ([IO.File]::Exists("$db$suffix")) { Copy-Item -LiteralPath "$db$suffix" -Destination "$backup$suffix" }
+    }
+    return $backup
+}
+
+function Copy-ExistingFiles([string[]]$Names, [string]$From, [string]$To) {
+    New-Item -ItemType Directory -Force -Path $To | Out-Null
+    foreach ($name in $Names) {
+        $source = [IO.Path]::Combine($From, $name)
+        if ([IO.File]::Exists($source)) { Copy-Item -Force -LiteralPath $source -Destination ([IO.Path]::Combine($To, $name)) }
+    }
+}
+
+function Get-LocalEndpoint([string]$Listen) {
+    # AVEN_LISTEN may be ':7070', a wildcard address or a specific address.
+    $at = $Listen.LastIndexOf(':')
+    if ($at -lt 0) { return $null }
+    $address = $Listen.Substring(0, $at).Trim('[', ']')
+    $port = 0
+    if (-not [int]::TryParse($Listen.Substring($at + 1), [ref]$port)) { return $null }
+    if ($address -in @('', '0.0.0.0')) { $address = '127.0.0.1' }
+    if ($address -eq '::') { $address = '::1' }
+    return @{ Address = $address; Port = $port }
+}
+
+function Test-AvenResponds($Endpoint, [bool]$Tls) {
+    if ($Tls) {
+        # The certificate names the public host, so only check that the port accepts connections.
+        $client = $null
+        try {
+            $ip = [Net.IPAddress]::Parse($Endpoint.Address)
+            $client = [Net.Sockets.TcpClient]::new($ip.AddressFamily)
+            return $client.ConnectAsync($ip, $Endpoint.Port).Wait(3000)
+        } catch { return $false } finally { if ($client) { $client.Dispose() } }
+    }
+    $target = $Endpoint.Address
+    if ($target.Contains(':')) { $target = "[$target]" }
+    try {
+        $response = Invoke-WebRequest -Uri "http://$($target):$($Endpoint.Port)/api/cli/downloads" -UseBasicParsing -TimeoutSec 5
+        return $response.StatusCode -eq 200
+    } catch { return $false }
+}
+
+function Wait-AvenReady([string]$EnvFile, [int]$TimeoutSeconds) {
+    $endpoint = Get-LocalEndpoint (Get-AvenSetting $EnvFile 'AVEN_LISTEN' '127.0.0.1:7070')
+    if (-not $endpoint) { return (Get-Service -Name AvenServer).Status -eq 'Running' }
+    $tls = [bool](Get-AvenSetting $EnvFile 'AVEN_TLS_CERT' '')
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        # The recovery actions restart a failed service, so a stopped service is not final yet.
+        if ((Get-Service -Name AvenServer).Status -eq 'Running' -and (Test-AvenResponds $endpoint $tls)) { return $true }
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+function Uninstall-Aven([string]$ProgramRoot, [string]$DataRoot, [string]$EnvFile, [string[]]$Files, [bool]$Confirmed) {
+    $service = Get-Service -Name AvenServer -ErrorAction SilentlyContinue
+    if (-not $service -and -not (Test-Path -LiteralPath $ProgramRoot)) { throw 'Aven is not installed on this computer.' }
+    $dir = Get-DataDir $EnvFile (Join-Path $DataRoot 'data')
+    Write-Host "Removes: the AvenServer service, $ProgramRoot, the Aven firewall rules and the aven-proxy container"
+    Write-Host "Keeps:   $DataRoot and $dir (settings, database, master.key), app containers, volumes, Docker Desktop"
+    if (-not $Confirmed -and (Read-Host 'Type yes to uninstall Aven') -ne 'yes') {
+        Write-Host 'Nothing was changed.'
+        return
+    }
+
+    if ($service) {
+        Stop-AvenService
+        sc.exe delete AvenServer | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not delete the AvenServer service.' }
+    }
+    $docker = Get-AvenSetting $EnvFile 'AVEN_DOCKER_BIN' (Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe')
+    $proxyRemoved = $false
+    if (Test-Path -LiteralPath $docker) {
+        $env:DOCKER_HOST = Get-AvenSetting $EnvFile 'DOCKER_HOST' 'npipe:////./pipe/docker_engine'
+        Invoke-Quiet $docker @('rm', '-f', 'aven-proxy') | Out-Null
+        $proxyRemoved = $LASTEXITCODE -eq 0
+    }
+    if (-not $proxyRemoved) {
+        Write-Warning 'The aven-proxy container was not removed. Start Docker Desktop and run: docker rm -f aven-proxy'
+    }
+    Remove-FirewallRules
+    foreach ($name in $Files) {
+        $path = Join-Path $ProgramRoot $name
+        if (Test-Path -LiteralPath $path) { Remove-Item -Force -LiteralPath $path }
+    }
+    if ((Test-Path -LiteralPath $ProgramRoot) -and -not (Get-ChildItem -Force -LiteralPath $ProgramRoot | Select-Object -First 1)) {
+        Remove-Item -Force -LiteralPath $ProgramRoot
+    }
+    Write-Host "Aven was uninstalled. Settings and data are still in $DataRoot"
+    Write-Host 'App containers keep running. List them with: docker ps -a --filter label=aven.managed=true'
 }
 
 function Assert-DatabaseIsMigrated([string]$EnvFile, [string]$DefaultDataDir) {
@@ -125,7 +275,7 @@ function Ensure-DockerDesktop {
     $switchAttempted = $false
     $dockerType = ''
     do {
-        $dockerOutput = & $dockerPath info --format '{{.OSType}}' 2>$null
+        $dockerOutput = Invoke-Quiet $dockerPath @('info', '--format', '{{.OSType}}')
         $dockerExitCode = $LASTEXITCODE
         $dockerType = ($dockerOutput | Select-Object -First 1)
         if ($dockerType) { $dockerType = $dockerType.Trim() }
@@ -136,7 +286,7 @@ function Ensure-DockerDesktop {
         if ($dockerExitCode -eq 0 -and $dockerType -eq 'windows' -and -not $switchAttempted) {
             $switchAttempted = $true
             Write-Host 'Switching Docker Desktop to its Linux engine...'
-            & $dockerPath desktop engine use linux 2>$null | Out-Null
+            Invoke-Quiet $dockerPath @('desktop', 'engine', 'use', 'linux') | Out-Null
             if ($LASTEXITCODE -ne 0) {
                 Write-Host 'Switch Docker Desktop to Linux containers from its tray menu. The installer will keep waiting.'
             }
@@ -148,6 +298,23 @@ function Ensure-DockerDesktop {
 }
 
 Assert-Administrator
+
+$dataRoot = Join-Path $env:ProgramData 'Aven'
+$dataDir = Join-Path $dataRoot 'data'
+$envFile = Join-Path $dataRoot 'aven.env'
+$programRoot = Join-Path $env:ProgramFiles 'Aven'
+$programFiles = @(
+    'aven-server-windows-amd64.exe',
+    'aven-windows-amd64.exe',
+    'aven-agent-linux-amd64',
+    'aven-agent-linux-arm64',
+    'railpack.exe'
+)
+
+if ($Uninstall) {
+    Uninstall-Aven $programRoot $dataRoot $envFile ($programFiles + 'aven-server-windows-amd64.exe.prev') ([bool]$Yes)
+    return
+}
 
 $os = Get-CimInstance Win32_OperatingSystem
 if ($os.ProductType -ne 1) {
@@ -168,9 +335,6 @@ if ($PublicUrl) {
 }
 if ($BaseDomain -and $BaseDomain -notmatch '^[A-Za-z0-9.-]+$') { throw 'BaseDomain must contain only letters, digits, dots, and hyphens.' }
 
-$dataRoot = Join-Path $env:ProgramData 'Aven'
-$dataDir = Join-Path $dataRoot 'data'
-$envFile = Join-Path $dataRoot 'aven.env'
 Assert-DatabaseIsMigrated $envFile $dataDir
 $dockerPath = Ensure-DockerDesktop
 
@@ -194,10 +358,14 @@ foreach ($name in $assetNames) {
     if (-not $assets[$name]) { throw "Release $versionTag does not contain $name." }
 }
 
-$programRoot = Join-Path $env:ProgramFiles 'Aven'
 $downloadRoot = Join-Path ([IO.Path]::GetTempPath()) ("aven-install-" + [Guid]::NewGuid().ToString('N'))
+$previousFiles = Join-Path $downloadRoot 'previous'
 New-Item -ItemType Directory -Force -Path $downloadRoot, $programRoot, $dataDir | Out-Null
 $generatedAdminPassword = $false
+$service = $null
+$wasRunning = $false
+$filesReplaced = $false
+$newVersionStarted = $false
 
 try {
     foreach ($name in $assetNames) {
@@ -216,6 +384,11 @@ try {
     if (-not $railpackAsset) { throw "Railpack Windows release asset was not found: $railpackName" }
     $railpackZip = Join-Path $downloadRoot $railpackName
     Download-Asset $railpackAsset $railpackZip
+    if ($railpackAsset.digest -match '^sha256:([0-9a-fA-F]{64})$') {
+        Assert-Checksum $railpackZip $railpackName "$($Matches[1])  $railpackName"
+    } else {
+        throw "GitHub did not report a SHA-256 digest for $railpackName."
+    }
     $railpackDir = Join-Path $downloadRoot 'railpack'
     Expand-Archive -Force -LiteralPath $railpackZip -DestinationPath $railpackDir
     $railpackExe = Get-ChildItem -LiteralPath $railpackDir -Filter railpack.exe -Recurse | Select-Object -First 1
@@ -233,14 +406,25 @@ try {
 
     $service = Get-Service -Name AvenServer -ErrorAction SilentlyContinue
     if ($service) {
-        if ($service.Status -ne 'Stopped') { Stop-Service -Name AvenServer -Force }
-        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+        $wasRunning = $service.Status -ne 'Stopped'
+        Stop-AvenService
+        $backup = Backup-Database $currentDataDir
+        if ($backup) { Write-Host "Database backup: $backup" }
     }
 
+    Copy-ExistingFiles $programFiles $programRoot $previousFiles
+    $filesReplaced = $true
     foreach ($name in ($assetNames | Where-Object { $_ -ne 'checksums.txt' })) {
         Copy-Item -Force -LiteralPath (Join-Path $downloadRoot $name) -Destination (Join-Path $programRoot $name)
     }
     Copy-Item -Force -LiteralPath $railpackExe.FullName -Destination (Join-Path $programRoot 'railpack.exe')
+    $previousServer = Join-Path $previousFiles 'aven-server-windows-amd64.exe'
+    if (Test-Path -LiteralPath $previousServer) {
+        Copy-Item -Force -LiteralPath $previousServer -Destination (Join-Path $programRoot 'aven-server-windows-amd64.exe.prev')
+    }
+
+    icacls.exe $dataRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the Aven data directory.' }
 
     if (-not (Test-Path -LiteralPath $envFile)) {
         if (-not $AdminPassword) {
@@ -269,8 +453,6 @@ try {
         [IO.File]::WriteAllLines($envFile, $settings, $utf8)
     }
 
-    icacls.exe $dataRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the Aven data directory.' }
     icacls.exe $envFile /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not restrict access to the Aven settings file.' }
 
@@ -279,39 +461,56 @@ try {
     if (-not (Get-Service -Name AvenServer -ErrorAction SilentlyContinue)) {
         New-Service -Name AvenServer -BinaryPathName $binaryPath -DisplayName 'Aven Server' -StartupType Automatic | Out-Null
     }
-    sc.exe config AvenServer binPath= $binaryPath start= delayed-auto | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not configure the Aven service executable path.' }
+    # Set the path through CIM. Windows PowerShell 5.1 drops the inner quotes when it passes the path to sc.exe.
+    $change = Get-CimInstance Win32_Service -Filter "Name='AvenServer'" | Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $binaryPath }
+    if ($change.ReturnValue -ne 0) { throw "Could not configure the Aven service executable path (error $($change.ReturnValue))." }
+    sc.exe config AvenServer start= delayed-auto | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not configure the Aven service start type.' }
     sc.exe failure AvenServer reset= 86400 actions= restart/5000/restart/15000/restart/30000 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not configure Aven service recovery actions.' }
     sc.exe failureflag AvenServer 1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not enable Aven service recovery actions.' }
 
-    $firewallRules = @(
-        @{ Name = 'Aven HTTP'; Protocol = 'TCP'; Port = '80'; Remote = 'Any' },
-        @{ Name = 'Aven HTTPS'; Protocol = 'TCP'; Port = '443'; Remote = 'Any' },
-        @{ Name = 'Aven HTTPS QUIC'; Protocol = 'UDP'; Port = '443'; Remote = 'Any' },
-        @{ Name = 'Aven public route from local proxy'; Protocol = 'TCP'; Port = '7071'; Remote = 'LocalSubnet' },
-        @{ Name = 'Aven traces from local containers'; Protocol = 'TCP'; Port = '4318'; Remote = 'LocalSubnet' },
-        @{ Name = 'Aven wake from local proxy'; Protocol = 'TCP'; Port = '5381'; Remote = 'LocalSubnet' }
-    )
-    # Older installers opened the plain-HTTP dashboard port (7070) to the local subnet. The dashboard now
-    # listens on loopback only, so drop that rule when upgrading.
-    Get-NetFirewallRule -DisplayName 'Aven API from local containers' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    foreach ($rule in $firewallRules) {
-        Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Remove-FirewallRules
+    foreach ($rule in (Get-FirewallRules)) {
         New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Action Allow -Protocol $rule.Protocol -LocalPort $rule.Port -RemoteAddress $rule.Remote -Profile Any | Out-Null
     }
 
-    if (-not $NoStart) {
-        Start-Service -Name AvenServer
-        Write-Host "Aven $versionTag installed. Service status: $((Get-Service AvenServer).Status)"
-    } else {
-        Write-Host "Aven $versionTag installed. Start it with: Start-Service AvenServer"
-    }
     if ($generatedAdminPassword) { Write-Host "Initial admin password (save it now): $AdminPassword" }
     Write-Host "Settings: $envFile"
-    Write-Host "Data: $dataDir"
+    Write-Host "Data: $currentDataDir"
     Write-Host 'Logs: Get-Content "$env:ProgramData\Aven\logs\aven-server.log" -Wait'
+    if ($NoStart) {
+        Write-Host "Aven $versionTag installed. Start it with: Start-Service AvenServer"
+    } else {
+        # From here on the new version may have changed the database, so the old files are not put back.
+        $newVersionStarted = $true
+        Start-Service -Name AvenServer
+        Write-Host 'Waiting for Aven to answer. The first start also downloads the proxy image.'
+        if (-not (Wait-AvenReady $envFile 180)) {
+            $logFile = Join-Path $dataRoot 'logs\aven-server.log'
+            if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Tail 30 | Write-Host }
+            throw "Aven $versionTag is installed but did not answer within 3 minutes. Check that Docker Desktop is running, and see $logFile"
+        }
+        Write-Host "Aven $versionTag is running."
+    }
+    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    if (-not (Test-GitOnPath $machinePath)) {
+        Write-Warning 'Git was not found on the machine PATH. Aven needs it to deploy from Git repositories.'
+        Write-Warning 'Install Git for Windows for all users (winget install --id Git.Git --scope machine), then restart Windows.'
+    }
+} catch {
+    if ($service -and -not $newVersionStarted) {
+        Write-Warning 'The installation failed before the new version started. Putting the previous files back.'
+        try {
+            if ($filesReplaced) { Copy-ExistingFiles $programFiles $previousFiles $programRoot }
+            if ($wasRunning) {
+                Start-Service -Name AvenServer
+                Write-Warning 'The previous version was started again.'
+            }
+        } catch { Write-Warning "Could not restore the previous version: $_" }
+    }
+    throw
 } finally {
     Remove-Item -Recurse -Force -LiteralPath $downloadRoot -ErrorAction SilentlyContinue
 }

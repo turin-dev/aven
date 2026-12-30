@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/turin-dev/aven/internal/platform"
 )
@@ -135,10 +136,21 @@ func writeFileAtomic(path string, v any) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := replaceFile(tmp.Name(), path); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	return nil
+}
+
+// replaceFile renames from to to. Windows refuses to replace a file while another process has it open or is
+// replacing it as well, which lasts only a moment for the config file, so the rename is tried again there.
+func replaceFile(from, to string) error {
+	err := os.Rename(from, to)
+	for wait := 5 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait < time.Second; wait *= 2 {
+		time.Sleep(wait)
+		err = os.Rename(from, to)
+	}
+	return err
 }
 
 func main() {

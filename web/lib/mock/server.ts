@@ -5170,6 +5170,7 @@ route("DELETE", "/services/{sid}/instances/{eid}/edge/waf/under-attack", ([sid, 
 route("GET", "/cli/downloads", () => ({
   version: "v0.0.0-mock",
   install_script: "/install.sh",
+  install_script_windows: "/install.ps1",
   files: (["linux", "darwin", "windows"] as const).flatMap((os) =>
     (["amd64", "arm64"] as const).map((arch, i) => {
       const name = `aven-${os}-${arch}${os === "windows" ? ".exe" : ""}`;

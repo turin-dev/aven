@@ -2064,7 +2064,7 @@ export type RedisKeyDetail = {
 
 /** aven CLI binary served by this aven-server (GET /api/cli/downloads, no auth). */
 export type CliDownload = { name: string; os: "linux" | "darwin" | "windows"; arch: "amd64" | "arm64"; url: string; size: number; sha256: string; updated_at: string };
-export type CliDownloads = { version: string; files: CliDownload[]; install_script: string };
+export type CliDownloads = { version: string; files: CliDownload[]; install_script: string; install_script_windows?: string };
 
 export const api = {
   // auth. Without email the password is checked against AVEN_ADMIN_PASSWORD (built-in owner).

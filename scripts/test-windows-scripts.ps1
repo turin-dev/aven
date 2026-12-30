@@ -1,0 +1,287 @@
+# Tests the PowerShell scripts without changing the computer. Service, firewall, CIM and download commands
+# are replaced by fakes, and all files go to a temporary directory.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-windows-scripts.ps1
+#
+# Also runs with PowerShell 7 on Linux.
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('aven-script-test-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $temp | Out-Null
+$script:failed = 0
+$savedEnv = @{}
+foreach ($name in @('ProgramData', 'ProgramFiles', 'LOCALAPPDATA', 'DOCKER_HOST', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_ARCHITEW6432')) {
+    $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+
+function Test([string]$Name, [scriptblock]$Body) {
+    try { & $Body; Write-Host "ok   $Name" } catch {
+        $script:failed++
+        Write-Host "FAIL $Name"
+        Write-Host "     $_"
+        Write-Host "     $($_.InvocationInfo.PositionMessage)"
+    }
+}
+function Assert-Equal($Got, $Want, [string]$What) {
+    if ("$Got" -cne "$Want") { throw "$What is '$Got', want '$Want'" }
+}
+function Assert-Throws([scriptblock]$Body, [string]$Pattern) {
+    try { & $Body } catch {
+        if ("$_" -notmatch $Pattern) { throw "error '$_' does not match '$Pattern'" }
+        return
+    }
+    throw "expected an error matching '$Pattern'"
+}
+function Get-Sha256([string]$Path) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
+
+$installer = Join-Path $repo 'install-server.ps1'
+$cliInstaller = Join-Path $repo 'internal/api/install-cli.ps1'
+
+foreach ($path in @($installer, $cliInstaller, (Join-Path $repo 'install-region-vm.ps1'), (Join-Path $repo 'aven-hyperv-host.ps1'))) {
+    Test "syntax and ASCII: $(Split-Path -Leaf $path)" {
+        $tokens = $null; $errors = $null
+        [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+        if ($errors) { throw ($errors | Out-String) }
+        # Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page.
+        foreach ($b in [IO.File]::ReadAllBytes($path)) { if ($b -ge 128) { throw 'the script must stay ASCII' } }
+    }
+}
+
+# Fakes shared by the installer runs. $fake holds their state.
+$fake = @{}
+function Reset-Fake([string]$Name) {
+    $root = Join-Path $temp $Name
+    New-Item -ItemType Directory -Path $root | Out-Null
+    $env:ProgramData = Join-Path $root 'ProgramData'
+    $env:ProgramFiles = Join-Path $root 'ProgramFiles'
+    $fake.Clear()
+    $fake.Status = ''; $fake.Log = @(); $fake.Ready = $true; $fake.FailAt = ''; $fake.Docker = $true; $fake.BadChecksum = $false
+    $fake.Program = Join-Path $env:ProgramFiles 'Aven'
+    $fake.Data = Join-Path (Join-Path $env:ProgramData 'Aven') 'data'
+    $fake.Env = Join-Path (Join-Path $env:ProgramData 'Aven') 'aven.env'
+}
+function Add-Log([string]$Entry) {
+    $fake.Log += $Entry
+    if ($fake.FailAt -and $Entry -like $fake.FailAt) { throw "fake failure at $Entry" }
+}
+function Set-Installed([string]$Status) {
+    New-Item -ItemType Directory -Force -Path $fake.Program, $fake.Data | Out-Null
+    [IO.File]::WriteAllText((Join-Path $fake.Program 'aven-server-windows-amd64.exe'), 'old server')
+    [IO.File]::WriteAllText((Join-Path $fake.Program 'railpack.exe'), 'old railpack')
+    [IO.File]::WriteAllText((Join-Path $fake.Data 'aven.db'), 'database')
+    [IO.File]::WriteAllText((Join-Path $fake.Data 'aven.db-wal'), 'wal')
+    [IO.File]::WriteAllLines($fake.Env, [string[]]@("AVEN_DATA=$($fake.Data)", 'AVEN_LISTEN=127.0.0.1:7070'))
+    $fake.Status = $Status
+}
+$overrides = {
+    function Assert-Administrator { }
+    function Ensure-DockerDesktop { return 'docker.exe' }
+    function Wait-AvenReady([string]$EnvFile, [int]$TimeoutSeconds) { Add-Log 'wait'; return $fake.Ready }
+    function Invoke-Quiet([string]$Path, [string[]]$Arguments) { Add-Log "docker $Arguments"; $global:LASTEXITCODE = 0 }
+    function Start-Sleep { }
+    function Get-Service {
+        if (-not $fake.Status) { return $null }
+        $service = [pscustomobject]@{ Status = $fake.Status }
+        $service | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value { param($Status, $Timeout) }
+        return $service
+    }
+    function Stop-Service { Add-Log 'stop'; $fake.Status = 'Stopped' }
+    function Start-Service { Add-Log "start $([IO.File]::ReadAllText((Join-Path $fake.Program 'aven-server-windows-amd64.exe')))"; $fake.Status = 'Running' }
+    function New-Service([string]$Name, [string]$BinaryPathName, [string]$DisplayName, [string]$StartupType) { Add-Log 'create'; $fake.Status = 'Stopped' }
+    function sc.exe { $global:LASTEXITCODE = 0; Add-Log "sc $args"; if ($args[0] -eq 'delete') { $fake.Status = '' } }
+    function icacls.exe { $global:LASTEXITCODE = 0; Add-Log "icacls $($args[0])" }
+    function Get-NetFirewallRule([string]$DisplayName) { return $DisplayName }
+    function Remove-NetFirewallRule { process { Add-Log "firewall-remove $_" } }
+    function New-NetFirewallRule([string]$DisplayName, $Direction, $Action, $Protocol, $LocalPort, $RemoteAddress, $Profile) { Add-Log "firewall-add $DisplayName" }
+    function Get-CimInstance([string]$ClassName, [string]$Filter) {
+        switch ($ClassName) {
+            'Win32_OperatingSystem' { return [pscustomobject]@{ ProductType = 1; BuildNumber = '26100' } }
+            'Win32_Processor' { return [pscustomobject]@{ Architecture = 9 } }
+            default { return [pscustomobject]@{ Name = 'AvenServer' } }
+        }
+    }
+    function Invoke-CimMethod {
+        param([Parameter(ValueFromPipeline = $true)]$InputObject, [string]$MethodName, $Arguments)
+        process { Add-Log "path $($Arguments.PathName)"; return [pscustomobject]@{ ReturnValue = 0 } }
+    }
+    function New-Asset([string]$Name) {
+        return [pscustomobject]@{ name = $Name; browser_download_url = "fake:$Name"; digest = "sha256:$(Get-TextHash "new $Name")" }
+    }
+    function Get-TextHash([string]$Text) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { return -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+    }
+    function Invoke-RestMethod([string]$Uri, $Headers) {
+        if ($Uri -like '*railpack*') { return [pscustomobject]@{ tag_name = 'v1'; assets = @(New-Asset 'railpack-v1-x86_64-pc-windows-msvc.zip') } }
+        $names = 'checksums.txt', 'aven-server-windows-amd64.exe', 'aven-windows-amd64.exe', 'aven-agent-linux-amd64', 'aven-agent-linux-arm64'
+        return [pscustomobject]@{ tag_name = 'v9.9.9'; assets = @($names | ForEach-Object { New-Asset $_ }) }
+    }
+    function Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing) {
+        $name = $Uri.Substring(5)
+        $text = "new $name"
+        if ($name -eq 'checksums.txt') {
+            $text = ('aven-server-windows-amd64.exe', 'aven-windows-amd64.exe', 'aven-agent-linux-amd64', 'aven-agent-linux-arm64' |
+                ForEach-Object { "$(Get-TextHash "new $_")  $_" }) -join "`n"
+            if ($fake.BadChecksum) { $text = $text -replace '^.{8}', '00000000' }
+        }
+        [IO.File]::WriteAllText($OutFile, $text)
+    }
+    function Expand-Archive([switch]$Force, [string]$LiteralPath, [string]$DestinationPath) {
+        New-Item -ItemType Directory -Path $DestinationPath | Out-Null
+        [IO.File]::WriteAllText((Join-Path $DestinationPath 'railpack.exe'), 'new railpack')
+    }
+}
+$source = [IO.File]::ReadAllText($installer) -replace "`r`n", "`n"
+$marker = "`nAssert-Administrator`n"
+if (([regex]::Matches($source, $marker)).Count -ne 1) { throw 'install-server.ps1 no longer has exactly one Assert-Administrator call' }
+$testInstaller = [scriptblock]::Create($source.Replace($marker, "`n. `$overrides$marker"))
+function Read-Program([string]$Name) { return [IO.File]::ReadAllText((Join-Path $fake.Program $Name)) }
+
+try {
+    # The functions before the marker have no side effects, so they can be loaded directly.
+    $head = $source.Substring(0, $source.IndexOf($marker))
+    . ([scriptblock]::Create($head.Substring($head.IndexOf("`nfunction "))))
+
+    Test 'Invoke-Quiet survives stderr output' {
+        $shell = (Get-Process -Id $PID).Path
+        $out = Invoke-Quiet $shell @('-NoProfile', '-Command', "[Console]::Error.WriteLine('not ready'); 'out'; exit 3")
+        Assert-Equal $LASTEXITCODE 3 'exit code'
+        Assert-Equal $out 'out' 'output'
+    }
+    Test 'settings and listen addresses' {
+        $file = Join-Path $temp 'settings.env'
+        [IO.File]::WriteAllLines($file, [string[]]@('# AVEN_LISTEN=x', 'export AVEN_LISTEN = [::]:8080 ', 'AVEN_LISTEN_UNIX=/tmp/x'))
+        Assert-Equal (Get-AvenSetting $file 'AVEN_LISTEN' 'default') '[::]:8080' 'AVEN_LISTEN'
+        Assert-Equal (Get-AvenSetting $file 'AVEN_DATA' 'default') 'default' 'AVEN_DATA'
+        foreach ($case in @(@(':7070', '127.0.0.1', 7070), @('0.0.0.0:1', '127.0.0.1', 1), @('[::]:8080', '::1', 8080), @('10.0.0.5:7070', '10.0.0.5', 7070))) {
+            $endpoint = Get-LocalEndpoint $case[0]
+            Assert-Equal $endpoint.Address $case[1] "address of $($case[0])"
+            Assert-Equal $endpoint.Port $case[2] "port of $($case[0])"
+        }
+        Assert-Equal (Get-LocalEndpoint 'nonsense') '' 'endpoint without a port'
+    }
+    Test 'first install' {
+        Assert-Equal (Test-GitOnPath $temp) 'False' 'git before it is installed'
+        [IO.File]::WriteAllText((Join-Path $temp 'git.exe'), '')
+        Assert-Equal (Test-GitOnPath "nowhere$([IO.Path]::PathSeparator)$temp") 'True' 'git on the PATH'
+        Reset-Fake 'first'
+        & $testInstaller 6>$null
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'new aven-server-windows-amd64.exe' 'server'
+        Assert-Equal (Read-Program 'railpack.exe') 'new railpack' 'railpack'
+        Assert-Equal $fake.Status 'Running' 'service'
+        $settings = [IO.File]::ReadAllText($fake.Env)
+        if ($settings -notmatch 'AVEN_ADMIN_PASSWORD=[0-9a-f]{64}') { throw 'no generated password' }
+        $path = '"' + (Join-Path $fake.Program 'aven-server-windows-amd64.exe') + '"'
+        if ($fake.Log -notcontains "path $path") { throw 'the service path is not quoted' }
+    }
+    Test 'upgrade keeps settings and backs up the database' {
+        Reset-Fake 'upgrade'; Set-Installed 'Running'
+        & $testInstaller 6>$null
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'new aven-server-windows-amd64.exe' 'server'
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe.prev') 'old server' 'previous server'
+        $backups = @(Get-ChildItem -LiteralPath (Join-Path $fake.Data 'backups') | Sort-Object Name)
+        Assert-Equal $backups.Count 2 'number of backup files'
+        Assert-Equal ([IO.File]::ReadAllText($backups[0].FullName)) 'database' 'database backup'
+        if ([IO.File]::ReadAllText($fake.Env) -match 'AVEN_ADMIN_PASSWORD') { throw 'the settings file was rewritten' }
+    }
+    Test 'a failed upgrade restores and starts the previous version' {
+        Reset-Fake 'rollback'; Set-Installed 'Running'; $fake.FailAt = 'firewall-add*'
+        Assert-Throws { & $testInstaller 3>$null 6>$null } 'fake failure at firewall-add'
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'old server' 'server'
+        Assert-Equal (Read-Program 'railpack.exe') 'old railpack' 'railpack'
+        Assert-Equal $fake.Log[-1] 'start old server' 'last action'
+    }
+    Test 'a failed upgrade does not start a service that was stopped' {
+        Reset-Fake 'stopped'; Set-Installed 'Stopped'; $fake.FailAt = 'firewall-add*'
+        Assert-Throws { & $testInstaller 3>$null 6>$null } 'fake failure'
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'old server' 'server'
+        Assert-Equal $fake.Status 'Stopped' 'service'
+    }
+    Test 'a bad checksum leaves the running service alone' {
+        Reset-Fake 'checksum'; Set-Installed 'Running'; $fake.BadChecksum = $true
+        Assert-Throws { & $testInstaller 3>$null 6>$null } 'SHA-256 check failed'
+        Assert-Equal $fake.Log.Count 0 'number of actions'
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'old server' 'server'
+    }
+    Test 'a new version that does not answer is reported and kept' {
+        Reset-Fake 'unready'; Set-Installed 'Running'; $fake.Ready = $false
+        Assert-Throws { & $testInstaller 3>$null 6>$null } 'did not answer'
+        Assert-Equal (Read-Program 'aven-server-windows-amd64.exe') 'new aven-server-windows-amd64.exe' 'server'
+    }
+    Test 'uninstall keeps settings and data' {
+        Reset-Fake 'uninstall'; Set-Installed 'Running'
+        [IO.File]::AppendAllText($fake.Env, "AVEN_DOCKER_BIN=$installer`n")
+        & $testInstaller -Uninstall -Yes 6>$null
+        if (Test-Path -LiteralPath $fake.Program) { throw 'the program directory is left' }
+        foreach ($path in @($fake.Env, (Join-Path $fake.Data 'aven.db'))) { if (-not (Test-Path -LiteralPath $path)) { throw "$path was removed" } }
+        foreach ($entry in @('stop', 'sc delete AvenServer', 'docker rm -f aven-proxy', 'firewall-remove Aven HTTPS')) {
+            if ($fake.Log -notcontains $entry) { throw "missing action: $entry" }
+        }
+    }
+    Test 'uninstall asks first and needs an installation' {
+        Reset-Fake 'decline'; Set-Installed 'Running'
+        function Read-Host { return 'no' }
+        & $testInstaller -Uninstall 6>$null
+        Assert-Equal $fake.Log.Count 0 'number of actions'
+        Reset-Fake 'absent'
+        Assert-Throws { & $testInstaller -Uninstall -Yes 6>$null } 'not installed'
+    }
+
+    $cli = [scriptblock]::Create([IO.File]::ReadAllText($cliInstaller))
+    $web = @{ Files = @(); Body = 'cli'; Sum = '' }
+    function Invoke-RestMethod([string]$Uri, $MaximumRedirection) {
+        if ($Uri -like '*.sha256') { return "$($web.Sum)  file`n" }
+        return [pscustomobject]@{ files = @($web.Files | ForEach-Object { [pscustomobject]@{ name = $_ } }) }
+    }
+    function Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing, $MaximumRedirection) {
+        $web.Uri = $Uri
+        [IO.File]::WriteAllText($OutFile, $web.Body)
+    }
+    $plain = Join-Path $temp 'plain'
+    [IO.File]::WriteAllText($plain, 'cli')
+    $web.Sum = Get-Sha256 $plain
+    $env:PROCESSOR_ARCHITEW6432 = ''
+    $cliDir = Join-Path $temp 'cli'
+
+    Test 'CLI install and update' {
+        $env:PROCESSOR_ARCHITECTURE = 'AMD64'
+        $web.Files = 'aven-linux-amd64', 'aven-windows-amd64.exe', 'aven-windows-arm64.exe'
+        foreach ($round in 1..2) { & $cli -Server 'https://aven.example.com/' -Dir $cliDir -NoPath 6>$null }
+        Assert-Equal $web.Uri 'https://aven.example.com/downloads/aven-windows-amd64.exe' 'download'
+        Assert-Equal ((Get-ChildItem -LiteralPath $cliDir | ForEach-Object { $_.Name }) -join ' ') 'aven.exe' 'files'
+    }
+    Test 'CLI on ARM64 prefers the native build and falls back to x64' {
+        $env:PROCESSOR_ARCHITECTURE = 'ARM64'
+        & $cli -Server 'https://aven.example.com' -Dir $cliDir -NoPath 6>$null
+        Assert-Equal $web.Uri 'https://aven.example.com/downloads/aven-windows-arm64.exe' 'download'
+        $web.Files = @('aven-windows-amd64.exe')
+        & $cli -Server 'http://localhost:7070' -Dir $cliDir -NoPath 6>$null
+        Assert-Equal $web.Uri 'http://localhost:7070/downloads/aven-windows-amd64.exe' 'fallback download'
+    }
+    Test 'CLI refuses bad checksums and plain HTTP' {
+        $web.Body = 'tampered'
+        Assert-Throws { & $cli -Server 'https://aven.example.com' -Dir $cliDir -NoPath 6>$null } 'checksum mismatch'
+        Assert-Equal ([IO.File]::ReadAllText((Join-Path $cliDir 'aven.exe'))) 'cli' 'installed file'
+        Assert-Equal @(Get-ChildItem -LiteralPath $cliDir).Count 1 'number of files'
+        foreach ($url in 'http://aven.example.com', 'http://localhost.example.com', 'https://a b', "https://a';x") {
+            Assert-Throws { & $cli -Server $url -Dir $cliDir -NoPath 6>$null } 'https:// URL'
+        }
+    }
+    # This one changes the user PATH, so it only runs on a disposable CI machine.
+    if ($env:CI -and $env:OS -eq 'Windows_NT') {
+        Test 'CLI adds its directory to the user PATH once' {
+            $web.Body = 'cli'
+            $before = [Environment]::GetEnvironmentVariable('Path', 'User')
+            foreach ($round in 1..2) { & $cli -Server 'https://aven.example.com' -Dir $cliDir 6>$null }
+            $entries = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -eq $cliDir })
+            Assert-Equal $entries.Count 1 'number of PATH entries'
+            [Environment]::SetEnvironmentVariable('Path', $before, 'User')
+        }
+    }
+} finally {
+    foreach ($name in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnv[$name]) }
+    Remove-Item -Recurse -Force -LiteralPath $temp -ErrorAction SilentlyContinue
+}
+if ($script:failed) { Write-Host "$($script:failed) test(s) failed"; exit 1 }
+Write-Host 'all tests passed'
+exit 0

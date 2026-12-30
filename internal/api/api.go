@@ -180,6 +180,7 @@ func (s *Server) Handler() http.Handler {
 	pubF("GET /install-agent.sh", s.installScript)
 	pubF("GET /downloads/{file}", s.downloadAgent)
 	pubF("GET /install.sh", s.installCLIScript)
+	pubF("GET /install.ps1", s.installCLIPowerShell)
 	pubF("GET /api/cli/downloads", s.cliDownloads)
 
 	pubF("POST /api/auth/accept-invite", s.acceptInvite)

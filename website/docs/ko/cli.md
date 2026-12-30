@@ -24,6 +24,13 @@ curl -fsSL https://aven.example.com/install.sh | sh -s -- --server https://aven.
 aven login --email you@example.com https://aven.example.com
 ```
 
+Windows에서는 PowerShell에서 실행합니다.
+
+```powershell
+& ([scriptblock]::Create((irm https://aven.example.com/install.ps1))) -Server https://aven.example.com
+aven login --email you@example.com https://aven.example.com
+```
+
 `--email`을 빼면 `admin@local` 계정으로 로그인합니다.
 
 ## 2. 서비스 만들고 연결하기
