@@ -61,11 +61,13 @@ func (m *Manager) GateLoop(ctx context.Context) {
 
 // GateOnce는 대기 중인 모든 배포를 한 번 확인한다.
 func (m *Manager) GateOnce(ctx context.Context) {
+	m.holdStuck(ctx)
 	ws, err := m.Store.ListWaitingIDs(ctx) // id만 읽는다: 변수를 복호화하지 못하는 배포 하나가 나머지를 막지 않게 한다
 	if err != nil {
 		m.log().Warn("list waiting deployments", "err", err)
 		return
 	}
+	m.startRetry.keepWaiting(ws)
 	paused := len(ws) > 0 && m.webhooksPaused(ctx)
 	for _, id := range ws {
 		if ctx.Err() != nil {
@@ -408,6 +410,9 @@ func (m *Manager) DescribeGates(ctx context.Context, deps ...*store.Deployment) 
 		if d.Gate.WaitingFor == nil {
 			d.Gate.WaitingFor = []string{}
 		}
+		if err != nil || m.startRetry.isUnchecked(d.ID) {
+			d.Gate.WaitingFor = append(d.Gate.WaitingFor, store.WaitStatusCheck)
+		}
 	}
 }
 
@@ -416,9 +421,16 @@ func (m *Manager) ReleaseWaiting(ctx context.Context, depID string) (bool, error
 	return m.advance(context.WithoutCancel(ctx), depID, true)
 }
 
-// advance는 대기 중인 배포의 모든 조건을 다시 확인하고, 다 풀렸으면 큐에 넣는다. ciNow면 CI를 주기와 상관없이 바로 묻는다.
-// parent가 끝나면(서버 종료) CI를 묻다가 멈추고 배포는 그대로 기다리게 둔다. 그 밖의 단계는 끝까지 한다.
+// advance는 tryAdvance를 하고, 저장소 오류로 확인하지 못했는지를 화면에 보일 대기 이유로 기억한다.
 func (m *Manager) advance(parent context.Context, depID string, ciNow bool) (bool, error) {
+	released, err := m.tryAdvance(parent, depID, ciNow)
+	m.startRetry.setUnchecked(depID, err != nil && !errors.Is(err, store.ErrNotFound))
+	return released, err
+}
+
+// tryAdvance는 대기 중인 배포의 모든 조건을 다시 확인하고, 다 풀렸으면 큐에 넣는다. ciNow면 CI를 주기와 상관없이 바로 묻는다.
+// parent가 끝나면(서버 종료) CI를 묻다가 멈추고 배포는 그대로 기다리게 둔다. 그 밖의 단계는 끝까지 한다.
+func (m *Manager) tryAdvance(parent context.Context, depID string, ciNow bool) (bool, error) {
 	ctx := context.WithoutCancel(parent)
 	now := time.Now().UTC()
 	d, err := m.Store.GetDeployment(ctx, depID)
@@ -573,7 +585,7 @@ func rejectsDeploy(err error) bool {
 }
 
 // startable은 worker가 배포를 시작하기 직전의 확인이다. 앞선 배포를 기다리는 동안 정지 시간이 시작됐거나, 배포가 차단됐거나,
-// 승인한 설정이 바뀌었으면 시작하지 않는다.
+// 승인한 설정이 바뀌었으면 시작하지 않는다. 저장소 오류로 확인하지 못했으면 waiting으로 돌려 GateLoop가 다시 확인하게 한다.
 func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 	in, err := m.Store.GetInstance(ctx, d.InstanceID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -589,20 +601,37 @@ func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 	if err == nil {
 		_, reasons, err = m.refreshGate(ctx, d, time.Now().UTC())
 	}
-	if err != nil {
-		if m.finishFrom(ctx, d, store.DepQueued, store.DepSkipped, err.Error()) {
+	if err != nil && rejectsDeploy(err) {
+		if m.finishQueued(ctx, d, store.DepSkipped, err.Error()) {
 			m.emitDeploy(ctx, d, "deploy.skipped", err.Error()+" — 배포하지 않습니다")
 		}
 		return false
 	}
-	if len(reasons) == 0 {
+	if err != nil {
+		m.log().Warn("check deployment before start", "deployment", d.ID, "err", err)
+	} else if len(reasons) == 0 {
 		return true
 	}
 	if newer, err := m.Store.HasNewerDeployment(ctx, d); err == nil && newer {
-		m.finishFrom(ctx, d, store.DepQueued, store.DepRemoved, supersededMsg)
+		m.finishQueued(ctx, d, store.DepRemoved, supersededMsg)
 		return false
 	}
-	if ok, err := m.Store.TransitionDeployment(ctx, d.ID, store.DepQueued, store.DepWaiting, nil); err == nil && ok {
+	if err != nil {
+		if m.holdForRetry(ctx, d.ID) {
+			d.Status = store.DepWaiting
+			if d.Gate == nil {
+				d.Gate = &store.DeployGate{WaitingFor: []string{store.WaitStatusCheck}}
+			}
+			m.notifyStatus(d)
+			m.emitWaiting(ctx, d, []string{store.WaitStatusCheck})
+		}
+		return false
+	}
+	ok, err := m.Store.TransitionDeployment(ctx, d.ID, store.DepQueued, store.DepWaiting, nil)
+	if err != nil {
+		ok = m.holdForRetry(ctx, d.ID)
+	}
+	if ok {
 		d.Status = store.DepWaiting
 		m.notifyStatus(d)
 		m.emitWaiting(ctx, d, reasons)
@@ -622,6 +651,8 @@ func (m *Manager) emitWaiting(ctx context.Context, d *store.Deployment, reasons 
 			m.emitDeploy(ctx, d, "deploy.waiting", "CI 결과를 기다립니다")
 		case store.WaitDependency:
 			m.emitDeploy(ctx, d, "deploy.waiting", "의존하는 서비스의 배포가 끝나기를 기다립니다")
+		case store.WaitStatusCheck:
+			m.emitDeploy(ctx, d, "deploy.waiting", "배포 상태를 확인하지 못해 다시 시도합니다")
 		case store.WaitApproval:
 			m.emitDeploy(ctx, d, "deploy.approval_required", "배포 승인을 기다립니다"+by)
 		case store.WaitFreeze:

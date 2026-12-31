@@ -79,6 +79,8 @@ Each release on GitHub uses its section here as the release notes. Pull requests
 - "Backup failed" notifications now include volume and database backup failures, and new channels include `usage.limit_reached`.
 - A failed settings change no longer removes or replaces a domain's basic auth password, and changing only the password takes effect immediately.
 - Containers are kept when their deployment record cannot be read.
+- A queued deployment is no longer skipped when the database cannot be read just before it starts, and no longer stays queued when its new status cannot be saved. It is checked again about every 30 seconds.
+- A stack deployment no longer skips dependent services when a dependency's deployment is replaced by a newer one that goes live, or when its status cannot be read for a moment.
 - A new repo service gets the GitHub push webhook automatically when its creator has GitHub connected. Before, push-to-deploy needed the webhook to be added by hand under Account › GitHub.
 - The branch card suggests connecting GitHub when your account is not connected, so that Aven can add the push webhook.
 - A deployment that failed before building or pulling (for example, a missing image tag) no longer shows the GitHub mark.

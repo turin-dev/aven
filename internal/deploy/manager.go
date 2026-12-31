@@ -169,6 +169,7 @@ type Manager struct {
 	egressKick  coalescer         // syncEgressAsync: 전체 egress 동기화를 몰아서 한 번씩
 	ipv6St      ipv6State         // 도메인별 공개 IPv6 반영 상태(ipv6addr.go)
 	liveness    livenessState     // 실행 중 헬스체크 기록(liveness.go)
+	startRetry  startRetryState   // 시작 조건을 확인하지 못한 배포(startretry.go)
 	cfSt        cloudflareState   // Cloudflare 연동(cloudflare.go)
 
 	// 테스트용: localDrv가 있으면 로컬 노드 드라이버 대신 쓰고, localProxy가 있으면 로컬 aven-proxy 대신 라우트를 넘긴다.
@@ -571,8 +572,16 @@ func (m *Manager) dispatch(instanceID, depID string) {
 // supersedeQueued는 아직 queued인 배포를 removed로 끝낸다(더 새 배포가 같은 인스턴스 큐에 있다).
 func (m *Manager) supersedeQueued(depID string) {
 	ctx := context.Background()
-	if d, err := m.Store.GetDeployment(ctx, depID); err == nil && d.Status == store.DepQueued {
-		m.finishFrom(ctx, d, store.DepQueued, store.DepRemoved, supersededMsg)
+	d, err := m.Store.GetDeployment(ctx, depID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			m.log().Warn("read superseded deployment", "deployment", depID, "err", err)
+			m.holdForRetry(ctx, depID)
+		}
+		return
+	}
+	if d.Status == store.DepQueued {
+		m.finishQueued(ctx, d, store.DepRemoved, supersededMsg)
 	}
 }
 
@@ -802,7 +811,14 @@ func containerName(svc string, depID string, i int) string {
 func (m *Manager) execute(depID string) {
 	base := context.Background()
 	d, err := m.Store.GetDeployment(base, depID)
-	if err != nil || d.Status != store.DepQueued || !m.startable(base, d) {
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			m.log().Warn("read deployment before start", "deployment", depID, "err", err)
+			m.holdForRetry(base, depID)
+		}
+		return
+	}
+	if d.Status != store.DepQueued || !m.startable(base, d) {
 		return
 	}
 	// 취소 함수를 먼저 등록한 뒤 queued → initializing으로 가져온다. Cancel이 먼저 이기면(queued → cancelled)
@@ -819,6 +835,9 @@ func (m *Manager) execute(depID string) {
 	}
 	if ok, err := m.Store.TransitionDeployment(base, d.ID, store.DepQueued, store.DepInitializing, nil); err != nil || !ok {
 		release()
+		if err != nil {
+			m.holdForRetry(base, d.ID)
+		}
 		return
 	}
 	d.Status = store.DepInitializing
