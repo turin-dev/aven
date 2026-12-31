@@ -821,7 +821,7 @@ Behaviour: [deploy-protection.md](deploy-protection.md).
 type EnvironmentProtection = { environment_id: ID, require_approval: boolean, timezone: string /* IANA */,
   freeze_windows: { name: string, days: number[] /* start days, 0 = Sunday */, start: "HH:MM", end: "HH:MM" }[],
   updated_at: string|null, updated_by: string, frozen: boolean, frozen_until: string|null };
-type DeployGate = { requested_by: string, waiting_for: ("ci"|"approval"|"dependency"|"freeze")[], frozen_until: string|null,
+type DeployGate = { requested_by: string, waiting_for: ("ci"|"approval"|"dependency"|"freeze"|"status_check")[], frozen_until: string|null,
   ci: ""|"pending"|"passed", ci_detail: string, approval: ""|"pending"|"approved"|"rejected", decided_by: string, decided_at: string|null, comment: string,
   freeze_exempt: boolean, freeze_override_until: string|null, freeze_override_by: string, freeze_override_reason: string,
   fingerprint?: string /* waiting deployments only */ };

@@ -20,6 +20,8 @@ const (
 	WaitFreeze   = "freeze"
 	// WaitDependency는 같은 스택에서 먼저 떠야 하는 서비스의 배포를 기다리는 것이다.
 	WaitDependency = "dependency"
+	// WaitStatusCheck는 저장소 오류로 시작 조건을 확인하지 못해 다시 확인하는 것이다. 자세한 오류는 서버 로그에만 남긴다.
+	WaitStatusCheck = "status_check"
 )
 
 // DeployGate.CI와 DeployGate.Approval의 값이다("" = 필요 없음).

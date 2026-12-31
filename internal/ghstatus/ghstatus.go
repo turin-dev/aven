@@ -86,6 +86,8 @@ func State(d *store.Deployment) (state, desc string, ok bool) {
 				return "pending", "배포 승인을 기다리는 중", true
 			case store.WaitFreeze:
 				return "pending", "배포 정지 시간이 끝나기를 기다리는 중", true
+			case store.WaitStatusCheck:
+				return "pending", "배포 상태를 다시 확인하는 중", true
 			}
 		}
 		return "pending", "CI 통과를 기다리는 중", true

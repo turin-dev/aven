@@ -72,6 +72,9 @@ func waitingText(g *gateView) string {
 		}
 		parts = append(parts, s)
 	}
+	if g.waits("status_check") {
+		parts = append(parts, "another status check, because the server could not read its data")
+	}
 	return strings.Join(parts, ", ")
 }
 

@@ -1,6 +1,7 @@
 // 환경 배포 보호(승인, 정지 시간)와 대기 중인 배포: components/DeployProtection.tsx.
 const en: Record<string, string> = {
   "의존하는 서비스의 배포가 끝나기를 기다립니다": "Waiting for the services it depends on to be deployed",
+  "서버가 배포 상태를 확인하지 못해 다시 시도하고 있습니다. 계속되면 서버 관리자에게 알려 주세요": "The server could not check this deployment and is trying again. If this continues, tell a server admin",
   "일|weekday": "Sun",
   "월|weekday": "Mon",
   "화|weekday": "Tue",

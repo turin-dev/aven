@@ -17,6 +17,7 @@ A held deployment has the status `waiting`. It can wait for several reasons at o
 | `ci` | every known workflow run and check suite of the commit has finished without a failure ([Wait for CI](api-v1.md#wait-for-ci)). For GitLab and Gitea, every known [pipeline or workflow run](git-webhooks.md#wait-for-ci) |
 | `approval` | a project admin approves the deployment |
 | `freeze` | the freeze window ends, or a project admin overrides it |
+| `status_check` | Aven can read the deployment's settings again. The cause is in the server log |
 
 The deployment is queued only when no reason is left. A CI success alone never starts a deployment that still needs an approval. Before queueing, Aven also repeats the checks made when the deployment was requested. If a server admin has blocked deploys, or the project or service is suspended, the deployment ends as `skipped` with that reason. The conditions are checked once more when the deployment leaves the queue.
 

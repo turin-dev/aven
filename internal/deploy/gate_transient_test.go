@@ -41,12 +41,49 @@ func TestStartRetriesAfterReadError(t *testing.T) {
 			f.want(d.ID, store.DepRemoved)
 			continue
 		}
-		f.want(d.ID, store.DepWaiting)
+		f.want(d.ID, store.DepWaiting, store.WaitStatusCheck)
 		f.m.GateOnce(f.ctx)
-		f.want(d.ID, store.DepWaiting) // 아직 읽을 수 없다
+		f.want(d.ID, store.DepWaiting, store.WaitStatusCheck) // 아직 읽을 수 없다
 		setVars(1)
 		f.m.GateOnce(f.ctx)
 		f.want(d.ID, store.DepQueued)
+		if f.m.startRetry.isUnchecked(d.ID) {
+			t.Fatal("the retry reason was not cleared")
+		}
+	}
+}
+
+// worker가 꺼낸 배포를 읽지도 waiting으로 바꾸지도 못했으면, DB가 돌아온 뒤 이어서 배포한다. 그사이 더 새 배포가 생겼으면 대체된다.
+func TestStartRetriesWhenDatabaseIsDown(t *testing.T) {
+	for _, superseded := range []bool{false, true} {
+		f := newGateFixture(t)
+		raw, err := sql.Open("sqlite", filepath.Join(f.dir, "k.db")+"?_pragma=busy_timeout(5000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer raw.Close()
+		d := f.enqueue(EnqueueOpts{Trigger: "manual"})
+		if _, err := raw.Exec("ALTER TABLE deployments RENAME TO deployments_gone"); err != nil {
+			t.Fatal(err)
+		}
+		f.m.execute(d.ID)
+		f.m.GateOnce(f.ctx) // 아직 DB를 쓸 수 없다
+		if _, err := raw.Exec("ALTER TABLE deployments_gone RENAME TO deployments"); err != nil {
+			t.Fatal(err)
+		}
+		f.want(d.ID, store.DepQueued)
+		want := store.DepQueued
+		if superseded {
+			time.Sleep(2 * time.Millisecond)
+			f.enqueue(EnqueueOpts{Trigger: "manual"})
+			want = store.DepRemoved
+		}
+		f.queued = nil
+		f.m.GateOnce(f.ctx)
+		f.want(d.ID, want)
+		if released := len(f.queued) == 1 && f.queued[0] == d.ID; released == superseded {
+			t.Fatalf("superseded=%v queued %v", superseded, f.queued)
+		}
 	}
 }
 
