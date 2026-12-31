@@ -573,7 +573,7 @@ func rejectsDeploy(err error) bool {
 }
 
 // startable은 worker가 배포를 시작하기 직전의 확인이다. 앞선 배포를 기다리는 동안 정지 시간이 시작됐거나, 배포가 차단됐거나,
-// 승인한 설정이 바뀌었으면 시작하지 않는다.
+// 승인한 설정이 바뀌었으면 시작하지 않는다. 저장소 오류로 확인하지 못했으면 waiting으로 돌려 GateLoop가 다시 확인하게 한다.
 func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 	in, err := m.Store.GetInstance(ctx, d.InstanceID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -589,13 +589,15 @@ func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 	if err == nil {
 		_, reasons, err = m.refreshGate(ctx, d, time.Now().UTC())
 	}
-	if err != nil {
+	if err != nil && rejectsDeploy(err) {
 		if m.finishFrom(ctx, d, store.DepQueued, store.DepSkipped, err.Error()) {
 			m.emitDeploy(ctx, d, "deploy.skipped", err.Error()+" — 배포하지 않습니다")
 		}
 		return false
 	}
-	if len(reasons) == 0 {
+	if err != nil {
+		m.log().Warn("check deployment before start", "deployment", d.ID, "err", err)
+	} else if len(reasons) == 0 {
 		return true
 	}
 	if newer, err := m.Store.HasNewerDeployment(ctx, d); err == nil && newer {

@@ -127,17 +127,14 @@ func (m *Manager) runStack(lv [][]StackMember, trigger, requestedBy string) {
 		deadline := time.Now().Add(stackLevelTimeout)
 		for _, w := range waits {
 			for {
-				d, err := m.Store.GetDeployment(ctx, w.id)
-				if err != nil {
-					failed[w.name] = "deployment not found"
-					break
-				}
-				if d.Status == store.DepWaiting {
+				// 게이트와 같은 기준으로 본다: 더 새 배포로 대체됐으면 그 배포의 상태를 따른다. 읽지 못했으면 제한 시간까지 다시 읽는다.
+				s, err := m.Store.DependencyStatus(ctx, w.id)
+				if err == nil && s == store.DepWaiting {
 					break // 승인이나 정지 시간은 며칠이 걸릴 수 있다. 다음 단계는 이 배포에 의존한다고 저장해 두면 게이트가 순서를 지킨다
 				}
-				if d.Status.Terminal() {
-					if d.Status != store.DepLive {
-						failed[w.name] = string(d.Status)
+				if err == nil && s.Terminal() {
+					if s != store.DepLive {
+						failed[w.name] = string(s)
 					}
 					break
 				}
