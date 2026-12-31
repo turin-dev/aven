@@ -78,6 +78,31 @@ func (m *Manager) holdStuck(ctx context.Context) {
 	}
 	m.startRetry.mu.Unlock()
 	for _, id := range ids {
-		m.holdForRetry(ctx, id)
+		if m.holdForRetry(ctx, id) {
+			m.announceHeld(ctx, id)
+		}
 	}
+}
+
+// announceHeld는 뒤늦게 waiting이 된 배포의 상태와 대기 이유를 알린다. 저장소 오류는 이미 지나갔으므로 이유에서 뺀다.
+func (m *Manager) announceHeld(ctx context.Context, depID string) {
+	d, err := m.Store.GetDeployment(ctx, depID)
+	if err != nil || d.Status != store.DepWaiting {
+		return
+	}
+	m.DescribeGates(ctx, d)
+	m.notifyStatus(d)
+	if d.Gate != nil {
+		m.emitWaiting(ctx, d, slices.DeleteFunc(slices.Clone(d.Gate.WaitingFor), func(r string) bool { return r == store.WaitStatusCheck }))
+	}
+}
+
+// finishQueued는 worker가 꺼낸 queued 배포를 시작하지 않고 끝낸다. 끝 상태를 쓰지 못했으면 게이트가 다시 판단하도록 waiting으로 돌린다.
+// 다른 쪽이 먼저 끝냈으면 holdForRetry는 아무것도 바꾸지 않는다.
+func (m *Manager) finishQueued(ctx context.Context, d *store.Deployment, s store.DeployStatus, errMsg string) bool {
+	if m.finishFrom(ctx, d, store.DepQueued, s, errMsg) {
+		return true
+	}
+	m.holdForRetry(ctx, d.ID)
+	return false
 }

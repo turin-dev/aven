@@ -572,8 +572,16 @@ func (m *Manager) dispatch(instanceID, depID string) {
 // supersedeQueued는 아직 queued인 배포를 removed로 끝낸다(더 새 배포가 같은 인스턴스 큐에 있다).
 func (m *Manager) supersedeQueued(depID string) {
 	ctx := context.Background()
-	if d, err := m.Store.GetDeployment(ctx, depID); err == nil && d.Status == store.DepQueued {
-		m.finishFrom(ctx, d, store.DepQueued, store.DepRemoved, supersededMsg)
+	d, err := m.Store.GetDeployment(ctx, depID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			m.log().Warn("read superseded deployment", "deployment", depID, "err", err)
+			m.holdForRetry(ctx, depID)
+		}
+		return
+	}
+	if d.Status == store.DepQueued {
+		m.finishQueued(ctx, d, store.DepRemoved, supersededMsg)
 	}
 }
 

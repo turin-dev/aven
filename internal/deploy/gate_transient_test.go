@@ -87,6 +87,59 @@ func TestStartRetriesWhenDatabaseIsDown(t *testing.T) {
 	}
 }
 
+// 시작하지 않기로 했지만 그 상태를 쓰지 못한 배포는 queued로 멈추지 않고, 쓸 수 있게 되면 원래 결정대로 처리된다.
+func TestStartRetriesAfterWriteError(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		prepare func(f *gateFixture)
+		run     func(f *gateFixture, id string)
+		want    store.DeployStatus
+		reasons []string
+	}{
+		{"frozen", func(f *gateFixture) { f.protect(false, frozenNow()) }, func(f *gateFixture, id string) { f.m.execute(id) }, store.DepWaiting, []string{store.WaitFreeze}},
+		{"blocked", func(f *gateFixture) {
+			if err := f.st.SetOwnerHold(f.ctx, &store.OwnerHold{Scope: store.HoldDeploy, TargetID: f.svc.ID}); err != nil {
+				f.t.Fatal(err)
+			}
+		}, func(f *gateFixture, id string) { f.m.execute(id) }, store.DepSkipped, nil},
+		{"superseded", func(f *gateFixture) {
+			time.Sleep(2 * time.Millisecond)
+			f.enqueue(EnqueueOpts{Trigger: "manual"})
+		}, func(f *gateFixture, id string) { f.m.supersedeQueued(id) }, store.DepRemoved, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newGateFixture(t)
+			raw, err := sql.Open("sqlite", filepath.Join(f.dir, "k.db")+"?_pragma=busy_timeout(5000)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer raw.Close()
+			d := f.enqueue(EnqueueOpts{Trigger: "manual"})
+			c.prepare(f)
+			f.queued = nil
+			if _, err := raw.Exec("CREATE TRIGGER deny_status BEFORE UPDATE OF status ON deployments BEGIN SELECT RAISE(FAIL, 'write failed'); END"); err != nil {
+				t.Fatal(err)
+			}
+			c.run(f, d.ID)
+			f.m.GateOnce(f.ctx) // 아직 쓸 수 없다
+			f.want(d.ID, store.DepQueued)
+			if _, err := raw.Exec("DROP TRIGGER deny_status"); err != nil {
+				t.Fatal(err)
+			}
+			var notified []store.DeployStatus
+			f.m.StatusHook = func(d store.Deployment) { notified = append(notified, d.Status) }
+			f.m.GateOnce(f.ctx)
+			f.want(d.ID, c.want, c.reasons...)
+			if len(notified) == 0 || notified[len(notified)-1] != c.want {
+				t.Fatalf("notified %v, want last %s", notified, c.want)
+			}
+			if len(f.queued) != 0 {
+				t.Fatalf("queued %v", f.queued)
+			}
+		})
+	}
+}
+
 // 차단된 서비스는 저장소 오류와 달리 기다리지 않고 건너뛴다.
 func TestStartSkipsBlockedService(t *testing.T) {
 	f := newGateFixture(t)

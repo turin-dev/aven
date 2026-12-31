@@ -602,7 +602,7 @@ func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 		_, reasons, err = m.refreshGate(ctx, d, time.Now().UTC())
 	}
 	if err != nil && rejectsDeploy(err) {
-		if m.finishFrom(ctx, d, store.DepQueued, store.DepSkipped, err.Error()) {
+		if m.finishQueued(ctx, d, store.DepSkipped, err.Error()) {
 			m.emitDeploy(ctx, d, "deploy.skipped", err.Error()+" — 배포하지 않습니다")
 		}
 		return false
@@ -613,7 +613,7 @@ func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 		return true
 	}
 	if newer, err := m.Store.HasNewerDeployment(ctx, d); err == nil && newer {
-		m.finishFrom(ctx, d, store.DepQueued, store.DepRemoved, supersededMsg)
+		m.finishQueued(ctx, d, store.DepRemoved, supersededMsg)
 		return false
 	}
 	if err != nil {
@@ -627,7 +627,11 @@ func (m *Manager) startable(ctx context.Context, d *store.Deployment) bool {
 		}
 		return false
 	}
-	if ok, err := m.Store.TransitionDeployment(ctx, d.ID, store.DepQueued, store.DepWaiting, nil); err == nil && ok {
+	ok, err := m.Store.TransitionDeployment(ctx, d.ID, store.DepQueued, store.DepWaiting, nil)
+	if err != nil {
+		ok = m.holdForRetry(ctx, d.ID)
+	}
+	if ok {
 		d.Status = store.DepWaiting
 		m.notifyStatus(d)
 		m.emitWaiting(ctx, d, reasons)
